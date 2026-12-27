@@ -153,7 +153,7 @@ test("what a review said is gone as soon as the ticket is a step on, also out of
       itemRow("item-1", "EX-1", "Title", "running", { stageId: "ship", traversalSeq, revision: `${traversalSeq}` }),
     ],
   });
-  const review: Review = {
+  const review = {
     variant: "answered",
     runId: "run-1",
     headRevision: "a".repeat(40),
@@ -162,7 +162,7 @@ test("what a review said is gone as soon as the ticket is a step on, also out of
     summary: "Fine.",
     reasons: [],
     lookedAt: [],
-  };
+  } as unknown as Review;
   const held = Promise.withResolvers<undefined>();
   let boards = 0;
   const source = scenarioSource({
@@ -190,7 +190,10 @@ test("tabs that ask within a second share one answer", async (t) => {
   let now = 0;
   t.mock.method(performance, "now", () => now);
   const calls = t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ projectId: "proj-1", attemptId: "attempt-1", ...sampleActivity([["run", 1]]) }),
+    Response.json(
+      { projectId: "proj-1", attemptId: "attempt-1", ...sampleActivity([["run", 1]]) },
+      { headers: { "Cache-Control": "no-store" } },
+    ),
   );
   const { activity } = boardReads({ baseUrl: "http://127.0.0.1:1", token: "t".repeat(43), projectId: "proj-1" }, 0);
   for (const [at, asked] of [

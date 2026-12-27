@@ -181,6 +181,8 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
       assert.ok(await fits(page));
 
       await page.goto(`${address}/#/items/item-1`);
+      // The calls that the round before has added are gone.
+      await page.reload();
       const live = page.getByRole("region", { name: "What the agent does" });
       const newest = live.getByText("Runs a command, for 0:12");
       await newest.waitFor();
