@@ -107,7 +107,7 @@ test("the page asks while the agent works and is in sight, and keeps the last an
 
 // Why: the words on a card are an addition. An older factory refuses this read, and a slow one must not hold the board.
 test("the board has the last step of an agent at work, and does without it", { timeout: 20_000 }, async (t) => {
-  let path: "answers" | "access_denied" | "POLICY_STORE_UNAVAILABLE" | "silent" = "answers";
+  let path: "answers" | "ended" | "access_denied" | "POLICY_STORE_UNAVAILABLE" | "silent" = "answers";
   const asked: string[] = [];
   const headers = { "Cache-Control": "no-store" };
   t.mock.method(console, "error", () => {});
@@ -119,13 +119,17 @@ test("the board has the last step of an agent at work, and does without it", { t
         const signal = input instanceof Request ? input.signal : init?.signal;
         return new Promise<Response>((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason)));
       }
-      if (path !== "answers") {
+      if (path !== "answers" && path !== "ended") {
         const status = path === "access_denied" ? 404 : 503;
         const type = `urn:factory:problem:${path}`;
         const problem = { type, title: "No", status, code: path, retryable: false, correlationId: "corr-1" };
         return Response.json(problem, { status, headers: { "Content-Type": "application/problem+json" } });
       }
-      return Response.json({ ...workPath.value, itemId: pathname.split("/").at(-2) }, { headers });
+      const passes = workPath.value.passes.map((pass) => ({
+        ...pass,
+        ...(path === "ended" && { endedAt: pass.startedAt }),
+      }));
+      return Response.json({ ...workPath.value, itemId: pathname.split("/").at(-2), passes }, { headers });
     }
     if (!pathname.endsWith("/work")) return new Response("", { status: 500 });
     const items = workList.value.items.map((item) => ({
@@ -145,7 +149,7 @@ test("the board has the last step of an agent at work, and does without it", { t
   assert.deepEqual((await reads.board()).checkpoints, [{ runId: "run-1", now: "Checking the parser" }]);
   assert.deepEqual(asked, ["/v1/projects/proj-1/work/item-2/path"], "one that has ended is not asked about");
   assert.deepEqual(await reads.checkpoints("item-1"), workPath.value.passes);
-  for (const answer of ["access_denied", "POLICY_STORE_UNAVAILABLE", "silent"] as const) {
+  for (const answer of ["ended", "access_denied", "POLICY_STORE_UNAVAILABLE", "silent"] as const) {
     path = answer;
     const began = performance.now();
     const { items, checkpoints } = await reads.board();

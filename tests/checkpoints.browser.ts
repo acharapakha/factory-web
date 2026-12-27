@@ -25,12 +25,15 @@ const visits = [
     [12, LONG, ["Run all tests", "Correct the notes for the release"]],
   ], undefined, now),
 ];
+const working = row(4, "Sort the totals", "running", { stageId: "implement", phase: "in_turn" });
+const stopped = { ...working, progress: { ...working.progress, waitsFor: { kind: "resume" } } };
 const board = () => ({
   ...sampleBoard({ asOf: new Date().toISOString(), approvals: [] }),
   items: [
     row(1, "Keep export fast", "running", { stageId: "implement", phase: "in_turn", traversalSeq: 3 }),
     row(2, "Name each export", "failed", { stageId: "implement" }),
     row(3, "Round the totals", "failed", { stageId: "implement" }),
+    stopped,
   ],
   checkpoints: [{ runId: "run-item-1", now: LONG }],
 });
@@ -39,7 +42,7 @@ const source = scenarioSource({
     board: board(),
     queue: sampleQueue({ at: at(3) }),
     activity: { "run-item-1": sampleActivity([["read_file", 1, 2], ["run", 40]]) },
-    checkpoints: { "item-1": visits, "item-2": [visit("v1", "implement", "run-2", [], 50, now), visit("v2", "implement", "run-3", [], 40, now)] },
+    checkpoints: { "item-1": visits, "item-2": [visit("v1", "implement", "run-2", [], 50, now), visit("v2", "implement", "run-3", [], 40, now)], "item-4": [visit("v1", "implement", "run-item-4", [[30, "Sorting"]], undefined, now)] },
   },
   now,
 });
@@ -113,6 +116,8 @@ test("a ticket shows the steps its agent told, and its card the present one", { 
       await page.getByText("The agent has told no step.", { exact: true }).waitFor();
       assert.equal(await page.getByText("0 steps").count(), 0);
       await good("steps-none");
+      await page.goto(`${address}/#/items/item-4`);
+      await page.getByText("Last said: “Sorting”").waitFor();
       // This one gets no answer, like every ticket of an older factory.
       await page.goto(`${address}/#/items/item-3`);
       await page.getByRole("heading", { name: "EX-3 Round the totals" }).waitFor();
