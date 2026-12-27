@@ -39,7 +39,7 @@ pnpm run build
 FACTORY_ENGINE=../factory pnpm run test:browser
 ```
 
-A test that needs neither a browser nor the engine is `tests/<name>.test.ts`. One that needs a browser is `tests/<name>.browser.ts`.
+A test that needs neither a browser nor the engine is `tests/<name>.test.ts`. One that needs a browser is `tests/<name>.browser.ts`. CI runs those in parts side by side, and `pnpm run test:browser <part>` runs one of them. A new test goes into the last part by itself. `scripts/browser-tests.ts` holds the parts.
 
 ## What comes from the engine
 
