@@ -141,6 +141,10 @@ test("only the page itself, opened with a one-time code, gets the project's data
     [401, await send(port, "GET", "/data/usage/item-1", { ...own, Cookie })],
     [403, await send(port, "GET", "/data/usage/item-1", { ...signedIn, "Sec-Fetch-Site": "cross-site" })],
     [404, await send(port, "GET", "/data/usage/..%2Fitem-1", signedIn)],
+    [401, await send(port, "GET", "/data/activity/run-1", { ...own, Cookie })],
+    [403, await send(port, "GET", "/data/activity/run-1", { ...signedIn, "Sec-Fetch-Site": "cross-site" })],
+    [404, await send(port, "GET", "/data/activity/..%2Frun-1", signedIn)],
+    [401, await send(port, "GET", "/data/reviews/item-1", { ...own, Cookie })],
     [405, await send(port, "POST", "/data/board", { ...signedIn, ...login })],
     [404, await send(port, "GET", "/v1/projects/proj-1/work", signedIn)],
     [404, await send(port, "GET", "/../package.json", signedIn)],
@@ -245,6 +249,8 @@ test("only a login or project refusal invalidates the shared board, even on an i
     [/\/approvals\/appr-2$/, "approvals/appr-2"],
     [/\/evidence\//, "approvals/appr-2"],
     [/\/spend$/, "usage/item-2"],
+    [/\/review$/, "reviews/item-2"],
+    [/\/activity$/, "activity/run-2"],
     [/\/tickets$/, "queue"],
   ] as const) {
     deny = part;
@@ -307,17 +313,20 @@ test("all tabs share one question for as long as the factory takes", { timeout: 
   const login = { ...own, Origin: address, "Content-Type": "application/json" };
   const entered = await send(port, "POST", "/login", login, JSON.stringify({ code: newCode() }));
   const Cookie = entered.headers["set-cookie"]?.[0]?.split(";")[0] ?? "";
-  const read = () => send(port, "GET", "/data/board", { ...own, Cookie, "X-Board-Key": JSON.parse(entered.body).key });
-  const first = read();
-  await once(slow, "asked");
-  // Longer than a finished answer is kept.
-  await setTimeout(4_500);
-  const second = read();
-  await setTimeout(500);
-  assert.equal(asked.length, 1);
-  asked[0]?.writeHead(500).end();
-  for (const { status, body } of await Promise.all([first, second]))
-    assert.deepEqual([status, JSON.parse(body)], [502, { problem: "no_answer" }]);
+  for (const path of ["/data/board", "/data/activity/run-1"]) {
+    asked.length = 0;
+    const read = () => send(port, "GET", path, { ...own, Cookie, "X-Board-Key": JSON.parse(entered.body).key });
+    const first = read();
+    await once(slow, "asked");
+    // Longer than a finished answer is kept.
+    await setTimeout(4_500);
+    const second = read();
+    await setTimeout(500);
+    assert.equal(asked.length, 1, path);
+    asked[0]?.writeHead(500).end();
+    for (const { status, body } of await Promise.all([first, second]))
+      assert.deepEqual([status, JSON.parse(body)], [502, { problem: "no_answer" }]);
+  }
 });
 
 const sidewaysScroll = (page: Page) =>

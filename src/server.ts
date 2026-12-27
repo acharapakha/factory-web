@@ -19,6 +19,8 @@ export interface BoardServer {
     readonly board: () => Promise<object>;
     readonly approval: (id: string) => Promise<object>;
     readonly usage: (itemId: string) => Promise<object>;
+    readonly review: (itemId: string) => Promise<object>;
+    readonly activity: (runId: string) => Promise<object>;
     readonly queue: (askNow: boolean) => Promise<object>;
   };
 }
@@ -36,7 +38,7 @@ const SESSION_BYTES = 1024;
 /** Any program that serves another port of the same name gets the cookie. This value it never sees. */
 const KEY_HEADER = "x-board-key";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
-const ONE = /^\/data\/(approvals|usage)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
+const ONE = /^\/data\/(approvals|usage|reviews|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 /**
@@ -65,6 +67,10 @@ async function sessionBody(request: IncomingMessage): Promise<Record<string, unk
     return undefined;
   }
 }
+
+const KINDS = { approvals: "approval", usage: "usage", reviews: "review", activity: "activity" } as const;
+const isKind = (kind: string | undefined): kind is keyof typeof KINDS =>
+  kind !== undefined && Object.hasOwn(KINDS, kind);
 
 /** Serves the page and its reads. It knows no path that changes the factory, and never sends the factory's login. */
 function answer({ port, files, sessions, reads }: BoardServer) {
@@ -116,8 +122,7 @@ function answer({ port, files, sessions, reads }: BoardServer) {
     }
     if (method !== "GET") return say(405, { problem: "method" }, { Allow: "GET" });
     const [, kind, id] = ONE.exec(path ?? "") ?? [];
-    const read =
-      id === undefined ? paths.get(path ?? "") : () => (kind === "usage" ? reads.usage(id) : reads.approval(id));
+    const read = id !== undefined && isKind(kind) ? () => reads[KINDS[kind]](id) : paths.get(path ?? "");
     if (read) {
       if (!ownPage) return say(403, { problem: "other_page" });
       if (!sessions.knows(sessionOf(request), key)) return say(401, { problem: "signed_out" });

@@ -1,6 +1,6 @@
 // External store and polling controller for the web board. Runs without React or a browser DOM.
 import type { TicketQueue } from "../queue-read.ts";
-import type { ApprovalDetail, Board, ItemUsage } from "../reads.ts";
+import type { Activity, ApprovalDetail, Board, ItemUsage, Review } from "../reads.ts";
 import { isId } from "./commands.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemOf } from "./view.ts";
@@ -21,6 +21,11 @@ export type Used =
   | { readonly state: "loading" | "unreadable" }
   | { readonly state: "read"; readonly usage: ItemUsage; readonly at: string };
 
+/** What the agent that is at work does. The last answer stays while the next one fails, and is then no longer new. */
+export type Live =
+  | { readonly state: "none" | "loading" | "unreadable" }
+  | { readonly state: "read"; readonly activity: Activity; readonly failed: boolean };
+
 export interface QueueState {
   /** The last one that arrived. */
   readonly queue?: TicketQueue;
@@ -40,6 +45,9 @@ export interface BoardSnapshot {
   readonly itemId: string | undefined;
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
+  /** What the last review of the open item said. Absent until it is read. */
+  readonly review: Review | undefined;
+  readonly live: Live;
   readonly queue: QueueState;
 }
 
@@ -65,6 +73,7 @@ export interface BoardController {
 
 const BOARD_EVERY_MS = 5_000;
 const APPROVAL_EVERY_MS = 5_000;
+const LIVE_EVERY_MS = 1_000;
 const QUEUE_EVERY_MS = 10_000;
 const QUEUE_SOON_MS = 2_000;
 const TICK_MS = 5_000;
@@ -121,6 +130,13 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let usageItem: string | undefined;
   let usageStep: string | undefined;
   let cancelUsage: Cancel | undefined;
+  let reviewState: Review | undefined;
+  let cancelReview: Cancel | undefined;
+
+  let liveState: Live = { state: "none" };
+  let liveRun: string | undefined;
+  let cancelLive: Cancel | undefined;
+  let liveTimer: TimerHandle | undefined;
 
   let queueActive = false;
   let queuePending = false;
@@ -136,6 +152,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     itemId,
     approvals: approvalsMap,
     usage: usageState,
+    review: reviewState,
+    live: liveState,
     queue: queueState,
   };
 
@@ -149,6 +167,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       itemId: refused ? undefined : itemId,
       approvals: approvalsMap,
       usage: usageState,
+      review: reviewState,
+      live: liveState,
       queue: queueState,
     };
     for (const listener of listeners) listener();
@@ -268,6 +288,26 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     });
   }
 
+  function stopLive() {
+    if (liveTimer !== undefined) clock.clearTimeout(liveTimer);
+    liveTimer = undefined;
+    cancelLive?.();
+    cancelLive = undefined;
+  }
+
+  function pollLive() {
+    stopLive();
+    const runId = liveRun;
+    if (!started || !visible || runId === undefined) return;
+    cancelLive = read({ kind: "activity", runId }, (result) => {
+      cancelLive = undefined;
+      if (result.ok) liveState = { state: "read", activity: result.value, failed: false };
+      else liveState = liveState.state === "read" ? { ...liveState, failed: true } : { state: "unreadable" };
+      liveTimer = clock.setTimeout(pollLive, LIVE_EVERY_MS);
+      notify();
+    });
+  }
+
   function pollQueue(askNow: boolean) {
     if (!started || !queueActive) return;
     if (!askNow && !visible) return;
@@ -335,6 +375,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     if (validItem !== usageItem || step !== usageStep) {
       cancelUsage?.();
       cancelUsage = undefined;
+      cancelReview?.();
+      cancelReview = undefined;
+      // Each step can begin a new review, so what an earlier one said doesn't stay.
+      reviewState = undefined;
       if (validItem !== usageItem || step === undefined || usageState.state !== "read")
         usageState = { state: "loading" };
       usageItem = validItem;
@@ -345,7 +389,19 @@ export function createBoardController(source: FactorySource, clock: Clock = real
           usageState = result.ok ? { state: "read", usage: result.value, at: result.at } : { state: "unreadable" };
           notify();
         });
+        if (itemView?.reviewed)
+          cancelReview = read({ kind: "review", itemId: validItem }, (result) => {
+            cancelReview = undefined;
+            reviewState = result.ok ? result.value : undefined;
+            notify();
+          });
       }
+    }
+
+    if (itemView?.run !== liveRun) {
+      liveRun = itemView?.run;
+      liveState = { state: liveRun === undefined ? "none" : "loading" };
+      pollLive();
     }
 
     const open = itemView?.open ?? [];
@@ -514,6 +570,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (started && visible) {
         if (connection.state !== "signed_out") pollBoard();
         if (queueActive && cancelQueue === undefined) pollQueue(false);
+        if (cancelLive === undefined) pollLive();
         for (const task of approvalTasks.values()) {
           if (!task.complete && !task.cancel) pollApproval(task);
         }

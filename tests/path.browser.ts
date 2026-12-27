@@ -7,7 +7,7 @@ import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
 import { scenarioSource } from "./client.ts";
-import { itemRow, openApproval, sampleApprovalDetail, sampleBoard, sampleQueue } from "../../tests/examples.ts";
+import { itemRow, sampleActivity, openApproval, sampleApprovalDetail, sampleBoard, sampleQueue } from "../../tests/examples.ts";
 
 const now = Date.now();
 const at = (minutes) => new Date(now - minutes * 60_000).toISOString();
@@ -30,11 +30,29 @@ const items = [
   row(5, "Round the totals", "delivered", { stageId: "ship", traversalSeq: 3 }, merged),
   row(6, "Name each export", "running", { stageId: "implement", traversalSeq: 4, phase: "in_turn" }, pull),
 ];
+const tools = ["get_work_context", "search", "read_file", "read_file", "edit_file", "run"];
+const calls = [
+  ...Array.from({ length: 30 }, (_, n) => [tools[n % 6], n, n + 1, n === 17 ? "error" : "finished"]),
+  ["run", 48],
+];
 const source = scenarioSource({
   initial: {
     board: { ...sampleBoard({ asOf: at(0), approvals: [openApproval({ createdAt: at(12) })] }), items },
     approvals: { "appr-2": sampleApprovalDetail() },
     queue: sampleQueue({ at: at(3) }),
+    activity: { "run-item-1": sampleActivity(calls) },
+    reviews: {
+      "item-3": {
+        variant: "answered",
+        runId: "run-review",
+        headRevision: "abc",
+        diffDigest: "d",
+        answer: "ask_owner",
+        summary: "The change does what the ticket asks.",
+        reasons: [{ code: "missing_test", text: "No test covers an empty list.", paths: ["src/export.ts"] }],
+        lookedAt: ["src/export.ts"],
+      },
+    },
   },
   now,
 });
@@ -135,6 +153,51 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
       assert.deepEqual([...new Set(solid)], item === "item-6" ? [] : ["done"]);
       const current = page.locator('.parts > [aria-current="step"]');
       assert.equal(await current.count(), item === "item-4" ? 0 : 1);
+    }
+
+  // Why: the newest action has to be in sight by itself, and the keyboard has to reach the ones before it.
+  for (const theme of ["Solarized Dark", "Paper"] as const)
+    for (const { page, width } of [
+      { page: wide.page, width: 1280 },
+      { page: phone.page, width: 400 },
+    ]) {
+      const name = theme === "Paper" ? `paper-${width}` : `${width}`;
+      await page.goto(`${address}/#/`);
+      await page.getByText(theme, { exact: true }).click();
+      await page.getByRole("heading", { name: "Waits for your approval" }).waitFor();
+      await picture(page, `board-${name}`);
+      await accessible(page);
+
+      await page.goto(`${address}/#/items/item-3`);
+      await page.getByText("The reviewer wants you to look at the change.").waitFor();
+      await page.getByText("What the reviewer wrote").click();
+      await page.getByText("No test covers an empty list. (src/export.ts)").waitFor();
+      await picture(page, `review-${name}`);
+      await accessible(page);
+      assert.ok(await fits(page));
+
+      await page.goto(`${address}/#/items/item-1`);
+      const live = page.getByRole("region", { name: "What the agent does" });
+      const newest = live.getByText("Runs a command, for 0:12");
+      await newest.waitFor();
+      const inSight = (text: typeof newest) =>
+        text.evaluate((line) => {
+          const box = line.closest(".live")?.getBoundingClientRect();
+          const { top, bottom } = line.getBoundingClientRect();
+          return box !== undefined && top >= box.top - 1 && bottom <= box.bottom + 1;
+        });
+      assert.ok(await inSight(newest));
+      await picture(page, `live-${name}`);
+      await accessible(page);
+      assert.ok(await fits(page));
+      await live.focus();
+      await page.keyboard.press("Home");
+      const first = live.getByText("Read the ticket, 0:01").first();
+      for (let tries = 0; tries < 50 && !(await inSight(first)); tries += 1) await page.waitForTimeout(50);
+      assert.ok(await inSight(first));
+      // The page asks every second. Whoever reads an earlier line stays there.
+      await page.waitForTimeout(1_500);
+      assert.ok(await inSight(first));
     }
   assert.deepEqual(errors, []);
 });
