@@ -10,6 +10,7 @@ import {
 } from "@acharapakha/factory-client/words";
 import type { Board, OpenApproval } from "../reads.ts";
 import { commandFor } from "./commands.ts";
+import { type Path, pathOf } from "./path.ts";
 
 export { looks, type State } from "@acharapakha/factory-client/words";
 
@@ -32,6 +33,7 @@ export interface Card {
   /** When the item last went a step on, or when its start failed before the first step. */
   readonly at?: string;
   readonly pullRequest?: { readonly label: string; readonly url?: string };
+  readonly path?: Path;
 }
 export interface ApprovalCard extends OpenApproval {
   /** Absent for an item that is not in the list. */
@@ -40,7 +42,10 @@ export interface ApprovalCard extends OpenApproval {
 export interface View {
   readonly now: number;
   readonly approvals: readonly ApprovalCard[];
+  /** What goes on only when the owner does something. */
   readonly look: readonly Card[];
+  /** Today's last attempts that failed, of tickets that are still to do. Nothing waits for them, but one can start again. */
+  readonly failed: readonly Card[];
   readonly underWay: readonly Card[];
   readonly unknown: readonly Card[];
   readonly ended: readonly Card[];
@@ -161,6 +166,12 @@ function cardOf(row: Row, now: number, openApprovals: number | null, on: "list" 
   };
 }
 
+/** The card with the way of its ticket through its parts. */
+function withPath(card: Card, row: Row, open: readonly OpenApproval[], board: Board, fresh: boolean): Card {
+  const path = pathOf({ row, card, open, inboxRead: board.approvals !== null && board.allApprovals, fresh });
+  return path ? { ...card, path } : card;
+}
+
 /** What nobody has called harmless comes first, and then what waits longest. */
 const byNeed = (a: OpenApproval, b: OpenApproval) =>
   Number(a.critical.state === "not_critical") - Number(b.critical.state === "not_critical") ||
@@ -197,7 +208,7 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   const open = waiting(board).filter((approval) => approval.itemId === itemId);
   if (!row) return { now, open };
   const count = approvalCount(board, open.length);
-  const card = cardOf(row, now, count, fresh ? "item" : "old");
+  const card = withPath(cardOf(row, now, count, fresh ? "item" : "old"), row, open, board, fresh);
   const { pullRequest: pull } = row.progress;
   const missing = card.way === "workflow_missing";
   return {
@@ -214,14 +225,37 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   };
 }
 
-/** Sorts what the factory said. An item whose approval is open stands on top and not a second time below. */
-export function viewOf(board: Board, clock: number, fresh = true): View {
+/** What the tracker still wants done, and when it said so. */
+export interface ToDo {
+  readonly at: string;
+  readonly tickets: ReadonlySet<string>;
+}
+
+/** The attempt of each ticket that counts: one that is open or delivered before one that failed, then the last one. */
+function lastAttempts(items: Board["items"]): ReadonlySet<string> {
+  const last = new Map<string, Row>();
+  const lost = ({ status: { status } }: Row) => status === "failed" || status === "cancelled";
+  for (const row of items) {
+    const known = last.get(row.ticket.key);
+    const wins =
+      !known || (lost(row) === lost(known) ? Date.parse(row.startedAt) > Date.parse(known.startedAt) : lost(known));
+    if (wins) last.set(row.ticket.key, row);
+  }
+  return new Set([...last.values()].map(({ status }) => status.itemId));
+}
+
+/**
+ * Sorts what the factory said. An item whose approval is open stands on top and not a second time below. `toDo` is
+ * undefined while it isn't known. What it said before an attempt ended says nothing about that attempt.
+ */
+export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): View {
   const now = boardTime(board, clock, fresh);
   const pending = waiting(board);
   const byItem = Map.groupBy(pending, ({ itemId }) => itemId);
   const cards = board.items.map((row) => {
-    const count = approvalCount(board, byItem.get(row.status.itemId)?.length ?? 0);
-    const card = cardOf(row, now, count, fresh ? "list" : "old");
+    const own = byItem.get(row.status.itemId) ?? [];
+    const count = approvalCount(board, own.length);
+    const card = withPath(cardOf(row, now, count, fresh ? "list" : "old"), row, own, board, fresh);
     // The item page already warns about the incomplete inbox beside its requests.
     if (
       count === null &&
@@ -240,11 +274,18 @@ export function viewOf(board: Board, clock: number, fresh = true): View {
     .toSorted(byNeed);
   const rest = cards.filter(({ itemId }) => !byItem.has(itemId));
   const of = (...states: State[]) => rest.filter(({ state }) => states.includes(state));
-  const failedToday = (card: Card) => card.state === "failed" && card.at !== undefined && sameDay(card.at, now);
+  const last = lastAttempts(board.items);
+  const failedToday = (card: Card) =>
+    card.state === "failed" &&
+    card.at !== undefined &&
+    sameDay(card.at, now) &&
+    last.has(card.itemId) &&
+    (!toDo || Date.parse(toDo.at) < Date.parse(card.at) || toDo.tickets.has(card.ticket));
   return {
     now,
     approvals: open,
-    look: [...of("stuck", "needs_you"), ...rest.filter(failedToday)],
+    look: of("stuck", "needs_you"),
+    failed: rest.filter(failedToday),
     underWay: of("working", "waiting"),
     unknown: of("unknown"),
     // The one that ended last comes first. One without a time is last.
