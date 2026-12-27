@@ -111,7 +111,17 @@ export interface ItemUsage {
   readonly quantitiesByUnit: readonly { readonly unit: string; readonly quantity: number }[];
 }
 /** What the agent of one run does in its present turn. The factory gives no text, file name or command with it. */
-export type Activity = Omit<Awaited<ReturnType<Client["getRunActivity"]>>, "projectId" | "attemptId">;
+export type Activity = Omit<Awaited<ReturnType<Client["getRunActivity"]>>, "projectId" | "attemptId"> & {
+  /** What the agent said in this turn. Null when it can't be read, absent outside a turn and with an older factory. */
+  readonly said?: Said | null;
+};
+type RunOutput = Awaited<ReturnType<Client["getRunOutput"]>>;
+/** The agent's own words, which prove nothing. */
+export interface Said extends Pick<RunOutput, "state" | "omitted"> {
+  readonly messages: readonly (Pick<RunOutput["messages"][number], "sequence" | "at" | "cut"> & {
+    readonly lines: readonly string[];
+  })[];
+}
 /** What a second agent said about the finished change. Every text in it is that agent's own. */
 export type Review = Awaited<ReturnType<Client["getWorkReview"]>>["review"];
 /** An estimate at list prices. */
@@ -165,6 +175,10 @@ export class ReadFailed extends Error {
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
 const ACTIVITY_KEPT_MS = 1_000;
+/** The actions wait no longer for the words beside them. */
+const SAID_WITHIN_MS = 2_000;
+/** A factory that doesn't pass on the words is asked again after this time. It may have been updated. */
+const UNSAID_KEPT_MS = 60_000;
 const NUMBERS_KEPT_MS = 60_000;
 /** The factory's own list of what tickets cost ends here, too. */
 const ATTEMPTS_LIMIT = 500;
@@ -209,6 +223,25 @@ const costOf = (total: Subtotal): Cost => ({
   atMost: total.atMost,
   unpriced: total.unpricedAttempts + total.pendingAttempts + total.missingAttempts + total.legacyTurnsWithoutReports,
 });
+
+/** The answers for the actions and the words can be of two turns. Words of another one don't belong here. */
+function saidIn({ turn, state, omitted, messages }: RunOutput, present: number): Said {
+  if (turn !== present) return { state: "none", omitted: false, messages: [] };
+  return {
+    state,
+    omitted,
+    messages: messages.map(({ sequence, at, text, cut }) => ({
+      sequence,
+      at,
+      cut,
+      // Every other sign that a browser hides is written out. These two are common and turn nothing around.
+      lines: text
+        .replaceAll("\t", "  ")
+        .replaceAll("\u{fe0f}", "")
+        .split(/\r\n|\n|\r/),
+    })),
+  };
+}
 
 function shorten(text: string): string {
   const signs = [...text];
@@ -550,14 +583,28 @@ export function boardReads(
   }
 
   const watched = new Map<string, { readonly answer: Promise<Activity>; readonly at: number; over: boolean }>();
+  let unsaidAt: number | undefined;
+  let passesOn = false;
+  async function outputOf(runId: string, within: AbortSignal): Promise<RunOutput | undefined> {
+    if (unsaidAt !== undefined && performance.now() - unsaidAt < UNSAID_KEPT_MS) return undefined;
+    const signal = AbortSignal.any([within, AbortSignal.timeout(SAID_WITHIN_MS)]);
+    if (!passesOn) {
+      const { operations } = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item");
+      passesOn = operations.includes("GetRunOutput");
+      unsaidAt = passesOn ? undefined : performance.now();
+      if (!passesOn) return undefined;
+    }
+    return read(signal, (signal) => client.getRunOutput(runId, { signal }), "item");
+  }
   async function askActivity(runId: string): Promise<Activity> {
+    const signal = deadline();
     try {
-      const {
-        projectId: _,
-        attemptId: __,
-        ...activity
-      } = await read(deadline(), (signal) => client.getRunActivity(runId, { signal }), "item");
-      return activity;
+      const [{ projectId: _, attemptId: __, ...activity }, output] = await Promise.all([
+        read(signal, (signal) => client.getRunActivity(runId, { signal }), "item"),
+        outputOf(runId, signal).catch((error: unknown) => optional(error) ?? null),
+      ]);
+      if (activity.turn === null || output === undefined) return activity;
+      return { ...activity, said: output && saidIn(output, activity.turn) };
     } catch (error) {
       return failed(error);
     }
@@ -571,6 +618,10 @@ export function boardReads(
     const asked = { answer: askActivity(runId), at: performance.now(), over: false };
     const end = () => {
       asked.over = true;
+      // It can hold private words, so it goes also when nobody asks any more.
+      setTimeout(() => {
+        if (watched.get(runId) === asked) watched.delete(runId);
+      }, ACTIVITY_KEPT_MS).unref();
     };
     asked.answer.then(end, end);
     watched.set(runId, asked);

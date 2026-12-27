@@ -3,6 +3,8 @@
   margin: 0;
   padding: var(--spacing-3);
   overflow-y: auto;
+  /* The page itself keeps the line in its place. */
+  overflow-anchor: none;
   border: 1px solid var(--color-border-control);
   border-radius: var(--radius-container);
   background: var(--color-background-surface);
@@ -34,4 +36,23 @@
 }
 [data-action="problem"] {
   color: var(--state-needs-you-word);
+}
+.said {
+  font-family: inherit;
+  font-size: inherit;
+}
+.said li {
+  padding-block: var(--spacing-2);
+}
+.said li > div {
+  min-width: 0;
+}
+.said p {
+  max-width: 70ch;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.said .liveAt {
+  min-width: 2.5em;
 }
