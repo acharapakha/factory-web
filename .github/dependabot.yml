@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # What the browser gets is updated apart from the tools.
+      tools:
+        patterns: ["@axe-core/*", "@biomejs/*", "@types/*", "playwright-core", "typescript"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -1,0 +1,7 @@
+# A change here loosens or redefines a boundary.
+**/CHARTER.md @acharapakha
+/.github/** @acharapakha
+/scripts/public-text.ts @acharapakha
+# These decide what CI runs and what counts as passed.
+/scripts/already-tested.py @acharapakha
+/tests/engine.ts @acharapakha
