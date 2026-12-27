@@ -217,21 +217,30 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   };
 }
 
-/** The last attempt of each ticket. What an earlier one left open, the later one has taken up. */
+/** What the tracker still wants done, and when it said so. */
+export interface ToDo {
+  readonly at: string;
+  readonly tickets: ReadonlySet<string>;
+}
+
+/** The attempt of each ticket that counts: one that is open or delivered before one that failed, then the last one. */
 function lastAttempts(items: Board["items"]): ReadonlySet<string> {
   const last = new Map<string, Row>();
+  const lost = ({ status: { status } }: Row) => status === "failed" || status === "cancelled";
   for (const row of items) {
     const known = last.get(row.ticket.key);
-    if (!known || Date.parse(row.startedAt) > Date.parse(known.startedAt)) last.set(row.ticket.key, row);
+    const wins =
+      !known || (lost(row) === lost(known) ? Date.parse(row.startedAt) > Date.parse(known.startedAt) : lost(known));
+    if (wins) last.set(row.ticket.key, row);
   }
   return new Set([...last.values()].map(({ status }) => status.itemId));
 }
 
 /**
- * Sorts what the factory said. An item whose approval is open stands on top and not a second time below. `toDo` are the
- * tickets that the tracker still wants done, or undefined while that isn't known.
+ * Sorts what the factory said. An item whose approval is open stands on top and not a second time below. `toDo` is
+ * undefined while it isn't known. What it said before an attempt ended says nothing about that attempt.
  */
-export function viewOf(board: Board, clock: number, fresh = true, toDo?: ReadonlySet<string>): View {
+export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): View {
   const now = boardTime(board, clock, fresh);
   const pending = waiting(board);
   const byItem = Map.groupBy(pending, ({ itemId }) => itemId);
@@ -262,7 +271,7 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: Readonl
     card.at !== undefined &&
     sameDay(card.at, now) &&
     last.has(card.itemId) &&
-    toDo?.has(card.ticket) !== false;
+    (!toDo || Date.parse(toDo.at) < Date.parse(card.at) || toDo.tickets.has(card.ticket));
   return {
     now,
     approvals: open,

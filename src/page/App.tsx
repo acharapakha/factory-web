@@ -200,7 +200,7 @@ function BoardPage({
   readonly fresh: boolean;
   readonly now: number;
 }) {
-  const toDo = ticketsToDo(queue.queue, board.projectId);
+  const toDo = ticketsToDo(queue, { projectId: board.projectId, fresh, now: live });
   const { approvals, look, failed, underWay, unknown, ended, now } = viewOf(board, live, fresh, toDo);
   const need = approvals.length + look.length;
   // As long as the inbox isn't read to its end, there can be more.
@@ -225,7 +225,7 @@ function BoardPage({
           {failed.length > 0 && (
             <Group
               title="Failed today"
-              says="Nothing waits for you here. Each card says how the attempt ended. You can start the ticket again, or leave it."
+              says="Nothing waits for you here. Each of these attempts has ended; the factory doesn't try again by itself."
               none=""
               cards={failed}
               now={now}
