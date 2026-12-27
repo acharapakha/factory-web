@@ -361,7 +361,7 @@ details[open] > .cards {
   margin-top: 14px;
 }
 
-a:focus-visible,
+a:where(:not(.astryx-button)):focus-visible,
 h1:focus-visible,
 .notice:focus-visible,
 .field:focus-within,
@@ -371,7 +371,7 @@ summary:focus-visible {
   border-radius: 6px;
 }
 
-.card a:focus-visible {
+.card a:where(:not(.astryx-button)):focus-visible {
   outline-offset: 0;
   outline-color: var(--card-focus);
 }

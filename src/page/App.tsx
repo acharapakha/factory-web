@@ -12,6 +12,7 @@ import { ticketsToDo } from "./queue-view.ts";
 import { SignIn } from "./SignIn.tsx";
 import type { Problem } from "./source.ts";
 import { ThemeSwitch } from "./ThemeSwitch.tsx";
+import { PathBar } from "./TicketPath.tsx";
 import { type ApprovalCard, age, type Card, clock, sameDay, viewOf, waiting } from "./view.ts";
 
 /** An answer older than this no longer says how it is now. */
@@ -58,7 +59,8 @@ function ItemCard({ card, ended, acts, now }: ItemCardProps) {
       )}
       {acts && <CardActions card={card} />}
       <Outcomes about={card.itemId} />
-      {card.start && acts && <Outcomes about={card.ticket} />}
+      {acts !== undefined && <Outcomes about={card.ticket} />}
+      {card.path && <PathBar path={card.path} now={now} />}
     </li>
   );
 }
@@ -88,6 +90,7 @@ function Approval({ approval, now }: ApprovalProps) {
           </Button>
         </div>
       )}
+      {card?.path && <PathBar path={card.path} now={now} />}
     </li>
   );
 }
@@ -242,11 +245,11 @@ function BoardPage({
   readonly fresh: boolean;
   readonly now: number;
 }) {
-  const toDo = ticketsToDo(queue.queue, board.projectId);
+  const toDo = ticketsToDo(queue, { projectId: board.projectId, fresh, now: live });
   const { approvals, look, failed, underWay, unknown, ended, now } = viewOf(board, live, fresh, toDo);
   const need = approvals.length + look.length + (board.steps?.length ?? 0);
-  // As long as the inbox isn't read to its end, there can be more.
-  const needed = board.allApprovals ? String(need) : need > 0 ? `${need}+` : "?";
+  // As long as something of it isn't read to its end, there can be more.
+  const needed = board.allApprovals && board.questions && board.steps ? String(need) : need > 0 ? `${need}+` : "?";
   useEffect(() => {
     document.title = `${needed === "0" ? "" : `(${needed}) `}Factory board`;
   }, [needed]);
@@ -254,13 +257,14 @@ function BoardPage({
   return (
     <>
       <Approvals board={board} open={approvals} fresh={fresh} now={now} />
+      <Others board={board} />
       {board.items.length === 0 && !board.older ? (
         <p className="quiet">No ticket of this project was started yet.</p>
       ) : (
         <>
           <Group
             title="Needs you for something else"
-            none="No ticket is stuck or has a question."
+            none={board.questions ? "No ticket is stuck or has a question." : "No ticket is stuck."}
             cards={look}
             acts={fresh}
             now={now}
@@ -268,14 +272,13 @@ function BoardPage({
           {failed.length > 0 && (
             <Group
               title="Failed today"
-              says="Nothing waits for you here. Each card says how the attempt ended. You can start the ticket again, or leave it."
+              says="Nothing waits for you here. Each of these attempts has ended; the factory doesn't try again by itself."
               none=""
               cards={failed}
               acts={fresh}
               now={now}
             />
           )}
-          <Others board={board} />
           <Group title="Under way" none="Nothing is under way." cards={underWay} now={now} />
         </>
       )}

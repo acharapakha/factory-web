@@ -6,6 +6,7 @@ import { CardActions, Decision, Instruct, Outcomes } from "./Actions.tsx";
 import { type Asked, approvalKey, type BoardController, type Told, type Used } from "./controller.ts";
 import { type DiffLine, readDiff } from "./diff.ts";
 import { CriticalWord, PullRequest, placeOn, Since, StateWord, Warning } from "./parts.tsx";
+import { TicketPath } from "./TicketPath.tsx";
 import { clock, itemOf } from "./view.ts";
 
 /**
@@ -377,7 +378,8 @@ export function ItemPage({ itemId, board, approvals: askedByKey, usage, told, sh
         )}
       </section>
       <Outcomes about={itemId} except={open} />
-      {card?.start && <Outcomes about={card.ticket} />}
+      {card && <Outcomes about={card.ticket} />}
+      {card?.path && <TicketPath path={card.path} now={now} />}
       {["running", "paused"].includes(phase ?? "") && (
         <Instruct itemId={itemId} told={told} question={question} fresh={fresh} />
       )}

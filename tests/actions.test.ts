@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -100,6 +101,23 @@ test("a double click and a repeat after a lost answer count once", async (t) => 
   assert.equal(stored(), 3);
 });
 
+// Why: the factory asks before each approval. A repeat must find the first decision and not ask for another one, and a
+// factory that wants a code must not be answered with a plain yes.
+test("an approval answers the factory's question once, and not where a code is asked for", async (t) => {
+  const { act, calls, control } = await setup(t);
+  const approve = { kind: "approve", approvalId: "appr-2", digest: DIGEST } as const;
+  control.lose = "SubmitApprovalDecision";
+  assert.deepEqual(await act({ commandId: "press-1", action: approve }), { state: "unknown" });
+  assert.equal((await act({ commandId: "press-1", action: approve })).state, "done");
+  assert.equal(control.asked, 1);
+  assert.deepEqual(calls.at(-1)?.body.payload, { expectedDigest: DIGEST, decision: "approve" });
+  const sent = calls.length;
+  control.method = "totp";
+  const code = await act({ commandId: "press-2", action: approve });
+  assert.match(outcomeText(approve, code), /^Refused.*one-time code/);
+  assert.equal(calls.length, sent);
+});
+
 test("a refusal says that nothing was done, and why, in plain words", async (t) => {
   const { act, control } = await setup(t);
   const start = { kind: "start", ticket: "EX-31" } as const;
@@ -113,6 +131,9 @@ test("a refusal says that nothing was done, and why, in plain words", async (t) 
   control.decline = { code: "stale_revision" };
   const stale = await act({ commandId: "press-2", action: cancel });
   assert.match(outcomeText(cancel, stale), /^Refused.* It has changed since this page showed it\./);
+  // A reason that nobody gave words to doesn't stand on the page alone.
+  control.decline = { code: "stale_revision", reason: "recovery-1" };
+  assert.equal(outcomeText(cancel, await act({ commandId: "press-4", action: cancel })), outcomeText(cancel, stale));
   control.writer = undefined;
   const tell = { kind: "instruct", itemId: "item-1", text: "Stop" } as const;
   assert.match(outcomeText(tell, await act({ commandId: "press-3", action: tell })), /No agent is writing/);
@@ -181,6 +202,7 @@ test("only the board's own signed-in page can send a press", async (t) => {
     return promise;
   };
   for (const [status, more, body, method] of [
+    [421, { Host: `other.localhost:${port}` }],
     [403, { Origin: "http://factory.localhost:1" }],
     [403, { "Sec-Fetch-Site": "same-site" }],
     [403, { "Sec-Fetch-Site": "cross-site" }],
@@ -192,6 +214,19 @@ test("only the board's own signed-in page can send a press", async (t) => {
     [405, {}, start, "PUT"],
   ] as const)
     assert.equal(await send(more, body, method), status, JSON.stringify([more, method]));
+  // A page without a session is turned away before it has sent the rest.
+  const unfinished = request({
+    host: "127.0.0.1",
+    port,
+    method: "POST",
+    path: "/data/actions",
+    headers: { ...own, Cookie: "", "Content-Length": "100" },
+  });
+  unfinished.on("error", () => {});
+  unfinished.write("{");
+  const [turnedAway] = await once(unfinished, "response", { signal: AbortSignal.timeout(5_000) });
+  assert.equal(turnedAway.statusCode, 401);
+  unfinished.destroy();
   assert.deepEqual(presses, []);
   assert.equal(await send({}), 200);
   assert.deepEqual(presses, [{ commandId: "press-1", action: { kind: "start", ticket: "EX-31" } }]);

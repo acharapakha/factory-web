@@ -1020,6 +1020,7 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
   const { calls, control } = board;
   const button = (name: string | RegExp) => page.getByRole("button", { name });
   const last = () => [calls.at(-1)?.operation, calls.at(-1)?.body.payload];
+  const lastId = () => calls.at(-1)?.body.commandId;
   const looks = async () => {
     for (const width of [400, 1280]) {
       await page.setViewportSize({ width, height: 900 });
@@ -1067,6 +1068,11 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
     "SubmitApprovalDecision",
     { expectedDigest: digest, decision: "deny", note: "Keep the index." },
   ]);
+
+  const lost = lastId();
+  await button("Send again").press("Enter");
+  await page.getByText(/^Rejected\./).waitFor();
+  assert.equal(lastId(), lost);
 
   // Another change took its place, and the page has not heard of it yet.
   await page.reload();

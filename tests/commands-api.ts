@@ -42,6 +42,10 @@ export async function commandsApi(t: TestContext, upstream?: string) {
     /** The next command of this operation is stored, and its answer gets lost. */
     lose: undefined as string | undefined,
     decline: undefined as Decline | undefined,
+    /** How the factory wants an approval confirmed, when no other API answers for it. */
+    method: "yes" as "yes" | "totp",
+    /** How often that question was asked for. */
+    asked: 0,
     writer: "run-1" as string | undefined,
     question: false,
     steps: [] as readonly object[],
@@ -62,6 +66,15 @@ export async function commandsApi(t: TestContext, upstream?: string) {
       retryable: false,
       correlationId: "request-1",
     });
+
+  const challenge = (pathname: string) => ({
+    projectId: "proj-1",
+    approvalId: /\/approvals\/([^/]+)\//.exec(pathname)?.[1],
+    challengeId: "challenge-1",
+    method: control.method,
+    state: "issued",
+    expiresAt: "2099-01-01T10:00:00.000Z",
+  });
 
   function store(operation: string, kind: string, { commandId, schemaId, expectedRevision, payload }: Body) {
     const declined = control.decline;
@@ -159,14 +172,25 @@ export async function commandsApi(t: TestContext, upstream?: string) {
           used: 0,
           limit: 2,
         });
+      if (!upstream && pathname.endsWith("/question")) return say(response, 200, challenge(pathname));
       return on();
+    }
+    if (!upstream && pathname.endsWith("/challenges")) {
+      control.asked += 1;
+      return say(response, 202, store("IssueApprovalChallenge", "approval_challenge", JSON.parse(sent.toString())));
     }
     const [, operation, kind] = OPERATIONS.find(([form]) => form.test(pathname)) ?? [];
     if (!operation || !kind) return on();
     const body: Body = JSON.parse(sent.toString());
     calls.push({ operation, path: pathname, body });
     // The development API decides about approvals itself.
-    if (operation === "SubmitApprovalDecision" && upstream && control.lose !== operation) return on();
+    if (
+      operation === "SubmitApprovalDecision" &&
+      upstream &&
+      control.lose !== operation &&
+      !receipts.has(body.commandId)
+    )
+      return on();
     const known = receipts.get(body.commandId);
     if (known && known.same !== JSON.stringify([operation, body.expectedRevision, body.payload]))
       return problem(response, 409, "IDEMPOTENCY_CONFLICT");

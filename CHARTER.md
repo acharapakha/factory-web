@@ -10,6 +10,8 @@ What isn't known is said to be unknown. An answer older than a minute, or one th
 
 If the factory refuses the board's login on a read, the board drops the project's data and cancels outstanding reads. Only the notice and sign-out remain until the refused read succeeds and the board is read afresh.
 
+The parts of a ticket and their order come from its kind of work, which `src/page/path.ts` lists. A part is shown as done only when the factory's records prove it. What only should follow looks different, and what the records can't tell is unknown.
+
 A request for an approval is shown only while the board's last answer has it with the same digest. The buttons that decide it stand there only when, in addition, that answer is fresh, both answers say that a decision is possible, and the whole change could be read and is on the page.
 
 Each button sends one press: what to do, to what, in which state it was shown, and an ID that is made for this press alone. The ID stays the same after a lost answer, so the factory carries a press out once. A decision names the digest of the request on the page, and a cancel or resume the revision of the item. If that has changed, the factory refuses it. The page says that something is done only after the factory has confirmed it, and what is refused is said in plain words. Cancelling asks once more.

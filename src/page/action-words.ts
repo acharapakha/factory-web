@@ -24,6 +24,7 @@ const DONE: Readonly<Record<Action["kind"], string>> = {
 
 /** The codes of the contract that an action can meet. */
 const REFUSED: Readonly<Record<string, string>> = {
+  invalid_request: "The factory doesn't accept this request. Reload the page and try again.",
   stale_revision: "It has changed since this page showed it. Look at what stands here now, then decide again.",
   attempt_superseded: "Another agent has taken over meanwhile. Send it again.",
   access_denied: "The factory doesn't have this for the board any more, or doesn't allow it.",
@@ -53,10 +54,12 @@ export function outcomeText(action: Action, outcome: Outcome | "sending"): strin
       return "The factory has it, but has not carried it out yet. This page shows when it does.";
     case "refused": {
       const { code, reason } = outcome;
+      // A reason without words comes back as it is.
+      const words = reason === undefined ? undefined : (REASONS[reason] ?? reasonText(reason));
       const why =
-        reason === undefined
-          ? (REFUSED[code] ?? `The factory gives no reason that this page knows (${code}).`)
-          : (REASONS[reason] ?? reasonText(reason));
+        words !== undefined && words !== reason
+          ? words
+          : (REFUSED[code] ?? `The factory gives no reason that this page knows (${reason ?? code}).`);
       return `Refused, so nothing was done. ${why}`;
     }
     case "unknown":

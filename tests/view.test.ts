@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ticketsToDo } from "../src/page/queue-view.ts";
 import { itemOf, viewOf } from "../src/page/view.ts";
-import { sampleBoard } from "./examples.ts";
+import { sampleBoard, sampleQueue } from "./examples.ts";
 
 const NOW = Date.parse("2030-01-01T10:00:00Z");
 const LATER = "2030-01-01T11:00:00Z";
@@ -244,7 +245,7 @@ test("a failed attempt stands apart only while it is the ticket's last one and t
     status: { ...row.status, itemId: id as typeof row.status.itemId, status },
   });
   const first = attempt("item-9", EARLIER, "failed");
-  const ids = (items: typeof board.items, toDo?: ReadonlySet<string>) => {
+  const ids = (items: typeof board.items, toDo?: Parameters<typeof viewOf>[3]) => {
     const view = viewOf({ ...board, items }, NOW, true, toDo);
     assert.equal(view.look.length, 0, "a failed attempt never counts as waiting for the owner");
     return [view.failed, view.ended].map((cards) => cards.map(({ itemId }) => itemId));
@@ -252,8 +253,27 @@ test("a failed attempt stands apart only while it is the ticket's last one and t
   assert.deepEqual(ids([first]), [["item-9"], []]);
   assert.deepEqual(ids([attempt("item-10", row.startedAt, "delivered"), first])[0], []);
   assert.deepEqual(ids([first, attempt("item-10", row.startedAt, "running")]), [[], ["item-9"]]);
-  assert.deepEqual(ids([first], new Set(["EX-1"])), [["item-9"], []]);
-  assert.deepEqual(ids([first], new Set(["EX-2"])), [[], ["item-9"]]);
+  // A second start that was refused doesn't stand for the ticket while the first attempt goes on, or once it is delivered.
+  for (const status of ["running", "delivered"] as const)
+    assert.deepEqual(ids([attempt("item-10", row.startedAt, "failed"), attempt("item-9", EARLIER, status)])[0], []);
+
+  // The tracker no longer has it to do. That counts only when the answer is complete, as it is now, and from after the end.
+  const end = new Date(NOW - 5 * 60_000).toISOString();
+  const ended = { ...first, status: { ...first.status, lastTransitionAt: end } };
+  const sample = sampleQueue({ at: new Date(NOW - 60_000).toISOString() });
+  const { answer } = sample;
+  assert.ok(answer);
+  const state = { queue: sample, readAt: NOW, failed: false };
+  const now = { projectId: "proj-1", fresh: true, now: NOW };
+  const before = new Date(NOW - 6 * 60_000).toISOString();
+  const partial = { ...sample, answer: { ...answer, list: { ...answer.list, complete: false } } };
+  const place = (queue: Parameters<typeof ticketsToDo>[0]) =>
+    ids([ended], ticketsToDo(queue, now))[0]?.length === 0 ? "ended" : "failed today";
+  assert.equal(place(state), "ended");
+  assert.equal(place({ ...state, queue: partial }), "failed today");
+  assert.equal(place({ ...state, failed: true }), "failed today");
+  assert.equal(place({ ...state, readAt: NOW - 60_000 }), "failed today");
+  assert.equal(place({ ...state, queue: sampleQueue({ at: before }) }), "failed today");
 });
 
 test("only today's failures stand apart from what has ended, until local midnight", () => {
@@ -329,4 +349,20 @@ test("a question of an agent needs the owner until its item has ended", () => {
     [["item-1", "needs_you"]],
   );
   assert.equal(itemOf(board, "item-1", NOW).question, question);
+  // Paused work can still go on.
+  const [row, ...others] = board.items;
+  assert.ok(row);
+  const paused = { ...row, status: { ...row.status, status: "paused" as const } };
+  assert.equal(itemOf({ ...board, items: [paused, ...others] }, "item-1", NOW).card?.resume?.kind, "resume");
+});
+
+// Why: the factory works on one ticket at a time and refuses another start.
+test("a failed ticket can start again only while no other one is open", () => {
+  const board = sampleBoard({ approvals: [] });
+  const [row, other] = board.items;
+  assert.ok(row && other);
+  const failed = { ...row, status: { ...row.status, status: "failed" as const } };
+  const start = (items: typeof board.items) => itemOf({ ...board, items }, "item-1", NOW).card?.start;
+  assert.deepEqual(start([failed]), { kind: "start", ticket: "EX-1" });
+  assert.equal(start([failed, other]), undefined);
 });

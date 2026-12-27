@@ -100,7 +100,7 @@ class Refused extends Error {
 export function boardActions(login: { readonly baseUrl: string; readonly token: string; readonly projectId: string }) {
   const client = createClient(login);
   const call = { timeoutMs: WITHIN_MS };
-  /** Presses on their way. A second click, or another tab with the same press, waits for the same answer. */
+  /** Presses on their way. The same press sent again meanwhile waits for the same answer. */
   const underWay = new Map<string, Promise<Outcome>>();
 
   /** What the factory already stored for this press. */

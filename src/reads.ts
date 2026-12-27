@@ -287,7 +287,10 @@ export function boardReads(
     const list = await read(signal, (signal) => client.listHumanSteps({ state: "open" }, { signal }), "item").catch(
       optional,
     );
-    return list ? { steps: list.items.map(({ stepId, goal }) => ({ stepId, goal: shorten(goal) })) } : {};
+    // Before and after these a step waits for the factory. A list that goes on can't say how many there are.
+    if (!list || list.nextCursor !== undefined) return {};
+    const waiting = list.items.filter(({ state }) => state === "with_human");
+    return { steps: waiting.map(({ stepId, goal }) => ({ stepId, goal: shorten(goal) })) };
   }
 
   async function ask(): Promise<Board> {

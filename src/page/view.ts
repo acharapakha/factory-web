@@ -12,6 +12,7 @@ import {
 import type { Action } from "../actions.ts";
 import type { Board, OpenApproval, OpenQuestion } from "../reads.ts";
 import { isId } from "./ids.ts";
+import { type Path, pathOf } from "./path.ts";
 
 export { looks, type State } from "@acharapakha/factory-client/words";
 
@@ -40,6 +41,7 @@ export interface Card {
   /** When the item last went a step on, or when its start failed before the first step. */
   readonly at?: string;
   readonly pullRequest?: { readonly label: string; readonly url?: string };
+  readonly path?: Path;
 }
 export interface ApprovalCard extends OpenApproval {
   /** Absent for an item that is not in the list. */
@@ -147,6 +149,9 @@ function cancelOf({ status, progress }: Row, openApprovals: number | null, missi
   return { kind: "cancel", itemId, revision };
 }
 
+/** After these the factory lets another ticket start. It has at most one item of a project open at a time. */
+export const FREE: readonly string[] = ["closed", "failed", "cancelled"];
+
 /** Whether the writer of an item asks something. Null when that can't be read. */
 const askedOn = ({ questions }: Board, itemId: string): boolean | null =>
   questions?.some((question) => question.itemId === itemId) ?? null;
@@ -181,7 +186,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
   // The board shows the rerun instructions for a failed check, without a cancellation command.
   if ((sentence.action === "end" && wait === "checks") || (openApprovals && way !== "workflow_missing"))
     way = undefined;
-  else if (state === "needs_you" && status.status === "running" && wait === "resume" && way !== "resume") {
+  else if (!asked && state === "needs_you" && status.status === "running" && wait === "resume" && way !== "resume") {
     // The full run list can include a stopped run omitted from the tasks on this page.
     says = "The agent's run was stopped. It doesn't go on by itself.";
     next = stoppedNext;
@@ -194,10 +199,14 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
   const showNext =
     on === "item" || way === "resume" || (on === "list" && important && !note && way !== "workflow_missing");
   const { pullRequest: pull } = progress;
-  const resume = way === "resume" ? resumeOf(row) : undefined;
+  // A question comes first in the words, but work that rests can still go on.
+  const resume = way === "resume" || (asked && state === "needs_you" && !openApprovals) ? resumeOf(row) : undefined;
   const cancel = cancelOf(row, openApprovals, way === "workflow_missing");
   const again =
-    (state === "failed" || state === "cancelled") && isId(ticket.key) && lastAttempts(board.items).has(status.itemId);
+    (state === "failed" || state === "cancelled") &&
+    isId(ticket.key) &&
+    lastAttempts(board.items).has(status.itemId) &&
+    board.items.every((each) => FREE.includes(each.status.status));
   return {
     ...(asked && state === "needs_you" && { asks: true as const }),
     ...(resume && { resume }),
@@ -217,6 +226,12 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
       pullRequest: { label: `#${pull.number}`, ...(pull.url?.startsWith("https://") && { url: pull.url }) },
     }),
   };
+}
+
+/** The card with the way of its ticket through its parts. */
+function withPath(card: Card, row: Row, open: readonly OpenApproval[], board: Board, fresh: boolean): Card {
+  const path = pathOf({ row, card, open, inboxRead: board.approvals !== null && board.allApprovals, fresh });
+  return path ? { ...card, path } : card;
 }
 
 /** What nobody has called harmless comes first, and then what waits longest. */
@@ -255,7 +270,7 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   const open = waiting(board).filter((approval) => approval.itemId === itemId);
   if (!row) return { now, open };
   const count = approvalCount(board, open.length);
-  const card = cardOf(row, board, now, count, fresh ? "item" : "old");
+  const card = withPath(cardOf(row, board, now, count, fresh ? "item" : "old"), row, open, board, fresh);
   const question = board.questions?.find((each) => each.itemId === itemId);
   const { pullRequest: pull } = row.progress;
   return {
@@ -268,27 +283,37 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   };
 }
 
-/** The last attempt of each ticket. What an earlier one left open, the later one has taken up. */
+/** What the tracker still wants done, and when it said so. */
+export interface ToDo {
+  readonly at: string;
+  readonly tickets: ReadonlySet<string>;
+}
+
+/** The attempt of each ticket that counts: one that is open or delivered before one that failed, then the last one. */
 function lastAttempts(items: Board["items"]): ReadonlySet<string> {
   const last = new Map<string, Row>();
+  const lost = ({ status: { status } }: Row) => status === "failed" || status === "cancelled";
   for (const row of items) {
     const known = last.get(row.ticket.key);
-    if (!known || Date.parse(row.startedAt) > Date.parse(known.startedAt)) last.set(row.ticket.key, row);
+    const wins =
+      !known || (lost(row) === lost(known) ? Date.parse(row.startedAt) > Date.parse(known.startedAt) : lost(known));
+    if (wins) last.set(row.ticket.key, row);
   }
   return new Set([...last.values()].map(({ status }) => status.itemId));
 }
 
 /**
- * Sorts what the factory said. An item whose approval is open stands on top and not a second time below. `toDo` are the
- * tickets that the tracker still wants done, or undefined while that isn't known.
+ * Sorts what the factory said. An item whose approval is open stands on top and not a second time below. `toDo` is
+ * undefined while it isn't known. What it said before an attempt ended says nothing about that attempt.
  */
-export function viewOf(board: Board, clock: number, fresh = true, toDo?: ReadonlySet<string>): View {
+export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): View {
   const now = boardTime(board, clock, fresh);
   const pending = waiting(board);
   const byItem = Map.groupBy(pending, ({ itemId }) => itemId);
   const cards = board.items.map((row) => {
-    const count = approvalCount(board, byItem.get(row.status.itemId)?.length ?? 0);
-    const card = cardOf(row, board, now, count, fresh ? "list" : "old");
+    const own = byItem.get(row.status.itemId) ?? [];
+    const count = approvalCount(board, own.length);
+    const card = withPath(cardOf(row, board, now, count, fresh ? "list" : "old"), row, own, board, fresh);
     // The item page already warns about the incomplete inbox beside its requests.
     if (
       count === null &&
@@ -313,7 +338,7 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: Readonl
     card.at !== undefined &&
     sameDay(card.at, now) &&
     last.has(card.itemId) &&
-    toDo?.has(card.ticket) !== false;
+    (!toDo || Date.parse(toDo.at) < Date.parse(card.at) || toDo.tickets.has(card.ticket));
   return {
     now,
     approvals: open,
