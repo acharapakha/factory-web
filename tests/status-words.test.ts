@@ -86,7 +86,8 @@ test("the board says the same as the terminal in every case of the client packag
     const board = boardOf(facts);
     const { card, cancel } = itemOf(board, "item", NOW);
     const view = viewOf(board, NOW);
-    const listed = view.approvals[0]?.card ?? [...view.look, ...view.underWay, ...view.ended, ...view.unknown][0];
+    const listed =
+      view.approvals[0]?.card ?? [...view.look, ...view.failed, ...view.underWay, ...view.ended, ...view.unknown][0];
     assert.ok(card && listed, example);
     assert.deepEqual([card.says, card.next], [says, next], example);
     assert.equal(listed.says, says, example);
