@@ -186,8 +186,8 @@ importers:
   .:
     devDependencies:
       '@acharapakha/factory-client':
-        specifier: file:../client/factory-client-1.0.0.tgz
-        version: file:../client/factory-client-1.0.0.tgz
+        specifier: https://github.com/acharapakha/factory/releases/download/client-v1.0.0/factory-client-1.0.0.tgz
+        version: https://github.com/acharapakha/factory/releases/download/client-v1.0.0/factory-client-1.0.0.tgz
       '@astryxdesign/core':
         specifier: ^0.7.36
         version: 0.7.36(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -227,8 +227,8 @@ importers:
 
 packages:
 
-  '@acharapakha/factory-client@file:../client/factory-client-1.0.0.tgz':
-    resolution: {integrity: sha512-+mG1KMcRiXEpAaC6Zya/lvybM/599JiRZUOjHBolZ1jFBWQMFCrKnHkr2V8Fu3yOQ4bKimNWLZj08JCraeXf2A==, tarball: file:../client/factory-client-1.0.0.tgz}
+  '@acharapakha/factory-client@https://github.com/acharapakha/factory/releases/download/client-v1.0.0/factory-client-1.0.0.tgz':
+    resolution: {integrity: sha512-+mG1KMcRiXEpAaC6Zya/lvybM/599JiRZUOjHBolZ1jFBWQMFCrKnHkr2V8Fu3yOQ4bKimNWLZj08JCraeXf2A==, tarball: https://github.com/acharapakha/factory/releases/download/client-v1.0.0/factory-client-1.0.0.tgz}
     version: 1.0.0
 
   '@astryxdesign/core@0.7.36':
@@ -767,7 +767,7 @@ packages:
 
 snapshots:
 
-  '@acharapakha/factory-client@file:../client/factory-client-1.0.0.tgz': {}
+  '@acharapakha/factory-client@https://github.com/acharapakha/factory/releases/download/client-v1.0.0/factory-client-1.0.0.tgz': {}
 
   '@astryxdesign/core@0.7.36(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:

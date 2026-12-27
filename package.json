@@ -20,7 +20,7 @@
     "public-text": "node scripts/public-text.ts"
   },
   "devDependencies": {
-    "@acharapakha/factory-client": "file:../client/factory-client-1.0.0.tgz",
+    "@acharapakha/factory-client": "https://github.com/acharapakha/factory/releases/download/client-v1.0.0/factory-client-1.0.0.tgz",
     "@astryxdesign/core": "^0.7.36",
     "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.12",
