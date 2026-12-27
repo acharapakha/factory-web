@@ -40,16 +40,18 @@ test("the buttons of a stopped run name the revision of its item", () => {
   const [row] = board.items;
   assert.ok(row);
   const progress = { ...row.progress, waitsFor: { kind: "resume" as const } };
-  const acts = (revision: string, runs: readonly string[]) => {
+  const acts = (revision: string, runs: readonly string[], omitted = 0) => {
     const items = runs.map((runId) => ({ assignmentId: runId, state: "active", run: { runId, phase: "stopped" } }));
-    const status = { ...row.status, revision, tasks: { variant: "known", items, omitted: 0 } } as typeof row.status;
+    const status = { ...row.status, revision, tasks: { variant: "known", items, omitted } } as typeof row.status;
     const { card } = itemOf({ ...board, items: [{ ...row, status, progress }] }, status.itemId, NOW);
+    assert.equal(card?.note !== undefined, card?.resume === undefined, "a missing button is explained");
     return [card?.resume, card?.cancel];
   };
   const target = { itemId: "item-1", revision: "7" };
   const cancel = { ...target, kind: "cancel" };
   assert.deepEqual(acts("7", ["run-1"]), [{ ...target, kind: "resume", runId: "run-1" }, cancel]);
   assert.deepEqual(acts("7", ["run-1", "run-2"]), [undefined, cancel], "nobody can say which of the two is meant");
+  assert.deepEqual(acts("7", ["run-1"], 1), [undefined, cancel], "the one that is left out can be stopped, too");
   assert.deepEqual(acts("7; exit", ["run-1"]), [undefined, undefined]);
 });
 

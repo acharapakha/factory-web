@@ -168,6 +168,7 @@ export function sampleApprovalDetail(overrides: Partial<ApprovalDetail> = {}): A
       writtenOut: 0,
       binaryFiles: 0,
     },
+    returns: { state: "possible", left: 1 },
     ...overrides,
   };
 }

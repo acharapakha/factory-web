@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { changeText } from "@acharapakha/factory-client/words";
+import { type Outcome, outcomeOf } from "./actions.ts";
 import { queueRead } from "./queue-read.ts";
 
 type Client = ReturnType<typeof createClient>;
@@ -79,9 +80,10 @@ export interface OpenQuestion {
   readonly options: readonly string[];
   readonly waitUntil: string;
 }
-/** What was said to the agent of one item, and whether one is there to hear more. */
+/** What was said to the agent of one item, and which one is there to hear more. */
 export interface Talk {
-  readonly listening: boolean;
+  /** Absent while no agent writes. An instruction names both, so that it reaches this one or nobody. */
+  readonly writer?: { readonly runId: string; readonly revision: string };
   readonly remarks: readonly {
     readonly id: string;
     readonly text: string;
@@ -400,8 +402,30 @@ export function boardReads(
 
   async function talk(itemId: string): Promise<Talk> {
     try {
-      const { runId, entries } = await read(deadline(), (signal) => client.getWriterTalk(itemId, { signal }), "item");
-      return { listening: runId !== undefined, remarks: entries.map(({ id, text, state }) => ({ id, text, state })) };
+      const { runId, revision, entries } = await read(
+        deadline(),
+        (signal) => client.getWriterTalk(itemId, { signal }),
+        "item",
+      );
+      return {
+        ...(runId !== undefined && { writer: { runId, revision } }),
+        remarks: entries.map(({ id, text, state }) => ({ id, text, state })),
+      };
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  /** What became of one press. `unknown` when the factory has none with this ID, or none of the board. */
+  async function receipt(commandId: string): Promise<Outcome> {
+    try {
+      const stored = await read(deadline(), (signal) => client.getCommand(commandId, { signal }), "item").catch(
+        (error: unknown) => {
+          if (error instanceof ApiError && error.problem.code === "access_denied") return undefined;
+          throw error;
+        },
+      );
+      return stored ? outcomeOf(stored) : { state: "unknown" };
     } catch (error) {
       return failed(error);
     }
@@ -460,6 +484,7 @@ export function boardReads(
     whole: (id: string) => approval(id, true),
     usage,
     talk,
+    receipt,
     /** After a command the kept answer is no longer how it is now. */
     forget() {
       last = undefined;

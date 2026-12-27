@@ -41,6 +41,8 @@ export async function commandsApi(t: TestContext, upstream?: string) {
   const control = {
     /** The next command of this operation is stored, and its answer gets lost. */
     lose: undefined as string | undefined,
+    /** Receipts can't be read, though the same command again still gets its own. */
+    hideReceipts: false,
     decline: undefined as Decline | undefined,
     /** How the factory wants an approval confirmed, when no other API answers for it. */
     method: "yes" as "yes" | "totp",
@@ -76,8 +78,16 @@ export async function commandsApi(t: TestContext, upstream?: string) {
     expiresAt: "2099-01-01T10:00:00.000Z",
   });
 
+  /** Like the real API: an instruction is for one agent and for the conversation as it was read. */
+  function unheard(revision: string | undefined, { target }: Body["payload"]): Decline | undefined {
+    if ((target as { readonly runId?: string }).runId !== control.writer)
+      return { code: "attempt_superseded", reason: "writer_finished" };
+    return revision === `talk-${remarks.length}` ? undefined : { code: "stale_revision" };
+  }
+
   function store(operation: string, kind: string, { commandId, schemaId, expectedRevision, payload }: Body) {
-    const declined = control.decline;
+    const declined =
+      operation === "SubmitSteer" ? (control.decline ?? unheard(expectedRevision, payload)) : control.decline;
     control.decline = undefined;
     const id = operation === "SubmitIntake" ? "item-30" : `ref-${calls.length}`;
     if (!declined && operation === "SubmitSteer")
@@ -135,7 +145,7 @@ export async function commandsApi(t: TestContext, upstream?: string) {
     const itemId = /\/work\/([^/]+)\//.exec(pathname)?.[1];
     if (asked.method === "GET") {
       const known = receipts.get(/\/commands\/([^/]+)$/.exec(pathname)?.[1] ?? "");
-      if (known) return say(response, 200, known.receipt);
+      if (known && !control.hideReceipts) return say(response, 200, known.receipt);
       const runId = control.writer && { runId: control.writer };
       const revision = `talk-${remarks.length}`;
       if (pathname.endsWith("/talk")) return say(response, 200, { itemId, revision, ...runId, entries: remarks });

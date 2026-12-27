@@ -9,7 +9,7 @@ import { LivePanel } from "./LivePanel.tsx";
 import { CriticalWord, PullRequest, placeOn, Since, StateWord, Warning } from "./parts.tsx";
 import { withReview } from "./path.ts";
 import { TicketPath } from "./TicketPath.tsx";
-import { clock, itemOf } from "./view.ts";
+import { type Card, clock, itemOf, obstacle } from "./view.ts";
 
 /**
  * A line of the factory that quotes a text of several lines. Each of these begins a new one here, after the written-out
@@ -190,46 +190,79 @@ const Request = memo(({ detail }: { readonly detail: ApprovalDetail }) => {
   );
 });
 
+/** The files that the page can't show, drawn once like the change itself. */
+const Binary = memo(({ lines, pull }: { readonly lines: readonly string[]; readonly pull: Card["pullRequest"] }) => (
+  <Warning>
+    <strong>Decide this one in the terminal.</strong> The board can't show what is in{" "}
+    {readDiff(lines).binary.map((name, index) => (
+      <Fragment key={name}>
+        {index > 0 && ", "}
+        <code>{name}</code>
+      </Fragment>
+    ))}
+    , so you have not seen the whole change here.
+    {pull?.url !== undefined && (
+      <>
+        {" "}
+        Look at it in{" "}
+        <a href={pull.url} target="_blank" rel="noreferrer">
+          pull request {pull.label}
+        </a>
+        .
+      </>
+    )}
+  </Warning>
+));
+
 interface DecideProps {
+  readonly approval: OpenApproval;
   readonly detail: ApprovalDetail;
   readonly itemId: string;
-  readonly decidable: boolean;
+  readonly pull: Card["pullRequest"];
   readonly fresh: boolean;
 }
-/** The buttons stand here only while the request waits as far as anyone knows, and its whole change could be read. */
-function Decide({ detail, itemId, decidable, fresh }: DecideProps) {
+/** The buttons stand here only while the request waits as far as anyone knows, and its whole change is on the page. */
+function Decide({ approval, detail, itemId, pull, fresh }: DecideProps) {
   const { change, critical } = detail;
-  if (!fresh) return <Warning>Whether this still waits is unknown at the moment, so it can't be decided here.</Warning>;
-  if (!decidable || !detail.decidable)
-    return <Warning>The factory takes no decision on this now. The text above says why, if it is known.</Warning>;
-  if (change.state !== "shown")
-    return <Warning>Nobody should approve what can't be read, so no button is here.</Warning>;
-  if (change.leftOut > 0)
-    return (
-      <Warning>
-        You have not seen the whole change: {change.leftOut} lines are missing. Show all lines above, then decide.
-      </Warning>
-    );
-  return (
-    <>
-      <CriticalWord critical={critical} />
-      <OpenPoints detail={detail} />
-      <p>Approving is for exactly the change above. If the request has changed since, the factory refuses it.</p>
-      <Decision detail={detail} itemId={itemId} />
-    </>
-  );
+  switch (obstacle(approval, detail, fresh)) {
+    case "old":
+      return <Warning>Whether this still waits is unknown at the moment, so it can't be decided here.</Warning>;
+    case "no_decision":
+      return <Warning>The factory takes no decision on this now. The text above says why, if it is known.</Warning>;
+    case "unread":
+      return <Warning>Nobody should approve what can't be read, so no button is here.</Warning>;
+    case "left_out":
+      return (
+        <Warning>
+          You have not seen the whole change: {change.state === "shown" && change.leftOut} lines are missing. Show all
+          lines above, then decide.
+        </Warning>
+      );
+    case "binary":
+      return <Binary lines={change.state === "shown" ? change.lines : []} pull={pull} />;
+    case undefined:
+      return (
+        <>
+          <CriticalWord critical={critical} />
+          <OpenPoints detail={detail} />
+          <p>Approving is for exactly the change above. If the request has changed since, the factory refuses it.</p>
+          <Decision detail={detail} itemId={itemId} />
+        </>
+      );
+  }
 }
 
 interface ApprovalProps extends Place {
   readonly approval: OpenApproval;
   readonly asked: Asked;
+  readonly pull: Card["pullRequest"];
   readonly showWhole: BoardController["showWhole"];
   readonly fresh: boolean;
   /** Called with the digest of the change, once it was read. */
   readonly onChange: (request: string, digest: string) => void;
 }
-function Approval({ approval, asked, showWhole, itemId, request, fresh, onChange }: ApprovalProps) {
-  const { approvalId, scopeDigest, decidable } = approval;
+function Approval({ approval, asked, pull, showWhole, itemId, request, fresh, onChange }: ApprovalProps) {
+  const { approvalId, scopeDigest } = approval;
   const digest =
     asked.state === "read" && asked.detail.change.state === "shown" ? asked.detail.change.digest : undefined;
   useEffect(() => {
@@ -261,7 +294,7 @@ function Approval({ approval, asked, showWhole, itemId, request, fresh, onChange
       </section>
       <section>
         <h2 id={placeOn(itemId, request)}>Decide</h2>
-        <Decide detail={detail} itemId={itemId} decidable={decidable} fresh={fresh} />
+        <Decide approval={approval} detail={detail} itemId={itemId} pull={pull} fresh={fresh} />
       </section>
     </>
   );
@@ -419,6 +452,7 @@ export function ItemPage({
             <Approval
               approval={approval}
               asked={askedByKey[key] ?? { state: "loading" }}
+              pull={card?.pullRequest}
               itemId={itemId}
               request={index + 1}
               showWhole={showWhole}

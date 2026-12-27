@@ -10,7 +10,7 @@ import {
   stoppedNext,
 } from "@acharapakha/factory-client/words";
 import type { Action } from "../actions.ts";
-import type { Board, OpenApproval, OpenQuestion } from "../reads.ts";
+import type { ApprovalDetail, Board, OpenApproval, OpenQuestion } from "../reads.ts";
 import { isId } from "./ids.ts";
 import { type Path, pathOf } from "./path.ts";
 
@@ -134,8 +134,11 @@ function resumeOf({ status: { itemId, revision, status, tasks } }: Row): Card["r
   if (revision === undefined || !isId(itemId) || !isId(revision)) return undefined;
   const target = { kind: "resume", itemId, revision } as const;
   if (status === "paused") return target;
-  const runs = tasks.variant === "known" ? tasks.items.flatMap(({ run }) => run ?? []) : [];
-  const [run, ...others] = runs.filter(({ phase }) => phase === "stopping" || phase === "stopped");
+  // One that is left out can be stopped, too.
+  if (tasks.variant !== "known" || tasks.omitted > 0) return undefined;
+  const [run, ...others] = tasks.items
+    .flatMap(({ run }) => run ?? [])
+    .filter(({ phase }) => phase === "stopping" || phase === "stopped");
   return run && others.length === 0 && isId(run.runId) ? { ...target, runId: run.runId } : undefined;
 }
 
@@ -201,6 +204,9 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
   const { pullRequest: pull } = progress;
   // A question comes first in the words, but work that rests can still go on.
   const resume = way === "resume" || (asked && state === "needs_you" && !openApprovals) ? resumeOf(row) : undefined;
+  if (!resume && (way === "resume" || (asked && wait === "resume")))
+    note =
+      "More than one run may be stopped, so the board can't tell which one should go on. Let it go on in the terminal, where you can name the run.";
   const cancel = cancelOf(row, openApprovals, way === "workflow_missing");
   const again =
     (state === "failed" || state === "cancelled") &&
@@ -238,6 +244,25 @@ function withPath(card: Card, row: Row, open: readonly OpenApproval[], board: Bo
 const byNeed = (a: OpenApproval, b: OpenApproval) =>
   Number(a.critical.state === "not_critical") - Number(b.critical.state === "not_critical") ||
   a.createdAt.localeCompare(b.createdAt);
+
+/** An answer older than this no longer says how it is now. */
+const FRESH_MS = 60_000;
+export const isFresh = ({ board, problem }: { readonly board: Board; readonly problem?: unknown }, now: number) =>
+  problem === undefined && now - Date.parse(board.asOf) < FRESH_MS;
+
+export type Obstacle = "old" | "no_decision" | "unread" | "left_out" | "binary";
+/** Why a request can't be decided on the page now. Undefined when all of its change stands there and it waits. */
+export function obstacle(
+  approval: OpenApproval,
+  { decidable, change }: ApprovalDetail,
+  fresh: boolean,
+): Obstacle | undefined {
+  if (!fresh) return "old";
+  if (!approval.decidable || !decidable) return "no_decision";
+  if (change.state !== "shown") return "unread";
+  if (change.leftOut > 0) return "left_out";
+  return change.binaryFiles > 0 ? "binary" : undefined;
+}
 
 const OVER = ["stopping", "delivered", "closed", "failed", "cancelled"];
 /** The approvals that still wait. One of an item that ends or has ended is only not cleared away yet. */

@@ -13,10 +13,8 @@ import { SignIn } from "./SignIn.tsx";
 import type { Problem } from "./source.ts";
 import { ThemeSwitch } from "./ThemeSwitch.tsx";
 import { PathBar } from "./TicketPath.tsx";
-import { type ApprovalCard, age, type Card, clock, sameDay, viewOf, waiting } from "./view.ts";
+import { type ApprovalCard, age, type Card, clock, isFresh, sameDay, viewOf, waiting } from "./view.ts";
 
-/** An answer older than this no longer says how it is now. */
-const FRESH_MS = 60_000;
 /** Who fell silent. The board's own server can be off while the factory runs. */
 const STOPPED: Partial<Record<Problem, string>> = {
   offline: "The board stopped answering. ",
@@ -355,7 +353,7 @@ function Shown({
   now,
   signOut,
 }: ShownProps) {
-  const fresh = problem === undefined && now - Date.parse(board.asOf) < FRESH_MS;
+  const fresh = isFresh({ board, problem }, now);
   const open = waiting(board).length;
   // Whoever comes back to the board goes on where they left it.
   const left = useRef(itemId);
@@ -461,7 +459,7 @@ export function App({ controller }: { readonly controller: BoardController }) {
       );
     case "shown":
       return (
-        <ActsProvider act={controller.act} sent={sent}>
+        <ActsProvider controller={controller} sent={sent} now={now}>
           <Shown
             key={connection.board.projectId}
             signOut={controller.signOut}

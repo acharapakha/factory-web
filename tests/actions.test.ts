@@ -7,12 +7,17 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { type Action, boardActions, type Press, pressIn } from "../src/actions.ts";
 import { outcomeText } from "../src/page/action-words.ts";
+import type { Sent } from "../src/page/presses.ts";
 import { serveBoard } from "../src/server.ts";
 import { sessions } from "../src/sessions.ts";
 import { commandsApi } from "./commands-api.ts";
 import { freePort } from "./start-board.ts";
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
+/** What the page showed: the agent that writes, and the state of the conversation. */
+const HEARD = { runId: "run-1", revision: "talk-0" };
+const textOf = (action: Action, outcome: Sent["outcome"]) => outcomeText({ action, outcome, again: true }, 0);
+
 async function setup(t: TestContext) {
   const api = await commandsApi(t);
   return { ...api, act: boardActions({ baseUrl: api.url, token: "synthetic", projectId: "proj-1" }) };
@@ -54,7 +59,7 @@ test("each press becomes the one command that it means, with what the page showe
       { target: { variant: "item" } },
     ],
     [
-      { kind: "instruct", itemId: "item-1", text: "Use the new table" },
+      { kind: "instruct", itemId: "item-1", ...HEARD, text: "Use the new table" },
       "work/item-1/commands/steer",
       "talk-0",
       {
@@ -84,11 +89,11 @@ test("a double click and a repeat after a lost answer count once", async (t) => 
   assert.deepEqual([one, two], [{ state: "done", itemId: "item-30" }, one]);
   assert.equal(calls.length, 1);
 
-  const text = { kind: "instruct", itemId: "item-1", text: "Use the new table" } as const;
+  const text = { kind: "instruct", itemId: "item-1", ...HEARD, text: "Use the new table" } as const;
   control.lose = "SubmitSteer";
   assert.deepEqual(await act({ commandId: "press-2", action: text }), { state: "unknown" });
   assert.equal((await act({ commandId: "press-2", action: text })).state, "done");
-  assert.equal(calls.length, 2, "the receipt already says that it arrived");
+  assert.deepEqual(calls[2]?.body, calls[1]?.body, "the very same command, so the factory gives its first receipt");
   assert.deepEqual(await act({ commandId: "press-2", action: { ...text, text: "Something else" } }), {
     state: "refused",
     code: "IDEMPOTENCY_CONFLICT",
@@ -114,8 +119,27 @@ test("an approval answers the factory's question once, and not where a code is a
   const sent = calls.length;
   control.method = "totp";
   const code = await act({ commandId: "press-2", action: approve });
-  assert.match(outcomeText(approve, code), /^Refused.*one-time code/);
+  assert.match(textOf(approve, code), /^Refused.*one-time code/);
   assert.equal(calls.length, sent);
+});
+
+// Why: words for one agent must not reach the one that took over while the owner wrote, or a conversation that went on.
+test("an instruction reaches the agent and the conversation that the page showed, or nobody", async (t) => {
+  const { act, calls, control } = await setup(t);
+  const tell = { kind: "instruct", itemId: "item-1", ...HEARD, text: "Use the new table" } as const;
+  control.writer = "run-2";
+  const superseded = await act({ commandId: "press-1", action: tell });
+  assert.deepEqual(superseded, {
+    state: "refused",
+    code: "attempt_superseded",
+    reason: "writer_finished",
+    receipt: true,
+  });
+  assert.deepEqual(calls[0]?.body.payload.target, { variant: "run", runId: "run-1" });
+  control.writer = "run-1";
+  assert.equal((await act({ commandId: "press-2", action: tell })).state, "done");
+  const later = await act({ commandId: "press-3", action: { ...tell, text: "And keep the index" } });
+  assert.deepEqual(later, { state: "refused", code: "stale_revision", receipt: true });
 });
 
 test("a refusal says that nothing was done, and why, in plain words", async (t) => {
@@ -123,23 +147,20 @@ test("a refusal says that nothing was done, and why, in plain words", async (t) 
   const start = { kind: "start", ticket: "EX-31" } as const;
   control.decline = { code: "invalid_request", reason: "open_item" };
   const refused = await act({ commandId: "press-1", action: start });
-  assert.match(
-    outcomeText(start, refused),
-    /^Refused, so nothing was done\. Another ticket of this project is still at/,
-  );
+  assert.match(textOf(start, refused), /^Refused, so nothing was done\. Another ticket of this project is still at/);
   const cancel = { kind: "cancel", itemId: "item-2", revision: "7" } as const;
   control.decline = { code: "stale_revision" };
   const stale = await act({ commandId: "press-2", action: cancel });
-  assert.match(outcomeText(cancel, stale), /^Refused.* It has changed since this page showed it\./);
+  assert.match(textOf(cancel, stale), /^Refused.* It has changed since this page showed it\./);
   // A reason that nobody gave words to doesn't stand on the page alone.
   control.decline = { code: "stale_revision", reason: "recovery-1" };
-  assert.equal(outcomeText(cancel, await act({ commandId: "press-4", action: cancel })), outcomeText(cancel, stale));
+  assert.equal(textOf(cancel, await act({ commandId: "press-4", action: cancel })), textOf(cancel, stale));
   control.writer = undefined;
-  const tell = { kind: "instruct", itemId: "item-1", text: "Stop" } as const;
-  assert.match(outcomeText(tell, await act({ commandId: "press-3", action: tell })), /No agent is writing/);
+  const tell = { kind: "instruct", itemId: "item-1", ...HEARD, text: "Stop" } as const;
+  assert.match(textOf(tell, await act({ commandId: "press-3", action: tell })), /No agent is writing/);
   // Nothing but a confirmed command is told as done.
   for (const state of ["sending", { state: "unknown" }, { state: "accepted" }] as const)
-    assert.doesNotMatch(outcomeText(cancel, state), /Cancelled/);
+    assert.doesNotMatch(textOf(cancel, state), /Cancelled/);
 });
 
 test("a request with an unknown field, another form or no command ID is no press", () => {
@@ -180,6 +201,7 @@ test("only the board's own signed-in page can send a press", async (t) => {
       whole: nothing,
       usage: nothing,
       talk: nothing,
+      receipt: nothing,
       review: nothing,
       activity: nothing,
       queue: nothing,

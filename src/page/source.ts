@@ -13,6 +13,7 @@ export type ReadQuery =
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
+  | { readonly kind: "receipt"; readonly commandId: string }
   | { readonly kind: "review"; readonly itemId: string }
   | { readonly kind: "activity"; readonly runId: string }
   | { readonly kind: "queue"; readonly askNow: boolean };
@@ -22,6 +23,7 @@ export interface ReadValues {
   readonly approval: ApprovalDetail;
   readonly usage: ItemUsage;
   readonly talk: Talk;
+  readonly receipt: Outcome;
   readonly review: Review;
   readonly activity: Activity;
   readonly queue: TicketQueue;

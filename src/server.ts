@@ -22,6 +22,7 @@ export interface BoardServer {
     readonly whole: (id: string) => Promise<object>;
     readonly usage: (itemId: string) => Promise<object>;
     readonly talk: (itemId: string) => Promise<object>;
+    readonly receipt: (commandId: string) => Promise<object>;
     readonly forget: () => void;
     readonly review: (itemId: string) => Promise<object>;
     readonly activity: (runId: string) => Promise<object>;
@@ -47,7 +48,7 @@ const ACTION_BYTES = 128 * 1024;
 /** Any program that serves another port of the same name gets the cookie. This value it never sees. */
 const KEY_HEADER = "x-board-key";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
-const ONE = /^\/data\/(approvals|whole|usage|talk|reviews|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
+const ONE = /^\/data\/(approvals|whole|usage|talk|receipts|reviews|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 /**
@@ -82,6 +83,7 @@ const KINDS = {
   whole: "whole",
   talk: "talk",
   usage: "usage",
+  receipts: "receipt",
   reviews: "review",
   activity: "activity",
 } as const;

@@ -12,6 +12,7 @@ import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
 import { AxeBuilder } from "@axe-core/playwright";
 import { type Browser, chromium, type Locator, type Page, type Route } from "playwright-core";
+import type { Board } from "../src/reads.ts";
 import tokens from "../tokens.json" with { type: "json" };
 import { commandsApi } from "./commands-api.ts";
 import { STAND_IN } from "./engine.ts";
@@ -737,8 +738,10 @@ test("an item shows the exact change its approval is about, and no button once t
   assert.equal(await heading.evaluate((el) => getComputedStyle(el).outlineWidth), `${tokens.sizePx.focusWidth}px`);
 
   const approve = page.getByRole("button", { name: /^Approve/ });
-  await approve.waitFor();
-  assert.equal(await approve.textContent(), "Approve this critical change");
+  // A file that can't be shown leaves no button, but says where to look and where to decide.
+  const elsewhere = page.locator(".warn", { hasText: "Decide this one in the terminal." });
+  await elsewhere.getByText("logo.png", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /^(Approve|Reject|Send back)/ }).count(), 0);
   const lines = await page
     .locator("section", { hasText: "The exact change" })
     .locator(".lines > div")
@@ -758,6 +761,23 @@ test("an item shows the exact change its approval is about, and no button once t
   const before = await digestNow();
   assert.match(before ?? "", /^sha256:[0-9a-f]{64}$/);
 
+  // Where the change has a page on the code host, the way there stands at the decision.
+  await page.route("**/data/board", async (route) => {
+    const response = await passed(route);
+    const { items, ...rest } = await response.json();
+    const pullRequest = { variant: "known", repository: "o/r", number: 7, url: "https://example.org/o/r/pull/7" };
+    const withPull = items.map((row: Board["items"][number]) => ({
+      ...row,
+      progress: { ...row.progress, pullRequest },
+    }));
+    await route.fulfill({ response, json: { ...rest, items: withPull } });
+  });
+  const there = elsewhere.getByRole("link", { name: "pull request #7" });
+  await there.waitFor();
+  assert.equal(await there.getAttribute("href"), "https://example.org/o/r/pull/7");
+  await page.unroute("**/data/board");
+  await there.waitFor({ state: "detached" });
+
   // Each warning of the card stands on top, right at the decision and marked in the text itself.
   const warnings = [
     "Checks now: not started for this commit.",
@@ -767,11 +787,10 @@ test("an item shows the exact change its approval is about, and no button once t
   ];
   const asks = page.locator("section", { has: page.getByRole("heading", { name: "Approving would" }) });
   const decide = page.locator("section", { has: page.getByRole("heading", { name: "Decide", exact: true }) });
-  for (const part of [asks, decide]) assert.deepEqual(await part.locator(".points > li").allTextContents(), warnings);
+  assert.deepEqual(await asks.locator(".points > li").allTextContents(), warnings);
   assert.deepEqual(await asks.locator('.lines > [data-sign="!"]').allTextContents(), warnings);
   const place = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().top + scrollY);
   assert.ok((await place(asks.locator(".points"))) < (await place(asks.locator(".lines").first())));
-  assert.ok((await place(decide.locator(".points"))) < (await place(approve)));
   // A link leads to each file and to the decision. It holds the file's number, because the name is from the change.
   const links = page.getByRole("navigation", { name: "The change" }).getByRole("link");
   assert.deepEqual(await links.allTextContents(), ["db/2.sql", "logo.png", "Go to “Decide”"]);
@@ -835,6 +854,9 @@ test("an item shows the exact change its approval is about, and no button once t
   assert.deepEqual((await change.allTextContents()).slice(-2), ["-select 1;", "+drop table invoices;"]);
   const now = await digestNow();
   assert.notEqual(now, before);
+  assert.equal(await approve.textContent(), "Approve this critical change");
+  assert.deepEqual(await decide.locator(".points > li").allTextContents(), warnings);
+  assert.ok((await place(decide.locator(".points"))) < (await place(approve)));
   // The button names the new change and not the one from before. This answer is lost, so nothing changes yet.
   board.control.lose = "SubmitApprovalDecision";
   await approve.press("Enter");
@@ -863,7 +885,7 @@ test("an item shows the exact change its approval is about, and no button once t
     ["usual", "The code change is the same. Something else in the request is different."],
     ["changed", "The code change is different."],
   ] as const) {
-    await approve.focus();
+    await page.getByRole("link", { name: "Go to “Decide”" }).focus();
     await board.answers(scenario);
     await page.getByText(`Below stands the new one. Read it again. ${code}`).waitFor();
     assert.equal(await replaced.count(), 1, scenario);
@@ -929,7 +951,7 @@ test("an item shows the exact change its approval is about, and no button once t
     assert.equal(await page.getByText("something else").count(), 0);
     assert.equal(await page.getByText("End of the change").count(), scenario === "undecidable" ? 1 : 0);
   }
-  await board.answers("usual");
+  await board.answers("changed");
   await approve.waitFor();
   await board.answers("revoked");
   await page.getByText("The factory no longer accepts the board's login.").waitFor();
@@ -1013,8 +1035,7 @@ test("an item says what it used, once per step, and a failed read changes nothin
   await page.getByText("Agent time and tokens: Unknown. They can't be read. Reload the page to ask again.").waitFor();
   assert.deepEqual(reads, ["/data/usage/item-2"]);
   assert.equal(await page.getByText("12,300").count(), 0);
-  for (const name of ["Approve this critical change", "Reject and end the work"])
-    await page.getByRole("button", { name }).waitFor();
+  await page.getByText("Decide this one in the terminal.").waitFor();
   await page.getByText(/^End of the change: /).waitFor();
   assert.equal(await page.getByText(/^This is how it was at /).count(), 0);
   await clean();
@@ -1044,6 +1065,8 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
     }
   };
   control.question = true;
+  // All of this change can be shown, so it can be decided here.
+  await board.answers("changed");
   await page.goto(board.address);
   await page.getByLabel("One-time code").fill(board.newCode());
   await page.keyboard.press("Enter");
@@ -1069,6 +1092,7 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
 
   // The answer to the rejection is lost. The same press again finds what is stored.
   control.lose = "SubmitApprovalDecision";
+  control.hideReceipts = true;
   await button("Reject and end the work").press("Enter");
   await page.getByText(/^It is not known whether the factory got this\./).waitFor();
   assert.equal(await page.getByText(/^Rejected/).count(), 0);
@@ -1082,18 +1106,19 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
   await button("Send again").press("Enter");
   await page.getByText(/^Rejected\./).waitFor();
   assert.equal(lastId(), lost);
+  control.hideReceipts = false;
 
   // Another change took its place, and the page has not heard of it yet.
   await page.reload();
   const approve = button("Approve this critical change");
   await approve.waitFor();
   await page.route("**/data/board", () => {});
-  await board.answers("changed");
+  await board.answers("usual");
   await approve.press("Enter");
   await page.getByText(/^Refused, so nothing was done\./).waitFor();
   assert.equal(await page.getByText(/^Approved/).count(), 0);
   await page.unroute("**/data/board");
-  await board.answers("usual");
+  await board.answers("changed");
   await page.reload();
   await approve.press("Enter");
   await page.getByText(/^Approved\./).waitFor();
@@ -1113,6 +1138,16 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
   ]);
   assert.equal(await field.inputValue(), "");
   await page.getByRole("list", { name: "What you told it" }).getByText("Not read yet").waitFor();
+
+  // The answer is lost, but the factory has it. The page finds that out by itself.
+  control.lose = "SubmitSteer";
+  control.hideReceipts = true;
+  await field.fill("And keep the index.");
+  await button("Send the instruction").press("Enter");
+  await page.getByText(/^It is not known whether the factory got this\./).waitFor();
+  assert.equal(await button("Send the instruction").isDisabled(), true);
+  control.hideReceipts = false;
+  await page.getByText(/^Recorded\./).waitFor();
 
   // Cancelling asks once more, and Escape takes it back.
   const sent = calls.length;

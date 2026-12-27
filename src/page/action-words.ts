@@ -1,6 +1,9 @@
 // What the page says about something the owner pressed. Pure, so that the words can be tested without a browser.
 import { reasonText } from "@acharapakha/factory-client/words";
-import type { Action, Outcome } from "../actions.ts";
+import type { Action } from "../actions.ts";
+import type { RequestNow, Sent } from "./presses.ts";
+
+type Told = Pick<Sent, "action" | "outcome" | "again" | "request" | "acceptedAt">;
 
 const SENDING: Readonly<Record<Action["kind"], string>> = {
   approve: "Sending your approval…",
@@ -45,13 +48,27 @@ const REASONS: Readonly<Record<string, string>> = {
   writer_finished: REFUSED.writer_finished ?? "",
 };
 
-export function outcomeText(action: Action, outcome: Outcome | "sending"): string {
+const REQUEST: Readonly<Record<RequestNow, string>> = {
+  waits: "The request still waits. Decide it on the ticket's page, where the whole change has to stand.",
+  changed: "Another request stands in its place now.",
+  gone: "The request no longer waits.",
+  unknown: "Whether the request still waits is unknown, too.",
+};
+/** After this the factory should long have carried it out. */
+export const LONG_MS = 5 * 60_000;
+const STOP = "If you stop waiting, you can press the button again. Both can then count.";
+
+export function outcomeText({ action, outcome, again, request, acceptedAt }: Told, now: number): string {
   if (outcome === "sending") return SENDING[action.kind];
   switch (outcome.state) {
     case "done":
       return outcome.already ? "This ticket is already at work. Nothing new was started." : DONE[action.kind];
-    case "accepted":
-      return "The factory has it, but has not carried it out yet. This page shows when it does.";
+    case "accepted": {
+      const waited = acceptedAt === undefined ? 0 : now - acceptedAt;
+      return waited < LONG_MS
+        ? "The factory has it, but has not carried it out yet. This page shows when it does."
+        : `The factory has had it for ${Math.floor(waited / 60_000)} min and has not carried it out. Check that its worker runs. This page goes on asking. ${STOP}`;
+    }
     case "refused": {
       const { code, reason } = outcome;
       // A reason without words comes back as it is.
@@ -63,6 +80,8 @@ export function outcomeText(action: Action, outcome: Outcome | "sending"): strin
       return `Refused, so nothing was done. ${why}`;
     }
     case "unknown":
-      return "It is not known whether the factory got this. Send it again: it counts only once.";
+      return again
+        ? `It is not known whether the factory got this. This page goes on asking. Sent again, it counts only once. ${STOP}`
+        : `It is not known whether the factory got this. ${REQUEST[request ?? "unknown"]}`;
   }
 }

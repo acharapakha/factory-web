@@ -14,7 +14,14 @@ export type Action =
   | { readonly kind: "start"; readonly ticket: string }
   | { readonly kind: "resume"; readonly itemId: string; readonly revision: string; readonly runId?: string }
   | { readonly kind: "cancel"; readonly itemId: string; readonly revision: string; readonly reason?: string }
-  | { readonly kind: "instruct"; readonly itemId: string; readonly text: string };
+  | {
+      readonly kind: "instruct";
+      readonly itemId: string;
+      /** The agent and the state of the conversation that the page showed. */
+      readonly runId: string;
+      readonly revision: string;
+      readonly text: string;
+    };
 
 /** One press of a button. The same ID again is the same press, so the factory carries it out once. */
 export interface Press {
@@ -26,8 +33,11 @@ export type Outcome =
   | { readonly state: "done"; readonly itemId?: string; readonly already?: true }
   /** The factory has stored it, and its worker still has to carry it out. */
   | { readonly state: "accepted" }
-  /** Nothing was done. `reason` is the stored reason of a refusal, which says more than the code. */
-  | { readonly state: "refused"; readonly code: string; readonly reason?: string }
+  /**
+   * Nothing was done. `reason` is the stored reason of a refusal, which says more than the code. With `receipt` the
+   * factory has stored the refusal of this very press. Without it, only this try was refused.
+   */
+  | { readonly state: "refused"; readonly code: string; readonly reason?: string; readonly receipt?: true }
   /** The answer got lost. Only the same press again can tell. */
   | { readonly state: "unknown" };
 
@@ -53,7 +63,7 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   start: { ticket: id },
   resume: { itemId: id, revision: id, runId: maybe(id) },
   cancel: { itemId: id, revision: id, reason: maybe(text) },
-  instruct: { itemId: id, text },
+  instruct: { itemId: id, runId: id, revision: id, text },
 };
 
 /** The press in a request, or undefined if it holds anything but the known fields in their form. */
@@ -87,6 +97,7 @@ const START_WITHIN_MS = 90_000;
 const SETTLE_MS = 10_000;
 
 type Client = ReturnType<typeof createClient>;
+type SteerTarget = Extract<Parameters<Client["submitSteer"]>[1]["payload"], { variant: "direct" }>["target"];
 type Receipt = Awaited<ReturnType<Client["getCommand"]>>;
 class Refused extends Error {
   readonly code: string;
@@ -94,6 +105,22 @@ class Refused extends Error {
     super(code);
     this.code = code;
   }
+}
+
+/** What a stored receipt says about its press. */
+export function outcomeOf({ operationName, disposition, decline, resultingRef }: Receipt): Outcome {
+  if (disposition === "accepted") return { state: "accepted" };
+  if (disposition === "declined") {
+    const { code = "unknown", recovery } = decline ?? {};
+    return {
+      state: "refused",
+      code,
+      ...(recovery?.variant === "ref" && { reason: recovery.recoveryRef }),
+      receipt: true,
+    };
+  }
+  if (operationName !== OPERATIONS.start || !resultingRef) return { state: "done" };
+  return { state: "done", itemId: resultingRef.id, ...(resultingRef.kind === "running_item" && { already: true }) };
 }
 
 /** Sends what the owner pressed. It never says that something is done before the factory has confirmed it. */
@@ -185,26 +212,16 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
         );
       }
       case "instruct": {
-        // The first try may have moved the conversation on, so only its receipt tells whether it arrived.
-        const receipt = await earlier(commandId);
-        const { runId, revision, entries } = await client.getWriterTalk(action.itemId, call);
-        if (receipt) {
-          const { resultingRef } = receipt;
-          const same = entries.some((entry) => entry.id === resultingRef?.id && entry.text === action.text);
-          if (receipt.disposition === "applied" && !same) throw new Refused("IDEMPOTENCY_CONFLICT");
-          return receipt;
-        }
-        if (!runId) throw new Refused("writer_finished");
         return client.submitSteer(
           action.itemId,
           {
             commandId,
             schemaId: "urn:factory:work:SubmitSteer:1",
-            expectedRevision: revision,
+            expectedRevision: action.revision,
             payload: {
               variant: "direct",
               text: action.text,
-              target: { variant: "run", runId },
+              target: { variant: "run", runId: action.runId } as SteerTarget,
               reviewedThrough: 0,
             },
           },
@@ -224,18 +241,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
         if (!settled || !("projectId" in settled)) return { state: "accepted" };
         receipt = settled;
       }
-      const { disposition, decline, resultingRef } = receipt;
-      if (disposition === "accepted") return { state: "accepted" };
-      if (disposition === "declined") {
-        const { code = "unknown", recovery } = decline ?? {};
-        return { state: "refused", code, ...(recovery?.variant === "ref" && { reason: recovery.recoveryRef }) };
-      }
-      if (action.kind !== "start" || !resultingRef) return { state: "done" };
-      return {
-        state: "done",
-        itemId: resultingRef.id,
-        ...(resultingRef.kind === "running_item" && { already: true }),
-      };
+      return outcomeOf(receipt);
     } catch (error) {
       if (error instanceof Refused) return { state: "refused", code: error.code };
       const code = error instanceof ApiError ? error.problem.code : undefined;
