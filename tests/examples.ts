@@ -98,6 +98,7 @@ export function sampleBoard(
     readonly revision2?: string;
     readonly approvals?: readonly OpenApproval[] | null;
     readonly allApprovals?: boolean;
+    readonly questions?: Board["questions"];
   } = {},
 ): Board {
   return {
@@ -116,6 +117,8 @@ export function sampleBoard(
     older: false,
     approvals: overrides.approvals === undefined ? [openApproval()] : overrides.approvals,
     allApprovals: overrides.allApprovals ?? true,
+    questions: overrides.questions ?? [],
+    steps: [],
   };
 }
 

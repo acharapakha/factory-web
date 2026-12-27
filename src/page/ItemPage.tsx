@@ -1,10 +1,11 @@
 import { fileCountPoint, usageLines, warningsIn } from "@acharapakha/factory-client/words";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { Fragment, memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ApprovalDetail, Board, Change, OpenApproval } from "../reads.ts";
-import { approveCommand, commandFor } from "./commands.ts";
-import { type Asked, approvalKey, type Used } from "./controller.ts";
+import { CardActions, Decision, Instruct, Outcomes } from "./Actions.tsx";
+import { type Asked, approvalKey, type BoardController, type Told, type Used } from "./controller.ts";
 import { type DiffLine, readDiff } from "./diff.ts";
-import { Command, CriticalWord, Line, PullRequest, placeOn, Since, StateWord, Warning } from "./parts.tsx";
+import { CriticalWord, PullRequest, placeOn, Since, StateWord, Warning } from "./parts.tsx";
 import { clock, itemOf } from "./view.ts";
 
 /**
@@ -73,8 +74,12 @@ interface Place {
   /** Which of the item's open requests it is, from 1. */
   readonly request: number;
 }
+interface ChangeProps extends Place {
+  readonly change: Change;
+  readonly onWhole: () => void;
+}
 /** A long change is drawn once and not with every tick of the page's clock. */
-const ExactChange = memo(({ change, itemId, request }: { readonly change: Change } & Place) => {
+const ExactChange = memo(({ change, itemId, request, onWhole }: ChangeProps) => {
   if (change.state !== "shown") return <Warning>{NO_CHANGE[change.state]}</Warning>;
   const { lines, leftOut, writtenOut, binaryFiles, byteCount, commit } = change;
   const all = lines.length + leftOut;
@@ -83,8 +88,8 @@ const ExactChange = memo(({ change, itemId, request }: { readonly change: Change
     <>
       {leftOut > 0 && (
         <Warning>
-          <strong>Not the whole change.</strong> Only the first {lines.length} of {all} lines are here. The command that
-          shows all of it stands below them.
+          <strong>Not the whole change.</strong> Only the first {lines.length} of {all} lines are here. A button below
+          them shows the rest.
         </Warning>
       )}
       {binaryFiles > 0 && (
@@ -124,9 +129,14 @@ const ExactChange = memo(({ change, itemId, request }: { readonly change: Change
         rows={rows.map((row) => (row.file === undefined ? row : { ...row, id: placeOn(itemId, request, row.file) }))}
       />
       {leftOut > 0 ? (
-        <p>
-          The change goes on after line {lines.length} of {all}.
-        </p>
+        <>
+          <p>
+            The change goes on after line {lines.length} of {all}.
+          </p>
+          <div className="acts">
+            <Button label={`Show all ${all} lines`} onClick={onWhole} />
+          </div>
+        </>
       ) : (
         <p>
           End of the change: {byteCount} bytes of commit <code>{commit}</code>.
@@ -179,40 +189,30 @@ const Request = memo(({ detail }: { readonly detail: ApprovalDetail }) => {
 
 interface DecideProps {
   readonly detail: ApprovalDetail;
+  readonly itemId: string;
   readonly decidable: boolean;
   readonly fresh: boolean;
-  readonly approve: string | undefined;
-  readonly line: (verb: "reject" | "diff") => string | undefined;
 }
-/** The command stands here only while the request waits as far as anyone knows, and its change can be read. */
-function Decide({ detail, decidable, fresh, approve, line }: DecideProps) {
+/** The buttons stand here only while the request waits as far as anyone knows, and its whole change could be read. */
+function Decide({ detail, itemId, decidable, fresh }: DecideProps) {
   const { change, critical } = detail;
-  if (!fresh) return <Warning>Whether this still waits is unknown at the moment, so no command stands here.</Warning>;
+  if (!fresh) return <Warning>Whether this still waits is unknown at the moment, so it can't be decided here.</Warning>;
   if (!decidable || !detail.decidable)
     return <Warning>The factory takes no decision on this now. The text above says why, if it is known.</Warning>;
-  if (change.state !== "shown") return <Warning>Don't approve what you can't read. No command stands here.</Warning>;
+  if (change.state !== "shown")
+    return <Warning>Nobody should approve what can't be read, so no button is here.</Warning>;
+  if (change.leftOut > 0)
+    return (
+      <Warning>
+        You have not seen the whole change: {change.leftOut} lines are missing. Show all lines above, then decide.
+      </Warning>
+    );
   return (
     <>
-      {change.leftOut > 0 && (
-        <>
-          <Warning>
-            You have not seen the whole change here: {change.leftOut} lines are missing. Read all of it first:
-          </Warning>
-          <Command command={line("diff")} label="Copy the command that shows all" />
-        </>
-      )}
-      {critical.state !== "not_critical" && <CriticalWord critical={critical} />}
+      <CriticalWord critical={critical} />
       <OpenPoints detail={detail} />
-      <p>
-        Run this in the factory's repository. It shows the request again and asks before it approves. If the request has
-        changed since, it refuses.
-      </p>
-      <Command command={approve} label="Copy the command" />
-      <p>
-        To reject it instead, add your reason in quotes to this. It rejects at once, without asking, and ends the work
-        on this ticket.
-      </p>
-      <Command command={line("reject")} label="Copy the command to reject" />
+      <p>Approving is for exactly the change above. If the request has changed since, the factory refuses it.</p>
+      <Decision detail={detail} itemId={itemId} />
     </>
   );
 }
@@ -220,19 +220,19 @@ function Decide({ detail, decidable, fresh, approve, line }: DecideProps) {
 interface ApprovalProps extends Place {
   readonly approval: OpenApproval;
   readonly asked: Asked;
-  readonly projectId: string;
+  readonly showWhole: BoardController["showWhole"];
   readonly fresh: boolean;
   /** Called with the digest of the change, once it was read. */
   readonly onChange: (request: string, digest: string) => void;
 }
-function Approval({ approval, asked, projectId, itemId, request, fresh, onChange }: ApprovalProps) {
+function Approval({ approval, asked, showWhole, itemId, request, fresh, onChange }: ApprovalProps) {
   const { approvalId, scopeDigest, decidable } = approval;
   const digest =
     asked.state === "read" && asked.detail.change.state === "shown" ? asked.detail.change.digest : undefined;
   useEffect(() => {
     if (digest !== undefined) onChange(`${approvalId} ${scopeDigest}`, digest);
   }, [approvalId, scopeDigest, digest, onChange]);
-  const line: DecideProps["line"] = (verb) => commandFor(projectId, verb, approvalId);
+  const onWhole = useCallback(() => showWhole(approvalId, scopeDigest), [showWhole, approvalId, scopeDigest]);
   const title = <h2>{fresh ? "Waits for your approval" : "Waited for your approval"}</h2>;
   if (asked.state !== "read")
     return (
@@ -254,17 +254,11 @@ function Approval({ approval, asked, projectId, itemId, request, fresh, onChange
       </section>
       <section>
         <h2>The exact change</h2>
-        <ExactChange change={detail.change} itemId={itemId} request={request} />
+        <ExactChange change={detail.change} itemId={itemId} request={request} onWhole={onWhole} />
       </section>
       <section>
         <h2 id={placeOn(itemId, request)}>Decide</h2>
-        <Decide
-          detail={detail}
-          decidable={decidable}
-          fresh={fresh}
-          approve={approveCommand(projectId, approvalId, detail.scopeDigest)}
-          line={line}
-        />
+        <Decide detail={detail} itemId={itemId} decidable={decidable} fresh={fresh} />
       </section>
     </>
   );
@@ -294,13 +288,16 @@ interface Props {
   readonly board: Board;
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
+  readonly told: Told;
+  readonly showWhole: BoardController["showWhole"];
   readonly fresh: boolean;
   readonly now: number;
 }
 /** One item and its approval. The board says what still waits, and a request is shown only as long as it does. */
-export function ItemPage({ itemId, board, approvals: askedByKey, usage, fresh, now: live }: Props) {
-  const { card, step, cancel, mergedAs, open, now } = itemOf(board, itemId, live, fresh);
-  const { approvals, allApprovals, projectId } = board;
+export function ItemPage({ itemId, board, approvals: askedByKey, usage, told, showWhole, fresh, now: live }: Props) {
+  const { card, step, mergedAs, open, question, now } = itemOf(board, itemId, live, fresh);
+  const { approvals, allApprovals } = board;
+  const phase = board.items.find(({ status }) => status.itemId === itemId)?.status.status;
   const name = card?.ticket ?? itemId;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -351,26 +348,9 @@ export function ItemPage({ itemId, board, approvals: askedByKey, usage, fresh, n
         {card ? (
           <>
             <p>{card.says}</p>
-            {card.next && (card.way !== "workflow_missing" || cancel) && <p>Next: {card.next}</p>}
+            {card.next && card.way !== "workflow_missing" && <p>Next: {card.next}</p>}
             {card.note && <p>{card.note}</p>}
-            {card.way === "resume" && fresh && (
-              <>
-                <p>To let it go on, run this in the factory's repository:</p>
-                <Command command={commandFor(projectId, "resume", itemId)} label="Copy the command" />
-              </>
-            )}
-            {cancel && fresh && (
-              <>
-                {card.way !== "workflow_missing" && (
-                  <p>
-                    {card.way === "resume"
-                      ? "To end the item instead, at once and for good:"
-                      : "To request cancellation, run this in the factory's repository."}
-                  </p>
-                )}
-                <Line command={cancel} />
-              </>
-            )}
+            {fresh && <CardActions card={card} />}
             <div className="times">
               <Since word="Started" at={card.startedAt} now={now} />
               <Since
@@ -396,11 +376,16 @@ export function ItemPage({ itemId, board, approvals: askedByKey, usage, fresh, n
           </p>
         )}
       </section>
+      <Outcomes about={itemId} except={open} />
+      {card?.start && <Outcomes about={card.ticket} />}
+      {["running", "paused"].includes(phase ?? "") && (
+        <Instruct itemId={itemId} told={told} question={question} fresh={fresh} />
+      )}
       <div role="status" className="notice" ref={notice} tabIndex={-1}>
         {shows && (
           <Warning>
             {open.length === 0
-              ? "The request that stood here no longer waits. Don't use its command any more."
+              ? "The request that stood here no longer waits."
               : "The request changed while this page was open. Below stands the new one. Read it again."}
             {open.length > 0 && said}
           </Warning>
@@ -412,22 +397,20 @@ export function ItemPage({ itemId, board, approvals: askedByKey, usage, fresh, n
       {open.map((approval, index) => {
         const key = approvalKey(approval.approvalId, approval.scopeDigest);
         return (
-          <Approval
-            key={key}
-            approval={approval}
-            asked={askedByKey[key] ?? { state: "loading" }}
-            itemId={itemId}
-            request={index + 1}
-            projectId={projectId}
-            fresh={fresh}
-            onChange={onChange}
-          />
+          <Fragment key={key}>
+            <Approval
+              approval={approval}
+              asked={askedByKey[key] ?? { state: "loading" }}
+              itemId={itemId}
+              request={index + 1}
+              showWhole={showWhole}
+              fresh={fresh}
+              onChange={onChange}
+            />
+            <Outcomes about={itemId} only={approval} />
+          </Fragment>
         );
       })}
-      <section>
-        <p className="quiet">More in the terminal:</p>
-        <Line command={commandFor(projectId, "status", itemId)} />
-      </section>
     </>
   );
 }

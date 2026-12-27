@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import { build } from "vite";
+import type { Outcome, Press } from "../src/actions.ts";
 import { createBoardController, type ReadResult, scenarioSource } from "../src/page/client.ts";
 import { evaluateQueue, inProgressText, queueOf } from "../src/page/view.ts";
 import {
@@ -618,4 +619,49 @@ test("an incomplete or missing queue cannot give an exact zero in progress", () 
   assert.ok(answer);
   assert.equal(inProgressText(undefined), "unknown");
   assert.equal(inProgressText(queueOf({ ...answer.list, complete: false }, "linear", true)), "0 or more");
+});
+
+// Why: a double click must not act twice, a repeat after a lost answer must be the same press, and nothing may look done
+// before the factory has said so.
+test("one press is one command, and only a lost answer is asked about with the same one", async (t) => {
+  const presses: Press[] = [];
+  let answer = Promise.withResolvers<Outcome>();
+  const source = scenarioSource({
+    initial: { board: sampleBoard() },
+    act: (press) => {
+      presses.push(press);
+      return answer.promise;
+    },
+  });
+  const controller = createBoardController(source, fakeClock());
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  const cancel = { kind: "cancel", itemId: "item-1", revision: "1" } as const;
+  const press = () => controller.act(cancel, "item-1");
+  const outcomes = () => Object.values(controller.getSnapshot().sent).map(({ outcome }) => outcome);
+  const settle = async (outcome: Outcome) => {
+    answer.resolve(outcome);
+    await flush();
+    answer = Promise.withResolvers();
+  };
+  press();
+  press();
+  assert.equal(presses.length, 1);
+  assert.deepEqual(outcomes(), ["sending"]);
+  await settle({ state: "unknown" });
+  assert.deepEqual(outcomes(), [{ state: "unknown" }]);
+  press();
+  assert.equal(presses[1]?.commandId, presses[0]?.commandId);
+  await settle({ state: "refused", code: "stale_revision" });
+  press();
+  assert.notEqual(presses[2]?.commandId, presses[0]?.commandId);
+  await settle({ state: "done" });
+  assert.deepEqual(outcomes(), [{ state: "done" }]);
+  // The answer comes back to a page that shows something else by now: it is told there, when the owner returns.
+  press();
+  controller.setItemId("item-2");
+  assert.deepEqual(outcomes(), ["sending"]);
+  await settle({ state: "accepted" });
+  assert.deepEqual(outcomes(), [{ state: "accepted" }]);
 });

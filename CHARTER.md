@@ -4,15 +4,17 @@ Purpose: The board of a project in the browser, with a small server of its own.
 
 ## Boundary
 
-A client of the factory. It shows and changes nothing. Of the engine it takes only the released package `@acharapakha/factory-client`: the generated client (`sdk`) and shared text (`words`). `src/page/` runs in the browser and asks only this app's server. Everything else runs in that server, which alone holds the factory's login: no answer and no page ever contains it. The page imports nothing of the server but types.
+A client of the factory. It shows the project and sends what its owner decides. Of the engine it takes only the released package `@acharapakha/factory-client`: the generated client (`sdk`) and shared text (`words`). `src/page/` runs in the browser and asks only this app's server. Everything else runs in that server, which alone holds the factory's login: no answer and no page ever contains it. The page imports nothing of the server but types.
 
 What isn't known is said to be unknown. An answer older than a minute, or one that the last question didn't renew, is shown as old, and then nothing says that nobody is needed.
 
 If the factory refuses the board's login on a read, the board drops the project's data and cancels outstanding reads. Only the notice and sign-out remain until the refused read succeeds and the board is read afresh.
 
-A request for an approval is shown only while the board's last answer has it with the same digest. The command that decides it stands there only when, in addition, that answer is fresh, both answers say that a decision is possible, and the change could be read.
+A request for an approval is shown only while the board's last answer has it with the same digest. The buttons that decide it stand there only when, in addition, that answer is fresh, both answers say that a decision is possible, and the whole change could be read and is on the page.
 
-Every command on a page is made in `src/page/commands.ts`. It takes nothing but IDs of the contracts' form, whether they come from an answer or from the page's address, and gives no command otherwise. A file's name never gets into an address: links to files hold numbers.
+Each button sends one press: what to do, to what, in which state it was shown, and an ID that is made for this press alone. The ID stays the same after a lost answer, so the factory carries a press out once. A decision names the digest of the request on the page, and a cancel or resume the revision of the item. If that has changed, the factory refuses it. The page says that something is done only after the factory has confirmed it, and what is refused is said in plain words. Cancelling asks once more.
+
+A file's name never gets into an address: links to files hold numbers.
 
 `@acharapakha/factory-client/words` lists the lines of a request that are harmless. Every other line of the factory stands in the box that the owner reads before a decision. The engine holds that list against the code that writes the lines.
 
@@ -25,15 +27,17 @@ Every command on a page is made in `src/page/commands.ts`. It takes nothing but 
 - `POST /login` with `{"code"}` opens a session of 30 days. It needs two values: a cookie that no script can read, and a key that the page keeps for its own origin and sends along. A browser gives the cookie to every port of `factory.localhost`, so the cookie alone opens nothing. Only the page itself may send this request.
 - `POST /logout` with `{}` ends only the session named by the cookie and key and clears the cookie. It has the same request checks as `/login`.
 - `GET /data/board` gives the newest items, the open approvals and whether each is critical. It needs a session. All tabs share an answer for 4 seconds, and one question at a time.
-- `GET /data/approvals/<id>` gives one approval with its exact change, under the same rules. The change is sent only when its bytes have the digest that the approval names. At most 5,000 lines are sent, with the number of the others.
+- `GET /data/approvals/<id>` gives one approval with its exact change, under the same rules. The change is sent only when its bytes have the digest that the approval names. At most 5,000 lines are sent, with the number of the others. `GET /data/whole/<id>` sends all of them.
 - `GET /data/usage/<id>` gives the agent time and the tokens of one item, under the same rules. The page of an item asks when it opens and at each new step of the item, never for the list. If it gets no answer, only that line of the page says so.
+- `GET /data/talk/<id>` gives what the owner told the agent of one item, and whether an agent is there to hear more.
+- `POST /data/actions` carries out one press. `src/actions.ts` lists the only things it can be: approve, reject, send back, start, resume, cancel and instruct. It has the request checks of `/login` and needs a session, which is checked before anything of the request is read. A field that isn't known refuses the whole press. The answer is `done`, `accepted`, `refused` with a code, or `unknown` when the factory's answer got lost.
 - `GET /data/queue` gives the tracker's tickets as the factory last read them, under the same rules, and `GET /data/queue/now` asks for a new answer. The factory alone decides when the tracker is asked: at most every ten minutes, or once a minute for `now`, for all tabs and programs together. A page out of sight asks nothing.
 - Every text in an answer has its control, direction and invisible characters written out, line ends too.
 - Nothing else is served. Another `Host` is refused, so a foreign name that points at this machine reaches nothing.
 
 ## Limit
 
-The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code calls only seven reads: `ListWork`, `GetInbox`, `GetApproval`, `GetApprovalMark`, `GetEntryEvidence`, `GetSpend` and `GetTicketQueue`. The login has a name of its own, `factory-board`, so it can be ended alone.
+The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code sends only the commands behind the seven presses. An approval that needs a one-time code, the answer to an agent's question and the report of a step outside the factory are not possible here. The login has a name of its own, `factory-board`, so it can be ended alone.
 
 ## State
 

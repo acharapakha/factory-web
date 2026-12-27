@@ -1,7 +1,9 @@
 // External store and polling controller for the web board. Runs without React or a browser DOM.
+
+import type { Action, Outcome } from "../actions.ts";
 import type { TicketQueue } from "../queue-read.ts";
-import type { ApprovalDetail, Board, ItemUsage } from "../reads.ts";
-import { isId } from "./commands.ts";
+import type { ApprovalDetail, Board, ItemUsage, Talk } from "../reads.ts";
+import { isId } from "./ids.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemOf } from "./view.ts";
 
@@ -20,6 +22,30 @@ export type Asked =
 export type Used =
   | { readonly state: "loading" | "unreadable" }
   | { readonly state: "read"; readonly usage: ItemUsage; readonly at: string };
+
+/** What the owner told the agent of the item on the page. */
+export type Told = { readonly state: "loading" | "unreadable" } | { readonly state: "read"; readonly talk: Talk };
+
+/** One press of a button and what became of it. */
+export interface Sent {
+  /** The item or the ticket that it is about. */
+  readonly about: string;
+  readonly action: Action;
+  readonly commandId: string;
+  readonly outcome: "sending" | Outcome;
+}
+/** What a press does to what. The same button gives the same one, whatever was typed. */
+export function actionKey(action: Action): string {
+  const { kind } = action;
+  if ("approvalId" in action) return `${kind} ${action.approvalId} ${action.digest}`;
+  return `${kind} ${"itemId" in action ? action.itemId : action.ticket}`;
+}
+
+/** Works in every browser that shows the page, also in one that calls its address not secure. */
+function newCommandId(): string {
+  const signs = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0"));
+  return `board-${signs.join("")}`;
+}
 
 export interface QueueState {
   /** The last one that arrived. */
@@ -40,6 +66,8 @@ export interface BoardSnapshot {
   readonly itemId: string | undefined;
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
+  readonly told: Told;
+  readonly sent: Readonly<Record<string, Sent>>;
   readonly queue: QueueState;
 }
 
@@ -58,6 +86,10 @@ export interface BoardController {
   signIn(code: string): Promise<SignInResult>;
   signOut(): Promise<boolean>;
   refreshQueue(): void;
+  /** Sends one press. While the same one is on its way, or its answer got lost, it is not a new one. */
+  act(action: Action, about: string): void;
+  /** Reads a change to its end that was too long to show at once. */
+  showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
@@ -70,6 +102,8 @@ const QUEUE_SOON_MS = 2_000;
 const TICK_MS = 5_000;
 const READ_WITHIN_MS = 15_000;
 const QUEUE_WITHIN_MS = 30_000;
+/** Longer than the board's server gives the factory. */
+const ACT_WITHIN_MS = 120_000;
 
 const ITEM_HASH = "#/items/";
 /** The item that the page's address names. */
@@ -92,6 +126,7 @@ interface ApprovalTask {
   cancel?: Cancel | undefined;
   timer?: TimerHandle | undefined;
   complete: boolean;
+  whole: boolean;
 }
 
 type Cancel = () => void;
@@ -122,6 +157,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let usageStep: string | undefined;
   let cancelUsage: Cancel | undefined;
 
+  let told: Told = { state: "loading" };
+  let cancelTalk: Cancel | undefined;
+  let sent: Readonly<Record<string, Sent>> = {};
+
   let queueActive = false;
   let queuePending = false;
   let cancelQueue: Cancel | undefined;
@@ -136,6 +175,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     itemId,
     approvals: approvalsMap,
     usage: usageState,
+    told,
+    sent,
     queue: queueState,
   };
 
@@ -149,6 +190,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       itemId: refused ? undefined : itemId,
       approvals: approvalsMap,
       usage: usageState,
+      told,
+      sent,
       queue: queueState,
     };
     for (const listener of listeners) listener();
@@ -235,6 +278,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     cancelSession = undefined;
     clearBoardPoll();
     connection = { state: "loading" };
+    sent = {};
     syncEffects();
   }
 
@@ -251,21 +295,25 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     stopApprovalTask(task);
     task.complete = false;
     if (!started || !visible) return;
-    task.cancel = read({ kind: "approval", approvalId: task.approvalId }, (result) => {
-      task.cancel = undefined;
-      const detail = result.ok ? result.value : undefined;
-      const same = detail?.approvalId === task.approvalId && detail.scopeDigest === task.scopeDigest && detail.pending;
-      task.state = same ? { state: "read", detail } : { state: "unreadable" };
-      // The digest covers the rest, so one full answer stays true.
-      task.complete =
-        same &&
-        detail.decidable === task.decidable &&
-        detail.change.state !== "unreadable" &&
-        detail.critical.state !== "unknown";
-      if (!task.complete && visible) task.timer = clock.setTimeout(() => pollApproval(task), APPROVAL_EVERY_MS);
-      rebuildApprovals();
-      notify();
-    });
+    task.cancel = read(
+      { kind: "approval", approvalId: task.approvalId, ...(task.whole && { whole: true }) },
+      (result) => {
+        task.cancel = undefined;
+        const detail = result.ok ? result.value : undefined;
+        const same =
+          detail?.approvalId === task.approvalId && detail.scopeDigest === task.scopeDigest && detail.pending;
+        task.state = same ? { state: "read", detail } : { state: "unreadable" };
+        // The digest covers the rest, so one full answer stays true.
+        task.complete =
+          same &&
+          detail.decidable === task.decidable &&
+          detail.change.state !== "unreadable" &&
+          detail.critical.state !== "unknown";
+        if (!task.complete && visible) task.timer = clock.setTimeout(() => pollApproval(task), APPROVAL_EVERY_MS);
+        rebuildApprovals();
+        notify();
+      },
+    );
   }
 
   function pollQueue(askNow: boolean) {
@@ -331,6 +379,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const validItem = board !== undefined && itemId !== undefined && isId(itemId) ? itemId : undefined;
     const itemView = validItem !== undefined && board !== undefined ? itemOf(board, validItem, now) : undefined;
 
+    if (validItem !== usageItem) {
+      cancelTalk?.();
+      cancelTalk = undefined;
+      told = { state: "loading" };
+    }
+
     const step = itemView?.step;
     if (validItem !== usageItem || step !== usageStep) {
       cancelUsage?.();
@@ -368,6 +422,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
           decidable: approval.decidable,
           state: { state: "loading" },
           complete: false,
+          whole: false,
         };
         approvalTasks.set(key, task);
         approvalsDirty = true;
@@ -378,6 +433,22 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       }
     }
     if (approvalsDirty) rebuildApprovals();
+  }
+
+  /** Asked with every new board, for as long as an agent can be told something. */
+  function pollTalk() {
+    if (!started || !visible || cancelTalk || connection.state !== "shown" || usageItem === undefined) return;
+    const id = usageItem;
+    const status = connection.board.items.find((row) => row.status.itemId === id)?.status.status;
+    if (status !== "running" && status !== "paused") {
+      told = { state: "loading" };
+      return;
+    }
+    cancelTalk = read({ kind: "talk", itemId: id }, (result) => {
+      cancelTalk = undefined;
+      told = result.ok ? { state: "read", talk: result.value } : { state: "unreadable" };
+      notify();
+    });
   }
 
   function pollBoard() {
@@ -410,6 +481,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       }
       now = clock.now();
       syncEffects();
+      pollTalk();
       if (boardPending && visible) {
         boardPending = false;
         pollBoard();
@@ -501,10 +573,44 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     refreshQueue() {
       if (started && queueActive) pollQueue(true);
     },
+    act(action, about) {
+      if (connection.state !== "shown") return;
+      const key = actionKey(action);
+      const before = sent[key];
+      if (before?.outcome === "sending") return;
+      const lost = before?.outcome.state === "unknown" && JSON.stringify(before.action) === JSON.stringify(action);
+      const commandId = lost ? before.commandId : newCommandId();
+      const tell = (outcome: Sent["outcome"]) => {
+        sent = { ...sent, [key]: { about, action, commandId, outcome } };
+        notify();
+      };
+      tell("sending");
+      // It goes on when the page shows something else, because the factory may have it already.
+      void request((signal) => source.act({ commandId, action }, signal), ACT_WITHIN_MS).result.then((answer) => {
+        // After a sign-out or another project nobody waits for it any more.
+        if (sent[key]?.commandId !== commandId) return;
+        tell("ok" in answer ? { state: "unknown" } : answer);
+        if ("code" in answer && answer.code === "signed_out") return reset("signed_out");
+        if (cancelBoard) boardPending = true;
+        else pollBoard();
+        if (action.kind === "start" && queueActive) pollQueue(false);
+      });
+    },
+    showWhole(approvalId, scopeDigest) {
+      const task = approvalTasks.get(approvalKey(approvalId, scopeDigest));
+      if (!task || task.whole) return;
+      task.whole = true;
+      pollApproval(task);
+    },
     setItemId(nextItemId) {
       if (nextItemId === itemId) return;
       itemId = nextItemId;
+      // What is settled was read. The rest still has to be told, or sent again.
+      sent = Object.fromEntries(
+        Object.entries(sent).filter(([, { outcome }]) => outcome === "sending" || outcome.state === "unknown"),
+      );
       syncEffects();
+      pollTalk();
       notify();
     },
     setVisible(nextVisible) {

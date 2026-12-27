@@ -1,6 +1,7 @@
 // What a card says. Pure, so that the words can be read and tested without a browser.
 
 import {
+  acceptMissingReason,
   agentTask,
   isMerged,
   lateStart,
@@ -8,8 +9,9 @@ import {
   statusSentence,
   stoppedNext,
 } from "@acharapakha/factory-client/words";
-import type { Board, OpenApproval } from "../reads.ts";
-import { commandFor } from "./commands.ts";
+import type { Action } from "../actions.ts";
+import type { Board, OpenApproval, OpenQuestion } from "../reads.ts";
+import { isId } from "./ids.ts";
 
 export { looks, type State } from "@acharapakha/factory-client/words";
 
@@ -28,6 +30,12 @@ export interface Card {
   readonly next?: string;
   readonly note?: string;
   readonly way?: Way;
+  /** Whether its agent asks something that can be read on the item's page. */
+  readonly asks?: true;
+  /** What a button on this card does. Each names the state of the item that the card is about. */
+  readonly resume?: Extract<Action, { readonly kind: "resume" }>;
+  readonly cancel?: Extract<Action, { readonly kind: "cancel" }>;
+  readonly start?: Extract<Action, { readonly kind: "start" }>;
   readonly startedAt: string;
   /** When the item last went a step on, or when its start failed before the first step. */
   readonly at?: string;
@@ -50,13 +58,18 @@ export interface View {
 }
 
 /** Which part of the board an item belongs to. The words themselves come from the terminal. */
-function stateOf({ status, progress, reason }: Row, now: number, openApprovals: number | null): State {
+function stateOf(
+  { status, progress, reason }: Row,
+  now: number,
+  openApprovals: number | null,
+  asked: boolean | null,
+): State {
   const wait = progress.waitsFor?.kind;
   if (wait === "workflow_missing") return "stuck";
   const over = reason.ciWaitUntil !== undefined && Date.parse(reason.ciWaitUntil) <= now;
   if (status.status === "running" && over && (wait === "checks" || wait === "code_host") && !isMerged(progress))
     return "stuck";
-  if (openApprovals) return "needs_you";
+  if (openApprovals || (asked && !OVER.includes(status.status))) return "needs_you";
   switch (status.status) {
     case "received":
     case "triaging":
@@ -111,15 +124,49 @@ function stateOf({ status, progress, reason }: Row, now: number, openApprovals: 
   return "unknown";
 }
 
-function cardOf(row: Row, now: number, openApprovals: number | null, on: "list" | "item" | "old"): Card {
+/**
+ * How the item goes on, or undefined when it waits for nobody or one press can't say which of several runs is meant.
+ * The terminal chooses the run in the same way.
+ */
+function resumeOf({ status: { itemId, revision, status, tasks } }: Row): Card["resume"] {
+  if (revision === undefined || !isId(itemId) || !isId(revision)) return undefined;
+  const target = { kind: "resume", itemId, revision } as const;
+  if (status === "paused") return target;
+  const runs = tasks.variant === "known" ? tasks.items.flatMap(({ run }) => run ?? []) : [];
+  const [run, ...others] = runs.filter(({ phase }) => phase === "stopping" || phase === "stopped");
+  return run && others.length === 0 && isId(run.runId) ? { ...target, runId: run.runId } : undefined;
+}
+
+const CANCELLABLE = ["received", "triaging", "ready", "running", "parked_migration", "parked_runtime"];
+/** A request for an approval is answered instead, and what is merged stays merged. */
+function cancelOf({ status, progress }: Row, openApprovals: number | null, missing: boolean): Card["cancel"] {
+  const { itemId, revision } = status;
+  if (revision === undefined || !isId(itemId) || !isId(revision)) return undefined;
+  if (missing) return { kind: "cancel", itemId, revision, reason: acceptMissingReason(itemId) };
+  if (openApprovals || isMerged(progress) || !CANCELLABLE.includes(status.status)) return undefined;
+  return { kind: "cancel", itemId, revision };
+}
+
+/** Whether the writer of an item asks something. Null when that can't be read. */
+const askedOn = ({ questions }: Board, itemId: string): boolean | null =>
+  questions?.some((question) => question.itemId === itemId) ?? null;
+
+function cardOf(row: Row, board: Board, now: number, openApprovals: number | null, on: "list" | "item" | "old"): Card {
   const { ticket, status, progress, reason } = row;
-  const state = stateOf(row, now, openApprovals);
+  const asked = askedOn(board, status.itemId);
+  const state = stateOf(row, now, openApprovals, asked);
   const at = status.lastTransitionAt ?? (state === "failed" ? row.startedAt : undefined);
   const wait = progress.waitsFor?.kind;
   // A merge can overtake its last wait.
   const obsolete = wait !== "workflow_missing" && isMerged(progress);
   const sentence = statusSentence(
-    { work: status, reason, progress: obsolete ? { pullRequest: progress.pullRequest } : progress, openApprovals },
+    {
+      work: status,
+      reason,
+      progress: obsolete ? { pullRequest: progress.pullRequest } : progress,
+      openApprovals,
+      openQuestion: asked,
+    },
     now,
   );
   let { now: says, next } = sentence;
@@ -147,7 +194,15 @@ function cardOf(row: Row, now: number, openApprovals: number | null, on: "list" 
   const showNext =
     on === "item" || way === "resume" || (on === "list" && important && !note && way !== "workflow_missing");
   const { pullRequest: pull } = progress;
+  const resume = way === "resume" ? resumeOf(row) : undefined;
+  const cancel = cancelOf(row, openApprovals, way === "workflow_missing");
+  const again =
+    (state === "failed" || state === "cancelled") && isId(ticket.key) && lastAttempts(board.items).has(status.itemId);
   return {
+    ...(asked && state === "needs_you" && { asks: true as const }),
+    ...(resume && { resume }),
+    ...(cancel && { cancel }),
+    ...(again && { start: { kind: "start", ticket: ticket.key } as const }),
     itemId: status.itemId,
     ticket: ticket.key,
     startedAt: row.startedAt,
@@ -189,9 +244,9 @@ export interface ItemView {
   readonly card?: Card;
   /** Another one each time the item goes a step on. As absent as the card. */
   readonly step?: string;
-  readonly cancel?: string | undefined;
   readonly mergedAs?: string;
   readonly open: readonly OpenApproval[];
+  readonly question?: OpenQuestion;
 }
 /** One item and what waits for the owner on it. */
 export function itemOf(board: Board, itemId: string, clock: number, fresh = true): ItemView {
@@ -200,16 +255,12 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   const open = waiting(board).filter((approval) => approval.itemId === itemId);
   if (!row) return { now, open };
   const count = approvalCount(board, open.length);
-  const card = cardOf(row, now, count, fresh ? "item" : "old");
+  const card = cardOf(row, board, now, count, fresh ? "item" : "old");
+  const question = board.questions?.find((each) => each.itemId === itemId);
   const { pullRequest: pull } = row.progress;
-  const missing = card.way === "workflow_missing";
   return {
     now,
-    // Only a stopped run ends at once. A paused item is offered nothing but to go on.
-    cancel:
-      card.way && row.status.status !== "paused"
-        ? commandFor(board.projectId, "cancel", itemId, row.status.revision, missing)
-        : undefined,
+    ...(question && { question }),
     step: `${row.status.revision} ${row.status.status}`,
     card,
     ...(pull.variant === "known" && pull.mergeRevision !== undefined && { mergedAs: pull.mergeRevision }),
@@ -237,7 +288,7 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: Readonl
   const byItem = Map.groupBy(pending, ({ itemId }) => itemId);
   const cards = board.items.map((row) => {
     const count = approvalCount(board, byItem.get(row.status.itemId)?.length ?? 0);
-    const card = cardOf(row, now, count, fresh ? "list" : "old");
+    const card = cardOf(row, board, now, count, fresh ? "list" : "old");
     // The item page already warns about the incomplete inbox beside its requests.
     if (
       count === null &&

@@ -1,0 +1,65 @@
+// What the page says about something the owner pressed. Pure, so that the words can be tested without a browser.
+import { reasonText } from "@acharapakha/factory-client/words";
+import type { Action, Outcome } from "../actions.ts";
+
+const SENDING: Readonly<Record<Action["kind"], string>> = {
+  approve: "Sending your approval…",
+  reject: "Sending your rejection…",
+  send_back: "Sending the change back…",
+  start: "Asking the factory to start it. It reads the ticket first, which can take a minute…",
+  resume: "Asking the factory to let it go on…",
+  cancel: "Asking the factory to cancel it…",
+  instruct: "Sending your instruction…",
+};
+
+const DONE: Readonly<Record<Action["kind"], string>> = {
+  approve: "Approved. The factory ships the change and merges it when the checks are green.",
+  reject: "Rejected. Nothing of this change is merged, and the work on this ticket ends.",
+  send_back: "Sent back. The agent goes on from this change with your words, and then the factory asks you again.",
+  start: "Started.",
+  resume: "It goes on as soon as an agent is free.",
+  cancel: "Cancelled. The factory ends what is still running for it.",
+  instruct: "Recorded. The agent reads it at its next turn.",
+};
+
+/** The codes of the contract that an action can meet. */
+const REFUSED: Readonly<Record<string, string>> = {
+  stale_revision: "It has changed since this page showed it. Look at what stands here now, then decide again.",
+  attempt_superseded: "Another agent has taken over meanwhile. Send it again.",
+  access_denied: "The factory doesn't have this for the board any more, or doesn't allow it.",
+  unauthenticated: "The factory no longer accepts the board's login. Stop the factory and start it again.",
+  approval_code_required:
+    "This factory asks for a one-time code with each approval, and the board can't take one yet. Approve it in the terminal.",
+  writer_finished: "No agent is writing on this ticket at the moment, so nobody can read an instruction.",
+  quarantined: "The text holds something that looks like a login or a private value. Take it out and send it again.",
+  scan_timeout: "The check for secrets took too long. Send it again.",
+  rate_limited: "The factory gets too many requests at the moment. Try again in a minute.",
+  unroutable: "This project takes no work at the moment. Is it stopped?",
+  IDEMPOTENCY_CONFLICT: "This press was already used for something else. Press the button again.",
+  signed_out: "Your session has ended. Sign in again.",
+};
+
+/** Reasons of a refusal that speak of a command. Here the owner has a button. */
+const REASONS: Readonly<Record<string, string>> = {
+  writer_finished: REFUSED.writer_finished ?? "",
+};
+
+export function outcomeText(action: Action, outcome: Outcome | "sending"): string {
+  if (outcome === "sending") return SENDING[action.kind];
+  switch (outcome.state) {
+    case "done":
+      return outcome.already ? "This ticket is already at work. Nothing new was started." : DONE[action.kind];
+    case "accepted":
+      return "The factory has it, but has not carried it out yet. This page shows when it does.";
+    case "refused": {
+      const { code, reason } = outcome;
+      const why =
+        reason === undefined
+          ? (REFUSED[code] ?? `The factory gives no reason that this page knows (${code}).`)
+          : (REASONS[reason] ?? reasonText(reason));
+      return `Refused, so nothing was done. ${why}`;
+    }
+    case "unknown":
+      return "It is not known whether the factory got this. Send it again: it counts only once.";
+  }
+}

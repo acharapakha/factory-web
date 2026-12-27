@@ -1,6 +1,8 @@
 // The one boundary between the web controller and where data comes from.
+
+import type { Outcome, Press } from "../actions.ts";
 import type { TicketQueue } from "../queue-read.ts";
-import type { ApprovalDetail, Board, ItemUsage, ReadProblem } from "../reads.ts";
+import type { ApprovalDetail, Board, ItemUsage, ReadProblem, Talk } from "../reads.ts";
 
 /** `offline`: the board's own server does not answer. */
 export type Problem = ReadProblem | "offline";
@@ -8,14 +10,16 @@ export type ReadFailure = Problem | "signed_out";
 
 export type ReadQuery =
   | { readonly kind: "board" }
-  | { readonly kind: "approval"; readonly approvalId: string }
+  | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
   | { readonly kind: "usage"; readonly itemId: string }
+  | { readonly kind: "talk"; readonly itemId: string }
   | { readonly kind: "queue"; readonly askNow: boolean };
 
 export interface ReadValues {
   readonly board: Board;
   readonly approval: ApprovalDetail;
   readonly usage: ItemUsage;
+  readonly talk: Talk;
   readonly queue: TicketQueue;
 }
 
@@ -30,6 +34,8 @@ export type ChangeHint = "board" | "queue" | "all" | "signed_out";
 
 export interface FactorySource {
   read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>>;
+  /** Carries out one press. The same press again counts once. */
+  act(press: Press, signal: AbortSignal): Promise<Outcome>;
   signIn(code: string, signal: AbortSignal): Promise<SignInResult>;
   endSession(signal: AbortSignal): Promise<boolean>;
   /** Subscribes to refresh hints until the returned function is called. */
