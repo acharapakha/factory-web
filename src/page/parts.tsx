@@ -132,7 +132,7 @@ export function Command({
 }
 
 const ITEM = "#/items/";
-const itemLink = (itemId: string) => `${ITEM}${itemId}`;
+export const itemLink = (itemId: string) => `${ITEM}${itemId}`;
 /** A place on the page of an item: an address of numbers only, whatever the files are called. */
 export const placeOn = (itemId: string, request: number, file?: number) =>
   `/items/${itemId}/${request}/${file ?? "decide"}`;

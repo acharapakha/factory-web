@@ -249,6 +249,7 @@ test("only a login or project refusal invalidates the shared board, even on an i
     [/\/approvals\/appr-2$/, "approvals/appr-2"],
     [/\/evidence\//, "approvals/appr-2"],
     [/\/spend$/, "usage/item-2"],
+    [/\/spend$/, "numbers"],
     [/\/review$/, "reviews/item-2"],
     [/\/activity$/, "activity/run-2"],
     [/\/tickets$/, "queue"],

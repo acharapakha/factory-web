@@ -110,6 +110,8 @@ function rules(name: string, c: Colors, dark: boolean) {
         "--link": c.link,
         "--card-link": dark ? over(c["text-strong"], c.link, 0.55) : c.link,
         "--card-red": dark ? over(c["text-strong"], c.danger.text, 0.45) : c.danger.text,
+        "--dot-failed": c.status.failed.dot,
+        "--dot-attention": c.status["waiting-for-human"].dot,
         "--card-focus": dark ? c.status["waiting-for-human"].text : c.focus,
         ...Object.fromEntries(
           Object.entries(tints).flatMap(([state, card]) =>
