@@ -40,7 +40,10 @@ export interface ApprovalCard extends OpenApproval {
 export interface View {
   readonly now: number;
   readonly approvals: readonly ApprovalCard[];
+  /** What goes on only when the owner does something. */
   readonly look: readonly Card[];
+  /** Today's last attempts that failed, of tickets that are still to do. Nothing waits for them, but one can start again. */
+  readonly failed: readonly Card[];
   readonly underWay: readonly Card[];
   readonly unknown: readonly Card[];
   readonly ended: readonly Card[];
@@ -214,8 +217,21 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   };
 }
 
-/** Sorts what the factory said. An item whose approval is open stands on top and not a second time below. */
-export function viewOf(board: Board, clock: number, fresh = true): View {
+/** The last attempt of each ticket. What an earlier one left open, the later one has taken up. */
+function lastAttempts(items: Board["items"]): ReadonlySet<string> {
+  const last = new Map<string, Row>();
+  for (const row of items) {
+    const known = last.get(row.ticket.key);
+    if (!known || Date.parse(row.startedAt) > Date.parse(known.startedAt)) last.set(row.ticket.key, row);
+  }
+  return new Set([...last.values()].map(({ status }) => status.itemId));
+}
+
+/**
+ * Sorts what the factory said. An item whose approval is open stands on top and not a second time below. `toDo` are the
+ * tickets that the tracker still wants done, or undefined while that isn't known.
+ */
+export function viewOf(board: Board, clock: number, fresh = true, toDo?: ReadonlySet<string>): View {
   const now = boardTime(board, clock, fresh);
   const pending = waiting(board);
   const byItem = Map.groupBy(pending, ({ itemId }) => itemId);
@@ -240,11 +256,18 @@ export function viewOf(board: Board, clock: number, fresh = true): View {
     .toSorted(byNeed);
   const rest = cards.filter(({ itemId }) => !byItem.has(itemId));
   const of = (...states: State[]) => rest.filter(({ state }) => states.includes(state));
-  const failedToday = (card: Card) => card.state === "failed" && card.at !== undefined && sameDay(card.at, now);
+  const last = lastAttempts(board.items);
+  const failedToday = (card: Card) =>
+    card.state === "failed" &&
+    card.at !== undefined &&
+    sameDay(card.at, now) &&
+    last.has(card.itemId) &&
+    toDo?.has(card.ticket) !== false;
   return {
     now,
     approvals: open,
-    look: [...of("stuck", "needs_you"), ...rest.filter(failedToday)],
+    look: of("stuck", "needs_you"),
+    failed: rest.filter(failedToday),
     underWay: of("working", "waiting"),
     unknown: of("unknown"),
     // The one that ended last comes first. One without a time is last.

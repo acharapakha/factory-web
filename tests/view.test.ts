@@ -204,7 +204,7 @@ function endedCard(status: "failed" | "cancelled" | "closed", endReason?: string
   };
   const board = { items: [row], approvals: [] } as unknown as Parameters<typeof viewOf>[0];
   const view = viewOf(board, NOW);
-  return view.ended[0] ?? view.look[0];
+  return view.ended[0] ?? view.failed[0];
 }
 
 // Why: a cancel can leave a merged or half shipped change behind, and the owner has to learn that from the board.
@@ -225,7 +225,30 @@ test("a cancelled card says why, as far as a reason is stored", () => {
   }
 });
 
-test("only today's failures stand with tickets that need the owner, until local midnight", () => {
+// Why: the board said that two tickets needed the owner, though their changes were delivered long since.
+test("a failed attempt stands apart only while it is the ticket's last one and the ticket is still to do", () => {
+  const board = sampleBoard({ approvals: [] });
+  const [row] = board.items;
+  assert.ok(row);
+  const attempt = (id: string, startedAt: string, status: "failed" | "delivered" | "running") => ({
+    ...row,
+    startedAt,
+    status: { ...row.status, itemId: id as typeof row.status.itemId, status },
+  });
+  const first = attempt("item-9", EARLIER, "failed");
+  const ids = (items: typeof board.items, toDo?: ReadonlySet<string>) => {
+    const view = viewOf({ ...board, items }, NOW, true, toDo);
+    assert.equal(view.look.length, 0, "a failed attempt never counts as waiting for the owner");
+    return [view.failed, view.ended].map((cards) => cards.map(({ itemId }) => itemId));
+  };
+  assert.deepEqual(ids([first]), [["item-9"], []]);
+  assert.deepEqual(ids([attempt("item-10", row.startedAt, "delivered"), first])[0], []);
+  assert.deepEqual(ids([first, attempt("item-10", row.startedAt, "running")]), [[], ["item-9"]]);
+  assert.deepEqual(ids([first], new Set(["EX-1"])), [["item-9"], []]);
+  assert.deepEqual(ids([first], new Set(["EX-2"])), [[], ["item-9"]]);
+});
+
+test("only today's failures stand apart from what has ended, until local midnight", () => {
   const board = sampleBoard({ approvals: [] });
   const [row, start] = board.items;
   assert.ok(row && start);
@@ -237,12 +260,12 @@ test("only today's failures stand with tickets that need the owner, until local 
   const failed = { ...board, items: [{ ...row, status }, failedStart] };
   const today = viewOf(failed, at.getTime());
   assert.deepEqual(
-    today.look.map((card) => card.itemId),
+    today.failed.map((card) => card.itemId),
     [status.itemId, intake.itemId],
   );
   assert.equal(today.ended.length, 0);
   const tomorrow = viewOf(failed, at.getTime() + 1000);
-  assert.equal(tomorrow.look.length, 0);
+  assert.equal(tomorrow.failed.length, 0);
   assert.deepEqual(
     tomorrow.ended.map((card) => card.at),
     [at.toISOString(), at.toISOString()],

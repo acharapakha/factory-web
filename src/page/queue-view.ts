@@ -1,4 +1,5 @@
 // What the queue says. Pure, like view.ts.
+import type { TicketQueue } from "../queue-read.ts";
 import type { Board } from "../reads.ts";
 import { itemOf } from "./view.ts";
 
@@ -13,6 +14,12 @@ export {
   queueOf,
   trackerName,
 } from "./queue-rules.ts";
+
+/** The tickets that are to do or under way, when all of them are known. A finished one is not among them. */
+export function ticketsToDo(queue: TicketQueue | undefined, projectId: string): ReadonlySet<string> | undefined {
+  const list = queue?.projectId === projectId ? queue.answer?.list : undefined;
+  return list?.complete ? new Set(list.tickets.map(({ key }) => key)) : undefined;
+}
 
 /** After these the factory lets another ticket start. It has at most one item of a project open at a time. */
 const FREE = ["closed", "failed", "cancelled"];

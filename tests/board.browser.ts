@@ -566,7 +566,7 @@ test("the header signs out from the board and an item, keeping the address", asy
   }
 });
 
-test("a failed start needs the owner and counts today even when nothing else ended", async (t) => {
+test("a failed start stands apart from what needs the owner, and counts today even when nothing else ended", async (t) => {
   const { board, page } = await opened(t);
   const answer = sampleBoard({ approvals: [] });
   await page.clock.setFixedTime(new Date(answer.asOf));
@@ -583,9 +583,9 @@ test("a failed start needs the owner and counts today even when nothing else end
   };
   await page.route("**/data/board", (route) => route.fulfill({ json: { ...answer, items: [failed] } }));
   await page.keyboard.press("Enter");
-  const look = page.locator("section").filter({ hasText: "Needs you for something else" });
-  await look.getByText("The start could not be delivered.").waitFor();
-  assert.equal(await page.title(), "(1) Factory board");
+  const failures = page.locator("section").filter({ hasText: "Failed today" });
+  await failures.getByText("The start could not be delivered.").waitFor();
+  assert.equal(await page.title(), "Factory board");
   await page.getByText("Today: 0 delivered, 1 failed", { exact: true }).waitFor();
   await page.route("**/data/board", (route) => route.fulfill({ json: { ...answer, items: [failed, delivered] } }));
   await page.reload();

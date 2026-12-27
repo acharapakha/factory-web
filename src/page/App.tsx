@@ -7,6 +7,7 @@ import type { Asked, BoardController, QueueState, Used } from "./controller.ts";
 import { ItemPage } from "./ItemPage.tsx";
 import { CriticalWord, focusLinkTo, Heading, Line, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
 import { Queue } from "./Queue.tsx";
+import { ticketsToDo } from "./queue-view.ts";
 import { SignIn } from "./SignIn.tsx";
 import type { Problem } from "./source.ts";
 import { ThemeSwitch } from "./ThemeSwitch.tsx";
@@ -75,16 +76,18 @@ function Approval({ approval, projectId, fresh, now }: ApprovalProps) {
 
 interface GroupProps {
   readonly title: string;
+  readonly says?: string;
   readonly none: string;
   readonly cards: readonly Card[];
   readonly now: number;
 }
-function Group({ title, none, cards, now }: GroupProps) {
+function Group({ title, says, none, cards, now }: GroupProps) {
   return (
     <section>
       <h2>
         {title} <span className="count">{cards.length}</span>
       </h2>
+      {says !== undefined && <p>{says}</p>}
       {cards.length === 0 ? (
         <p className="quiet">{none}</p>
       ) : (
@@ -99,30 +102,31 @@ function Group({ title, none, cards, now }: GroupProps) {
 }
 
 /** What ended today. It is said only when the end of each is known. */
-function today(cards: readonly Card[], now: number, failed: number): string | undefined {
+function today(cards: readonly Card[], now: number): string | undefined {
   if (cards.some(({ at }) => at === undefined)) return undefined;
   const count = (state: Card["state"]) =>
     cards.filter((card) => card.state === state && card.at !== undefined && sameDay(card.at, now)).length;
   const cancelled = count("cancelled");
-  return `Today: ${count("delivered")} delivered, ${failed} failed${cancelled > 0 ? `, ${cancelled} cancelled` : ""}`;
+  return `Today: ${count("delivered")} delivered, ${count("failed")} failed${cancelled > 0 ? `, ${cancelled} cancelled` : ""}`;
 }
 
 interface EndedProps {
   readonly cards: readonly Card[];
-  readonly failedToday: number;
+  /** Today's failures that stand in a group of their own. */
+  readonly failed: readonly Card[];
   /** How many tickets were looked at, when there are more. */
   readonly among: number | undefined;
   readonly now: number;
 }
-function Ended({ cards, failedToday, among, now }: EndedProps) {
-  const said = today(cards, now, failedToday);
+function Ended({ cards, failed, among, now }: EndedProps) {
+  const said = today([...cards, ...failed], now);
   const summary = said !== undefined && (
     <span>
       {said}
       {among !== undefined && ` (of the ${among} started last)`}
     </span>
   );
-  if (cards.length === 0) return failedToday ? <p>{summary}</p> : null;
+  if (cards.length === 0) return failed.length > 0 ? <p>{summary}</p> : null;
   return (
     <details>
       <summary>
@@ -196,7 +200,8 @@ function BoardPage({
   readonly fresh: boolean;
   readonly now: number;
 }) {
-  const { approvals, look, underWay, unknown, ended, now } = viewOf(board, live, fresh);
+  const toDo = ticketsToDo(queue.queue, board.projectId);
+  const { approvals, look, failed, underWay, unknown, ended, now } = viewOf(board, live, fresh, toDo);
   const need = approvals.length + look.length;
   // As long as the inbox isn't read to its end, there can be more.
   const needed = board.allApprovals ? String(need) : need > 0 ? `${need}+` : "?";
@@ -217,17 +222,21 @@ function BoardPage({
             cards={look}
             now={now}
           />
+          {failed.length > 0 && (
+            <Group
+              title="Failed today"
+              says="Nothing waits for you here. Each card says how the attempt ended. You can start the ticket again, or leave it."
+              none=""
+              cards={failed}
+              now={now}
+            />
+          )}
           <Group title="Under way" none="Nothing is under way." cards={underWay} now={now} />
         </>
       )}
       {unknown.length > 0 && <Group title="State unknown" none="" cards={unknown} now={now} />}
       <Queue board={board} queue={queue} onRefresh={onRefreshQueue} fresh={fresh} now={live} />
-      <Ended
-        cards={ended}
-        failedToday={look.filter((card) => card.state === "failed").length}
-        among={board.older ? board.items.length : undefined}
-        now={now}
-      />
+      <Ended cards={ended} failed={failed} among={board.older ? board.items.length : undefined} now={now} />
       {board.older && (
         <section>
           <p className="quiet">
