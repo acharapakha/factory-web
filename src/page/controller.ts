@@ -1,6 +1,6 @@
 // External store and polling controller for the web board. Runs without React or a browser DOM.
 import type { TicketQueue } from "../queue-read.ts";
-import type { ApprovalDetail, Board, ItemUsage } from "../reads.ts";
+import type { Activity, ApprovalDetail, Board, ItemUsage, Review } from "../reads.ts";
 import { isId } from "./commands.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemOf } from "./view.ts";
@@ -21,6 +21,11 @@ export type Used =
   | { readonly state: "loading" | "unreadable" }
   | { readonly state: "read"; readonly usage: ItemUsage; readonly at: string };
 
+/** What the agent that is at work does. The last answer stays when no new one comes, and is then `old`. */
+export type Live =
+  | { readonly state: "none" | "loading" | "unreadable" }
+  | { readonly state: "read"; readonly activity: Activity; readonly old: boolean };
+
 export interface QueueState {
   /** The last one that arrived. */
   readonly queue?: TicketQueue;
@@ -40,6 +45,9 @@ export interface BoardSnapshot {
   readonly itemId: string | undefined;
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
+  /** What the last review of the open item said. Absent until it is read. */
+  readonly review: Review | undefined;
+  readonly live: Live;
   readonly queue: QueueState;
 }
 
@@ -65,6 +73,11 @@ export interface BoardController {
 
 const BOARD_EVERY_MS = 5_000;
 const APPROVAL_EVERY_MS = 5_000;
+const LIVE_EVERY_MS = 1_000;
+/** The factory itself holds an agent for silent after this time. */
+const LIVE_OLD_MS = 6_000;
+/** In these a run does nothing. The board says when a stopped one goes on. */
+const RUN_OVER = ["stopped", "completed", "failed", "cancelled", "superseded"];
 const QUEUE_EVERY_MS = 10_000;
 const QUEUE_SOON_MS = 2_000;
 const TICK_MS = 5_000;
@@ -121,6 +134,15 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let usageItem: string | undefined;
   let usageStep: string | undefined;
   let cancelUsage: Cancel | undefined;
+  let reviewState: Review | undefined;
+  let cancelReview: Cancel | undefined;
+
+  let liveState: Live = { state: "none" };
+  let liveRun: string | undefined;
+  let liveOver = false;
+  let cancelLive: Cancel | undefined;
+  let liveTimer: TimerHandle | undefined;
+  let oldTimer: TimerHandle | undefined;
 
   let queueActive = false;
   let queuePending = false;
@@ -136,6 +158,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     itemId,
     approvals: approvalsMap,
     usage: usageState,
+    review: reviewState,
+    live: liveState,
     queue: queueState,
   };
 
@@ -149,6 +173,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       itemId: refused ? undefined : itemId,
       approvals: approvalsMap,
       usage: usageState,
+      review: reviewState,
+      live: liveState,
       queue: queueState,
     };
     for (const listener of listeners) listener();
@@ -268,6 +294,43 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     });
   }
 
+  function stopLive() {
+    if (liveTimer !== undefined) clock.clearTimeout(liveTimer);
+    liveTimer = undefined;
+    cancelLive?.();
+    cancelLive = undefined;
+  }
+
+  function liveIsOld() {
+    if (oldTimer !== undefined) clock.clearTimeout(oldTimer);
+    oldTimer = undefined;
+    if (liveState.state === "read") liveState = { ...liveState, old: true };
+  }
+
+  function pollLive() {
+    stopLive();
+    const runId = liveRun;
+    if (!started || !visible || runId === undefined || liveOver) return;
+    const askedAt = clock.now();
+    cancelLive = read({ kind: "activity", runId }, (result) => {
+      cancelLive = undefined;
+      liveIsOld();
+      if (result.ok) {
+        // An answer that was long on its way can be as old as its question.
+        const left = askedAt + LIVE_OLD_MS - clock.now();
+        liveState = { state: "read", activity: result.value, old: left <= 0 };
+        liveOver = RUN_OVER.includes(result.value.phase);
+        if (left > 0)
+          oldTimer = clock.setTimeout(() => {
+            liveIsOld();
+            notify();
+          }, left);
+      } else if (liveState.state !== "read") liveState = { state: "unreadable" };
+      if (!liveOver) liveTimer = clock.setTimeout(pollLive, LIVE_EVERY_MS);
+      notify();
+    });
+  }
+
   function pollQueue(askNow: boolean) {
     if (!started || !queueActive) return;
     if (!askNow && !visible) return;
@@ -332,7 +395,15 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const itemView = validItem !== undefined && board !== undefined ? itemOf(board, validItem, now) : undefined;
 
     const step = itemView?.step;
-    if (validItem !== usageItem || step !== usageStep) {
+    const another = validItem !== usageItem || step !== usageStep;
+    if (another) {
+      // Each step can begin a new review, so what an earlier one said does not stay.
+      cancelReview?.();
+      cancelReview = undefined;
+      reviewState = undefined;
+    }
+    // A page out of sight asks nothing. What it missed is asked for when it is seen again.
+    if (another && (visible || validItem === undefined)) {
       cancelUsage?.();
       cancelUsage = undefined;
       if (validItem !== usageItem || step === undefined || usageState.state !== "read")
@@ -345,7 +416,21 @@ export function createBoardController(source: FactorySource, clock: Clock = real
           usageState = result.ok ? { state: "read", usage: result.value, at: result.at } : { state: "unreadable" };
           notify();
         });
+        if (itemView?.reviewed)
+          cancelReview = read({ kind: "review", itemId: validItem }, (result) => {
+            cancelReview = undefined;
+            reviewState = result.ok ? result.value : undefined;
+            notify();
+          });
       }
+    }
+
+    if (itemView?.run !== liveRun) {
+      liveRun = itemView?.run;
+      liveOver = false;
+      liveIsOld();
+      liveState = { state: liveRun === undefined ? "none" : "loading" };
+      pollLive();
     }
 
     const open = itemView?.open ?? [];
@@ -510,10 +595,16 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     setVisible(nextVisible) {
       visible = nextVisible;
       now = clock.now();
+      if (!visible) {
+        stopLive();
+        liveIsOld();
+      }
+      if (started && visible) syncEffects();
       notify();
       if (started && visible) {
         if (connection.state !== "signed_out") pollBoard();
         if (queueActive && cancelQueue === undefined) pollQueue(false);
+        if (cancelLive === undefined) pollLive();
         for (const task of approvalTasks.values()) {
           if (!task.complete && !task.cancel) pollApproval(task);
         }

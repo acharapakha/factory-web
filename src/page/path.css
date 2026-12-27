@@ -7,7 +7,8 @@
 [data-part="now"] {
   --part: var(--state-waiting-word);
 }
-[data-part="needs_you"] {
+[data-part="needs_you"],
+[data-part="unfinished"] {
   --part: var(--state-needs-you-word);
 }
 [data-part="stuck"],
@@ -124,4 +125,10 @@
 .partSays {
   color: var(--color-text-primary);
   font-size: var(--text-supporting-size);
+}
+.parts blockquote {
+  margin: var(--spacing-2) 0 0;
+  padding-inline-start: var(--spacing-3);
+  border-inline-start: 2px solid var(--color-border-control);
+  overflow-wrap: anywhere;
 }

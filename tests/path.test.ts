@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Path, pathLine, pathOf } from "../src/page/path.ts";
+import { type Path, pathLine, pathOf, withReview } from "../src/page/path.ts";
 import type { Board } from "../src/reads.ts";
-import { openApproval, sampleBoard } from "./examples.ts";
+import { DIGEST_A, openApproval, sampleBoard } from "./examples.ts";
 
 type Row = Board["items"][number];
 type Facts = Parameters<typeof pathOf>[0];
@@ -90,6 +90,26 @@ test("a review that the ticket went on from isn't called done", () => {
     merged.parts.filter(({ state }) => state !== "done").map(({ name }) => name),
     ["Review"],
   );
+});
+
+// Why: the reviewer's words prove only that it finished. A review that broke must not look like one that found nothing.
+test("the page says how the last review ended, and quotes it", () => {
+  const review = { runId: "r", headRevision: "h" };
+  const said = { ...review, diffDigest: DIGEST_A, summary: "Fine.", reasons: [], lookedAt: [] };
+  const reasons = [{ code: "weaker_test", text: "The test checks less.", paths: ["name.test.js"] }];
+  const part = (last: object | undefined, stage: Case["stage"] = ["ship", 3]) => {
+    const found = path({ stage });
+    assert.ok(found);
+    return withReview(found, last as Parameters<typeof withReview>[1]).parts[1];
+  };
+  const approved = part({ ...said, variant: "answered", answer: "approve" });
+  assert.deepEqual([approved?.state, approved?.quote], ["done", ["Fine."]]);
+  assert.match(part({ ...said, variant: "answered", answer: "ask_owner", reasons })?.says ?? "", /wants you to look/);
+  assert.equal(part({ ...review, variant: "unanswered" })?.state, "unfinished");
+  assert.equal(part({ variant: "none" })?.state, "unknown");
+  assert.equal(part(undefined)?.state, "unknown");
+  // Another pass has begun: what was said is about the change before.
+  assert.equal(part({ ...said, variant: "answered", answer: "approve" }, ["implement", 4])?.state, "expected");
 });
 
 // Why: after a return the pull request on record is that of the earlier change.

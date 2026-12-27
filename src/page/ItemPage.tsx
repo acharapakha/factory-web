@@ -1,10 +1,12 @@
 import { fileCountPoint, usageLines, warningsIn } from "@acharapakha/factory-client/words";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import type { ApprovalDetail, Board, Change, OpenApproval } from "../reads.ts";
+import type { ApprovalDetail, Board, Change, OpenApproval, Review } from "../reads.ts";
 import { approveCommand, commandFor } from "./commands.ts";
-import { type Asked, approvalKey, type Used } from "./controller.ts";
+import { type Asked, approvalKey, type Live, type Used } from "./controller.ts";
 import { type DiffLine, readDiff } from "./diff.ts";
+import { LivePanel } from "./LivePanel.tsx";
 import { Command, CriticalWord, Line, PullRequest, placeOn, Since, StateWord, Warning } from "./parts.tsx";
+import { withReview } from "./path.ts";
 import { TicketPath } from "./TicketPath.tsx";
 import { clock, itemOf } from "./view.ts";
 
@@ -295,12 +297,14 @@ interface Props {
   readonly board: Board;
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
+  readonly review: Review | undefined;
+  readonly live: Live;
   readonly fresh: boolean;
   readonly now: number;
 }
 /** One item and its approval. The board says what still waits, and a request is shown only as long as it does. */
-export function ItemPage({ itemId, board, approvals: askedByKey, usage, fresh, now: live }: Props) {
-  const { card, step, cancel, mergedAs, open, now } = itemOf(board, itemId, live, fresh);
+export function ItemPage({ itemId, board, approvals: askedByKey, usage, review, live, fresh, now: clockNow }: Props) {
+  const { card, step, cancel, mergedAs, open, now } = itemOf(board, itemId, clockNow, fresh);
   const { approvals, allApprovals, projectId } = board;
   const name = card?.ticket ?? itemId;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -397,7 +401,8 @@ export function ItemPage({ itemId, board, approvals: askedByKey, usage, fresh, n
           </p>
         )}
       </section>
-      {card?.path && <TicketPath path={card.path} now={now} />}
+      {card?.path && <TicketPath path={withReview(card.path, review)} now={now} />}
+      <LivePanel live={live} />
       <div role="status" className="notice" ref={notice} tabIndex={-1}>
         {shows && (
           <Warning>

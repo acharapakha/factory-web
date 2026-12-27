@@ -15,7 +15,7 @@ function Parts({ path: { parts, fresh, again, partial }, now }: Props) {
       {again && <p>The ticket was sent back and goes through its parts again.</p>}
       {!fresh && <p>This is how it was when the factory last answered.</p>}
       <ol className="parts">
-        {parts.map(({ name, state, says, when }) => (
+        {parts.map(({ name, state, says, when, quote }) => (
           <li
             key={name}
             data-part={state}
@@ -36,6 +36,15 @@ function Parts({ path: { parts, fresh, again, partial }, now }: Props) {
                   </>
                 )}
               </p>
+              {quote && (
+                <details>
+                  <summary>What the reviewer wrote</summary>
+                  {quote.map((text, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the texts never change places
+                    <blockquote key={index}>{text}</blockquote>
+                  ))}
+                </details>
+              )}
             </div>
           </li>
         ))}

@@ -1,6 +1,7 @@
 // Small synthetic board, approval, usage and queue examples for ScenarioSource tests.
 
 import type {
+  Activity,
   ApprovalDetail,
   Board,
   Clock,
@@ -41,7 +42,8 @@ export function itemRow(
     projectId: "proj-1" as Row["status"]["projectId"],
     itemId: id as Row["status"]["itemId"],
   };
-  const run = phase ? { assignmentId: "task-1", state: "unknown", run: { runId: `run-${id}`, phase } } : undefined;
+  const state = phase === "in_turn" ? "running" : phase === "completed" ? "done" : "unknown";
+  const run = phase ? { assignmentId: "task-1", state, run: { runId: `run-${id}`, phase } } : undefined;
   return {
     ticket: {
       key: ticketKey,
@@ -166,6 +168,39 @@ export function sampleApprovalDetail(overrides: Partial<ApprovalDetail> = {}): A
     ...overrides,
   };
 }
+
+/** Each call is `[tool, start in seconds, end in seconds or none while it works, status]`. */
+export function sampleActivity(
+  calls: readonly (readonly [tool: string | null, from: number, to?: number, status?: string])[],
+  extra: Partial<Activity> = {},
+): Activity {
+  const seconds = Math.max(60, ...calls.map(([, from, to]) => to ?? from));
+  const rows = calls.flatMap(([tool, from, to, status = "finished"], index) => {
+    const row = { phase: "tool", tool, call: index + 1, callCount: index + 1 };
+    return [
+      { ...row, elapsedMs: from * 1000, status: "working" },
+      ...(to === undefined ? [] : [{ ...row, elapsedMs: to * 1000, status }]),
+    ];
+  });
+  return {
+    runId: "run-1",
+    generation: 1,
+    phase: "in_turn",
+    turn: 1,
+    role: "writer",
+    startedAt: atOffset(1),
+    asOf: atOffset(1 - seconds / 60),
+    freshness: "running",
+    rows: [{ phase: "turn", tool: null, call: null, callCount: 0, elapsedMs: 0, status: "working" }, ...rows].map(
+      (row, index) => ({ ...row, sequence: index + 1 }),
+    ),
+    ...extra,
+  } as unknown as Activity;
+}
+
+/** What the factory says of a run that isn't in a turn. */
+export const noTurn = (phase: Activity["phase"]): Activity =>
+  sampleActivity([], { phase, turn: null, role: null, startedAt: null, freshness: "absent", rows: [] });
 
 export const sampleUsage: ItemUsage = {
   quantitiesByUnit: [

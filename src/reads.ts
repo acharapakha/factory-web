@@ -85,6 +85,10 @@ export interface Board {
 export interface ItemUsage {
   readonly quantitiesByUnit: readonly { readonly unit: string; readonly quantity: number }[];
 }
+/** What the agent of one run does in its present turn. The factory gives no text, file name or command with it. */
+export type Activity = Omit<Awaited<ReturnType<Client["getRunActivity"]>>, "projectId" | "attemptId">;
+/** What a second agent said about the finished change. Every text in it is that agent's own. */
+export type Review = Awaited<ReturnType<Client["getWorkReview"]>>["review"];
 export type ReadProblem = "login_refused" | "no_answer";
 export class ReadFailed extends Error {
   readonly problem: ReadProblem;
@@ -96,6 +100,7 @@ export class ReadFailed extends Error {
 
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
+const ACTIVITY_KEPT_MS = 1_000;
 const digestOf = (bytes: string | Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 /** What the evidence of an approval names when no rule found anything. */
 const EMPTY_MARK = digestOf('{"hits":[]}');
@@ -328,6 +333,42 @@ export function boardReads(
     }
   }
 
+  async function review(itemId: string): Promise<Review> {
+    try {
+      return (await read(deadline(), (signal) => client.getWorkReview(itemId, { signal }), "item")).review;
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  const watched = new Map<string, { readonly answer: Promise<Activity>; readonly at: number; over: boolean }>();
+  async function askActivity(runId: string): Promise<Activity> {
+    try {
+      const {
+        projectId: _,
+        attemptId: __,
+        ...activity
+      } = await read(deadline(), (signal) => client.getRunActivity(runId, { signal }), "item");
+      return activity;
+    } catch (error) {
+      return failed(error);
+    }
+  }
+  /** Pages ask every second. All of them together ask the factory once in that time. */
+  function activity(runId: string): Promise<Activity> {
+    for (const [id, { at, over }] of watched)
+      if (over && (retry || performance.now() - at > ACTIVITY_KEPT_MS)) watched.delete(id);
+    const known = watched.get(runId);
+    if (known) return known.answer;
+    const asked = { answer: askActivity(runId), at: performance.now(), over: false };
+    const end = () => {
+      asked.over = true;
+    };
+    asked.answer.then(end, end);
+    watched.set(runId, asked);
+    return asked.answer;
+  }
+
   const board = (): Promise<Board> => {
     // However long the factory takes, all tabs together ask it one question at a time.
     if (last && (!last.over || (!retry && performance.now() - last.at <= keepMs))) return last.answer;
@@ -343,6 +384,8 @@ export function boardReads(
     board,
     approval,
     usage,
+    review,
+    activity,
     queue: (askNow: boolean) =>
       read(
         active.signal,

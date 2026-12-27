@@ -13,6 +13,10 @@ function pathFor(query: ReadQuery) {
       return isId(query.approvalId) ? `/data/approvals/${query.approvalId}` : undefined;
     case "usage":
       return isId(query.itemId) ? `/data/usage/${query.itemId}` : undefined;
+    case "review":
+      return isId(query.itemId) ? `/data/reviews/${query.itemId}` : undefined;
+    case "activity":
+      return isId(query.runId) ? `/data/activity/${query.runId}` : undefined;
     case "queue":
       return query.askNow ? "/data/queue/now" : "/data/queue";
   }
