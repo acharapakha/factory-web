@@ -1,5 +1,6 @@
 name: board
-# typecheck, test (without a browser) and build side by side. browser drives the very files that build made.
+# typecheck, test (without a browser) and build side by side. browser drives the very files that build made, in parts
+# that run side by side. scripts/browser-tests.ts says which test is in which part.
 on:
   workflow_call:
 permissions:
@@ -49,9 +50,14 @@ jobs:
           retention-days: 7
 
   browser:
+    name: browser (${{ matrix.part }})
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [change, commands, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,6 +76,7 @@ jobs:
           persist-credentials: false
       - run: pnpm install --frozen-lockfile --filter "@acharapakha/factory-api..."
         working-directory: engine
-      - run: pnpm run test:browser
+      - run: pnpm run test:browser "$PART"
         env:
+          PART: ${{ matrix.part }}
           FACTORY_ENGINE: engine
