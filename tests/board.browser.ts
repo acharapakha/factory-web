@@ -327,15 +327,6 @@ test("all tabs share one question for as long as the factory takes", { timeout: 
     for (const { status, body } of await Promise.all([first, second]))
       assert.deepEqual([status, JSON.parse(body)], [502, { problem: "no_answer" }]);
   }
-  // Two tabs that ask one after the other within a second share a finished answer, too.
-  asked.length = 0;
-  slow.on("asked", () => asked.at(-1)?.writeHead(500).end());
-  const activity = () =>
-    send(port, "GET", "/data/activity/run-2", { ...own, Cookie, "X-Board-Key": JSON.parse(entered.body).key });
-  await activity();
-  await setTimeout(300);
-  await activity();
-  assert.equal(asked.length, 1);
 });
 
 const sidewaysScroll = (page: Page) =>

@@ -29,7 +29,7 @@ export function LivePanel({ live }: { readonly live: Live }) {
       <h2>Live</h2>
       <p>{head}</p>
       {note && <p className="quiet">{note}</p>}
-      {/* It stays while a turn has no line, so it keeps the focus of whoever reads in it. */}
+      {/* It stays while there is no line, so it keeps the focus of whoever reads in it. */}
       {turn !== undefined && (
         <section
           ref={list}

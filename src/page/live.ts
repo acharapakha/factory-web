@@ -47,8 +47,8 @@ export interface LiveView {
   /** What stands in the way of a present picture. */
   readonly note?: string;
   readonly actions: readonly Action[];
-  /** The turn that they belong to. */
-  readonly turn?: number;
+  /** The turn that they belong to, or null between two turns. Absent before the first answer. */
+  readonly turn?: number | null;
 }
 
 /** `0:07`, `12:30` or `1:02:03`. */
@@ -103,8 +103,8 @@ export function liveOf(live: Live): LiveView | undefined {
   const { role, turn, startedAt, asOf, freshness, phase, rows } = activity;
   const actions = actionsOf(activity, old);
   const who = (role !== null && Object.hasOwn(ROLES, role) && ROLES[role]) || "Agent";
-  if (turn === null && old) return { head: "What the agent does now isn't known.", actions };
-  if (turn === null) return { head: PHASES[phase] ?? "The agent isn't in a turn.", actions };
+  if (turn === null && old) return { head: "What the agent does now isn't known.", actions, turn };
+  if (turn === null) return { head: PHASES[phase] ?? "The agent isn't in a turn.", actions, turn };
   const time = startedAt === null ? "" : ` · ${lasted(Date.parse(asOf) - Date.parse(startedAt))}`;
   const first = rows[0]?.sequence ?? 1;
   const note = old

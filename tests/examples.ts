@@ -174,6 +174,7 @@ export function sampleActivity(
   calls: readonly (readonly [tool: string | null, from: number, to?: number, status?: string])[],
   extra: Partial<Activity> = {},
 ): Activity {
+  const seconds = Math.max(60, ...calls.map(([, from, to]) => to ?? from));
   const rows = calls.flatMap(([tool, from, to, status = "finished"], index) => {
     const row = { phase: "tool", tool, call: index + 1, callCount: index + 1 };
     return [
@@ -188,7 +189,7 @@ export function sampleActivity(
     turn: 1,
     role: "writer",
     startedAt: atOffset(1),
-    asOf: atOffset(0),
+    asOf: atOffset(1 - seconds / 60),
     freshness: "running",
     rows: [{ phase: "turn", tool: null, call: null, callCount: 0, elapsedMs: 0, status: "working" }, ...rows].map(
       (row, index) => ({ ...row, sequence: index + 1 }),
@@ -196,6 +197,10 @@ export function sampleActivity(
     ...extra,
   } as unknown as Activity;
 }
+
+/** What the factory says of a run that isn't in a turn. */
+export const noTurn = (phase: Activity["phase"]): Activity =>
+  sampleActivity([], { phase, turn: null, role: null, startedAt: null, freshness: "absent", rows: [] });
 
 export const sampleUsage: ItemUsage = {
   quantitiesByUnit: [

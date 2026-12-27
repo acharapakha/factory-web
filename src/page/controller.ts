@@ -76,8 +76,8 @@ const APPROVAL_EVERY_MS = 5_000;
 const LIVE_EVERY_MS = 1_000;
 /** The factory itself holds an agent for silent after this time. */
 const LIVE_OLD_MS = 6_000;
-/** After these a run does nothing more. */
-const RUN_OVER = ["completed", "failed", "cancelled", "superseded"];
+/** In these a run does nothing. The board says when a stopped one goes on. */
+const RUN_OVER = ["stopped", "completed", "failed", "cancelled", "superseded"];
 const QUEUE_EVERY_MS = 10_000;
 const QUEUE_SOON_MS = 2_000;
 const TICK_MS = 5_000;
@@ -139,6 +139,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
   let liveState: Live = { state: "none" };
   let liveRun: string | undefined;
+  let liveOver = false;
   let cancelLive: Cancel | undefined;
   let liveTimer: TimerHandle | undefined;
   let oldTimer: TimerHandle | undefined;
@@ -309,18 +310,23 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function pollLive() {
     stopLive();
     const runId = liveRun;
-    if (!started || !visible || runId === undefined) return;
+    if (!started || !visible || runId === undefined || liveOver) return;
+    const askedAt = clock.now();
     cancelLive = read({ kind: "activity", runId }, (result) => {
       cancelLive = undefined;
       liveIsOld();
       if (result.ok) {
-        liveState = { state: "read", activity: result.value, old: false };
-        oldTimer = clock.setTimeout(() => {
-          liveIsOld();
-          notify();
-        }, LIVE_OLD_MS);
+        // An answer that was long on its way can be as old as its question.
+        const left = askedAt + LIVE_OLD_MS - clock.now();
+        liveState = { state: "read", activity: result.value, old: left <= 0 };
+        liveOver = RUN_OVER.includes(result.value.phase);
+        if (left > 0)
+          oldTimer = clock.setTimeout(() => {
+            liveIsOld();
+            notify();
+          }, left);
       } else if (liveState.state !== "read") liveState = { state: "unreadable" };
-      if (!result.ok || !RUN_OVER.includes(result.value.phase)) liveTimer = clock.setTimeout(pollLive, LIVE_EVERY_MS);
+      if (!liveOver) liveTimer = clock.setTimeout(pollLive, LIVE_EVERY_MS);
       notify();
     });
   }
@@ -389,14 +395,17 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const itemView = validItem !== undefined && board !== undefined ? itemOf(board, validItem, now) : undefined;
 
     const step = itemView?.step;
-    // A page out of sight asks nothing. What it missed is asked for when it is seen again.
-    if ((visible || validItem === undefined) && (validItem !== usageItem || step !== usageStep)) {
-      cancelUsage?.();
-      cancelUsage = undefined;
+    const another = validItem !== usageItem || step !== usageStep;
+    if (another) {
+      // Each step can begin a new review, so what an earlier one said does not stay.
       cancelReview?.();
       cancelReview = undefined;
-      // Each step can begin a new review, so what an earlier one said doesn't stay.
       reviewState = undefined;
+    }
+    // A page out of sight asks nothing. What it missed is asked for when it is seen again.
+    if (another && (visible || validItem === undefined)) {
+      cancelUsage?.();
+      cancelUsage = undefined;
       if (validItem !== usageItem || step === undefined || usageState.state !== "read")
         usageState = { state: "loading" };
       usageItem = validItem;
@@ -418,6 +427,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
     if (itemView?.run !== liveRun) {
       liveRun = itemView?.run;
+      liveOver = false;
       liveIsOld();
       liveState = { state: liveRun === undefined ? "none" : "loading" };
       pollLive();
@@ -589,12 +599,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         stopLive();
         liveIsOld();
       }
+      if (started && visible) syncEffects();
       notify();
       if (started && visible) {
         if (connection.state !== "signed_out") pollBoard();
         if (queueActive && cancelQueue === undefined) pollQueue(false);
         if (cancelLive === undefined) pollLive();
-        syncEffects();
         for (const task of approvalTasks.values()) {
           if (!task.complete && !task.cancel) pollApproval(task);
         }
