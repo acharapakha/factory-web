@@ -20,6 +20,7 @@ export interface BoardServer {
     readonly approval: (id: string) => Promise<object>;
     readonly usage: (itemId: string) => Promise<object>;
     readonly review: (itemId: string) => Promise<object>;
+    readonly checkpoints: (itemId: string) => Promise<object>;
     readonly activity: (runId: string) => Promise<object>;
     readonly numbers: () => Promise<object>;
     readonly queue: (askNow: boolean) => Promise<object>;
@@ -69,7 +70,13 @@ async function sessionBody(request: IncomingMessage): Promise<Record<string, unk
   }
 }
 
-const KINDS = { approvals: "approval", usage: "usage", reviews: "review", activity: "activity" } as const;
+const KINDS = {
+  approvals: "approval",
+  usage: "usage",
+  reviews: "review",
+  checkpoints: "checkpoints",
+  activity: "activity",
+} as const;
 const isKind = (kind: string | undefined): kind is keyof typeof KINDS =>
   kind !== undefined && Object.hasOwn(KINDS, kind);
 

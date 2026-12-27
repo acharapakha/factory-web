@@ -1,6 +1,8 @@
 import { fileCountPoint, usageLines, warningsIn } from "@acharapakha/factory-client/words";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ApprovalDetail, Board, Change, OpenApproval, Review } from "../reads.ts";
+import { Checkpoints } from "./Checkpoints.tsx";
+import type { CheckpointsRead } from "./checkpoint-reads.ts";
 import { approveCommand, commandFor } from "./commands.ts";
 import { type Asked, approvalKey, type Live, type Used } from "./controller.ts";
 import { type DiffLine, readDiff } from "./diff.ts";
@@ -298,13 +300,24 @@ interface Props {
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
   readonly review: Review | undefined;
+  readonly checkpoints: CheckpointsRead;
   readonly live: Live;
   readonly fresh: boolean;
   readonly now: number;
 }
 /** One item and its approval. The board says what still waits, and a request is shown only as long as it does. */
-export function ItemPage({ itemId, board, approvals: askedByKey, usage, review, live, fresh, now: clockNow }: Props) {
-  const { card, step, cancel, mergedAs, open, now } = itemOf(board, itemId, clockNow, fresh);
+export function ItemPage({
+  itemId,
+  board,
+  approvals: askedByKey,
+  usage,
+  review,
+  checkpoints,
+  live,
+  fresh,
+  now: clockNow,
+}: Props) {
+  const { card, step, run, cancel, mergedAs, open, now } = itemOf(board, itemId, clockNow, fresh);
   const { approvals, allApprovals, projectId } = board;
   const name = card?.ticket ?? itemId;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -402,6 +415,7 @@ export function ItemPage({ itemId, board, approvals: askedByKey, usage, review, 
         )}
       </section>
       {card?.path && <TicketPath path={withReview(card.path, review)} now={now} />}
+      <Checkpoints read={checkpoints} run={fresh ? run : undefined} now={now} />
       <LivePanel live={live} />
       <div role="status" className="notice" ref={notice} tabIndex={-1}>
         {shows && (

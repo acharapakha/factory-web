@@ -9,6 +9,7 @@ import type {
   OpenApproval,
   TicketQueue,
   TimerHandle,
+  Visits,
 } from "../src/page/client.ts";
 
 export const BASE_NOW = Date.parse("2030-01-01T10:00:00Z");
@@ -196,6 +197,31 @@ export function sampleActivity(
     ),
     ...extra,
   } as unknown as Activity;
+}
+
+/** A visit to a stage. Each step is `[minutes ago, what the agent does, what it expects]`. */
+export function visit(
+  traversalId: string,
+  stageId: string | null,
+  runId: string,
+  steps: readonly (readonly [minutesAgo: number, now: string, next?: readonly string[]])[],
+  endedMinutesAgo?: number,
+  base = BASE_NOW,
+): Visits[number] {
+  const at = (minutesAgo: number) => new Date(base - minutesAgo * 60_000).toISOString();
+  return {
+    traversalId,
+    stageId,
+    startedAt: at((steps[0]?.[0] ?? 10) + 2),
+    endedAt: endedMinutesAgo === undefined ? null : at(endedMinutesAgo),
+    checkpoints: steps.map(([minutesAgo, now, next], index) => ({
+      runId,
+      logicalTurnSeq: 1,
+      number: index + 1,
+      recordedAt: at(minutesAgo),
+      step: { now, ...(next && { next }) },
+    })),
+  } as unknown as Visits[number];
 }
 
 /** What the factory says of a run that isn't in a turn. */

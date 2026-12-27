@@ -69,6 +69,8 @@ export interface ApprovalDetail {
   readonly evidence: readonly { readonly name: string; readonly digest: string }[];
   readonly change: Change;
 }
+/** Each visit of an item to a stage, with the steps that its agents told. Those texts are the agents' own. */
+export type Visits = Awaited<ReturnType<Client["getWorkPath"]>>["passes"];
 export interface Board {
   readonly projectId: string;
   /** When the factory was asked. */
@@ -80,6 +82,8 @@ export interface Board {
   readonly approvals: readonly OpenApproval[] | null;
   /** Whether the inbox was read to its end. */
   readonly allApprovals: boolean;
+  /** What each agent at work said last. Those whose words can't be read are missing. */
+  readonly checkpoints?: readonly { readonly runId: string; readonly now: string }[];
 }
 /** What the agents of one item used. A unit that is absent is not known. */
 export interface ItemUsage {
@@ -139,6 +143,8 @@ export class ReadFailed extends Error {
 
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
+/** The board waits no longer for what is only an addition to a card. */
+const CHECKPOINTS_WITHIN_MS = 2_000;
 const ACTIVITY_KEPT_MS = 1_000;
 const NUMBERS_KEPT_MS = 60_000;
 /** The factory's own list of what tickets cost ends here, too. */
@@ -296,13 +302,31 @@ export function boardReads(
     return { approvals: open, allApprovals: inbox.next === undefined };
   }
 
+  async function lastCheckpoints(items: Board["items"], within: AbortSignal) {
+    const signal = AbortSignal.any([within, AbortSignal.timeout(CHECKPOINTS_WITHIN_MS)]);
+    const working = items.filter(
+      ({ status: { status, tasks } }) =>
+        status === "running" && tasks.variant === "known" && tasks.items.some(({ state }) => state === "running"),
+    );
+    const paths = await Promise.all(
+      working.map(({ status: { itemId } }) =>
+        read(signal, (signal) => client.getWorkPath(itemId, { signal }), "item").catch(optional),
+      ),
+    );
+    return paths.flatMap((path) => {
+      const last = path?.passes.at(-1)?.checkpoints.at(-1);
+      return last ? [{ runId: last.runId, now: last.step.now }] : [];
+    });
+  }
+
   async function ask(): Promise<Board> {
     const asOf = new Date().toISOString();
     const signal = deadline();
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
       const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
-      return { projectId, asOf, items, older: next !== undefined, ...(await approvals(signal)) };
+      const [inbox, checkpoints] = await Promise.all([approvals(signal), lastCheckpoints(items, signal)]);
+      return { projectId, asOf, items, older: next !== undefined, ...inbox, checkpoints };
     } catch (error) {
       return failed(error);
     }
@@ -386,6 +410,14 @@ export function boardReads(
   async function review(itemId: string): Promise<Review> {
     try {
       return (await read(deadline(), (signal) => client.getWorkReview(itemId, { signal }), "item")).review;
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async function checkpoints(itemId: string): Promise<Visits> {
+    try {
+      return (await read(deadline(), (signal) => client.getWorkPath(itemId, { signal }), "item")).passes;
     } catch (error) {
       return failed(error);
     }
@@ -495,6 +527,7 @@ export function boardReads(
     approval,
     usage,
     review,
+    checkpoints,
     activity,
     numbers,
     queue: (askNow: boolean) =>

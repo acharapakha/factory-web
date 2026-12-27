@@ -145,6 +145,8 @@ test("only the page itself, opened with a one-time code, gets the project's data
     [403, await send(port, "GET", "/data/activity/run-1", { ...signedIn, "Sec-Fetch-Site": "cross-site" })],
     [404, await send(port, "GET", "/data/activity/..%2Frun-1", signedIn)],
     [401, await send(port, "GET", "/data/reviews/item-1", { ...own, Cookie })],
+    [401, await send(port, "GET", "/data/checkpoints/item-1", { ...own, Cookie })],
+    [404, await send(port, "GET", "/data/checkpoints/..%2Fitem-1", signedIn)],
     [405, await send(port, "POST", "/data/board", { ...signedIn, ...login })],
     [404, await send(port, "GET", "/v1/projects/proj-1/work", signedIn)],
     [404, await send(port, "GET", "/../package.json", signedIn)],
@@ -251,6 +253,7 @@ test("only a login or project refusal invalidates the shared board, even on an i
     [/\/spend$/, "usage/item-2"],
     [/\/spend$/, "numbers"],
     [/\/review$/, "reviews/item-2"],
+    [/\/path$/, "checkpoints/item-2"],
     [/\/activity$/, "activity/run-2"],
     [/\/tickets$/, "queue"],
   ] as const) {

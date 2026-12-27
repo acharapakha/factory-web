@@ -12,6 +12,8 @@ If the factory refuses the board's login on a read, the board drops the project'
 
 The parts of a ticket and their order come from its kind of work, which `src/page/path.ts` lists. A part is shown as done only when the factory's records prove it. What only should follow looks different, and what the records can't tell is unknown.
 
+The steps that an agent tells are its own words. They stand in quotes as plain text and under its name, prove nothing, and change neither the parts of the ticket nor what can be decided. One is called present only while the run that told it is at work.
+
 A request for an approval is shown only while the board's last answer has it with the same digest. The command that decides it stands there only when, in addition, that answer is fresh, both answers say that a decision is possible, and the change could be read.
 
 Every command on a page is made in `src/page/commands.ts`. It takes nothing but IDs of the contracts' form, whether they come from an answer or from the page's address, and gives no command otherwise. A file's name never gets into an address: links to files hold numbers.
@@ -26,10 +28,11 @@ Every command on a page is made in `src/page/commands.ts`. It takes nothing but 
 - `GET /` and the files of the page need no login. They hold nothing of the project.
 - `POST /login` with `{"code"}` opens a session of 30 days. It needs two values: a cookie that no script can read, and a key that the page keeps for its own origin and sends along. A browser gives the cookie to every port of `factory.localhost`, so the cookie alone opens nothing. Only the page itself may send this request.
 - `POST /logout` with `{}` ends only the session named by the cookie and key and clears the cookie. It has the same request checks as `/login`.
-- `GET /data/board` gives the newest items, the open approvals and whether each is critical. It needs a session. All tabs share an answer for 4 seconds, and one question at a time.
+- `GET /data/board` gives the newest items, the open approvals and whether each is critical. For an item whose agent is at work it adds what that agent said last, if the factory answers that within two seconds. It needs a session. All tabs share an answer for 4 seconds, and one question at a time.
 - `GET /data/approvals/<id>` gives one approval with its exact change, under the same rules. The change is sent only when its bytes have the digest that the approval names. At most 5,000 lines are sent, with the number of the others.
 - `GET /data/usage/<id>` gives the agent time and the tokens of one item, under the same rules. The page of an item asks when it opens and at each new step of the item, never for the list. If it gets no answer, only that line of the page says so.
 - `GET /data/reviews/<id>` gives what the last review of one item said, under the same rules. The page of an item asks at each new step once the item went on from a review. What the reviewer wrote stands there as a quotation and decides nothing.
+- `GET /data/checkpoints/<id>` gives the visits of one item to its stages and the steps that its agents told in each, under the same rules. The page of an item asks when it opens, at each new step of the item, and every five seconds while its agent is at work and the page is in sight. Without an answer the page says nothing of steps.
 - `GET /data/activity/<run>` gives the actions of the present turn of one run, under the same rules: which tool, when and how it ended, and no text, file name or command. The page of a ticket asks once a second while its agent is at work and the page is in sight. All tabs together ask the factory once in that time.
 - `GET /data/numbers` gives every start of a ticket with its end, its reason, how many stages it entered and what it cost, under the same rules. Only the page of numbers asks, once a minute while it is in sight, and all tabs share an answer for that long. It ends after the 500 newest starts and says so. What the numbers mean is in `src/page/numbers.ts`: a share stands beside its count, a cost is an estimate at list prices, and what has no price or can't be told is named and never counted as zero.
 - `GET /data/queue` gives the tracker's tickets as the factory last read them, under the same rules, and `GET /data/queue/now` asks for a new answer. The factory alone decides when the tracker is asked: at most every ten minutes, or once a minute for `now`, for all tabs and programs together. A page out of sight asks nothing.
@@ -38,7 +41,7 @@ Every command on a page is made in `src/page/commands.ts`. It takes nothing but 
 
 ## Limit
 
-The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code calls only ten reads: `ListWork`, `GetInbox`, `GetApproval`, `GetApprovalMark`, `GetEntryEvidence`, `GetSpend`, `GetProjectSpend`, `GetWorkReview`, `GetRunActivity` and `GetTicketQueue`. The login has a name of its own, `factory-board`, so it can be ended alone.
+The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code calls only eleven reads: `ListWork`, `GetInbox`, `GetApproval`, `GetApprovalMark`, `GetEntryEvidence`, `GetSpend`, `GetProjectSpend`, `GetWorkReview`, `GetWorkPath`, `GetRunActivity` and `GetTicketQueue`. The login has a name of its own, `factory-board`, so it can be ended alone.
 
 ## State
 

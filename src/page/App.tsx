@@ -2,6 +2,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Board } from "../reads.ts";
+import { Saying } from "./Checkpoints.tsx";
 import { commandFor, isId } from "./commands.ts";
 import type { Asked, BoardController, BoardSnapshot, QueueState, Used } from "./controller.ts";
 import { ItemPage } from "./ItemPage.tsx";
@@ -43,6 +44,7 @@ function ItemCard({ card, ended, now }: { readonly card: Card; readonly ended?: 
       {card.note && <p>{card.note}</p>}
       {ended ? <Since word="Ended" at={card.at} now={now} /> : <Lasts card={card} now={now} />}
       <PullRequest {...card} />
+      {card.saying !== undefined && <Saying text={card.saying} />}
       {card.path && <PathBar path={card.path} now={now} />}
     </li>
   );
@@ -276,6 +278,7 @@ interface ShownProps {
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
   readonly review: BoardSnapshot["review"];
+  readonly checkpoints: BoardSnapshot["checkpoints"];
   readonly live: BoardSnapshot["live"];
   readonly numbers: BoardSnapshot["numbers"];
   readonly queue: QueueState;
@@ -303,6 +306,7 @@ function Shown({
   approvals,
   usage,
   review,
+  checkpoints,
   live,
   numbers,
   queue,
@@ -366,6 +370,7 @@ function Shown({
             approvals={approvals}
             usage={usage}
             review={review}
+            checkpoints={checkpoints}
             live={live}
             fresh={fresh}
             now={now}
@@ -384,7 +389,7 @@ const Alone = ({ children }: { readonly children: ReactNode }) => (
 );
 
 export function App({ controller }: { readonly controller: BoardController }) {
-  const { connection, now, itemId, approvals, usage, review, live, numbers, queue } = useSyncExternalStore(
+  const { connection, now, itemId, approvals, usage, review, checkpoints, live, numbers, queue } = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
   );
@@ -426,6 +431,7 @@ export function App({ controller }: { readonly controller: BoardController }) {
           approvals={approvals}
           usage={usage}
           review={review}
+          checkpoints={checkpoints}
           live={live}
           numbers={numbers}
           queue={queue}

@@ -50,6 +50,13 @@ export function stagesToShip(kind: string | undefined): number | undefined {
   const stages = kind !== undefined && Object.hasOwn(KINDS, kind) ? KINDS[kind] : undefined;
   return stages?.at(-1) === SHIP ? stages.length : undefined;
 }
+/** What a stage is called here. */
+export const stageName = (id: string): string | undefined =>
+  Object.values(KINDS)
+    .flat()
+    .find((stage) => stage.id === id)?.name;
+/** The stages in which no agent tells its steps. */
+export const TOLD_BY_NOBODY: ReadonlySet<string> = new Set([REVIEW.id, SHIP.id]);
 const DIRECTION = "Your direction";
 const SHIPPING = ["Approval", "Push and pull request", "Checks", "Merge"] as const;
 
