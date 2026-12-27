@@ -22,12 +22,18 @@ const row = (n, title, status, extra, progress = {}) => {
 };
 const pull = { pullRequest: { variant: "known", repository: "o/r", number: 7, url: "https://github.com/o/r/pull/7" } };
 const merged = { pullRequest: { ...pull.pullRequest, mergeRevision: "abc" } };
+const tasks = (...phases) => ({
+  variant: "known",
+  omitted: 0,
+  items: phases.map((phase, n) => ({ assignmentId: "a" + n, state: "unknown", run: { runId: "r" + n, phase } })),
+});
+const reviewed = (item, ...phases) => ({ ...item, status: { ...item.status, tasks: tasks(...phases) } });
 const items = [
   row(1, "Keep export fast", "running", { stageId: "implement", phase: "in_turn" }),
-  row(2, "Drop the old audit columns", "running", { stageId: "ship", traversalSeq: 3 }),
-  row(3, "Say who left a project", "running", { stageId: "ship", traversalSeq: 3 }, { ...pull, waitsFor: { kind: "checks" } }),
-  row(4, "Fix the welcome mail", "failed", { stageId: "ship", traversalSeq: 3, endReason: "ci_failed" }, pull),
-  row(5, "Round the totals", "delivered", { stageId: "ship", traversalSeq: 3 }, merged),
+  reviewed(row(2, "Drop the old audit columns", "running", { stageId: "ship", traversalSeq: 3 }), "completed", "completed"),
+  reviewed(row(3, "Say who left a project", "running", { stageId: "ship", traversalSeq: 3 }, { ...pull, waitsFor: { kind: "checks" } }), "completed", "completed"),
+  reviewed(row(4, "Fix the welcome mail", "failed", { stageId: "ship", traversalSeq: 3, endReason: "ci_failed" }, pull), "completed", "completed"),
+  reviewed(row(5, "Round the totals", "delivered", { stageId: "ship", traversalSeq: 3 }, merged), "completed", "completed"),
   row(6, "Name each export", "running", { stageId: "implement", traversalSeq: 4, phase: "in_turn" }, pull),
 ];
 const source = scenarioSource({
@@ -88,6 +94,11 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
   await wide.page.keyboard.press("Escape");
   await breakdown(wide.page).waitFor({ state: "hidden" });
 
+  await wide.page.keyboard.press("Enter");
+  await breakdown(wide.page).waitFor();
+  await wide.page.keyboard.press("Tab");
+  await breakdown(wide.page).waitFor({ state: "hidden" });
+
   const phone = await open(400, true);
   await picture(phone.page, "board-400");
   const box = await phone.bar.boundingBox();
@@ -96,6 +107,9 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
   await breakdown(phone.page).getByText("Pull request #7 is open.").waitFor();
   await picture(phone.page, "card-tap-400");
   assert.ok(await fits(phone.page));
+  const popup = await breakdown(phone.page).boundingBox();
+  assert.ok(popup && popup.x >= 0 && popup.x + popup.width <= 400);
+  assert.ok(await phone.page.locator(".pathCard:visible").evaluate((card) => card.scrollWidth <= card.clientWidth));
 
   for (const { page, width } of [
     { page: wide.page, width: 1280 },
@@ -112,19 +126,16 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
       await picture(page, `${item}-${width}`);
       assert.ok(await fits(page));
       await accessible(page);
-      // Only a finished part has a solid line, whatever the step component thinks of the present one.
-      const solid = await page.locator("[data-part]:has(.astryx-step-bar)").evaluateAll((parts) =>
-        parts.flatMap((part) => {
-          const line = part.querySelector(".astryx-step-bar");
-          const drawn = line && getComputedStyle(line, "::before");
-          return drawn && drawn.display !== "none" && drawn.content !== "none" ? [part.getAttribute("data-part")] : [];
-        }),
-      );
-      assert.deepEqual(
-        solid.filter((state) => state !== "done"),
-        [],
-      );
-      assert.equal(solid.length > 0, item !== "item-6");
+      const solid = await page
+        .locator(".parts > li")
+        .evaluateAll((parts) =>
+          parts
+            .filter((part) => getComputedStyle(part).borderInlineStartStyle === "solid")
+            .map((part) => part.dataset.part),
+        );
+      assert.deepEqual([...new Set(solid)], item === "item-6" ? [] : ["done"]);
+      const current = page.locator('.parts > [aria-current="step"]');
+      assert.equal(await current.count(), item === "item-4" ? 0 : 1);
     }
   assert.deepEqual(errors, []);
 });

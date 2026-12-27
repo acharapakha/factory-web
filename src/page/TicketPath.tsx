@@ -1,6 +1,5 @@
 // Where a ticket is among its parts: as the lower edge of its card, and in full on its page.
 import { HoverCard } from "@astryxdesign/core/HoverCard";
-import { Step, Stepper } from "@astryxdesign/core/Stepper";
 import { markOf, type Path, pathLine, wordOf } from "./path.ts";
 import { age, clock } from "./view.ts";
 import "./path.css";
@@ -14,39 +13,33 @@ function Parts({ path: { parts, fresh, again, partial }, now }: Props) {
   return (
     <>
       {again && <p>The ticket was sent back and goes through its parts again.</p>}
-      <Stepper
-        activeStep={parts.filter(({ state }) => state === "done").length}
-        orientation="vertical"
-        density="compact"
-        label="Parts of this ticket"
-        className="parts"
-      >
-        {parts.map(({ name, state, says, when }, index) => (
-          <Step
+      {!fresh && <p>This is how it was when the factory last answered.</p>}
+      <ol className="parts">
+        {parts.map(({ name, state, says, when }) => (
+          <li
             key={name}
-            step={index}
-            label={name}
             data-part={state}
-            indicator={
-              <span className="partMark" aria-hidden="true">
-                {markOf(state)}
-              </span>
-            }
-            endContent={<span className="partWord">{wordOf(state, fresh)}</span>}
+            aria-current={fresh && (state === "now" || state === "needs_you" || state === "stuck") ? "step" : undefined}
           >
-            <p className="partSays">
-              {says}
-              {when && (
-                <>
-                  {" "}
-                  {when.word} <time dateTime={when.at}>{clock(when.at)}</time>
-                  {Date.parse(when.at) <= now && `, ${age(when.at, now)}`}.
-                </>
-              )}
-            </p>
-          </Step>
+            <span className="partMark" aria-hidden="true">
+              {markOf(state)}
+            </span>
+            <div>
+              <strong>{name}</strong> <span className="partWord">{wordOf(state, fresh)}</span>
+              <p className="partSays">
+                {says}
+                {when && (
+                  <>
+                    {" "}
+                    {when.word} <time dateTime={when.at}>{clock(when.at)}</time>
+                    {Date.parse(when.at) <= now && `, ${age(when.at, now)}`}.
+                  </>
+                )}
+              </p>
+            </div>
+          </li>
         ))}
-      </Stepper>
+      </ol>
       {partial && <p>This board doesn't know this kind of work, so what comes before and after is unknown.</p>}
       {parts.some(({ state }) => state === "done") && (
         <p className="quiet">How long each finished part took isn't known here yet.</p>
@@ -69,7 +62,17 @@ export function PathBar({ path, now }: Props) {
       touchTrigger="tap"
       className="pathPopup"
     >
-      <button type="button" className="pathBar">
+      <button
+        type="button"
+        className="pathBar"
+        onKeyDown={(event) => {
+          // The card opens when the focus comes. After Escape the focus is still here, so it has to come once more.
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          event.currentTarget.blur();
+          event.currentTarget.focus();
+        }}
+      >
         <span>{pathLine(path)}</span>
         <span className="segments" aria-hidden="true">
           {path.parts.map(({ name, state }) => (

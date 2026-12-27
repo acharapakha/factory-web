@@ -12,11 +12,19 @@ interface Case {
   readonly stage?: readonly [stageId: string, traversalSeq: number];
   readonly progress?: object;
   readonly reason?: object;
-  readonly phase?: string;
+  readonly phases?: readonly string[];
   readonly facts?: Partial<Facts>;
 }
 
-function path({ kind = "ticket_with_review", status = "running", stage, progress, reason, phase, facts }: Case) {
+function path({
+  kind = "ticket_with_review",
+  status = "running",
+  stage,
+  progress,
+  reason,
+  phases = ["completed", "completed"],
+  facts,
+}: Case) {
   const [row] = sampleBoard().items;
   assert.ok(row);
   const { stage: _, ...rest } = row.status;
@@ -29,7 +37,7 @@ function path({ kind = "ticket_with_review", status = "running", stage, progress
       ...(stage && { stage: { stageId: stage[0], traversalSeq: stage[1], state: "unknown" } }),
       tasks: {
         variant: "known",
-        items: phase ? [{ assignmentId: "a", state: "done", run: { runId: "r", phase } }] : [],
+        items: phases.map((phase, n) => ({ assignmentId: `a${n}`, state: "unknown", run: { runId: `r${n}`, phase } })),
         omitted: 0,
       },
     },
@@ -73,6 +81,16 @@ test("only what a record proves is done, and what follows is expected", () => {
   assert.deepEqual(ship({ progress: pull(true) }), [...sent, "Checks: done", "Merge: done"]);
 });
 
+// Why: the ticket goes on to the owner from a review that broke, and "done" would say that somebody had looked.
+test("a review is done only if every earlier stage has a completed task", () => {
+  const review = (phases: readonly string[], more: Case = {}) =>
+    states(path({ stage: ["ship", 3], phases, ...more }))?.[1];
+  assert.equal(review(["completed", "completed"]), "Review: done");
+  assert.equal(review(["completed", "failed"]), "Review: unknown");
+  assert.equal(review(["completed"]), "Review: unknown");
+  assert.equal(review(["completed", "failed"], { status: "delivered", progress: pull(true) }), "Review: unknown");
+});
+
 // Why: after a return the pull request on record is that of the earlier change.
 test("an earlier pull request proves nothing about the change of a later pass", () => {
   const later = path({ stage: ["ship", 6], progress: pull() });
@@ -96,6 +114,11 @@ test("an ended ticket expects nothing, and says where it ended only if that is r
     "Checks: ended",
     "Merge: not_reached",
   ]);
+  assert.deepEqual(end("ci_failed")?.slice(0, 3), [
+    "Approval: unknown",
+    "Push and pull request: unknown",
+    "Checks: ended",
+  ]);
   assert.deepEqual(end("some_new_code"), [
     "Approval: unknown",
     "Push and pull request: unknown",
@@ -107,13 +130,17 @@ test("an ended ticket expects nothing, and says where it ended only if that is r
 });
 
 test("a delivered ticket without a recorded merge doesn't say that it was merged", () => {
-  assert.ok(path({ status: "delivered", progress: pull(true) })?.parts.every(({ state }) => state === "done"));
+  assert.ok(
+    path({ status: "delivered", stage: ["ship", 3], progress: pull(true) })?.parts.every(
+      ({ state }) => state === "done",
+    ),
+  );
   assert.equal(states(path({ status: "delivered" }))?.at(-1), "Merge: unknown");
 });
 
 test("a research waits for the owner's direction between its two stages", () => {
   const facts = { card: { state: "needs_you", says: "The research brief is ready." } } as const;
-  assert.deepEqual(states(path({ kind: "research", stage: ["brief", 1], phase: "completed", facts })), [
+  assert.deepEqual(states(path({ kind: "research", stage: ["brief", 1], phases: ["completed"], facts })), [
     "Brief: done",
     "Your direction: needs_you",
     "Research: expected",
@@ -128,9 +155,19 @@ test("of an unknown kind of work only the present stage is shown", () => {
   assert.equal(path({ kind: "later_kind" }), undefined);
 });
 
+test("a declined direction keeps the brief that was written", () => {
+  const reason = { endReason: "direction_declined" };
+  assert.deepEqual(
+    states(path({ kind: "research", status: "failed", stage: ["brief", 1], phases: ["completed"], reason })),
+    ["Brief: done", "Your direction: ended", "Research: not_reached"],
+  );
+});
+
 // Why: an old answer must not say what an agent does now.
 test("an old answer says how it was", () => {
   const old = path({ stage: ["implement", 1], facts: { fresh: false } });
   assert.ok(old);
   assert.equal(pathLine(old), "Write: was at work · 0 of 6 parts done");
+  const shipping = path({ stage: ["ship", 3], facts: { fresh: false } });
+  assert.doesNotMatch(shipping?.parts[2]?.says ?? "", /No request waits/);
 });

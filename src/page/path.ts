@@ -17,7 +17,6 @@ export interface Part {
   readonly when?: { readonly word: string; readonly at: string };
 }
 export interface Path {
-  /** What is done always comes first, without a gap. */
   readonly parts: readonly Part[];
   /** The ticket was sent back and goes through its parts once more. */
   readonly again: boolean;
@@ -32,10 +31,11 @@ interface Stage {
   readonly name: string;
 }
 const WRITE = { id: "implement", name: "Write" };
+const REVIEW = { id: "review", name: "Review" };
 const SHIP = { id: "ship", name: "Ship" };
 /** The stages of each kind of work in their order. A stage is entered only from the one before, or after a return. */
 const KINDS: Readonly<Record<string, readonly Stage[]>> = {
-  ticket_with_review: [WRITE, { id: "review", name: "Review" }, SHIP],
+  ticket_with_review: [WRITE, REVIEW, SHIP],
   ticket_without_validation: [WRITE, SHIP],
   research: [
     { id: "brief", name: "Brief" },
@@ -69,7 +69,7 @@ function endedAt(reason: string | undefined): number | undefined {
   return code.startsWith("ci_") && code !== "ci_dispatch_exhausted" ? 2 : undefined;
 }
 
-function shipping({ row, card, open, inboxRead }: Facts, firstPass: boolean, over: boolean): Part[] {
+function shipping({ row, card, open, inboxRead, fresh }: Facts, firstPass: boolean, over: boolean): Part[] {
   const { progress, reason } = row;
   const { pullRequest: pull, waitsFor } = progress;
   const [approval, push, checks, merge] = SHIPPING;
@@ -89,7 +89,11 @@ function shipping({ row, card, open, inboxRead }: Facts, firstPass: boolean, ove
     const at = endedAt(reason.endReason);
     const end = (name: string): Part => ({ name, state: "ended", says: card.says });
     if (at === 0) return [end(approval), rest(push), rest(checks), rest(merge)];
-    if (at === 2) return [...given(sent ?? "The checks ran on it."), end(checks), rest(merge)];
+    // Checks can also fail before the approval, so their failure alone doesn't prove that anything was approved.
+    if (at === 2) {
+      const why = "The ticket ended at the checks. Whether this came before isn't recorded.";
+      return [...(sent ? given(sent) : [unknown(approval, why), unknown(push, why)]), end(checks), rest(merge)];
+    }
     const why = "The ticket ended in one of these parts. Which one isn't recorded.";
     return [
       ...(sent ? given(sent) : [unknown(approval, why), unknown(push, why)]),
@@ -103,7 +107,7 @@ function shipping({ row, card, open, inboxRead }: Facts, firstPass: boolean, ove
       {
         name: approval,
         state: "needs_you",
-        says: "The change waits for your approval.",
+        says: `The change ${fresh ? "waits" : "waited"} for your approval.`,
         when: { word: "Asked", at: first.createdAt },
       },
       ...[push, checks, merge].map(rest),
@@ -128,12 +132,29 @@ function shipping({ row, card, open, inboxRead }: Facts, firstPass: boolean, ove
   return [
     unknown(
       approval,
-      inboxRead
+      inboxRead && fresh
         ? "No request waits for you. Whether one is being prepared or was approved isn't recorded."
         : "The inbox can't be read in full, so a request may wait for you.",
     ),
     ...[push, checks, merge].map(rest),
   ];
+}
+
+/**
+ * A ticket goes on from a review that broke or took too long, too. So a review is done only if every stage before the
+ * present one has a task and all of them are completed. The records don't say which task was the review.
+ */
+function reviewed({ row }: Facts): Part {
+  const { stage, tasks } = row.status;
+  const whole =
+    stage?.stageId === SHIP.id &&
+    tasks.variant === "known" &&
+    tasks.omitted === 0 &&
+    tasks.items.length === stage.traversalSeq - 1 &&
+    tasks.items.every(({ run }) => run?.phase === "completed");
+  return whole
+    ? done(REVIEW.name, "The reviewer finished. That doesn't say what the review found.")
+    : unknown(REVIEW.name, "The ticket went on, but nothing here shows that the reviewer finished.");
 }
 
 /** The parts of a finished ticket. That it is delivered doesn't prove a merge that nothing recorded. */
@@ -146,6 +167,7 @@ function delivered(facts: Facts, stages: readonly Stage[]): Part[] {
       return merged
         ? shipping(facts, true, true)
         : SHIPPING.map((part) => unknown(part, "The ticket was delivered, but no merge is recorded."));
+    if (id === REVIEW.id) return [reviewed(facts)];
     const part = proven ? done(name, "The ticket was delivered.") : unknown(name, card.says);
     if (id !== "brief") return [part];
     return [part, proven ? done(DIRECTION, "The research went on, so you chose one.") : unknown(DIRECTION, card.says)];
@@ -178,17 +200,17 @@ export function pathOf(facts: Facts): Path | undefined {
   const rest = ends ? notReached : expected;
   const parts = stages.flatMap(({ id, name }, index): Part[] => {
     if (index < here) {
-      const past = done(
-        name,
-        `The ticket went on from here.${id === "review" ? " That doesn't say what the review found." : ""}`,
-      );
+      if (id === REVIEW.id) return [reviewed(facts)];
+      const past = done(name, "The ticket went on from here.");
       return id === "brief" ? [past, done(DIRECTION, "You chose one.")] : [past];
     }
     if (id === SHIP.id)
       return index === here ? shipping(facts, stage?.traversalSeq === here + 1, ends) : SHIPPING.map(rest);
     if (index > here) return id === "brief" ? [rest(name), rest(DIRECTION)] : [rest(name)];
     if (id !== "brief") return [present(name)];
-    const written = !ends && tasks.variant === "known" && tasks.items.some(({ run }) => run?.phase === "completed");
+    // A completed brief can still be refused, and then the ticket failed for the brief and not for the direction.
+    const completed = tasks.variant === "known" && tasks.items.some(({ run }) => run?.phase === "completed");
+    const written = completed && (status !== "failed" || row.reason.endReason === "direction_declined");
     return written ? [done(name, "The brief is ready."), present(DIRECTION)] : [present(name), rest(DIRECTION)];
   });
   return { parts, again, partial: false, fresh };
@@ -204,6 +226,8 @@ const WORDS: Readonly<Record<PartState, { readonly word: string; readonly old: s
   not_reached: { word: "Not reached", old: "Not reached", mark: "–" },
   unknown: { word: "Unknown", old: "Unknown", mark: "?" },
 };
+/** The part that the ticket is in, or ended in. */
+const isHere = (state: PartState) => ["now", "needs_you", "stuck", "ended"].includes(state);
 export const markOf = (state: PartState) => WORDS[state].mark;
 /** An old answer never says how something is now. */
 export const wordOf = (state: PartState, fresh: boolean) => WORDS[state][fresh ? "word" : "old"];
@@ -211,7 +235,7 @@ export const wordOf = (state: PartState, fresh: boolean) => WORDS[state][fresh ?
 /** The whole path in one line, for the bar on a card. */
 export function pathLine({ parts, again, partial, fresh }: Path): string {
   const count = parts.filter(({ state }) => state === "done").length;
-  const at = parts.find(({ state }) => ["now", "needs_you", "stuck", "ended", "unknown"].includes(state));
+  const at = parts.find(({ state }) => isHere(state)) ?? parts.find(({ state }) => state === "unknown");
   const where = at && `${at.name}: ${wordOf(at.state, fresh).toLowerCase()}`;
   const many = partial ? "what follows is unknown" : `${count} of ${parts.length} parts done`;
   return [where, many, again && "again after a return"].filter(Boolean).join(" · ");
