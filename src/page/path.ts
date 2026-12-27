@@ -45,6 +45,11 @@ const KINDS: Readonly<Record<string, readonly Stage[]>> = {
     { id: "investigate", name: "Research" },
   ],
 };
+/** How many stages a change of this kind goes through when nothing sends it back. Undefined for work that ships nothing. */
+export function stagesToShip(kind: string | undefined): number | undefined {
+  const stages = kind !== undefined && Object.hasOwn(KINDS, kind) ? KINDS[kind] : undefined;
+  return stages?.at(-1) === SHIP ? stages.length : undefined;
+}
 const DIRECTION = "Your direction";
 const SHIPPING = ["Approval", "Push and pull request", "Checks", "Merge"] as const;
 

@@ -114,6 +114,45 @@ export interface ItemUsage {
 export type Activity = Omit<Awaited<ReturnType<Client["getRunActivity"]>>, "projectId" | "attemptId">;
 /** What a second agent said about the finished change. Every text in it is that agent's own. */
 export type Review = Awaited<ReturnType<Client["getWorkReview"]>>["review"];
+/** An estimate at list prices. */
+export interface Cost {
+  /** Null when no run of it has a price. */
+  readonly usd: string | null;
+  /** A higher rate than the real one may have been counted. */
+  readonly atMost: boolean;
+  /** Runs that used something that isn't in `usd`. */
+  readonly unpriced: number;
+}
+/** One start of a ticket. A ticket that is started again has one more. */
+export interface Attempt {
+  readonly itemId: string;
+  readonly ticket: string;
+  readonly title?: string;
+  readonly startedAt: string;
+  readonly status: string;
+  readonly kind?: string;
+  /** When the item last went a step on. Of one that has ended this is its end. */
+  readonly movedAt?: string;
+  /** How many stages it entered, those that it entered again included. */
+  readonly entries?: number;
+  readonly endReason?: string;
+}
+export interface Numbers {
+  readonly asOf: string;
+  /** The newest start first. */
+  readonly attempts: readonly Attempt[];
+  /** Whether older ones follow, which are not here. */
+  readonly older: boolean;
+  /** Null when it can't be read. */
+  readonly spend: {
+    readonly priceListDate: string;
+    readonly tickets: readonly {
+      readonly ticket: string;
+      readonly total: Cost;
+      readonly tries: readonly { readonly itemId: string; readonly cost: Cost }[];
+    }[];
+  } | null;
+}
 export type ReadProblem = "login_refused" | "no_answer";
 export class ReadFailed extends Error {
   readonly problem: ReadProblem;
@@ -126,6 +165,9 @@ export class ReadFailed extends Error {
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
 const ACTIVITY_KEPT_MS = 1_000;
+const NUMBERS_KEPT_MS = 60_000;
+/** The factory's own list of what tickets cost ends here, too. */
+const ATTEMPTS_LIMIT = 500;
 const digestOf = (bytes: string | Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 /** What the evidence of an approval names when no rule found anything. */
 const EMPTY_MARK = digestOf('{"hits":[]}');
@@ -160,6 +202,13 @@ function shownChange(commit: string, digest: string, bytes: Uint8Array, whole: b
 
 const decidable = ({ actions }: ApprovalView) =>
   actions.some(({ operationId }) => operationId === "SubmitApprovalDecision");
+
+type Subtotal = Awaited<ReturnType<Client["getProjectSpend"]>>["total"];
+const costOf = (total: Subtotal): Cost => ({
+  usd: total.pricedUsd,
+  atMost: total.atMost,
+  unpriced: total.unpricedAttempts + total.pendingAttempts + total.missingAttempts + total.legacyTurnsWithoutReports,
+});
 
 function shorten(text: string): string {
   const signs = [...text];
@@ -216,6 +265,7 @@ export function boardReads(
       tell(error);
       retry = check === "item" ? checkProject : check;
       last = undefined;
+      counted = undefined;
       marks.clear();
       const failure = new ReadFailed("login_refused");
       active.abort(failure);
@@ -439,6 +489,66 @@ export function boardReads(
     }
   }
 
+  async function askNumbers(): Promise<Numbers> {
+    const asOf = new Date().toISOString();
+    const signal = deadline();
+    try {
+      const attempts: Attempt[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = { limit: 100, ...(cursor !== undefined && { cursor }) };
+        const { items, next } = await read(signal, (signal) => client.listWork(page, { signal }), checkProject);
+        for (const { ticket, startedAt, status, reason } of items)
+          attempts.push({
+            itemId: status.itemId,
+            ticket: ticket.key,
+            ...(ticket.title !== undefined && { title: shorten(ticket.title) }),
+            startedAt,
+            status: status.status,
+            ...(status.workTypeId !== undefined && { kind: status.workTypeId }),
+            ...(status.lastTransitionAt !== undefined && { movedAt: status.lastTransitionAt }),
+            ...(status.stage && { entries: status.stage.traversalSeq }),
+            ...(reason.endReason !== undefined && { endReason: reason.endReason }),
+          });
+        cursor = next;
+      } while (cursor !== undefined && attempts.length < ATTEMPTS_LIMIT);
+      const spend = await read(signal, (signal) => client.getProjectSpend({ signal }), "item").catch(optional);
+      return {
+        asOf,
+        attempts,
+        older: cursor !== undefined,
+        spend: spend
+          ? {
+              priceListDate: spend.priceListDate,
+              tickets: spend.tickets.map(({ ticketIdentifier, total, starts }) => ({
+                ticket: ticketIdentifier,
+                total: costOf(total),
+                tries: starts.map(({ itemId, total }) => ({ itemId, cost: costOf(total) })),
+              })),
+            }
+          : null,
+      };
+    } catch (error) {
+      return failed(error);
+    }
+  }
+  let counted: { readonly answer: Promise<Numbers>; readonly at: number; over: boolean } | undefined;
+  function numbers(): Promise<Numbers> {
+    if (counted && (!counted.over || (!retry && performance.now() - counted.at <= NUMBERS_KEPT_MS)))
+      return counted.answer;
+    const asked = { answer: askNumbers(), at: performance.now(), over: false };
+    asked.answer.then(
+      () => {
+        asked.over = true;
+      },
+      () => {
+        if (counted === asked) counted = undefined;
+      },
+    );
+    counted = asked;
+    return asked.answer;
+  }
+
   const watched = new Map<string, { readonly answer: Promise<Activity>; readonly at: number; over: boolean }>();
   async function askActivity(runId: string): Promise<Activity> {
     try {
@@ -491,6 +601,7 @@ export function boardReads(
     },
     review,
     activity,
+    numbers,
     queue: (askNow: boolean) =>
       read(
         active.signal,
