@@ -199,6 +199,10 @@ export interface ItemView {
   readonly step?: string;
   readonly cancel?: string | undefined;
   readonly mergedAs?: string;
+  /** The run of the agent that is at work now. */
+  readonly run?: string;
+  /** Whether the item went on from a review. */
+  readonly reviewed: boolean;
   readonly open: readonly OpenApproval[];
 }
 /** One item and what waits for the owner on it. */
@@ -206,11 +210,16 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   const now = boardTime(board, clock, fresh);
   const row = board.items.find(({ status }) => status.itemId === itemId);
   const open = waiting(board).filter((approval) => approval.itemId === itemId);
-  if (!row) return { now, open };
+  if (!row) return { now, open, reviewed: false };
   const count = approvalCount(board, open.length);
   const card = withPath(cardOf(row, now, count, fresh ? "item" : "old"), row, open, board, fresh);
   const { pullRequest: pull } = row.progress;
   const missing = card.way === "workflow_missing";
+  const { status, stage, tasks, workTypeId } = row.status;
+  const run =
+    status === "running" && tasks.variant === "known"
+      ? tasks.items.find(({ state }) => state === "running")?.run
+      : null;
   return {
     now,
     // Only a stopped run ends at once. A paused item is offered nothing but to go on.
@@ -218,6 +227,8 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
       card.way && row.status.status !== "paused"
         ? commandFor(board.projectId, "cancel", itemId, row.status.revision, missing)
         : undefined,
+    ...(run && { run: run.runId }),
+    reviewed: workTypeId === "ticket_with_review" && stage?.stageId === "ship",
     step: `${row.status.revision} ${row.status.status}`,
     card,
     ...(pull.variant === "known" && pull.mergeRevision !== undefined && { mergedAs: pull.mergeRevision }),

@@ -3,7 +3,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Board } from "../reads.ts";
 import { commandFor, isId } from "./commands.ts";
-import type { Asked, BoardController, QueueState, Used } from "./controller.ts";
+import type { Asked, BoardController, BoardSnapshot, QueueState, Used } from "./controller.ts";
 import { ItemPage } from "./ItemPage.tsx";
 import { CriticalWord, focusLinkTo, Heading, Line, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
 import { Queue } from "./Queue.tsx";
@@ -274,6 +274,8 @@ interface ShownProps {
   readonly itemId: string | undefined;
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
+  readonly review: BoardSnapshot["review"];
+  readonly live: BoardSnapshot["live"];
   readonly queue: QueueState;
   readonly onRefreshQueue: () => void;
   readonly now: number;
@@ -292,7 +294,19 @@ function SignOut({ signOut }: { readonly signOut: BoardController["signOut"] }) 
   );
 }
 
-function Shown({ board, problem, itemId, approvals, usage, queue, onRefreshQueue, now, signOut }: ShownProps) {
+function Shown({
+  board,
+  problem,
+  itemId,
+  approvals,
+  usage,
+  review,
+  live,
+  queue,
+  onRefreshQueue,
+  now,
+  signOut,
+}: ShownProps) {
   const fresh = problem === undefined && now - Date.parse(board.asOf) < FRESH_MS;
   const open = waiting(board).length;
   // Whoever comes back to the board goes on where they left it.
@@ -345,6 +359,8 @@ function Shown({ board, problem, itemId, approvals, usage, queue, onRefreshQueue
             board={board}
             approvals={approvals}
             usage={usage}
+            review={review}
+            live={live}
             fresh={fresh}
             now={now}
           />
@@ -362,7 +378,7 @@ const Alone = ({ children }: { readonly children: ReactNode }) => (
 );
 
 export function App({ controller }: { readonly controller: BoardController }) {
-  const { connection, now, itemId, approvals, usage, queue } = useSyncExternalStore(
+  const { connection, now, itemId, approvals, usage, review, live, queue } = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
   );
@@ -403,6 +419,8 @@ export function App({ controller }: { readonly controller: BoardController }) {
           itemId={itemId}
           approvals={approvals}
           usage={usage}
+          review={review}
+          live={live}
           queue={queue}
           onRefreshQueue={controller.refreshQueue}
           now={now}
