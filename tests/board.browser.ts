@@ -642,7 +642,7 @@ test("the page shows what waits for the owner, and says so when it no longer kno
   const look = region("Needs you for something else");
   const question = look.getByRole("listitem").filter({ hasText: "EX-4" });
   await question.getByText("The agent has a question.", { exact: true }).waitFor();
-  await question.getByText("It can't be answered here or in the terminal yet.").waitFor();
+  await question.getByText("It can't be answered here or in the terminal.").waitFor();
   const { items } = await answered(page);
   const until = new Date(items.find(({ ticket }) => ticket.key === "EX-6")?.reason.ciWaitUntil ?? "");
   const time = until.toISOString().slice(0, 16).replace("T", " ");

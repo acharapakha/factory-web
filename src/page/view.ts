@@ -195,7 +195,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     next = stoppedNext;
     way = "resume";
   } else if (sentence.action === "end" && on !== "item") {
-    note = "It can't be answered here or in the terminal yet.";
+    note = "It can't be answered here or in the terminal.";
   }
   // An old answer must never say nobody is needed. Keep the warning about losing work on resume.
   const important = state === "stuck" || state === "needs_you" || wait === "checks" || wait === "code_host";

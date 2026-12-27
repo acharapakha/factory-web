@@ -252,7 +252,7 @@ export function Instruct({ itemId, told, question, fresh }: InstructProps) {
             ))}
           </ul>
           <p>
-            It waits until {clock(question.waitUntil)}. The factory can't take an answer from the board yet, only an
+            It waits until {clock(question.waitUntil)}. The factory can't take an answer from the board, only an
             instruction.
           </p>
         </div>
