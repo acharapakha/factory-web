@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
-import { join } from "node:path";
 import { test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { chromium } from "playwright-core";
-import { pageFiles } from "../src/page-files.ts";
-
-const WEB_ROOT = join(import.meta.dirname, "..");
+import { scenarioPage } from "./scenario-page.ts";
 
 const SCENARIO_SOURCE = `
 import { scenarioSource } from "./client.ts";
@@ -63,28 +58,7 @@ Object.defineProperty(window, "__scenario", {
 test("the board renders and reacts to scripted events on ScenarioSource without any API calls", {
   timeout: 120_000,
 }, async (t) => {
-  const files = await pageFiles([
-    {
-      name: "scenario-source",
-      enforce: "pre",
-      load(id) {
-        return id === join(WEB_ROOT, "src/page/live-source.ts") ? SCENARIO_SOURCE : undefined;
-      },
-    },
-  ]);
-  const server = createServer((req, res) => {
-    const file = files.get(req.url ?? "");
-    if (!file) {
-      res.writeHead(404).end();
-      return;
-    }
-    res.writeHead(200, { "Content-Type": file.type }).end(file.bytes);
-  }).listen(0, "127.0.0.1");
-  t.after(() => new Promise<void>((done) => server.close(() => done())));
-  await once(server, "listening");
-  const at = server.address();
-  assert.ok(at && typeof at === "object");
-  const address = `http://127.0.0.1:${at.port}`;
+  const address = await scenarioPage(t, SCENARIO_SOURCE);
 
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());

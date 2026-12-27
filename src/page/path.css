@@ -1,0 +1,127 @@
+[data-part] {
+  --part: var(--color-text-secondary);
+}
+[data-part="done"] {
+  --part: var(--state-working-word);
+}
+[data-part="now"] {
+  --part: var(--state-waiting-word);
+}
+[data-part="needs_you"] {
+  --part: var(--state-needs-you-word);
+}
+[data-part="stuck"],
+[data-part="ended"] {
+  --part: var(--state-failed-word);
+}
+
+/* The lower edge of the card. It reaches over the card's padding, and all of it can be pointed at. */
+.pathBar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--spacing-2);
+  width: calc(100% + 2 * var(--spacing-card));
+  min-height: var(--size-element-md);
+  margin: auto calc(-1 * var(--spacing-card)) calc(-1 * var(--spacing-card));
+  padding: var(--spacing-2) var(--spacing-card) var(--spacing-3);
+  border: 0;
+  border-radius: 0 0 var(--radius-container) var(--radius-container);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--text-supporting-size);
+  text-align: start;
+  cursor: pointer;
+}
+.pathBar:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-outline-color);
+  outline-offset: calc(-1 * var(--focus-outline-width));
+}
+.segments {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+}
+.segments > span {
+  flex: 1;
+  height: 8px;
+  border: 1px solid var(--part);
+  border-radius: 2px;
+}
+/* Only what is done is solid. */
+.segments > [data-part="done"] {
+  background: var(--part);
+}
+.segments > :is([data-part="now"], [data-part="needs_you"], [data-part="stuck"], [data-part="ended"]) {
+  background: repeating-linear-gradient(135deg, var(--part) 0 3px, transparent 3px 7px);
+}
+.segments > [data-old]:not([data-part="done"]) {
+  background: none;
+}
+.segments > :is([data-part="expected"], [data-part="unknown"]) {
+  border-style: dashed;
+}
+.segments > [data-part="unknown"] {
+  border-style: dotted;
+}
+.segments > [data-part="not_reached"] {
+  border-color: var(--color-border-control);
+  border-width: 0 0 1px;
+}
+
+.pathPopup {
+  border: 1px solid var(--color-border-emphasized);
+}
+.pathCard {
+  display: grid;
+  gap: var(--spacing-2);
+  width: min(26rem, 100vw - var(--spacing-10));
+  max-height: 70vh;
+  overflow-y: auto;
+  font-size: var(--text-body-size);
+}
+.parts {
+  display: grid;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.parts > li {
+  display: flex;
+  gap: var(--spacing-3);
+  padding-inline-start: var(--spacing-3);
+  border-inline-start: 4px dashed var(--color-border-control);
+}
+.parts > [data-part="done"] {
+  border-inline-start: 4px solid var(--part);
+}
+.partMark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.5em;
+  min-width: 1.5em;
+  height: 1.5em;
+  border: 1px solid var(--part);
+  border-radius: 50%;
+  color: var(--part);
+  font-size: var(--text-supporting-size);
+  font-weight: 700;
+  line-height: 1;
+}
+[data-part="expected"] .partMark,
+[data-part="unknown"] .partMark {
+  border-style: dashed;
+}
+.partWord {
+  color: var(--part);
+  font-size: var(--text-supporting-size);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.partSays {
+  color: var(--color-text-primary);
+  font-size: var(--text-supporting-size);
+}

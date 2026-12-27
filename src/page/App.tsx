@@ -11,6 +11,7 @@ import { ticketsToDo } from "./queue-view.ts";
 import { SignIn } from "./SignIn.tsx";
 import type { Problem } from "./source.ts";
 import { ThemeSwitch } from "./ThemeSwitch.tsx";
+import { PathBar } from "./TicketPath.tsx";
 import { type ApprovalCard, age, type Card, clock, sameDay, viewOf, waiting } from "./view.ts";
 
 /** An answer older than this no longer says how it is now. */
@@ -41,6 +42,7 @@ function ItemCard({ card, ended, now }: { readonly card: Card; readonly ended?: 
       {card.note && <p>{card.note}</p>}
       {ended ? <Since word="Ended" at={card.at} now={now} /> : <Lasts card={card} now={now} />}
       <PullRequest {...card} />
+      {card.path && <PathBar path={card.path} now={now} />}
     </li>
   );
 }
@@ -70,6 +72,7 @@ function Approval({ approval, projectId, fresh, now }: ApprovalProps) {
       ) : (
         <p>No command stands here: whether it can be decided now is unknown, or it can't.</p>
       )}
+      {card?.path && <PathBar path={card.path} now={now} />}
     </li>
   );
 }

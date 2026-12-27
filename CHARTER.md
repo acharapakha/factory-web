@@ -10,6 +10,8 @@ What isn't known is said to be unknown. An answer older than a minute, or one th
 
 If the factory refuses the board's login on a read, the board drops the project's data and cancels outstanding reads. Only the notice and sign-out remain until the refused read succeeds and the board is read afresh.
 
+The parts of a ticket and their order come from its kind of work, which `src/page/path.ts` lists. A part is shown as done only when the factory's records prove it. What only should follow looks different, and what the records can't tell is unknown.
+
 A request for an approval is shown only while the board's last answer has it with the same digest. The command that decides it stands there only when, in addition, that answer is fresh, both answers say that a decision is possible, and the change could be read.
 
 Every command on a page is made in `src/page/commands.ts`. It takes nothing but IDs of the contracts' form, whether they come from an answer or from the page's address, and gives no command otherwise. A file's name never gets into an address: links to files hold numbers.
