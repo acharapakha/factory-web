@@ -4,8 +4,9 @@ import { type TestContext, test } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import { build } from "vite";
 import type { Outcome, Press } from "../src/actions.ts";
-import { outcomeText } from "../src/page/action-words.ts";
+import { againLabel, outcomeText } from "../src/page/action-words.ts";
 import { createBoardController, type ReadResult, scenarioSource } from "../src/page/client.ts";
+import { mayStop } from "../src/page/presses.ts";
 import { evaluateQueue, inProgressText, queueOf } from "../src/page/view.ts";
 import {
   BASE_NOW,
@@ -714,9 +715,92 @@ test("an accepted press stays until its receipt is final, also on another page",
   assert.deepEqual(only().outcome, { state: "accepted" });
   for (let minutes = 0; minutes < 6; minutes += 1) await clock.tick(60_000);
   await show();
-  assert.match(outcomeText(only(), clock.now()), /^The factory has had it for 6 min and has not carried it out\./);
+  assert.match(
+    outcomeText(only(), clock.now()),
+    /^The factory has had your cancellation for 6 min and has not carried it out\./,
+  );
   await show({ receipts: { [only().commandId]: { state: "done" } } });
   assert.deepEqual(only().outcome, { state: "done" });
+});
+
+// Why: only one answer to a request can count. A second, other one while the first is open can turn it round.
+test("while one answer to a request is open, no other one can be sent", async (t) => {
+  const answers = [
+    APPROVE,
+    { ...APPROVE, kind: "reject", text: "No" },
+    { ...APPROVE, kind: "send_back", text: "No" },
+  ] as const;
+  for (const first of answers)
+    for (const open of [LOST, { state: "accepted" }] as const) {
+      const { controller, presses, only, settle } = await pressed(t);
+      controller.act(first, "item-2");
+      await settle(open);
+      for (const next of answers) controller.act(next, "item-2");
+      assert.equal(presses.length, 1, `${first.kind} ${open.state}`);
+      assert.deepEqual(only().action, first);
+      controller.act({ ...APPROVE, digest: DIGEST_B }, "item-2");
+      assert.equal(presses.length, 2, "another request is another matter");
+    }
+});
+
+// Why: a read that the refused login cut off was never made again, so the press stayed open for good.
+test("receipts are read again once the factory accepts the login", async (t) => {
+  const { controller, only, settle, show } = await pressed(t);
+  controller.act(CANCEL, "item-1");
+  await settle({ state: "accepted" });
+  const { commandId } = only();
+  await show({ receipts: { [commandId]: { ok: false, problem: "login_refused" } } });
+  assert.equal(controller.getSnapshot().connection.state, "failed");
+  await show({ receipts: { [commandId]: LOST } });
+  assert.deepEqual(only().outcome, { state: "accepted" });
+  await show({ receipts: { [commandId]: { state: "done" } } });
+  assert.deepEqual(only().outcome, { state: "done" });
+});
+
+// Why: a refusal that nobody saw looks like a press that worked.
+test("how a press ended stays until the page of its item has shown it", async (t) => {
+  const { controller, only, settle, show } = await pressed(t);
+  controller.setItemId("item-1");
+  controller.act(CANCEL, "item-1");
+  await settle({ state: "accepted" });
+  controller.outcomesShown([only().commandId]);
+  controller.setItemId("item-2");
+  const refusal = { state: "refused", code: "stale_revision", receipt: true } as const;
+  await show({ receipts: { [only().commandId]: refusal } });
+  controller.setItemId("item-1");
+  assert.deepEqual(only().outcome, refusal);
+  controller.outcomesShown([only().commandId]);
+  assert.deepEqual(only().outcome, refusal, "it stays while the page is open");
+  controller.setItemId("item-2");
+  assert.deepEqual(controller.getSnapshot().sent, {});
+});
+
+// Why: without it the owner takes "stop waiting" for "take it back".
+test("wherever the owner may stop waiting, the page says what that means", () => {
+  const press = {
+    action: { ...APPROVE, kind: "reject", text: "No" },
+    commandId: "c",
+    about: "item-2",
+    doubt: false,
+  } as const;
+  const means = /that doesn't take it back\..* a new press may count as well\.$/;
+  for (const lost of [
+    { again: true },
+    ...(["waits", "changed", "gone", "unknown"] as const).map((request) => ({ again: false, request })),
+  ]) {
+    assert.equal(mayStop({ ...press, outcome: LOST }, 0), true);
+    assert.match(outcomeText({ ...press, outcome: LOST, ...lost }, 0), means);
+    assert.match(outcomeText({ ...press, outcome: LOST, ...lost }, 0), /got your rejection\./);
+  }
+  const accepted = { ...press, outcome: { state: "accepted" }, again: false, acceptedAt: 0 } as const;
+  for (const [now, may] of [
+    [299_999, false],
+    [300_000, true],
+  ] as const) {
+    assert.equal(mayStop(accepted, now), may);
+    assert.equal(means.test(outcomeText(accepted, now)), may);
+  }
+  assert.equal(againLabel(press.action), "Send your rejection again");
 });
 
 test("the owner can stop waiting for a press that nobody can tell about", async (t) => {

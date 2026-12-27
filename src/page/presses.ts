@@ -15,6 +15,8 @@ interface Known {
   readonly doubt: boolean;
   /** Since when the factory has it without having carried it out. */
   readonly acceptedAt?: number;
+  /** The page of its item or ticket has shown how it ended. */
+  readonly read?: true;
 }
 export type Presses = Readonly<Record<string, Known>>;
 
@@ -27,14 +29,16 @@ export interface Sent extends Known {
   readonly request?: RequestNow;
 }
 
-/** What a press does to what. The same button gives the same one, whatever was typed. */
+/**
+ * Of the presses with one key only one can be open. The same button gives the same key, whatever was typed. The three
+ * answers to a request share one, because only one of them can count.
+ */
 export function actionKey(action: Action): string {
-  const { kind } = action;
-  if ("approvalId" in action) return `${kind} ${action.approvalId} ${action.digest}`;
-  return `${kind} ${"itemId" in action ? action.itemId : action.ticket}`;
+  if ("approvalId" in action) return `decide ${action.approvalId} ${action.digest}`;
+  return `${action.kind} ${"itemId" in action ? action.itemId : action.ticket}`;
 }
 
-/** Nobody can say yet whether the factory carries it out. Until then the same button makes no other press. */
+/** Nobody can say yet whether the factory carries it out. Until then no other press with its key is made. */
 export const isOpen = ({ outcome }: Pick<Known, "outcome">): boolean =>
   outcome === "sending" || outcome.state === "accepted" || outcome.state === "unknown";
 
@@ -63,12 +67,27 @@ export function answered(presses: Presses, commandId: string, answer: Outcome, n
   return { ...presses, [key]: { ...known, outcome: { state: "unknown" }, doubt: true } };
 }
 
+/** After this the factory should long have carried out what it has. */
+const LONG_MS = 5 * 60_000;
+/** Whether the owner may stop waiting for it. What that means then has to stand beside the button. */
+export const mayStop = ({ outcome, acceptedAt }: Pick<Known, "outcome" | "acceptedAt">, now: number): boolean =>
+  outcome !== "sending" &&
+  (outcome.state === "unknown" ||
+    (outcome.state === "accepted" && acceptedAt !== undefined && now - acceptedAt >= LONG_MS));
+
 /** The presses whose receipt has to be read. */
 export const unsettled = (presses: Presses): readonly string[] =>
   Object.values(presses).flatMap((each) => (isOpen(each) && each.outcome !== "sending" ? [each.commandId] : []));
-/** What is settled was read. The rest still has to be told. */
-export const withoutSettled = (presses: Presses): Presses =>
-  Object.fromEntries(Object.entries(presses).filter(([, each]) => isOpen(each)));
+export const markRead = (presses: Presses, commandIds: readonly string[]): Presses =>
+  Object.fromEntries(
+    Object.entries(presses).map(([key, each]) => [
+      key,
+      !isOpen(each) && commandIds.includes(each.commandId) ? { ...each, read: true } : each,
+    ]),
+  );
+/** What is open, or ended while its page was not there to show it, still has to be told. */
+export const withoutRead = (presses: Presses): Presses =>
+  Object.fromEntries(Object.entries(presses).filter(([, each]) => !each.read));
 export const without = (presses: Presses, key: string): Presses =>
   Object.fromEntries(Object.entries(presses).filter(([each]) => each !== key));
 

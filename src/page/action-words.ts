@@ -1,7 +1,7 @@
 // What the page says about something the owner pressed. Pure, so that the words can be tested without a browser.
 import { reasonText } from "@acharapakha/factory-client/words";
 import type { Action } from "../actions.ts";
-import type { RequestNow, Sent } from "./presses.ts";
+import { mayStop, type RequestNow, type Sent } from "./presses.ts";
 
 type Told = Pick<Sent, "action" | "outcome" | "again" | "request" | "acceptedAt">;
 
@@ -54,21 +54,38 @@ const REQUEST: Readonly<Record<RequestNow, string>> = {
   gone: "The request no longer waits.",
   unknown: "Whether the request still waits is unknown, too.",
 };
-/** After this the factory should long have carried it out. */
-export const LONG_MS = 5 * 60_000;
-const STOP = "If you stop waiting, you can press the button again. Both can then count.";
+const WHAT: Readonly<Record<Action["kind"], string>> = {
+  approve: "your approval",
+  reject: "your rejection",
+  send_back: "your request to change it",
+  start: "your request to start it",
+  resume: "your request to let it go on",
+  cancel: "your cancellation",
+  instruct: "your instruction",
+};
+/** Names what it repeats, because its own button can be gone or say something else by now. */
+export const againLabel = ({ kind }: Action): string => `Send ${WHAT[kind]} again`;
 
-export function outcomeText({ action, outcome, again, request, acceptedAt }: Told, now: number): string {
+const STOP =
+  "If you stop waiting, that doesn't take it back. The factory may still carry it out, and a new press may count as well.";
+
+/** What became of a press, and what it means to stop waiting for it wherever that is possible. */
+export function outcomeText(told: Told, now: number): string {
+  const text = stateText(told, now);
+  return mayStop(told, now) ? `${text} ${STOP}` : text;
+}
+
+function stateText(told: Told, now: number): string {
+  const { action, outcome, again, request, acceptedAt } = told;
+  const what = WHAT[action.kind];
   if (outcome === "sending") return SENDING[action.kind];
   switch (outcome.state) {
     case "done":
       return outcome.already ? "This ticket is already at work. Nothing new was started." : DONE[action.kind];
-    case "accepted": {
-      const waited = acceptedAt === undefined ? 0 : now - acceptedAt;
-      return waited < LONG_MS
-        ? "The factory has it, but has not carried it out yet. This page shows when it does."
-        : `The factory has had it for ${Math.floor(waited / 60_000)} min and has not carried it out. Check that its worker runs. This page goes on asking. ${STOP}`;
-    }
+    case "accepted":
+      return mayStop(told, now)
+        ? `The factory has had ${what} for ${Math.floor((now - (acceptedAt ?? now)) / 60_000)} min and has not carried it out. Check that its worker runs. This page goes on asking.`
+        : `The factory has ${what}, but has not carried it out yet. This page shows when it does.`;
     case "refused": {
       const { code, reason } = outcome;
       // A reason without words comes back as it is.
@@ -81,7 +98,7 @@ export function outcomeText({ action, outcome, again, request, acceptedAt }: Tol
     }
     case "unknown":
       return again
-        ? `It is not known whether the factory got this. This page goes on asking. Sent again, it counts only once. ${STOP}`
-        : `It is not known whether the factory got this. ${REQUEST[request ?? "unknown"]}`;
+        ? `It is not known whether the factory got ${what}. This page goes on asking. Sent again, it counts only once.`
+        : `It is not known whether the factory got ${what}. ${REQUEST[request ?? "unknown"]}`;
   }
 }

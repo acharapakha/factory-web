@@ -2,23 +2,23 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { TextArea } from "@astryxdesign/core/TextArea";
-import { createContext, type ReactNode, useContext, useId, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useId, useState } from "react";
 import type { Action } from "../actions.ts";
 import type { ApprovalDetail, OpenApproval, OpenQuestion } from "../reads.ts";
-import { LONG_MS, outcomeText } from "./action-words.ts";
+import { againLabel, outcomeText } from "./action-words.ts";
 import type { BoardController, Told } from "./controller.ts";
 import { itemLink, Warning } from "./parts.tsx";
-import { actionKey, isOpen, type Sent } from "./presses.ts";
+import { actionKey, isOpen, mayStop, type Sent } from "./presses.ts";
 import { type Card, clock } from "./view.ts";
 
 interface Acts {
-  readonly controller: Pick<BoardController, "act" | "sendAgain" | "stopWaiting">;
+  readonly controller: Pick<BoardController, "act" | "sendAgain" | "stopWaiting" | "outcomesShown">;
   readonly sent: Readonly<Record<string, Sent>>;
   readonly now: number;
 }
 const nothing = () => {};
 const ActsContext = createContext<Acts>({
-  controller: { act: nothing, sendAgain: nothing, stopWaiting: nothing },
+  controller: { act: nothing, sendAgain: nothing, stopWaiting: nothing, outcomesShown: nothing },
   sent: {},
   now: 0,
 });
@@ -31,29 +31,35 @@ interface OutcomesProps {
   /** A request that still stands on the page has its own right below the buttons, where the owner looks. */
   readonly only?: OpenApproval;
   readonly except?: readonly OpenApproval[];
+  /** This is where the owner looks for them, so an end that stood here need not be told again. */
+  readonly home?: boolean;
 }
 /** What became of the presses about one item or ticket. It stays when the thing it was about is gone. */
-export function Outcomes({ about, only, except = [] }: OutcomesProps) {
+export function Outcomes({ about, only, except = [], home = false }: OutcomesProps) {
   const { controller, sent, now } = useContext(ActsContext);
   const isOf = (action: Action, { approvalId, scopeDigest }: OpenApproval) =>
     "approvalId" in action && action.approvalId === approvalId && action.digest === scopeDigest;
   const own = Object.entries(sent).filter(([, { about: target, action }]) =>
     only ? isOf(action, only) : target === about && !except.some((approval) => isOf(action, approval)),
   );
+  const ended = own.flatMap(([, press]) => (isOpen(press) ? [] : [press.commandId])).join(" ");
+  useEffect(() => {
+    if (home && ended !== "") controller.outcomesShown(ended.split(" "));
+  }, [controller, home, ended]);
   return (
     <div role="status" className="outcomes">
       {own.map(([key, press]) => {
-        const { outcome, again, acceptedAt } = press;
+        const { action, outcome, again } = press;
         const state = outcome === "sending" ? outcome : outcome.state;
-        const long = state === "accepted" && acceptedAt !== undefined && now - acceptedAt >= LONG_MS;
+        const stoppable = mayStop(press, now);
         return (
-          <div key={key} className="outcome" data-outcome={long ? "unknown" : state}>
+          <div key={key} className="outcome" data-outcome={stoppable ? "unknown" : state}>
             <p>{outcomeText(press, now)}</p>
             {typeof outcome === "object" && outcome.state === "done" && outcome.itemId !== undefined && (
               <a href={itemLink(outcome.itemId)}>Open it</a>
             )}
-            {again && <Button label="Send again" onClick={() => controller.sendAgain(key)} />}
-            {(state === "unknown" || long) && (
+            {again && <Button label={againLabel(action)} onClick={() => controller.sendAgain(key)} />}
+            {stoppable && (
               <Button label="Stop waiting for it" variant="secondary" onClick={() => controller.stopWaiting(key)} />
             )}
           </div>
@@ -63,7 +69,7 @@ export function Outcomes({ about, only, except = [] }: OutcomesProps) {
   );
 }
 
-/** Whether a button has to wait: something about the same thing is on its way, or its own last press is not settled. */
+/** Whether a button has to wait: something about the same thing is on its way, or the last press with its key is not settled. */
 function useBusy(about: string): (action: Action) => boolean {
   const { sent } = useContext(ActsContext);
   const sending = Object.values(sent).some((each) => each.about === about && each.outcome === "sending");

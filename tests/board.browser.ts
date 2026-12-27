@@ -862,7 +862,7 @@ test("an item shows the exact change its approval is about, and no button once t
   // The button names the new change and not the one from before. This answer is lost, so nothing changes yet.
   board.control.lose = "SubmitApprovalDecision";
   await approve.press("Enter");
-  await page.getByText("It is not known whether the factory got this.").waitFor();
+  await page.getByText("It is not known whether the factory got your approval.").waitFor();
   assert.equal(board.calls.at(-1)?.body.payload.expectedDigest, now);
 
   // One of the two answers says that no decision is possible: no command. Once both agree, it is back.
@@ -1096,7 +1096,7 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
   control.lose = "SubmitApprovalDecision";
   control.hideReceipts = true;
   await button("Reject and end the work").press("Enter");
-  await page.getByText(/^It is not known whether the factory got this\./).waitFor();
+  await page.getByText(/^It is not known whether the factory got your rejection\./).waitFor();
   assert.equal(await page.getByText(/^Rejected/).count(), 0);
   await looks();
   assert.deepEqual(last(), [
@@ -1104,8 +1104,11 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
     { expectedDigest: digest, decision: "deny", note: "Keep the index." },
   ]);
 
+  // Only one answer to a request can count, so the others wait, and the one that is repeated has its name.
+  for (const name of ["Approve this critical change", "Send back to the agent", "Reject and end the work"])
+    assert.equal(await button(name).isDisabled(), true, name);
   const lost = lastId();
-  await button("Send again").press("Enter");
+  await button("Send your rejection again").press("Enter");
   await page.getByText(/^Rejected\./).waitFor();
   assert.equal(lastId(), lost);
   control.hideReceipts = false;
@@ -1146,7 +1149,7 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
   control.hideReceipts = true;
   await field.fill("And keep the index.");
   await button("Send the instruction").press("Enter");
-  await page.getByText(/^It is not known whether the factory got this\./).waitFor();
+  await page.getByText(/^It is not known whether the factory got your instruction\./).waitFor();
   assert.equal(await button("Send the instruction").isDisabled(), true);
   control.hideReceipts = false;
   await page.getByText(/^Recorded\./).waitFor();
@@ -1163,6 +1166,13 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel EX-1" }).press("Enter");
   await page.getByText(/^Cancelled\./).waitFor();
   assert.deepEqual(last(), ["CancelWork", { target: { variant: "item" } }]);
+  // It was read there, so it doesn't come back.
+  const address = page.url();
+  await page.goto(`${board.address}/#/`);
+  await page.getByRole("heading", { level: 1, name: "Factory board" }).waitFor();
+  await page.goto(address);
+  await page.getByRole("heading", { name: "Path" }).waitFor();
+  assert.equal(await page.getByText(/^Cancelled\. The factory ends/).count(), 0);
 });
 
 // Why: the page's address can come from any link, so nothing in it may lead to a button for something else.

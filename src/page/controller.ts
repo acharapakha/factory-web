@@ -9,13 +9,14 @@ import {
   answered,
   begun,
   isOpen,
+  markRead,
   type Presses,
   repeated,
   type Sent,
   shown,
   unsettled,
   without,
-  withoutSettled,
+  withoutRead,
 } from "./presses.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemOf } from "./view.ts";
@@ -98,12 +99,14 @@ export interface BoardController {
   signIn(code: string): Promise<SignInResult>;
   signOut(): Promise<boolean>;
   refreshQueue(): void;
-  /** Sends one press. While the same button's last one is not settled, it does nothing. */
+  /** Sends one press. While the last one with its key is not settled, it does nothing. */
   act(action: Action, about: string): void;
   /** Sends a press whose answer got lost once more, as it was. A decision only while it could be made anew. */
   sendAgain(key: string): void;
   /** Leaves a press alone that nobody can tell about. Its button then makes a new one. */
   stopWaiting(key: string): void;
+  /** The page of their item or ticket shows how these presses ended. They go when the owner moves on. */
+  outcomesShown(commandIds: readonly string[]): void;
   /** Reads a change to its end that was too long to show at once. */
   showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
@@ -278,6 +281,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       else if (answer.problem === "signed_out") reset("signed_out");
       else if (answer.problem === "login_refused" || refused) {
         clearBoardPoll();
+        stopReceipts();
         refused = query.kind === "queue" ? "queue" : "board";
         connection = { state: "failed", problem: "login_refused" };
         syncEffects();
@@ -299,6 +303,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     cancelBoard?.();
     cancelBoard = undefined;
     boardPending = false;
+  }
+
+  /** The presses stay open, so the next board asks for them anew. */
+  function stopReceipts() {
+    for (const cancel of receipts.values()) cancel();
+    receipts.clear();
   }
 
   function clearQueuePoll() {
@@ -324,9 +334,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     cancelSession = undefined;
     clearBoardPoll();
     connection = { state: "loading" };
-    for (const cancel of receipts.values()) cancel();
-    receipts.clear();
-    presses = withoutSettled(presses);
+    stopReceipts();
+    presses = withoutRead(presses);
     syncEffects();
   }
 
@@ -768,6 +777,9 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       presses = without(presses, key);
       notify();
     },
+    outcomesShown(commandIds) {
+      presses = markRead(presses, commandIds);
+    },
     showWhole(approvalId, scopeDigest) {
       const task = approvalTasks.get(approvalKey(approvalId, scopeDigest));
       if (!task || task.whole) return;
@@ -777,7 +789,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     setItemId(nextItemId) {
       if (nextItemId === itemId) return;
       itemId = nextItemId;
-      presses = withoutSettled(presses);
+      presses = withoutRead(presses);
       syncEffects();
       pollTalk();
       notify();

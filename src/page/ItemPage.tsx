@@ -425,8 +425,8 @@ export function ItemPage({
           </p>
         )}
       </section>
-      <Outcomes about={itemId} except={open} />
-      {card && <Outcomes about={card.ticket} />}
+      <Outcomes about={itemId} except={open} home />
+      {card && <Outcomes about={card.ticket} home />}
       {card?.path && <TicketPath path={withReview(card.path, review)} now={now} />}
       <LivePanel live={live} />
       {["running", "paused"].includes(phase ?? "") && (
@@ -459,7 +459,7 @@ export function ItemPage({
               fresh={fresh}
               onChange={onChange}
             />
-            <Outcomes about={itemId} only={approval} />
+            <Outcomes about={itemId} only={approval} home />
           </Fragment>
         );
       })}

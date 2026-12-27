@@ -100,7 +100,7 @@ function ReadyCard({ card, startable, shown, ...rest }: ReadyProps) {
           <Act action={{ kind: "start", ticket: key }} about={key} label={`Start ${key}`} text="Start" />
         </div>
       )}
-      <Outcomes about={key} />
+      <Outcomes about={key} home />
     </li>
   );
 }
