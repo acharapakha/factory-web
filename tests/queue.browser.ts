@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { chromium, type Page } from "playwright-core";
+import { commandsApi } from "./commands-api.ts";
 import { STAND_IN } from "./engine.ts";
 import { MAIN, startBoard } from "./start-board.ts";
 
@@ -35,7 +36,7 @@ async function setup(t: TestContext) {
       stdio: ["ignore", "pipe", "inherit", "ipc"],
     }),
   );
-  const apiUrl = (await lineOf(api, "API ")).slice(4);
+  const { url: apiUrl, calls, control } = await commandsApi(t, (await lineOf(api, "API ")).slice(4));
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     FACTORY_API_URL: apiUrl,
@@ -48,7 +49,6 @@ async function setup(t: TestContext) {
   t.after(() => browser.close());
   const address = `http://factory.localhost:${env.FACTORY_BOARD_PORT}`;
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: address });
   const page = await context.newPage();
   const asked: string[] = [];
   page.on("request", (request) => {
@@ -66,6 +66,8 @@ async function setup(t: TestContext) {
     page,
     queue,
     asked,
+    calls,
+    control,
     async answers(scenario: string) {
       const changed = once(api, "message");
       api.send(scenario);
@@ -91,7 +93,7 @@ async function clean(page: Page) {
 // Why: from this list the owner picks what to start. A ticket that waits must not look ready, one that waits for ever
 // must be seen with the reason, and nobody should start what already runs.
 test("the queue shows what is ready, and what every other ticket waits for", { timeout: 120_000 }, async (t) => {
-  const { page, queue, answers } = await setup(t);
+  const { page, queue, answers, calls, control } = await setup(t);
   const cards = queue.locator(".card");
   await cards.first().waitFor();
   // The queue marks EX-1 in progress because the factory works on it.
@@ -140,17 +142,22 @@ test("the queue shows what is ready, and what every other ticket waits for", { t
   for (const link of links) assert.match(link ?? "", /^https:\/\/linear\.app\/example\//);
 
   const first = cards.first();
-  assert.equal(await queue.locator("pre").count(), 0);
+  assert.equal(await queue.getByRole("button", { name: /^Start/ }).count(), 0);
   // Nothing is open now. The board hasn't read the oldest items, but only the one started last can be open.
   await answers("all-ended");
 
-  // By keyboard: copy the command, and go to a ticket that waits.
-  await first.getByRole("button", { name: "Copy the command that starts EX-31" }).press("Enter");
-  await first.getByText("Copied.").waitFor();
-  assert.equal(
-    await page.evaluate(() => navigator.clipboard.readText()),
-    "node apps/cli/src/main.ts --project proj-1 start EX-31",
+  // By keyboard: start the ticket, and go to one that waits.
+  control.decline = { code: "invalid_request", reason: "open_item" };
+  const start = first.getByRole("button", { name: "Start EX-31" });
+  await start.press("Enter");
+  await first.getByText(/^Refused, so nothing was done\. Another ticket/).waitFor();
+  await start.press("Enter");
+  await first.getByText("Started.").waitFor();
+  assert.deepEqual(
+    calls.map(({ operation, body }) => [operation, body.payload]),
+    [1, 2].map(() => ["SubmitIntake", { ticketRef: "EX-31" }]),
   );
+  assert.equal(await first.getByRole("link", { name: "Open it" }).getAttribute("href"), "#/items/item-30");
   await first.getByRole("link", { name: "EX-33", exact: true }).press("Enter");
   assert.equal(await page.evaluate(() => document.querySelector(":target")?.id), "ticket-EX-33");
   assert.equal(await queue.getByText(/next/i).count(), 0, "nothing says what is started next");
@@ -192,20 +199,20 @@ test("the queue says how old and how complete it is, and what a failed question 
   await queue.getByText("This project has no ticket tracker that the factory can read.").waitFor();
 });
 
-// Why: a command that is shown says "you can start this now". A page that doesn't know it must not say it.
-test("a command is there only while the page knows how it is now", { timeout: 120_000 }, async (t) => {
+// Why: a button that is shown says "you can start this now". A page that doesn't know it must not say it.
+test("a ticket can be started only while the page knows how it is now", { timeout: 120_000 }, async (t) => {
   const { page, queue, answers } = await setup(t);
-  const commands = queue.locator("pre");
+  const starts = queue.getByRole("button", { name: /^Start EX-/ });
   const usual = async () => {
     await answers("all-read");
-    await commands.nth(2).waitFor();
-    assert.equal(await commands.count(), 3);
+    await starts.nth(2).waitFor();
+    assert.equal(await starts.count(), 3);
   };
   for (const scenario of ["old", "just-failed", "queue-away", "no-work-list"]) {
     await usual();
     await answers(scenario);
     await queue.getByText("Whether one of these can be started now is unknown").waitFor();
-    assert.equal(await commands.count(), 0, scenario);
+    assert.equal(await starts.count(), 0, scenario);
   }
   // The factory works on one ticket of a project at a time and would refuse the start of another one.
   for (const [scenario, says] of [
@@ -216,7 +223,7 @@ test("a command is there only while the page knows how it is now", { timeout: 12
     await usual();
     await answers(scenario);
     await queue.getByText(`${says} Whether another ticket can be started now is unknown.`, { exact: true }).waitFor();
-    assert.equal(await commands.count(), 0);
+    assert.equal(await starts.count(), 0);
     assert.ok((await queue.getByText("○ Ready", { exact: true }).count()) >= 2);
   }
   // The board's server was started anew for another project, and the queue on the page is still the old one's.
@@ -230,7 +237,7 @@ test("a command is there only while the page knows how it is now", { timeout: 12
     };
   });
   await page.locator("header").getByText("proj-2").waitFor();
-  assert.equal((await commands.count()) + (await queue.locator(".card").count()), 0);
+  assert.equal((await starts.count()) + (await queue.locator(".card").count()), 0);
 });
 
 // Why: the page changes by itself. Whoever uses it by keyboard or by ear must not lose the place or miss the change.
@@ -239,7 +246,7 @@ test("a new answer keeps the place and says the new numbers", { timeout: 120_000
   const spoken = queue.locator(".spoken");
   const place = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
   await answers("all-read");
-  await queue.getByRole("button", { name: "Copy the command that starts EX-31" }).focus();
+  await queue.getByRole("button", { name: "Start EX-31" }).focus();
   await spoken.filter({ hasText: /^3 tickets ready to pick up, 7 waiting$/ }).waitFor({ state: "attached" });
   await answers("one-waits");
   await queue.getByText("2 tickets ready to pick up, 8 waiting").waitFor();

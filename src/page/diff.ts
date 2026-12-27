@@ -10,6 +10,8 @@ export interface Diff {
   readonly rows: readonly DiffLine[];
   /** The names of the files, in the order of their numbers. */
   readonly files: readonly string[];
+  /** Those of them whose content is not in the change. */
+  readonly binary: readonly string[];
 }
 
 const BEGINS = /^!?diff --git (.*)$/;
@@ -23,20 +25,25 @@ function nameOf(both: string): string {
 /** No content of a file can start like a line of Git. A `---` or `+++` before the first `@@` is a name and no code. */
 export function readDiff(lines: readonly string[]): Diff {
   const files: string[] = [];
+  const binary = new Set<string>();
+  let file = "";
   const begun = new Set<string>();
   let code = false;
   const rows = lines.map((text): DiffLine => {
     const both = BEGINS.exec(text)?.[1];
     if (both !== undefined) {
       code = false;
+      file = nameOf(both);
       // Git writes a file that changes its kind in two parts with the same first line. The server counts it once, too.
       if (begun.has(text)) return { text };
       begun.add(text);
-      return { text, file: files.push(nameOf(both)) };
+      return { text, file: files.push(file) };
     }
     if (/^!?@@/.test(text)) code = true;
-    const sign = text.startsWith("BINARY FILE: ") ? "!" : (code ? /^[-+!@]/ : /^[!@]/).exec(text)?.[0];
+    const hidden = text.startsWith("BINARY FILE: ");
+    if (hidden) binary.add(file);
+    const sign = hidden ? "!" : (code ? /^[-+!@]/ : /^[!@]/).exec(text)?.[0];
     return { text, ...(sign !== undefined && { sign }) };
   });
-  return { rows, files };
+  return { rows, files, binary: [...binary] };
 }

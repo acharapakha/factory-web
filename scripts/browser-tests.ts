@@ -8,11 +8,11 @@ import { join } from "node:path";
  */
 export const LONG: Readonly<Record<string, readonly string[]>> = {
   change: [
-    "an item shows the exact change its approval is about, and no command once that is not sure",
+    "an item shows the exact change its approval is about, and no button once that is not sure",
     "the board recovers from a refused login even when the item's usage stays unavailable",
   ],
   commands: [
-    "a command is there only while the page knows how it is now",
+    "a ticket can be started only while the page knows how it is now",
     "the page shows what waits for the owner, and says so when it no longer knows",
     "the theme switch changes between Solarized dark and Paper, survives a reload without flashing, and keeps 4.5:1 contrast",
   ],

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import { build } from "vite";
+import type { Outcome, Press } from "../src/actions.ts";
+import { againLabel, outcomeText } from "../src/page/action-words.ts";
 import { createBoardController, type ReadResult, scenarioSource } from "../src/page/client.ts";
+import { mayStop } from "../src/page/presses.ts";
 import { evaluateQueue, inProgressText, queueOf } from "../src/page/view.ts";
 import {
   BASE_NOW,
@@ -618,4 +621,259 @@ test("an incomplete or missing queue cannot give an exact zero in progress", () 
   assert.ok(answer);
   assert.equal(inProgressText(undefined), "unknown");
   assert.equal(inProgressText(queueOf({ ...answer.list, complete: false }, "linear", true)), "0 or more");
+});
+
+/** A board whose presses are answered by the test, one by one. */
+async function pressed(t: TestContext, options: Partial<Parameters<typeof scenarioSource>[0]["initial"]> = {}) {
+  const presses: Press[] = [];
+  let answer = Promise.withResolvers<Outcome>();
+  const clock = fakeClock();
+  const initial = { board: sampleBoard(), approvals: { "appr-2": sampleApprovalDetail() }, ...options };
+  const source = scenarioSource({
+    initial,
+    act: (press) => {
+      presses.push(press);
+      return answer.promise;
+    },
+  });
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  return {
+    clock,
+    source,
+    controller,
+    presses,
+    only: () => {
+      const [entry, ...others] = Object.entries(controller.getSnapshot().sent);
+      assert.ok(entry && others.length === 0);
+      return { key: entry[0], ...entry[1] };
+    },
+    async settle(outcome: Outcome) {
+      answer.resolve(outcome);
+      await flush();
+      answer = Promise.withResolvers();
+    },
+    /** The board as of now, so that it is not old. */
+    async show(more: Parameters<typeof source.update>[0] = {}, board: Parameters<typeof sampleBoard>[0] = {}) {
+      source.update({ board: sampleBoard({ asOf: new Date(clock.now()).toISOString(), ...board }), ...more });
+      await clock.tick(5_000);
+      await flush();
+    },
+  };
+}
+const CANCEL = { kind: "cancel", itemId: "item-1", revision: "1" } as const;
+const APPROVE = { kind: "approve", approvalId: "appr-2", digest: DIGEST_A } as const;
+const LOST = { state: "unknown" } as const;
+
+// Why: a double click must not act twice, a repeat after a lost answer must be the same press, and nothing may look done
+// before the factory has said so.
+test("one press is one command, and only a lost answer is asked about with the same one", async (t) => {
+  const { controller, presses, only, settle } = await pressed(t);
+  const press = () => controller.act(CANCEL, "item-1");
+  press();
+  press();
+  assert.equal(presses.length, 1);
+  assert.equal(only().outcome, "sending");
+  await settle(LOST);
+  assert.deepEqual([only().outcome, only().again], [LOST, true]);
+  press();
+  assert.equal(presses.length, 1, "the ordinary button makes no second command while the first can have arrived");
+  controller.sendAgain(only().key);
+  assert.deepEqual(presses[1], presses[0]);
+  await settle({ state: "done" });
+  press();
+  assert.notEqual(presses[2]?.commandId, presses[0]?.commandId);
+});
+
+// Why: the first try can have arrived. A refusal of the second one, or of the login, says nothing about it.
+test("after a lost answer only a receipt settles a press", async (t) => {
+  const { controller, presses, only, settle, show } = await pressed(t);
+  controller.act(CANCEL, "item-1");
+  await settle(LOST);
+  controller.sendAgain(only().key);
+  await settle({ state: "refused", code: "unauthenticated" });
+  assert.deepEqual([only().outcome, only().again], [LOST, true]);
+  controller.sendAgain(only().key);
+  assert.equal(presses[2]?.commandId, presses[0]?.commandId);
+  await settle(LOST);
+  const refusal = { state: "refused", code: "stale_revision", receipt: true } as const;
+  await show({ receipts: { [only().commandId]: refusal } });
+  assert.deepEqual(only().outcome, refusal);
+});
+
+// Why: the factory can take a while. Whoever gets no end of it presses again, and then both count.
+test("an accepted press stays until its receipt is final, also on another page", async (t) => {
+  const { controller, presses, only, settle, show, clock } = await pressed(t);
+  controller.act(CANCEL, "item-1");
+  await settle({ state: "accepted" });
+  controller.setItemId("item-2");
+  controller.act(CANCEL, "item-1");
+  assert.equal(presses.length, 1);
+  await show({ receipts: { [only().commandId]: LOST } });
+  assert.deepEqual(only().outcome, { state: "accepted" });
+  for (let minutes = 0; minutes < 6; minutes += 1) await clock.tick(60_000);
+  await show();
+  assert.match(
+    outcomeText(only(), clock.now()),
+    /^The factory has had your cancellation for 6 min and has not carried it out\./,
+  );
+  await show({ receipts: { [only().commandId]: { state: "done" } } });
+  assert.deepEqual(only().outcome, { state: "done" });
+});
+
+// Why: only one answer to a request can count. A second, other one while the first is open can turn it round.
+test("while one answer to a request is open, no other one can be sent", async (t) => {
+  const answers = [
+    APPROVE,
+    { ...APPROVE, kind: "reject", text: "No" },
+    { ...APPROVE, kind: "send_back", text: "No" },
+  ] as const;
+  for (const first of answers)
+    for (const open of [LOST, { state: "accepted" }] as const) {
+      const { controller, presses, only, settle } = await pressed(t);
+      controller.act(first, "item-2");
+      await settle(open);
+      for (const next of answers) controller.act(next, "item-2");
+      assert.equal(presses.length, 1, `${first.kind} ${open.state}`);
+      assert.deepEqual(only().action, first);
+      controller.act({ ...APPROVE, digest: DIGEST_B }, "item-2");
+      assert.equal(presses.length, 2, "another request is another matter");
+    }
+});
+
+// Why: a read that the refused login cut off was never made again, so the press stayed open for good.
+test("receipts are read again once the factory accepts the login", async (t) => {
+  const { controller, only, settle, show } = await pressed(t);
+  controller.act(CANCEL, "item-1");
+  await settle({ state: "accepted" });
+  const { commandId } = only();
+  await show({ receipts: { [commandId]: { ok: false, problem: "login_refused" } } });
+  assert.equal(controller.getSnapshot().connection.state, "failed");
+  await show({ receipts: { [commandId]: LOST } });
+  assert.deepEqual(only().outcome, { state: "accepted" });
+  await show({ receipts: { [commandId]: { state: "done" } } });
+  assert.deepEqual(only().outcome, { state: "done" });
+});
+
+// Why: a refusal that nobody saw looks like a press that worked.
+test("how a press ended stays until the page of its item has shown it", async (t) => {
+  const { controller, only, settle, show } = await pressed(t);
+  controller.setItemId("item-1");
+  controller.act(CANCEL, "item-1");
+  await settle({ state: "accepted" });
+  controller.outcomesShown([only().commandId]);
+  controller.setItemId("item-2");
+  const refusal = { state: "refused", code: "stale_revision", receipt: true } as const;
+  await show({ receipts: { [only().commandId]: refusal } });
+  controller.setItemId("item-1");
+  assert.deepEqual(only().outcome, refusal);
+  controller.outcomesShown([only().commandId]);
+  assert.deepEqual(only().outcome, refusal, "it stays while the page is open");
+  controller.setItemId("item-2");
+  assert.deepEqual(controller.getSnapshot().sent, {});
+});
+
+// Why: without it the owner takes "stop waiting" for "take it back".
+test("wherever the owner may stop waiting, the page says what that means", () => {
+  const press = {
+    action: { ...APPROVE, kind: "reject", text: "No" },
+    commandId: "c",
+    about: "item-2",
+    doubt: false,
+  } as const;
+  const means = /that doesn't take it back\..* a new press may count as well\.$/;
+  for (const lost of [
+    { again: true },
+    ...(["waits", "changed", "gone", "unknown"] as const).map((request) => ({ again: false, request })),
+  ]) {
+    assert.equal(mayStop({ ...press, outcome: LOST }, 0), true);
+    assert.match(outcomeText({ ...press, outcome: LOST, ...lost }, 0), means);
+    assert.match(outcomeText({ ...press, outcome: LOST, ...lost }, 0), /got your rejection\./);
+  }
+  const accepted = { ...press, outcome: { state: "accepted" }, again: false, acceptedAt: 0 } as const;
+  for (const [now, may] of [
+    [299_999, false],
+    [300_000, true],
+  ] as const) {
+    assert.equal(mayStop(accepted, now), may);
+    assert.equal(means.test(outcomeText(accepted, now)), may);
+  }
+  assert.equal(againLabel(press.action), "Send your rejection again");
+});
+
+test("the owner can stop waiting for a press that nobody can tell about", async (t) => {
+  const { controller, presses, only, settle } = await pressed(t);
+  controller.act(CANCEL, "item-1");
+  await settle(LOST);
+  controller.stopWaiting(only().key);
+  controller.act(CANCEL, "item-1");
+  assert.equal(presses.length, 2);
+  assert.notEqual(presses[1]?.commandId, presses[0]?.commandId);
+});
+
+// Why: a lost approval that is sent again later could approve what no longer stands on the page.
+test("a decision is sent again only while its own buttons may stand there", async (t) => {
+  const { controller, presses, only, settle, show, clock } = await pressed(t);
+  controller.setItemId("item-2");
+  await flush();
+  controller.act(APPROVE, "item-2");
+  await settle(LOST);
+  assert.equal(only().again, true);
+  const { change } = sampleApprovalDetail();
+  assert.ok(change.state === "shown");
+  const stuck = (request: string) => {
+    assert.deepEqual([only().outcome, only().again, only().request], [LOST, false, request]);
+    controller.sendAgain(only().key);
+    assert.equal(presses.length, 1, request);
+  };
+  // Reopened, so that the page reads the change anew.
+  const reopen = async (detail: Partial<ReturnType<typeof sampleApprovalDetail>>) => {
+    controller.setItemId(undefined);
+    await show({ approvals: { "appr-2": sampleApprovalDetail(detail) } });
+    controller.setItemId("item-2");
+    await flush();
+  };
+  await reopen({ change: { state: "unreadable" } });
+  stuck("waits");
+  await reopen({ change: { ...change, binaryFiles: 1 } });
+  stuck("waits");
+  await reopen({ decidable: false });
+  stuck("waits");
+  await show(
+    { approvals: { "appr-2": sampleApprovalDetail({ scopeDigest: DIGEST_B }) } },
+    {
+      approvals: [openApproval({ scopeDigest: DIGEST_B })],
+    },
+  );
+  stuck("changed");
+  await show({}, { approvals: [] });
+  stuck("gone");
+  await show({}, { approvals: null });
+  stuck("unknown");
+  await reopen({});
+  assert.equal(only().again, true);
+  // The factory's last answer is old, whatever stood in it.
+  for (let minutes = 0; minutes < 2; minutes += 1) await clock.tick(60_000);
+  controller.refreshClock();
+  stuck("unknown");
+});
+
+// Why: without the returns the button to send a change back is missing, and it stayed so when the factory was back.
+test("an approval is read again until it is known whether it can go back", async (t) => {
+  const { returns: _, ...detail } = sampleApprovalDetail();
+  const { controller, clock, source } = await pressed(t, { approvals: { "appr-2": detail } });
+  controller.setItemId("item-2");
+  await flush();
+  const reads = () => source.reads.filter(({ kind }) => kind === "approval").length;
+  const before = reads();
+  source.update({ approvals: { "appr-2": sampleApprovalDetail() } });
+  await clock.tick(5_000);
+  await flush();
+  assert.equal(reads(), before + 1);
+  const [asked] = Object.values(controller.getSnapshot().approvals);
+  assert.ok(asked?.state === "read" && asked.detail.returns);
+  await clock.tick(20_000);
+  assert.equal(reads(), before + 1, "a full answer stays true");
 });

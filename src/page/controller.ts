@@ -1,7 +1,23 @@
 // External store and polling controller for the web board. Runs without React or a browser DOM.
+
+import type { Action, Press } from "../actions.ts";
 import type { TicketQueue } from "../queue-read.ts";
-import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, Review } from "../reads.ts";
-import { isId } from "./commands.ts";
+import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, Review, Talk } from "../reads.ts";
+import { isId } from "./ids.ts";
+import {
+  actionKey,
+  answered,
+  begun,
+  isOpen,
+  markRead,
+  type Presses,
+  repeated,
+  type Sent,
+  shown,
+  unsettled,
+  without,
+  withoutRead,
+} from "./presses.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemOf } from "./view.ts";
 
@@ -21,6 +37,14 @@ export type Used =
   | { readonly state: "loading" | "unreadable" }
   | { readonly state: "read"; readonly usage: ItemUsage; readonly at: string };
 
+/** What the owner told the agent of the item on the page. */
+export type Told = { readonly state: "loading" | "unreadable" } | { readonly state: "read"; readonly talk: Talk };
+
+/** Works in every browser that shows the page, also in one that calls its address not secure. */
+function newCommandId(): string {
+  const signs = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0"));
+  return `board-${signs.join("")}`;
+}
 /** What the agent that is at work does. The last answer stays when no new one comes, and is then `old`. */
 export type Live =
   | { readonly state: "none" | "loading" | "unreadable" }
@@ -50,6 +74,8 @@ export interface BoardSnapshot {
   readonly itemId: string | undefined;
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
+  readonly told: Told;
+  readonly sent: Readonly<Record<string, Sent>>;
   /** What the last review of the open item said. Absent until it is read. */
   readonly review: Review | undefined;
   readonly live: Live;
@@ -73,6 +99,16 @@ export interface BoardController {
   signIn(code: string): Promise<SignInResult>;
   signOut(): Promise<boolean>;
   refreshQueue(): void;
+  /** Sends one press. While the last one with its key is not settled, it does nothing. */
+  act(action: Action, about: string): void;
+  /** Sends a press whose answer got lost once more, as it was. A decision only while it could be made anew. */
+  sendAgain(key: string): void;
+  /** Leaves a press alone that nobody can tell about. Its button then makes a new one. */
+  stopWaiting(key: string): void;
+  /** The page of their item or ticket shows how these presses ended. They go when the owner moves on. */
+  outcomesShown(commandIds: readonly string[]): void;
+  /** Reads a change to its end that was too long to show at once. */
+  showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
   setNumbersOpen(open: boolean): void;
   setVisible(visible: boolean): void;
@@ -92,6 +128,8 @@ const QUEUE_SOON_MS = 2_000;
 const TICK_MS = 5_000;
 const READ_WITHIN_MS = 15_000;
 const QUEUE_WITHIN_MS = 30_000;
+/** Longer than the board's server gives the factory. */
+const ACT_WITHIN_MS = 120_000;
 
 const NUMBERS_HASH = "#/numbers";
 const ITEM_HASH = "#/items/";
@@ -115,6 +153,7 @@ interface ApprovalTask {
   cancel?: Cancel | undefined;
   timer?: TimerHandle | undefined;
   complete: boolean;
+  whole: boolean;
 }
 
 type Cancel = () => void;
@@ -154,6 +193,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let liveTimer: TimerHandle | undefined;
   let oldTimer: TimerHandle | undefined;
 
+  let told: Told = { state: "loading" };
+  let cancelTalk: Cancel | undefined;
+  let presses: Presses = {};
+  let pressesOf: string | undefined;
+  const receipts = new Map<string, Cancel>();
+
   let countedState: Counted = { state: "closed" };
   let cancelNumbers: Cancel | undefined;
   let numbersTimer: TimerHandle | undefined;
@@ -173,6 +218,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     itemId,
     approvals: approvalsMap,
     usage: usageState,
+    told,
+    sent: {},
     review: reviewState,
     live: liveState,
     numbers: countedState,
@@ -189,6 +236,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       itemId: refused ? undefined : itemId,
       approvals: approvalsMap,
       usage: usageState,
+      told,
+      sent: sentNow(),
       review: reviewState,
       live: liveState,
       numbers: countedState,
@@ -232,6 +281,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       else if (answer.problem === "signed_out") reset("signed_out");
       else if (answer.problem === "login_refused" || refused) {
         clearBoardPoll();
+        stopReceipts();
         refused = query.kind === "queue" ? "queue" : "board";
         connection = { state: "failed", problem: "login_refused" };
         syncEffects();
@@ -253,6 +303,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     cancelBoard?.();
     cancelBoard = undefined;
     boardPending = false;
+  }
+
+  /** The presses stay open, so the next board asks for them anew. */
+  function stopReceipts() {
+    for (const cancel of receipts.values()) cancel();
+    receipts.clear();
   }
 
   function clearQueuePoll() {
@@ -278,6 +334,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     cancelSession = undefined;
     clearBoardPoll();
     connection = { state: "loading" };
+    stopReceipts();
+    presses = withoutRead(presses);
     syncEffects();
   }
 
@@ -294,21 +352,26 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     stopApprovalTask(task);
     task.complete = false;
     if (!started || !visible) return;
-    task.cancel = read({ kind: "approval", approvalId: task.approvalId }, (result) => {
-      task.cancel = undefined;
-      const detail = result.ok ? result.value : undefined;
-      const same = detail?.approvalId === task.approvalId && detail.scopeDigest === task.scopeDigest && detail.pending;
-      task.state = same ? { state: "read", detail } : { state: "unreadable" };
-      // The digest covers the rest, so one full answer stays true.
-      task.complete =
-        same &&
-        detail.decidable === task.decidable &&
-        detail.change.state !== "unreadable" &&
-        detail.critical.state !== "unknown";
-      if (!task.complete && visible) task.timer = clock.setTimeout(() => pollApproval(task), APPROVAL_EVERY_MS);
-      rebuildApprovals();
-      notify();
-    });
+    task.cancel = read(
+      { kind: "approval", approvalId: task.approvalId, ...(task.whole && { whole: true }) },
+      (result) => {
+        task.cancel = undefined;
+        const detail = result.ok ? result.value : undefined;
+        const same =
+          detail?.approvalId === task.approvalId && detail.scopeDigest === task.scopeDigest && detail.pending;
+        task.state = same ? { state: "read", detail } : { state: "unreadable" };
+        // The digest covers the rest, so one full answer stays true.
+        task.complete =
+          same &&
+          detail.decidable === task.decidable &&
+          detail.change.state !== "unreadable" &&
+          detail.critical.state !== "unknown" &&
+          detail.returns !== undefined;
+        if (!task.complete && visible) task.timer = clock.setTimeout(() => pollApproval(task), APPROVAL_EVERY_MS);
+        rebuildApprovals();
+        notify();
+      },
+    );
   }
 
   function stopLive() {
@@ -436,6 +499,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const validItem = board !== undefined && itemId !== undefined && isId(itemId) ? itemId : undefined;
     const itemView = validItem !== undefined && board !== undefined ? itemOf(board, validItem, now) : undefined;
 
+    if (validItem !== usageItem) {
+      cancelTalk?.();
+      cancelTalk = undefined;
+      told = { state: "loading" };
+    }
+
     const step = itemView?.step;
     const another = validItem !== usageItem || step !== usageStep;
     if (another) {
@@ -495,6 +564,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
           decidable: approval.decidable,
           state: { state: "loading" },
           complete: false,
+          whole: false,
         };
         approvalTasks.set(key, task);
         approvalsDirty = true;
@@ -505,6 +575,60 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       }
     }
     if (approvalsDirty) rebuildApprovals();
+  }
+
+  /** Asked with every new board, for as long as an agent can be told something. */
+  function pollTalk() {
+    if (!started || !visible || cancelTalk || connection.state !== "shown" || usageItem === undefined) return;
+    const id = usageItem;
+    const status = connection.board.items.find((row) => row.status.itemId === id)?.status.status;
+    if (status !== "running" && status !== "paused") {
+      told = { state: "loading" };
+      return;
+    }
+    cancelTalk = read({ kind: "talk", itemId: id }, (result) => {
+      cancelTalk = undefined;
+      told = result.ok ? { state: "read", talk: result.value } : { state: "unreadable" };
+      notify();
+    });
+  }
+
+  const sentNow = (): Readonly<Record<string, Sent>> =>
+    connection.state !== "shown"
+      ? {}
+      : shown(presses, connection, now, ({ approvalId, scopeDigest }) => {
+          const asked = approvalTasks.get(approvalKey(approvalId, scopeDigest))?.state;
+          return asked?.state === "read" ? asked.detail : undefined;
+        });
+
+  /** It goes on when the page shows something else, because the factory may have it already. */
+  function send({ commandId, action }: Press) {
+    notify();
+    void request((signal) => source.act({ commandId, action }, signal), ACT_WITHIN_MS).result.then((answer) => {
+      // After a sign-out or another project nobody waits for it any more.
+      if (!Object.values(presses).some((each) => each.commandId === commandId)) return;
+      presses = answered(presses, commandId, "ok" in answer ? { state: "unknown" } : answer, clock.now());
+      if ("code" in answer && answer.code === "signed_out") return reset("signed_out");
+      notify();
+      if (cancelBoard) boardPending = true;
+      else pollBoard();
+      if (action.kind === "start" && queueActive) pollQueue(false);
+    });
+  }
+
+  /** With each new board: what became of the presses that nobody can tell yet. */
+  function readReceipts() {
+    for (const commandId of unsettled(presses)) {
+      if (receipts.has(commandId)) continue;
+      const cancel = read({ kind: "receipt", commandId }, (result) => {
+        receipts.delete(commandId);
+        // Without a receipt it stays as it is. It can still be on its way.
+        if (!result.ok || result.value.state === "unknown") return;
+        presses = answered(presses, commandId, result.value, clock.now());
+        notify();
+      });
+      receipts.set(commandId, cancel);
+    }
   }
 
   function pollBoard() {
@@ -528,7 +652,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         if (connection.state === "shown" && connection.board.projectId !== result.value.projectId) {
           clearData();
         }
+        // A press that nobody can tell about outlives an ended session, but not its project.
+        if (pressesOf !== result.value.projectId) presses = {};
+        pressesOf = result.value.projectId;
         connection = { state: "shown", board: result.value };
+        readReceipts();
       } else {
         connection =
           connection.state === "shown"
@@ -537,6 +665,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       }
       now = clock.now();
       syncEffects();
+      pollTalk();
       if (boardPending && visible) {
         boardPending = false;
         pollBoard();
@@ -622,16 +751,47 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (cancelSession !== pending.cancel) return false;
       cancelSession = undefined;
       if (result !== true) return false;
+      presses = {};
       reset("signed_out");
       return true;
     },
     refreshQueue() {
       if (started && queueActive) pollQueue(true);
     },
+    act(action, about) {
+      if (connection.state !== "shown") return;
+      const before = presses[actionKey(action)];
+      if (before && isOpen(before)) return;
+      const press = { commandId: newCommandId(), action };
+      presses = begun(presses, press, about);
+      send(press);
+    },
+    sendAgain(key) {
+      now = clock.now();
+      const press = sentNow()[key];
+      if (!press?.again) return notify();
+      presses = repeated(presses, key);
+      send(press);
+    },
+    stopWaiting(key) {
+      presses = without(presses, key);
+      notify();
+    },
+    outcomesShown(commandIds) {
+      presses = markRead(presses, commandIds);
+    },
+    showWhole(approvalId, scopeDigest) {
+      const task = approvalTasks.get(approvalKey(approvalId, scopeDigest));
+      if (!task || task.whole) return;
+      task.whole = true;
+      pollApproval(task);
+    },
     setItemId(nextItemId) {
       if (nextItemId === itemId) return;
       itemId = nextItemId;
+      presses = withoutRead(presses);
       syncEffects();
+      pollTalk();
       notify();
     },
     setNumbersOpen(open) {

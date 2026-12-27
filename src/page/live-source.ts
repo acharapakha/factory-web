@@ -1,5 +1,6 @@
 // The browser's live transport: talks only to the board's own server, using the session cookie and origin key.
-import { isId } from "./commands.ts";
+import type { Outcome, Press } from "../actions.ts";
+import { isId } from "./ids.ts";
 import type { FactorySource, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 
 /** Kept for this origin alone, so no other port gets it. The cookie opens nothing without it. */
@@ -10,9 +11,13 @@ function pathFor(query: ReadQuery) {
     case "board":
       return "/data/board";
     case "approval":
-      return isId(query.approvalId) ? `/data/approvals/${query.approvalId}` : undefined;
+      return isId(query.approvalId) ? `/data/${query.whole ? "whole" : "approvals"}/${query.approvalId}` : undefined;
     case "usage":
       return isId(query.itemId) ? `/data/usage/${query.itemId}` : undefined;
+    case "talk":
+      return isId(query.itemId) ? `/data/talk/${query.itemId}` : undefined;
+    case "receipt":
+      return isId(query.commandId) ? `/data/receipts/${query.commandId}` : undefined;
     case "review":
       return isId(query.itemId) ? `/data/reviews/${query.itemId}` : undefined;
     case "activity":
@@ -49,6 +54,19 @@ export function liveSource(): FactorySource {
       return { ok: false, problem: "login_refused" };
     }
     return { ok: false, problem: "no_answer" };
+  }
+
+  async function act({ commandId, action }: Press, signal: AbortSignal): Promise<Outcome> {
+    const response = await fetch("/data/actions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Board-Key": sessionKey() },
+      body: JSON.stringify({ commandId, ...action }),
+      signal,
+    });
+    if (response.ok) return response.json();
+    if (response.status === 401) return { state: "refused", code: "signed_out" };
+    // The board's server refused it before it asked the factory, or broke on the way.
+    return response.status < 500 ? { state: "refused", code: "invalid_request" } : { state: "unknown" };
   }
 
   async function signIn(code: string, signal: AbortSignal): Promise<SignInResult> {
@@ -97,5 +115,5 @@ export function liveSource(): FactorySource {
     return true;
   }
 
-  return { read, signIn, endSession, changes: () => () => {} };
+  return { read, act, signIn, endSession, changes: () => () => {} };
 }

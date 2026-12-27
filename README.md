@@ -1,8 +1,8 @@
 # Factory board
 
-The board of a [factory](https://github.com/acharapakha/factory) in the browser: what waits for a decision, what is under way, what has ended, and the exact change of each approval. It only shows. Decisions are made in the terminal, with the command that stands below the change. The factory itself, called the engine here, lives in its own repository and works without the board.
+The board of a [factory](https://github.com/acharapakha/factory) in the browser: what waits for a decision, what is under way, what has ended, and the exact change of each approval. The owner decides there, too: approve, reject or send back a change, start, resume or cancel a ticket, and tell its agent something. The factory itself, called the engine here, lives in its own repository and works without the board.
 
-- `src/main.ts`, `server.ts`, `sessions.ts`, `reads.ts`: a small server of its own. It alone holds the factory's login, asks the engine over HTTP and opens the page only with a one-time code.
+- `src/main.ts`, `server.ts`, `sessions.ts`, `reads.ts`, `actions.ts`: a small server of its own. It alone holds the factory's login, asks the engine over HTTP and opens the page only with a one-time code.
 - `src/page/`: the page, in React with Astryx. It asks only this server.
 - `src/themes.ts`, `tokens.json`: the two themes.
 - `scripts/build.ts`: makes the board that is installed.

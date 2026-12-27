@@ -22,10 +22,11 @@ const board = (open, admission) => ({
 const queue = sampleQueue({ at: new Date(now - 60_000).toISOString() });
 const source = scenarioSource({ initial: { board: board(1, { mode: "manual", maxOpen: 3 }), queue }, now });
 window.say = (open, admission) => source.update({ board: board(open, admission) });
+window.begin = () => source.update({ board: { ...board(1, { mode: "auto", maxOpen: 3 }), items: [item(31)] } });
 export const liveSource = () => source;
 `;
 
-// Why: the owner acts on these sentences, and the command to start stands there only when they allow it.
+// Why: the owner acts on these sentences, and the button to start stands there only when they allow it.
 test("the queue says how tickets start and whether there is room", { timeout: 60_000 }, async (t) => {
   const address = await scenarioPage(t, SOURCE);
   const browser = await chromium.launch({ channel: "chrome" });
@@ -33,9 +34,14 @@ test("the queue says how tickets start and whether there is room", { timeout: 60
   for (const width of [1280, 400]) {
     const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
     await page.goto(address);
-    const start = page.getByRole("button", { name: /starts EX-31$|^Start EX-31$/ });
+    const start = page.getByRole("button", { name: "Start EX-31" });
     await page.getByText("The factory starts none of them by itself: you start each one.").waitFor();
     await start.waitFor();
+    await page.getByText("There is room for another ticket: 1 of 3 places are taken.").waitFor();
+    // The tracker's list still calls it ready.
+    await page.evaluate("begin()");
+    await page.getByText("by itself, in this order.").waitFor();
+    assert.equal(await start.count(), 0);
     for (const [open, admission, says, order] of [
       [3, { mode: "auto", maxOpen: 3 }, "3 of 3 places are taken.", "by itself, in this order."],
       [1, { mode: "auto", maxOpen: 3, draining: true }, "new starts are closed.", "by itself, in this order."],

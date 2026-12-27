@@ -91,15 +91,11 @@ test("the board renders and reacts to scripted events on ScenarioSource without 
   await page.getByText("Tickets to do in Linear").waitFor();
   await page.getByRole("heading", { name: "EX-31 Let a person leave a project" }).waitFor();
 
-  // Open the approval item and verify diff, usage and command digest.
+  // Open the approval item and verify diff, usage and the button.
   await page.getByRole("link", { name: "EX-2 Drop the old audit columns" }).click();
   await page.getByText("+drop table audit_old;").waitFor();
   await page.getByText(/^Agent time: 14 min\. Tokens: 12,300 new input/).waitFor();
-  await page
-    .getByText(`node apps/cli/src/main.ts --project proj-1 approve appr-2 --digest sha256:${"a".repeat(64)}`, {
-      exact: true,
-    })
-    .waitFor();
+  await page.getByRole("button", { name: /^Approve/ }).waitFor();
 
   // Scripted replacement arrives over ScenarioSource's changes() stream.
   await page.evaluate(() => {
@@ -111,17 +107,13 @@ test("the board renders and reacts to scripted events on ScenarioSource without 
     )
     .waitFor();
   await page.getByText("+drop table invoices;").waitFor();
-  await page
-    .getByText(`node apps/cli/src/main.ts --project proj-1 approve appr-2 --digest sha256:${"b".repeat(64)}`, {
-      exact: true,
-    })
-    .waitFor();
+  await page.getByRole("button", { name: /^Approve/ }).waitFor();
 
   // Scripted decision elsewhere clears the open request.
   await page.evaluate(() => {
     (window as unknown as { __scenario: { decideApproval(): void } }).__scenario.decideApproval();
   });
-  await page.getByText("The request that stood here no longer waits. Don't use its command any more.").waitFor();
+  await page.getByText("The request that stood here no longer waits.").waitFor();
   assert.equal(await page.getByText("The exact change").count(), 0);
 
   // Back to board and refresh queue without HTTP API calls.

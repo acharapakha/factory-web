@@ -3,14 +3,14 @@ import { failureText } from "@acharapakha/factory-client/words";
 import { Button } from "@astryxdesign/core/Button";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import type { Board } from "../reads.ts";
-import { commandFor } from "./commands.ts";
+import { Act, Outcomes } from "./Actions.tsx";
 import type { QueueState } from "./controller.ts";
-import { Command } from "./parts.tsx";
 import {
   type Blocker,
   evaluateQueue,
   inProgressText,
   isAnswerOld,
+  isOpen,
   nextStart,
   orderText,
   type QueueCard,
@@ -80,12 +80,11 @@ function About({ card, tracker, now }: TicketProps) {
 }
 
 interface ReadyProps extends TicketProps {
-  /** Whether the factory is known to accept its start at this moment. Only then the command is there. */
+  /** Whether the factory is known to accept its start at this moment. Only then the button is there. */
   readonly startable: boolean;
-  readonly projectId: string;
   readonly shown: ReadonlySet<string>;
 }
-function ReadyCard({ card, startable, projectId, shown, ...rest }: ReadyProps) {
+function ReadyCard({ card, startable, shown, ...rest }: ReadyProps) {
   const { key, state, holdsUp } = card;
   return (
     <li className="card" data-state={state} id={cardId(key)} tabIndex={-1}>
@@ -99,12 +98,11 @@ function ReadyCard({ card, startable, projectId, shown, ...rest }: ReadyProps) {
         </p>
       )}
       {startable && (
-        <Command
-          command={commandFor(projectId, "start", key)}
-          label={`Copy the command that starts ${key}`}
-          text="Copy the command"
-        />
+        <div className="acts">
+          <Act action={{ kind: "start", ticket: key }} about={key} label={`Start ${key}`} text="Start" />
+        </div>
       )}
+      <Outcomes about={key} home />
     </li>
   );
 }
@@ -186,7 +184,7 @@ function Lists({ view, board, tracker, now }: ListProps) {
   return (
     <>
       {!current ? (
-        <p className="problem">Whether one of these can be started now is unknown, so no command is shown.</p>
+        <p className="problem">Whether one of these can be started now is unknown, so none has a button.</p>
       ) : (
         next.says !== undefined && <p>{next.says}</p>
       )}
@@ -211,8 +209,7 @@ function Lists({ view, board, tracker, now }: ListProps) {
                 tracker={tracker}
                 now={now}
                 shown={shown}
-                startable={current && next.possible}
-                projectId={board.projectId}
+                startable={current && next.possible && !isOpen(board, card.key)}
               />
             ))}
           </ul>

@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 /** The board as it is installed. `pnpm run build` makes it. */
 export const MAIN = join(import.meta.dirname, "../dist/main.js");
 
-async function freePort(): Promise<string> {
+export async function freePort(): Promise<string> {
   const server = createServer().listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();

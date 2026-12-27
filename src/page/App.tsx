@@ -2,21 +2,20 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Board } from "../reads.ts";
-import { commandFor, isId } from "./commands.ts";
-import type { Asked, BoardController, BoardSnapshot, QueueState, Used } from "./controller.ts";
+import { ActsProvider, CardActions, Outcomes } from "./Actions.tsx";
+import type { Asked, BoardController, BoardSnapshot, QueueState, Told, Used } from "./controller.ts";
 import { ItemPage } from "./ItemPage.tsx";
+import { isId } from "./ids.ts";
 import { NumbersPage } from "./NumbersPage.tsx";
-import { CriticalWord, focusLinkTo, Heading, Line, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
+import { CriticalWord, focusLinkTo, Heading, itemLink, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
 import { Queue } from "./Queue.tsx";
-import { olderText, ticketsToDo } from "./queue-view.ts";
+import { othersText, ticketsToDo } from "./queue-view.ts";
 import { SignIn } from "./SignIn.tsx";
 import type { Problem } from "./source.ts";
 import { ThemeSwitch } from "./ThemeSwitch.tsx";
 import { PathBar } from "./TicketPath.tsx";
-import { type ApprovalCard, age, type Card, clock, sameDay, viewOf, waiting } from "./view.ts";
+import { type ApprovalCard, age, type Card, clock, isFresh, sameDay, viewOf, waiting } from "./view.ts";
 
-/** An answer older than this no longer says how it is now. */
-const FRESH_MS = 60_000;
 /** Who fell silent. The board's own server can be off while the factory runs. */
 const STOPPED: Partial<Record<Problem, string>> = {
   offline: "The board stopped answering. ",
@@ -33,7 +32,14 @@ function Lasts({ card: { startedAt, at }, now }: { readonly card: Card; readonly
   );
 }
 
-function ItemCard({ card, ended, now }: { readonly card: Card; readonly ended?: boolean; readonly now: number }) {
+interface ItemCardProps {
+  readonly card: Card;
+  readonly ended?: boolean;
+  /** Whether its buttons stand on it. What has ended or goes on by itself has them on its own page. */
+  readonly acts?: boolean;
+  readonly now: number;
+}
+function ItemCard({ card, ended, acts, now }: ItemCardProps) {
   return (
     <li className="card" data-state={card.state}>
       <StateWord state={card.state} />
@@ -43,6 +49,16 @@ function ItemCard({ card, ended, now }: { readonly card: Card; readonly ended?: 
       {card.note && <p>{card.note}</p>}
       {ended ? <Since word="Ended" at={card.at} now={now} /> : <Lasts card={card} now={now} />}
       <PullRequest {...card} />
+      {acts && card.asks && (
+        <div className="acts">
+          <Button label={`Read the question of ${card.ticket}`} variant="primary" href={itemLink(card.itemId)}>
+            Read the question
+          </Button>
+        </div>
+      )}
+      {acts && <CardActions card={card} />}
+      <Outcomes about={card.itemId} />
+      {acts !== undefined && <Outcomes about={card.ticket} />}
       {card.path && <PathBar path={card.path} now={now} />}
     </li>
   );
@@ -50,12 +66,10 @@ function ItemCard({ card, ended, now }: { readonly card: Card; readonly ended?: 
 
 interface ApprovalProps {
   readonly approval: ApprovalCard;
-  readonly projectId: string;
-  readonly fresh: boolean;
   readonly now: number;
 }
-function Approval({ approval, projectId, fresh, now }: ApprovalProps) {
-  const { card, title, critical, createdAt, approvalId, itemId, decidable } = approval;
+function Approval({ approval, now }: ApprovalProps) {
+  const { card, title, critical, createdAt, itemId } = approval;
   const state = card?.state ?? "needs_you";
   return (
     <li className="card" data-state={state}>
@@ -66,12 +80,14 @@ function Approval({ approval, projectId, fresh, now }: ApprovalProps) {
       <CriticalWord critical={critical} />
       <Since word="Asked" at={createdAt} now={now} />
       <PullRequest {...card} />
-      {itemId !== undefined ? (
-        <p>Open it to see the exact change and the command that decides it.</p>
-      ) : fresh && decidable ? (
-        <Line command={commandFor(projectId, "approve", approvalId)} />
+      {itemId === undefined ? (
+        <p>It belongs to no ticket, so the board can't show what it would change. Decide it in the terminal.</p>
       ) : (
-        <p>No command stands here: whether it can be decided now is unknown, or it can't.</p>
+        <div className="acts">
+          <Button label={`Review and decide ${card?.ticket ?? itemId}`} variant="primary" href={itemLink(itemId)}>
+            Review and decide
+          </Button>
+        </div>
       )}
       {card?.path && <PathBar path={card.path} now={now} />}
     </li>
@@ -83,9 +99,10 @@ interface GroupProps {
   readonly says?: string;
   readonly none: string;
   readonly cards: readonly Card[];
+  readonly acts?: boolean;
   readonly now: number;
 }
-function Group({ title, says, none, cards, now }: GroupProps) {
+function Group({ title, says, none, cards, acts = false, now }: GroupProps) {
   return (
     <section>
       <h2>
@@ -97,7 +114,7 @@ function Group({ title, says, none, cards, now }: GroupProps) {
       ) : (
         <ul className="cards">
           {cards.map((card) => (
-            <ItemCard key={card.itemId} card={card} ended={card.state === "failed"} now={now} />
+            <ItemCard key={card.itemId} card={card} ended={card.state === "failed"} acts={acts} now={now} />
           ))}
         </ul>
       )}
@@ -150,6 +167,29 @@ function Ended({ cards, failed, among, now }: EndedProps) {
   );
 }
 
+/** Steps outside the factory, and what nobody can say about them or about an agent's questions. */
+function Others({ board: { steps, questions } }: { readonly board: Board }) {
+  const unread = [...(questions ? [] : ["an agent has a question"]), ...(steps ? [] : ["a step waits for you"])];
+  return (
+    <>
+      {steps && steps.length > 0 && (
+        <section>
+          <h2>
+            Steps that only you can do <span className="count">{steps.length}</span>
+          </h2>
+          <ul className="points">
+            {steps.map(({ stepId, goal }) => (
+              <li key={stepId}>{goal}</li>
+            ))}
+          </ul>
+          <p>Do each one where it belongs, then report it in the terminal. The board can't take the report yet.</p>
+        </section>
+      )}
+      {unread.length > 0 && <p className="quiet">It can't be read at the moment whether {unread.join(" or ")}.</p>}
+    </>
+  );
+}
+
 /** Whether something waits for the owner. "Nothing" is said only when all of it was read just now. */
 function Approvals({
   board,
@@ -162,7 +202,7 @@ function Approvals({
   fresh: boolean;
   now: number;
 }) {
-  const { approvals, allApprovals, projectId } = board;
+  const { approvals, allApprovals } = board;
   const known = approvals !== null && allApprovals;
   const note = known
     ? open.length > 0
@@ -182,7 +222,7 @@ function Approvals({
       {open.length > 0 && (
         <ul className="cards wide">
           {open.map((approval) => (
-            <Approval key={approval.approvalId} approval={approval} projectId={projectId} fresh={fresh} now={now} />
+            <Approval key={approval.approvalId} approval={approval} now={now} />
           ))}
         </ul>
       )}
@@ -206,9 +246,9 @@ function BoardPage({
 }) {
   const toDo = ticketsToDo(queue, { projectId: board.projectId, fresh, now: live });
   const { approvals, look, failed, underWay, unknown, ended, now } = viewOf(board, live, fresh, toDo);
-  const need = approvals.length + look.length;
-  // As long as the inbox isn't read to its end, there can be more.
-  const needed = board.allApprovals ? String(need) : need > 0 ? `${need}+` : "?";
+  const need = approvals.length + look.length + (board.steps?.length ?? 0);
+  // As long as something of it isn't read to its end, there can be more.
+  const needed = board.allApprovals && board.questions && board.steps ? String(need) : need > 0 ? `${need}+` : "?";
   useEffect(() => {
     document.title = `${needed === "0" ? "" : `(${needed}) `}Factory board`;
   }, [needed]);
@@ -216,14 +256,16 @@ function BoardPage({
   return (
     <>
       <Approvals board={board} open={approvals} fresh={fresh} now={now} />
+      <Others board={board} />
       {board.items.length === 0 && !board.older ? (
         <p className="quiet">No ticket of this project was started yet.</p>
       ) : (
         <>
           <Group
             title="Needs you for something else"
-            none="No ticket is stuck or has a question."
+            none={board.questions ? "No ticket is stuck or has a question." : "No ticket is stuck."}
             cards={look}
+            acts={fresh}
             now={now}
           />
           {failed.length > 0 && (
@@ -232,6 +274,7 @@ function BoardPage({
               says="Nothing waits for you here. Each of these attempts has ended; the factory doesn't try again by itself."
               none=""
               cards={failed}
+              acts={fresh}
               now={now}
             />
           )}
@@ -244,10 +287,8 @@ function BoardPage({
       {board.older && (
         <section>
           <p className="quiet">
-            Here are only the {board.items.length} tickets that were started last.{olderText(board)} In the terminal,
-            page by page:
+            Here are only the {board.items.length} tickets that were started last.{othersText(board)}
           </p>
-          <Line command={commandFor(board.projectId, "list")} />
         </section>
       )}
     </>
@@ -280,6 +321,8 @@ interface ShownProps {
   readonly numbers: BoardSnapshot["numbers"];
   readonly queue: QueueState;
   readonly onRefreshQueue: () => void;
+  readonly told: Told;
+  readonly showWhole: BoardController["showWhole"];
   readonly now: number;
 }
 function SignOut({ signOut }: { readonly signOut: BoardController["signOut"] }) {
@@ -302,6 +345,8 @@ function Shown({
   itemId,
   approvals,
   usage,
+  told,
+  showWhole,
   review,
   live,
   numbers,
@@ -310,7 +355,7 @@ function Shown({
   now,
   signOut,
 }: ShownProps) {
-  const fresh = problem === undefined && now - Date.parse(board.asOf) < FRESH_MS;
+  const fresh = isFresh({ board, problem }, now);
   const open = waiting(board).length;
   // Whoever comes back to the board goes on where they left it.
   const left = useRef(itemId);
@@ -365,6 +410,8 @@ function Shown({
             board={board}
             approvals={approvals}
             usage={usage}
+            told={told}
+            showWhole={showWhole}
             review={review}
             live={live}
             fresh={fresh}
@@ -384,7 +431,7 @@ const Alone = ({ children }: { readonly children: ReactNode }) => (
 );
 
 export function App({ controller }: { readonly controller: BoardController }) {
-  const { connection, now, itemId, approvals, usage, review, live, numbers, queue } = useSyncExternalStore(
+  const { connection, now, itemId, approvals, usage, review, live, numbers, told, sent, queue } = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
   );
@@ -417,21 +464,25 @@ export function App({ controller }: { readonly controller: BoardController }) {
       );
     case "shown":
       return (
-        <Shown
-          key={connection.board.projectId}
-          signOut={controller.signOut}
-          board={connection.board}
-          problem={connection.problem}
-          itemId={itemId}
-          approvals={approvals}
-          usage={usage}
-          review={review}
-          live={live}
-          numbers={numbers}
-          queue={queue}
-          onRefreshQueue={controller.refreshQueue}
-          now={now}
-        />
+        <ActsProvider controller={controller} sent={sent} now={now}>
+          <Shown
+            key={connection.board.projectId}
+            signOut={controller.signOut}
+            board={connection.board}
+            problem={connection.problem}
+            itemId={itemId}
+            approvals={approvals}
+            usage={usage}
+            review={review}
+            live={live}
+            numbers={numbers}
+            queue={queue}
+            onRefreshQueue={controller.refreshQueue}
+            told={told}
+            showWhole={controller.showWhole}
+            now={now}
+          />
+        </ActsProvider>
       );
   }
 }
