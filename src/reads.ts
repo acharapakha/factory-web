@@ -100,7 +100,7 @@ export class ReadFailed extends Error {
 
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
-const ACTIVITY_KEPT_MS = 900;
+const ACTIVITY_KEPT_MS = 1_000;
 const digestOf = (bytes: string | Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 /** What the evidence of an approval names when no rule found anything. */
 const EMPTY_MARK = digestOf('{"hits":[]}');

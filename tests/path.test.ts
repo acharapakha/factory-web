@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Path, pathLine, pathOf, withReview } from "../src/page/path.ts";
 import type { Board } from "../src/reads.ts";
-import { openApproval, sampleBoard } from "./examples.ts";
+import { DIGEST_A, openApproval, sampleBoard } from "./examples.ts";
 
 type Row = Board["items"][number];
 type Facts = Parameters<typeof pathOf>[0];
@@ -95,7 +95,8 @@ test("a review that the ticket went on from isn't called done", () => {
 // Why: the reviewer's words prove only that it finished. A review that broke must not look like one that found nothing.
 test("the page says how the last review ended, and quotes it", () => {
   const review = { runId: "r", headRevision: "h" };
-  const said = { ...review, diffDigest: "d", summary: "Fine.", reasons: [], lookedAt: [] };
+  const said = { ...review, diffDigest: DIGEST_A, summary: "Fine.", reasons: [], lookedAt: [] };
+  const reasons = [{ code: "weaker_test", text: "The test checks less.", paths: ["name.test.js"] }];
   const part = (last: object | undefined, stage: Case["stage"] = ["ship", 3]) => {
     const found = path({ stage });
     assert.ok(found);
@@ -103,7 +104,7 @@ test("the page says how the last review ended, and quotes it", () => {
   };
   const approved = part({ ...said, variant: "answered", answer: "approve" });
   assert.deepEqual([approved?.state, approved?.quote], ["done", ["Fine."]]);
-  assert.match(part({ ...said, variant: "answered", answer: "ask_owner" })?.says ?? "", /wants you to look/);
+  assert.match(part({ ...said, variant: "answered", answer: "ask_owner", reasons })?.says ?? "", /wants you to look/);
   assert.equal(part({ ...review, variant: "unanswered" })?.state, "unfinished");
   assert.equal(part({ variant: "none" })?.state, "unknown");
   assert.equal(part(undefined)?.state, "unknown");

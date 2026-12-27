@@ -2,18 +2,20 @@
 import type { Activity } from "../reads.ts";
 import type { Live } from "./controller.ts";
 
-const TOOLS: Readonly<Record<string, readonly [now: string, past: string]>> = {
-  read_file: ["Reads a file", "Read a file"],
-  write_file: ["Writes a file", "Wrote a file"],
-  edit_file: ["Changes a file", "Changed a file"],
-  search: ["Searches the files", "Searched the files"],
-  run: ["Runs a command", "Ran a command"],
-  evidence_read: ["Reads evidence", "Read evidence"],
-  get_work_context: ["Reads the ticket", "Read the ticket"],
-  pipeline_read: ["Reads the state of the ticket", "Read the state of the ticket"],
-  record_evidence: ["Records evidence", "Recorded evidence"],
+/** What it does now, what it did, and what it tried to do. */
+type Words = readonly [now: string, past: string, tried: string];
+const TOOLS: Readonly<Record<string, Words>> = {
+  read_file: ["Reads a file", "Read a file", "read a file"],
+  write_file: ["Writes a file", "Wrote a file", "write a file"],
+  edit_file: ["Changes a file", "Changed a file", "change a file"],
+  search: ["Searches the files", "Searched the files", "search the files"],
+  run: ["Runs a command", "Ran a command", "run a command"],
+  evidence_read: ["Reads evidence", "Read evidence", "read evidence"],
+  get_work_context: ["Reads the ticket", "Read the ticket", "read the ticket"],
+  pipeline_read: ["Reads the state of the ticket", "Read the state of the ticket", "read the state of the ticket"],
+  record_evidence: ["Records evidence", "Recorded evidence", "record evidence"],
 };
-const OTHER = ["Uses another tool", "Used another tool"] as const;
+const OTHER: Words = ["Uses another tool", "Used another tool", "use another tool"];
 const ENDS: Readonly<Record<string, string>> = {
   denied: "refused",
   error: "failed",
@@ -27,6 +29,10 @@ const PHASES: Readonly<Record<string, string>> = {
   provisioning: "The agent's workspace is being prepared.",
   idle: "The agent is between two turns.",
   recovering: "The agent's run is being picked up again.",
+  completed: "The agent's run is over.",
+  failed: "The agent's run is over.",
+  cancelled: "The agent's run is over.",
+  superseded: "The agent's run is over.",
 };
 
 export interface Action {
@@ -41,6 +47,8 @@ export interface LiveView {
   /** What stands in the way of a present picture. */
   readonly note?: string;
   readonly actions: readonly Action[];
+  /** The turn that they belong to. */
+  readonly turn?: number;
 }
 
 /** `0:07`, `12:30` or `1:02:03`. */
@@ -52,28 +60,33 @@ export function lasted(ms: number): string {
 }
 
 /** One line per call: its end takes the place of its start. */
-function actionsOf({ rows, startedAt, asOf, freshness }: Activity, failed: boolean): Action[] {
+function actionsOf({ rows, startedAt, asOf, freshness }: Activity, old: boolean): Action[] {
   const elapsed = startedAt === null ? undefined : Date.parse(asOf) - Date.parse(startedAt);
   const calls = new Map<number, { readonly from?: number; readonly row: Activity["rows"][number] }>();
+  // Rows can get lost on their way. The end of a call that began before such a gap may be among them.
+  let gapBefore = 0;
+  let last: number | undefined;
   for (const row of rows) {
+    if (last !== undefined && row.sequence !== last + 1) gapBefore = row.sequence;
+    last = row.sequence;
     if (row.phase !== "tool" || row.call === null) continue;
     const from = row.status === "working" ? row.elapsedMs : calls.get(row.call)?.from;
     calls.set(row.call, { row, ...(from !== undefined && { from }) });
   }
   return [...calls].map(([key, { from, row }]): Action => {
-    const { tool, status, elapsedMs } = row;
-    const [present, past] = tool !== null && Object.hasOwn(TOOLS, tool) ? (TOOLS[tool] ?? OTHER) : OTHER;
+    const { tool, status, elapsedMs, sequence } = row;
+    const [present, past, tried] = tool !== null && Object.hasOwn(TOOLS, tool) ? (TOOLS[tool] ?? OTHER) : OTHER;
     const at = lasted(from ?? elapsedMs);
     if (status === "working") {
-      const live = freshness === "running" && !failed;
+      if (freshness !== "running" || old || sequence < gapBefore)
+        return { key, at, text: `Began to ${tried}, end not known`, state: "problem" };
       const since = elapsed === undefined ? "" : `, for ${lasted(elapsed - elapsedMs)}`;
-      return live
-        ? { key, at, text: `${present}${since}`, state: "now" }
-        : { key, at, text: `${past}, end not known`, state: "problem" };
+      return { key, at, text: `${present}${since}`, state: "now" };
     }
     const took = from === undefined ? "" : `, ${lasted(elapsedMs - from)}`;
-    const end = status === "finished" ? undefined : (ENDS[status] ?? "ended in an unknown way");
-    return { key, at, text: `${past}${took}${end ? `, ${end}` : ""}`, state: end ? "problem" : "done" };
+    if (status === "finished") return { key, at, text: `${past}${took}`, state: "done" };
+    const end = ENDS[status] ?? "ended in an unknown way";
+    return { key, at, text: `Tried to ${tried}${took}, ${end}`, state: "problem" };
   });
 }
 
@@ -86,15 +99,16 @@ export function liveOf(live: Live): LiveView | undefined {
       ...(live.state === "unreadable" && { note: "The page asks again every second." }),
       actions: [],
     };
-  const { activity, failed } = live;
+  const { activity, old } = live;
   const { role, turn, startedAt, asOf, freshness, phase, rows } = activity;
-  const actions = actionsOf(activity, failed);
+  const actions = actionsOf(activity, old);
   const who = (role !== null && Object.hasOwn(ROLES, role) && ROLES[role]) || "Agent";
+  if (turn === null && old) return { head: "What the agent does now isn't known.", actions };
   if (turn === null) return { head: PHASES[phase] ?? "The agent isn't in a turn.", actions };
   const time = startedAt === null ? "" : ` · ${lasted(Date.parse(asOf) - Date.parse(startedAt))}`;
   const first = rows[0]?.sequence ?? 1;
-  const note = failed
-    ? "The last question got no answer, so this is how it was before."
+  const note = old
+    ? "No new answer has come, so this is how it was before."
     : freshness === "stale" || freshness === "absent"
       ? "No news from the agent at the moment. It may still be at work."
       : freshness === "finished"
@@ -102,7 +116,7 @@ export function liveOf(live: Live): LiveView | undefined {
         : first > 1
           ? "Earlier actions of this turn are no longer here."
           : actions.length === 0
-            ? "It thinks or writes. It has used no tool in this turn yet."
+            ? "No action of this turn is on record here. The agent may think or write."
             : undefined;
-  return { head: `${who} · turn ${turn}${time}`, ...(note && { note }), actions };
+  return { head: `${who} · turn ${turn}${time}`, ...(note && { note }), actions, turn };
 }

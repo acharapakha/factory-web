@@ -7,7 +7,7 @@ import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
 import { scenarioSource } from "./client.ts";
-import { itemRow, sampleActivity, openApproval, sampleApprovalDetail, sampleBoard, sampleQueue } from "../../tests/examples.ts";
+import { DIGEST_A, itemRow, sampleActivity, openApproval, sampleApprovalDetail, sampleBoard, sampleQueue } from "../../tests/examples.ts";
 
 const now = Date.now();
 const at = (minutes) => new Date(now - minutes * 60_000).toISOString();
@@ -46,16 +46,20 @@ const source = scenarioSource({
         variant: "answered",
         runId: "run-review",
         headRevision: "abc",
-        diffDigest: "d",
+        diffDigest: DIGEST_A,
         answer: "ask_owner",
         summary: "The change does what the ticket asks.",
-        reasons: [{ code: "missing_test", text: "No test covers an empty list.", paths: ["src/export.ts"] }],
+        reasons: [{ code: "weaker_test", text: "The test no longer checks an empty list.", paths: ["src/export.ts"] }],
         lookedAt: ["src/export.ts"],
       },
     },
   },
   now,
 });
+window.addCall = () => {
+  calls.push(["search", 49 + calls.length, 50 + calls.length]);
+  source.update({ activity: { "run-item-1": sampleActivity(calls) } }, false);
+};
 export const liveSource = () => source;
 `;
 
@@ -171,7 +175,7 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
       await page.goto(`${address}/#/items/item-3`);
       await page.getByText("The reviewer wants you to look at the change.").waitFor();
       await page.getByText("What the reviewer wrote").click();
-      await page.getByText("No test covers an empty list. (src/export.ts)").waitFor();
+      await page.getByText("The test no longer checks an empty list. (src/export.ts)").waitFor();
       await picture(page, `review-${name}`);
       await accessible(page);
       assert.ok(await fits(page));
@@ -195,9 +199,19 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
       const first = live.getByText("Read the ticket, 0:01").first();
       for (let tries = 0; tries < 50 && !(await inSight(first)); tries += 1) await page.waitForTimeout(50);
       assert.ok(await inSight(first));
-      // The page asks every second. Whoever reads an earlier line stays there.
-      await page.waitForTimeout(1_500);
+      // Whoever reads an earlier line stays there while new ones come, and at the end follows them again.
+      const lines = live.getByRole("listitem");
+      const add = async () => {
+        const count = await lines.count();
+        await page.evaluate("addCall()");
+        await lines.nth(count).waitFor();
+      };
+      await add();
       assert.ok(await inSight(first));
+      await page.keyboard.press("End");
+      for (let tries = 0; tries < 50 && !(await inSight(lines.last())); tries += 1) await page.waitForTimeout(50);
+      await add();
+      assert.ok(await inSight(lines.last()));
     }
   assert.deepEqual(errors, []);
 });
