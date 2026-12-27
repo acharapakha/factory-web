@@ -10,6 +10,7 @@ import {
 } from "@acharapakha/factory-client/words";
 import type { Board, OpenApproval } from "../reads.ts";
 import { commandFor } from "./commands.ts";
+import { type Path, pathOf } from "./path.ts";
 
 export { looks, type State } from "@acharapakha/factory-client/words";
 
@@ -32,6 +33,7 @@ export interface Card {
   /** When the item last went a step on, or when its start failed before the first step. */
   readonly at?: string;
   readonly pullRequest?: { readonly label: string; readonly url?: string };
+  readonly path?: Path;
 }
 export interface ApprovalCard extends OpenApproval {
   /** Absent for an item that is not in the list. */
@@ -161,6 +163,12 @@ function cardOf(row: Row, now: number, openApprovals: number | null, on: "list" 
   };
 }
 
+/** The card with the way of its ticket through its parts. */
+function withPath(card: Card, row: Row, open: readonly OpenApproval[], board: Board, fresh: boolean): Card {
+  const path = pathOf({ row, card, open, inboxRead: board.approvals !== null && board.allApprovals, fresh });
+  return path ? { ...card, path } : card;
+}
+
 /** What nobody has called harmless comes first, and then what waits longest. */
 const byNeed = (a: OpenApproval, b: OpenApproval) =>
   Number(a.critical.state === "not_critical") - Number(b.critical.state === "not_critical") ||
@@ -197,7 +205,7 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   const open = waiting(board).filter((approval) => approval.itemId === itemId);
   if (!row) return { now, open };
   const count = approvalCount(board, open.length);
-  const card = cardOf(row, now, count, fresh ? "item" : "old");
+  const card = withPath(cardOf(row, now, count, fresh ? "item" : "old"), row, open, board, fresh);
   const { pullRequest: pull } = row.progress;
   const missing = card.way === "workflow_missing";
   return {
@@ -220,8 +228,9 @@ export function viewOf(board: Board, clock: number, fresh = true): View {
   const pending = waiting(board);
   const byItem = Map.groupBy(pending, ({ itemId }) => itemId);
   const cards = board.items.map((row) => {
-    const count = approvalCount(board, byItem.get(row.status.itemId)?.length ?? 0);
-    const card = cardOf(row, now, count, fresh ? "list" : "old");
+    const own = byItem.get(row.status.itemId) ?? [];
+    const count = approvalCount(board, own.length);
+    const card = withPath(cardOf(row, now, count, fresh ? "list" : "old"), row, own, board, fresh);
     // The item page already warns about the incomplete inbox beside its requests.
     if (
       count === null &&

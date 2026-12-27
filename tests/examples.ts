@@ -22,7 +22,7 @@ const atOffset = (minutesAgo: number) => new Date(BASE_NOW - minutesAgo * 60_000
 
 type Row = Board["items"][number];
 
-function itemRow(
+export function itemRow(
   id: string,
   ticketKey: string,
   title: string | undefined,
@@ -33,9 +33,10 @@ function itemRow(
     readonly phase?: string;
     readonly endReason?: string;
     readonly minutesAgo?: number;
+    readonly traversalSeq?: number;
   } = {},
 ): Row {
-  const { revision = "1", stageId, phase, endReason, minutesAgo = 5 } = extra;
+  const { revision = "1", stageId, phase, endReason, minutesAgo = 5, traversalSeq = 1 } = extra;
   const common = {
     projectId: "proj-1" as Row["status"]["projectId"],
     itemId: id as Row["status"]["itemId"],
@@ -52,8 +53,9 @@ function itemRow(
       ...common,
       ...(status !== "unknown" && { revision }),
       status,
+      ...(status !== "unknown" && { workTypeId: "ticket_with_review" }),
       lastTransitionAt: atOffset(minutesAgo),
-      ...(stageId !== undefined && { stage: { stageId, traversalSeq: 1, state: "unknown" } }),
+      ...(stageId !== undefined && { stage: { stageId, traversalSeq, state: "unknown" } }),
       tasks: run ? { variant: "known", items: [run], omitted: 0 } : { variant: "unknown" },
       openSteers: { variant: "known", items: [], omitted: 0 },
       spend: { variant: "unknown" },
@@ -107,6 +109,7 @@ export function sampleBoard(
       itemRow("item-1", "EX-1", "Keep export fast", "running", { stageId: "implement", phase: "in_turn" }),
       itemRow("item-2", "EX-2", "Drop the old audit columns", "running", {
         stageId: "ship",
+        traversalSeq: 3,
         revision: overrides.revision2 ?? "1",
         minutesAgo: 20,
       }),

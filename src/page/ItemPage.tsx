@@ -5,6 +5,7 @@ import { approveCommand, commandFor } from "./commands.ts";
 import { type Asked, approvalKey, type Used } from "./controller.ts";
 import { type DiffLine, readDiff } from "./diff.ts";
 import { Command, CriticalWord, Line, PullRequest, placeOn, Since, StateWord, Warning } from "./parts.tsx";
+import { TicketPath } from "./TicketPath.tsx";
 import { clock, itemOf } from "./view.ts";
 
 /**
@@ -396,6 +397,7 @@ export function ItemPage({ itemId, board, approvals: askedByKey, usage, fresh, n
           </p>
         )}
       </section>
+      {card?.path && <TicketPath path={card.path} now={now} />}
       <div role="status" className="notice" ref={notice} tabIndex={-1}>
         {shows && (
           <Warning>
