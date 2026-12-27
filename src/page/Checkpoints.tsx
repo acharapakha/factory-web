@@ -1,4 +1,5 @@
 // The steps that the agents of a ticket told, in their own words.
+import { Fragment } from "react";
 import type { CheckpointsRead } from "./checkpoint-reads.ts";
 import { checkpointsOf, type Visit } from "./checkpoints.ts";
 import { age, clock } from "./view.ts";
@@ -52,6 +53,18 @@ function Steps({ steps, newest }: StepsProps) {
             <div>
               {last && <strong className="toldWord">{last.word}: </strong>}
               <Words>{now}</Words>
+              {!last && next.length > 0 && (
+                <p className="toldWhen">
+                  Expected next:{" "}
+                  {next.map((text, place) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the texts never change places
+                    <Fragment key={place}>
+                      {place > 0 && ", "}
+                      <Words>{text}</Words>
+                    </Fragment>
+                  ))}
+                </p>
+              )}
               {last && next.length > 0 && (
                 <div className="toldNext">
                   <p>{last.present ? "The agent expects next:" : "The agent expected next:"}</p>
@@ -82,11 +95,14 @@ interface Props {
 export function Checkpoints({ read, run, now }: Props) {
   const view = checkpointsOf(read, run);
   if (!view) return null;
-  const { earlier, last } = view;
+  const { last, old } = view;
+  const none = !last?.steps.length && view.earlier.every(({ steps }) => steps.length === 0);
+  const earlier = none ? [] : view.earlier;
   return (
     <section>
       <h2>Steps in the agent's own words</h2>
-      {earlier.length + (last?.steps.length ?? 0) > 0 && (
+      {old && <p>This is how it was when the factory last answered.</p>}
+      {!none && (
         <p className="quiet">The agent says this about its own work. It doesn't prove that anything is done.</p>
       )}
       {earlier.map((visit) =>
@@ -111,7 +127,7 @@ export function Checkpoints({ read, run, now }: Props) {
           <Steps steps={last.steps} newest={{ word: view.now ? "Now" : "Last said", present: view.now, now }} />
         </>
       ) : (
-        <p>{last ? `${last.name}: the agent has told no step.` : "The agent has told no step."}</p>
+        <p>{last && !none ? `${last.name}: the agent has told no step.` : "The agent has told no step."}</p>
       )}
     </section>
   );

@@ -21,7 +21,7 @@ const visits = [
   visit("v2", "review", "run-review", [], 40, now),
   visit("v3", "implement", "run-item-1", [
     [36, "Reading what the review said"],
-    [24, "[a link](https://example.org) <b>and markup</b>"],
+    [24, "[a link](https://example.org) <b>and markup</b>", ["Write the tests", "Run them"]],
     [12, LONG, ["Run all tests", "Correct the notes for the release"]],
   ], undefined, now),
 ];
@@ -39,7 +39,7 @@ const source = scenarioSource({
     board: board(),
     queue: sampleQueue({ at: at(3) }),
     activity: { "run-item-1": sampleActivity([["read_file", 1, 2], ["run", 40]]) },
-    checkpoints: { "item-1": visits, "item-2": [visit("v1", "implement", "run-2", [], 50, now)] },
+    checkpoints: { "item-1": visits, "item-2": [visit("v1", "implement", "run-2", [], 50, now), visit("v2", "implement", "run-3", [], 40, now)] },
   },
   now,
 });
@@ -95,6 +95,7 @@ test("a ticket shows the steps its agent told, and its card the present one", { 
       assert.equal(await steps.getByRole("link").count(), 0);
       assert.equal(await steps.locator("b").count(), 0);
       await steps.getByText("“[a link](https://example.org) <b>and markup</b>”").waitFor();
+      await steps.getByText("Expected next: “Write the tests”, “Run them”").waitFor();
       const before = steps.getByText("“Writing the new column”");
       assert.equal(await before.isVisible(), false);
       await good("steps-ticket");
@@ -109,7 +110,8 @@ test("a ticket shows the steps its agent told, and its card the present one", { 
       await good("steps-earlier");
 
       await page.goto(`${address}/#/items/item-2`);
-      await page.getByText("Write: the agent has told no step.").waitFor();
+      await page.getByText("The agent has told no step.", { exact: true }).waitFor();
+      assert.equal(await page.getByText("0 steps").count(), 0);
       await good("steps-none");
       // This one gets no answer, like every ticket of an older factory.
       await page.goto(`${address}/#/items/item-3`);

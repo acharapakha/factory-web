@@ -18,6 +18,8 @@ export interface CheckpointsView {
   readonly last?: Visit;
   /** Whether the newest step is that of the run at work. Otherwise it is only what was said last. */
   readonly now: boolean;
+  /** Whether the factory gave no new answer since. */
+  readonly old: boolean;
 }
 
 /** Nothing unless the factory gave an answer. `run` is the run at work, as far as anyone knows it now. */
@@ -34,8 +36,8 @@ export function checkpointsOf(read: CheckpointsRead, run: string | undefined): C
       steps: checkpoints,
     }));
   const last = visits.at(-1);
-  const now = run !== undefined && !read.old && last?.steps.at(-1)?.runId === run;
-  return { earlier: visits.slice(0, -1), ...(last && { last }), now };
+  const now = run !== undefined && !read.old && last?.endedAt === null && last.steps.at(-1)?.runId === run;
+  return { earlier: visits.slice(0, -1), ...(last && { last }), now, old: read.old };
 }
 
 /** What the agent at work said last, for the ticket's card. */

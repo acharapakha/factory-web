@@ -1268,7 +1268,9 @@ test("the theme switch changes between Solarized dark and Paper, survives a relo
     if (
       message.type() === "error" &&
       !/status of 40[13]/.test(message.text()) &&
-      !(expecting502 && /status of 502/.test(message.text()))
+      !(expecting502 && /status of 502/.test(message.text())) &&
+      // The stand-in doesn't know this read, like an older factory.
+      !message.location().url.includes("/data/checkpoints/")
     )
       problems.push(message.text());
   });

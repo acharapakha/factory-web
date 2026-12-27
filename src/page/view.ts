@@ -177,7 +177,7 @@ function runOf({ status: { status, tasks } }: Row): string | undefined {
 
 /** The card with the way of its ticket through its parts, and what its agent says. */
 function withPath(card: Card, row: Row, open: readonly OpenApproval[], board: Board, fresh: boolean): Card {
-  const saying = fresh ? sayingOf(board, runOf(row)) : undefined;
+  const saying = fresh && card.state === "working" ? sayingOf(board, runOf(row)) : undefined;
   const path = pathOf({ row, card, open, inboxRead: board.approvals !== null && board.allApprovals, fresh });
   return { ...card, ...(path && { path }), ...(saying !== undefined && { saying }) };
 }

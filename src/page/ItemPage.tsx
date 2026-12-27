@@ -415,7 +415,7 @@ export function ItemPage({
         )}
       </section>
       {card?.path && <TicketPath path={withReview(card.path, review)} now={now} />}
-      <Checkpoints read={checkpoints} run={fresh ? run : undefined} now={now} />
+      <Checkpoints read={checkpoints} run={fresh && card?.state === "working" ? run : undefined} now={now} />
       <LivePanel live={live} />
       <div role="status" className="notice" ref={notice} tabIndex={-1}>
         {shows && (

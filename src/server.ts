@@ -40,7 +40,7 @@ const SESSION_BYTES = 1024;
 /** Any program that serves another port of the same name gets the cookie. This value it never sees. */
 const KEY_HEADER = "x-board-key";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
-const ONE = /^\/data\/(approvals|usage|reviews|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
+const ONE = /^\/data\/(approvals|usage|reviews|checkpoints|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 /**

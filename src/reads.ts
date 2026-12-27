@@ -314,8 +314,9 @@ export function boardReads(
       ),
     );
     return paths.flatMap((path) => {
-      const last = path?.passes.at(-1)?.checkpoints.at(-1);
-      return last ? [{ runId: last.runId, now: last.step.now }] : [];
+      const visit = path?.passes.at(-1);
+      const last = visit?.checkpoints.at(-1);
+      return last && visit?.endedAt === null ? [{ runId: last.runId, now: last.step.now }] : [];
     });
   }
 

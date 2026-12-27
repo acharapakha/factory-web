@@ -54,6 +54,7 @@ export function checkpointReads({ clock, read, changed }: Around) {
     setVisible(now: boolean) {
       if (now === visible) return;
       visible = now;
+      if (!visible && state.state === "read") state = { ...state, old: true };
       ask();
     },
   };

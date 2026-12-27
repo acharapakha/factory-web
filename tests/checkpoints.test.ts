@@ -23,6 +23,7 @@ test("a step is present only while the run that told it is at work", () => {
   assert.equal(now([write]), false);
   assert.equal(now([write], RUN, true), false);
   assert.equal(now([write], "run-after-a-restart"), false);
+  assert.equal(now([{ ...write, endedAt: write.startedAt }], RUN), false);
   assert.equal(
     now([visit("v0", "implement", RUN, [[30, "Before"]], 20), visit("v2", "implement", "r", [])], RUN),
     false,
@@ -51,6 +52,14 @@ test("the card says what the agent at work told, and nothing from an old answer 
   assert.deepEqual(saying(board, false), [undefined]);
   assert.deepEqual(saying({ ...board, checkpoints: [{ runId: "run-before", now: "Reading" }] }), [undefined]);
   assert.deepEqual(saying(sampleBoard()), [undefined]);
+  const [first] = board.items;
+  assert.ok(first);
+  const items = [{ ...first, progress: { ...first.progress, waitsFor: { kind: "resume" as const } } }];
+  assert.deepEqual(
+    viewOf({ ...board, items }, BASE_NOW).look.map((card) => card.saying),
+    [undefined],
+    "a stopped run says nothing now",
+  );
   assert.equal(itemOf(board, "item-1", BASE_NOW).run, RUN);
 });
 
@@ -82,7 +91,7 @@ test("the page asks while the agent works and is in sight, and keeps the last an
   assert.equal(asked(), 3);
   controller.setVisible(false);
   await clock.tick(60_000);
-  assert.equal(asked(), 3);
+  assert.deepEqual([asked(), state()], [3, { state: "read", visits, old: true }]);
   source.update({ checkpoints: {} }, false);
   controller.setVisible(true);
   await flush();
