@@ -25,7 +25,7 @@ function Values({ name, rows }: { readonly name: string; readonly rows: readonly
         columns={Object.keys(first).map((key, index) => ({
           key,
           header: key,
-          width: proportional(1, { minWidth: 92 }),
+          width: proportional(index === 0 ? 0.7 : 1, { minWidth: index === 0 ? 64 : 100 }),
           align: index === 0 ? ("start" as const) : ("end" as const),
         }))}
         density="compact"
@@ -226,9 +226,9 @@ function Costs({
             rows={tickets.map(({ ticket, tries, delivering, others, total }) => ({
               Ticket: ticket,
               Attempts: tries,
-              "The delivering one": delivering ? usd(delivering) : "no price",
-              "Other ones": others ? usd(others) : tries > 1 ? "no price" : "none",
-              "Together, estimated": usd(total),
+              Delivery: delivering ? usd(delivering) : "no price",
+              Others: others ? usd(others) : tries > 1 ? "no price" : "none",
+              "Together, est.": usd(total),
             }))}
           />
         </>
