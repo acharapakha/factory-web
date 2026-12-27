@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { chromium } from "playwright-core";
-import { pageFiles } from "../src/main.ts";
+import { pageFiles } from "../src/page-files.ts";
 
 const WEB_ROOT = join(import.meta.dirname, "..");
 

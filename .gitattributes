@@ -1,0 +1,9 @@
+# Normalize line endings to LF in the repo
+* text=auto eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+
+# Lockfile: not shown in full in pull requests
+pnpm-lock.yaml linguist-generated=true -diff

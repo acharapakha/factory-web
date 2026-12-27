@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
-import { createClient } from "@acharapakha/factory-contracts/sdk";
+import cases from "@acharapakha/factory-client/cases/board.json" with { type: "json" };
+import { createClient } from "@acharapakha/factory-client/sdk";
 import { type Blocker, evaluateQueue, type QueueState } from "../src/page/view.ts";
 
 type QueueInput = Parameters<typeof evaluateQueue>[0];
@@ -45,9 +44,7 @@ interface BoardCase {
   };
 }
 
-const FIXTURE_PATH = join(import.meta.dirname, "../../../packages/contracts/fixtures/clients/board-cases.json");
-
-const parsed = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")) as {
+const parsed = cases as unknown as {
   readonly cases: readonly BoardCase[];
   readonly malformed: readonly BoardCase[];
 };

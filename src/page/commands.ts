@@ -1,6 +1,6 @@
 // The only place that makes a command to copy. Whatever is in one runs in the owner's terminal.
 
-import { commandLine, missingWorkflowCommand } from "@acharapakha/factory-contracts/words";
+import { commandLine, missingWorkflowCommand } from "@acharapakha/factory-client/words";
 
 /** The one shape of all IDs in the factory's contracts. No sign in it means anything to a shell. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,127}$/;

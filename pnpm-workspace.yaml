@@ -1,0 +1,3 @@
+# Build scripts stay off. Astryx ships its styles built.
+allowBuilds:
+  "@astryxdesign/core": false

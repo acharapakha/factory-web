@@ -1,4 +1,4 @@
-import type { createClient } from "@acharapakha/factory-contracts/sdk";
+import type { createClient } from "@acharapakha/factory-client/sdk";
 
 export type TicketQueue = Awaited<ReturnType<ReturnType<typeof createClient>["getTicketQueue"]>>;
 

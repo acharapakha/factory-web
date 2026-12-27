@@ -7,11 +7,11 @@ import {
   type State,
   statusSentence,
   stoppedNext,
-} from "@acharapakha/factory-contracts/words";
+} from "@acharapakha/factory-client/words";
 import type { Board, OpenApproval } from "../reads.ts";
 import { commandFor } from "./commands.ts";
 
-export { looks, type State } from "@acharapakha/factory-contracts/words";
+export { looks, type State } from "@acharapakha/factory-client/words";
 
 type Row = Board["items"][number];
 

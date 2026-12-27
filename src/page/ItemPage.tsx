@@ -1,4 +1,4 @@
-import { fileCountPoint, usageLines, warningsIn } from "@acharapakha/factory-contracts/words";
+import { fileCountPoint, usageLines, warningsIn } from "@acharapakha/factory-client/words";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ApprovalDetail, Board, Change, OpenApproval } from "../reads.ts";
 import { approveCommand, commandFor } from "./commands.ts";

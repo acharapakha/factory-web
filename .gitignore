@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.tgz
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Never commit secrets
+.env
+.env.*
+*.pem
+*.key

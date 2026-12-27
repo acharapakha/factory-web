@@ -9,8 +9,9 @@ import { createInterface } from "node:readline";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { chromium, type Page } from "playwright-core";
+import { STAND_IN } from "./engine.ts";
 
-const MAIN = join(import.meta.dirname, "../src/main.ts");
+const MAIN = join(import.meta.dirname, "../dist/main.js");
 
 async function lineOf(child: ChildProcess, starts: string): Promise<string> {
   assert.ok(child.stdout);
@@ -31,7 +32,7 @@ async function setup(t: TestContext) {
     return child;
   };
   const api = lives(
-    spawn("bash", [join(import.meta.dirname, "../../api/tests/stand-in/start.sh")], {
+    spawn("bash", [STAND_IN], {
       env: { ...process.env, NODE: process.execPath },
       stdio: ["ignore", "pipe", "inherit", "ipc"],
     }),

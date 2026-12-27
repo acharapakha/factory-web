@@ -1,29 +1,10 @@
----
-kind: app
-name: web
-purpose: "The board of a project in the browser, with a small server of its own."
-imports: [contracts/sdk, contracts/words]
-external:
-  - { name: "@astryxdesign/core", verdict: direct, reason: "the components of the page" }
-  - { name: "@stylexjs/stylex", verdict: direct, reason: "the styles that the components need at run time" }
-  - { name: react, verdict: direct, reason: "renders the page" }
-  - { name: react-dom, verdict: direct, reason: "renders the page" }
-  - { name: vite, verdict: direct, reason: "builds the page when the server starts" }
-  - { name: "@types/react", verdict: direct, dev: true, reason: "types of react" }
-  - { name: "@types/react-dom", verdict: direct, dev: true, reason: "types of react-dom" }
-  - { name: playwright-core, verdict: direct, dev: true, reason: "drives an installed Chrome in the test of the page" }
-  - { name: "@axe-core/playwright", verdict: direct, dev: true, reason: "checks the page's accessibility" }
-entries: [".", "./view", "./client"]
-bin: [factory-web]
----
-
-# web (app)
+# Factory board
 
 Purpose: The board of a project in the browser, with a small server of its own.
 
 ## Boundary
 
-A client of the factory. It shows and changes nothing. Of the workspace it imports only the generated client (`contracts/sdk`) and shared text (`contracts/words`). `src/page/` runs in the browser and asks only this app's server. Everything else runs in that server, which alone holds the factory's login: no answer and no page ever contains it.
+A client of the factory. It shows and changes nothing. Of the engine it takes only the released package `@acharapakha/factory-client`: the generated client (`sdk`) and shared text (`words`). `src/page/` runs in the browser and asks only this app's server. Everything else runs in that server, which alone holds the factory's login: no answer and no page ever contains it. The page imports nothing of the server but types.
 
 What isn't known is said to be unknown. An answer older than a minute, or one that the last question didn't renew, is shown as old, and then nothing says that nobody is needed.
 
@@ -33,14 +14,13 @@ A request for an approval is shown only while the board's last answer has it wit
 
 Every command on a page is made in `src/page/commands.ts`. It takes nothing but IDs of the contracts' form, whether they come from an answer or from the page's address, and gives no command otherwise. A file's name never gets into an address: links to files hold numbers.
 
-`contracts/words` lists the lines of a request that are harmless. Every other line of the factory stands in the box that the owner reads before a decision. `scripts/board-words.test.ts` holds the list against the code that writes the lines.
+`@acharapakha/factory-client/words` lists the lines of a request that are harmless. Every other line of the factory stands in the box that the owner reads before a decision. The engine holds that list against the code that writes the lines.
 
 ## Interface
 
-- `factory-web` builds the page and serves it on both loopback addresses, as `http://factory.localhost:<port>`. A page that can't be built is replaced by one that says so. Settings: `FACTORY_API_URL`, `FACTORY_TOKEN`, `FACTORY_PROJECT`, `FACTORY_BOARD_PORT` and `FACTORY_BOARD_ROOT`, a private folder.
-- `./view` is what a card says, as a pure function of the board's answer. It is there for its test: no other unit imports an app.
-- `./client` is the board's controller and source boundary, with an in-memory scenario source for tests and previews. No other unit imports an app.
-- `factory-web code` prints a new one-time code. It works once, for five minutes and five tries.
+- `node main.js` serves the built page on both loopback addresses, as `http://factory.localhost:<port>`. It prints a line that begins with `Board ready: ` and ends on SIGINT or SIGTERM. Settings: `FACTORY_API_URL`, `FACTORY_TOKEN`, `FACTORY_PROJECT`, `FACTORY_BOARD_PORT` and `FACTORY_BOARD_ROOT`, a private folder.
+- `factory-client.json` tells the engine's launcher the version of the board, how it is started and the contract it needs.
+- `node main.js code` prints a new one-time code. It works once, for five minutes and five tries.
 - `GET /` and the files of the page need no login. They hold nothing of the project.
 - `POST /login` with `{"code"}` opens a session of 30 days. It needs two values: a cookie that no script can read, and a key that the page keeps for its own origin and sends along. A browser gives the cookie to every port of `factory.localhost`, so the cookie alone opens nothing. Only the page itself may send this request.
 - `POST /logout` with `{}` ends only the session named by the cookie and key and clears the cookie. It has the same request checks as `/login`.

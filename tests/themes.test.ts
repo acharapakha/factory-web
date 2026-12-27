@@ -1,31 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { SLIDE_RULES_ID, slideRulesCss } from "../node_modules/@astryxdesign/core/dist/Layer/layerSlideRules.js";
-import { pageFiles } from "../src/main.ts";
+import { pageFiles } from "../src/page-files.ts";
 import tokens from "../tokens.json" with { type: "json" };
-
-test("the command still starts when the page cannot load Astryx", () => {
-  const script = `
-    import { registerHooks } from "node:module";
-    registerHooks({ resolve(id, context, next) {
-      if (id.startsWith("@astryxdesign/")) throw new Error("Missing Astryx");
-      return next(id, context);
-    } });
-  `;
-  assert.match(
-    execFileSync(
-      process.execPath,
-      ["--import", `data:text/javascript,${encodeURIComponent(script)}`, "src/main.ts", "--help"],
-      {
-        cwd: new URL("../", import.meta.url),
-        encoding: "utf8",
-      },
-    ),
-    /Usage: factory-web/,
-  );
-});
 
 test("the page build takes its first paint, card colors and dimensions from the current tokens", async () => {
   const original = structuredClone(tokens);

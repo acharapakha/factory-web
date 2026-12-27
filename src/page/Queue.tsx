@@ -1,5 +1,5 @@
 import "./queue.css";
-import { failureText } from "@acharapakha/factory-contracts/words";
+import { failureText } from "@acharapakha/factory-client/words";
 import { Button } from "@astryxdesign/core/Button";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import type { Board } from "../reads.ts";

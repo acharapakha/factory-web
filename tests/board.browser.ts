@@ -14,9 +14,10 @@ import { promisify } from "node:util";
 import { AxeBuilder } from "@axe-core/playwright";
 import { type Browser, chromium, type Locator, type Page, type Route } from "playwright-core";
 import tokens from "../tokens.json" with { type: "json" };
+import { STAND_IN } from "./engine.ts";
 import { sampleBoard } from "./examples.ts";
 
-const MAIN = join(import.meta.dirname, "../src/main.ts");
+const MAIN = join(import.meta.dirname, "../dist/main.js");
 const LOGIN = "synthetic-alice";
 
 async function freePort(): Promise<number> {
@@ -50,14 +51,10 @@ async function setup(t: TestContext, withQueue = false) {
     return child;
   };
   const api = lives(
-    spawn(
-      "bash",
-      [join(import.meta.dirname, "../../api/tests/stand-in/start.sh"), "usual", ...(withQueue ? [] : ["--no-tracker"])],
-      {
-        env: { ...process.env, NODE: process.execPath },
-        stdio: ["ignore", "pipe", "inherit", "ipc"],
-      },
-    ),
+    spawn("bash", [STAND_IN, "usual", ...(withQueue ? [] : ["--no-tracker"])], {
+      env: { ...process.env, NODE: process.execPath },
+      stdio: ["ignore", "pipe", "inherit", "ipc"],
+    }),
   );
   const apiUrl = (await firstLine(api, "API ")).slice(4);
   const port = await freePort();

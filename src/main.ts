@@ -1,10 +1,8 @@
-#!/usr/bin/env node
-import { pageFiles } from "./page-files.ts";
+import { join } from "node:path";
+import { builtPage } from "./built-page.ts";
 import { boardReads } from "./reads.ts";
-import { addressOf, type PageFile, serveBoard } from "./server.ts";
+import { addressOf, serveBoard } from "./server.ts";
 import { sessions } from "./sessions.ts";
-
-export { pageFiles };
 
 /** A little less than the page's own pause, so that each of its questions gets a new answer. */
 const KEEP_MS = 4_000;
@@ -15,20 +13,8 @@ function setting(name: string): string {
   return value;
 }
 
-/** A page that can't be built must not keep the factory from starting. */
-async function page(): Promise<Map<string, PageFile>> {
-  try {
-    return await pageFiles();
-  } catch (error) {
-    console.error(`The page can't be built: ${error instanceof Error ? error.message : String(error)}`);
-    const text =
-      "The page of the board can't be built. Run pnpm install in the repository and start the factory again.";
-    return new Map([["/", { type: "text/plain; charset=utf-8", bytes: Buffer.from(text) }]]);
-  }
-}
-
-const usage = `Usage: factory-web        serves the board
-       factory-web code   prints a new one-time code to sign in`;
+const usage = `Usage: node main.js        serves the board
+       node main.js code   prints a new one-time code to sign in`;
 
 async function main([command, ...rest]: string[]): Promise<void> {
   if (command === "--help") return console.log(usage);
@@ -45,7 +31,9 @@ async function main([command, ...rest]: string[]): Promise<void> {
     projectId: setting("FACTORY_PROJECT"),
   };
   const reads = boardReads(login, KEEP_MS);
-  const stop = await serveBoard({ port, files: await page(), sessions: known, reads });
+  // The build puts the page beside this program.
+  const files = builtPage(join(import.meta.dirname, "page"));
+  const stop = await serveBoard({ port, files, sessions: known, reads });
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void stop());
   console.log(`Board ready: ${addressOf(port)}`);
 }
