@@ -8,7 +8,7 @@ import { ItemPage } from "./ItemPage.tsx";
 import { NumbersPage } from "./NumbersPage.tsx";
 import { CriticalWord, focusLinkTo, Heading, Line, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
 import { Queue } from "./Queue.tsx";
-import { ticketsToDo } from "./queue-view.ts";
+import { olderText, ticketsToDo } from "./queue-view.ts";
 import { SignIn } from "./SignIn.tsx";
 import type { Problem } from "./source.ts";
 import { ThemeSwitch } from "./ThemeSwitch.tsx";
@@ -244,8 +244,8 @@ function BoardPage({
       {board.older && (
         <section>
           <p className="quiet">
-            Here are only the {board.items.length} tickets that were started last. All older ones have ended, because
-            only one can be open at a time. In the terminal, page by page:
+            Here are only the {board.items.length} tickets that were started last.{olderText(board)} In the terminal,
+            page by page:
           </p>
           <Line command={commandFor(board.projectId, "list")} />
         </section>

@@ -215,7 +215,7 @@ test("a command is there only while the page knows how it is now", { timeout: 12
   ] as const) {
     await usual();
     await answers(scenario);
-    await queue.getByText(`${says} The next ticket can be started when it has ended.`, { exact: true }).waitFor();
+    await queue.getByText(`${says} Whether another ticket can be started now is unknown.`, { exact: true }).waitFor();
     assert.equal(await commands.count(), 0);
     assert.ok((await queue.getByText("○ Ready", { exact: true }).count()) >= 2);
   }

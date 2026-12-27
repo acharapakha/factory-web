@@ -11,7 +11,8 @@ import {
   evaluateQueue,
   inProgressText,
   isAnswerOld,
-  openWork,
+  nextStart,
+  orderText,
   type QueueCard,
   type QueueView,
   trackerName,
@@ -173,7 +174,7 @@ interface ListProps {
 function Lists({ view, board, tracker, now }: ListProps) {
   const { ready, waiting, startedIssues, complete, current, countSuffix: more } = view;
   const shown = new Set([...ready, ...waiting, ...startedIssues].map(({ key }) => key));
-  const open = openWork(board, now);
+  const next = nextStart(board, now);
   const none = complete ? "" : " There can be more than were read.";
   if (view.empty)
     return (
@@ -187,7 +188,7 @@ function Lists({ view, board, tracker, now }: ListProps) {
       {!current ? (
         <p className="problem">Whether one of these can be started now is unknown, so no command is shown.</p>
       ) : (
-        open !== undefined && <p>{open}</p>
+        next.says !== undefined && <p>{next.says}</p>
       )}
       {startedIssues.length > 0 && (
         <Fold title="Started tickets that need attention" count={`${startedIssues.length}${more}`}>
@@ -210,7 +211,7 @@ function Lists({ view, board, tracker, now }: ListProps) {
                 tracker={tracker}
                 now={now}
                 shown={shown}
-                startable={current && open === undefined}
+                startable={current && next.possible}
                 projectId={board.projectId}
               />
             ))}
@@ -268,7 +269,7 @@ interface Props {
   readonly fresh: boolean;
   readonly now: number;
 }
-/** The tickets of the project's tracker. A person starts each of them, so nothing here says which one is started next. */
+/** The tickets of the project's tracker, in the order in which the factory takes them if it starts them by itself. */
 export function Queue({
   board,
   queue: { queue: last, readAt, failed, refreshing, refreshFrom },
@@ -344,7 +345,7 @@ export function Queue({
               {`The list is not complete. ${tracker} has more tickets than are shown here, or it changed while it was read.`}
             </p>
           )}
-          <p>By priority, then the oldest first. The factory starts none of them by itself: you start each one.</p>
+          <p>{orderText(fresh ? board.admission : undefined)}</p>
           <Lists view={view} board={board} tracker={tracker} now={now} />
           <p className="quiet">
             {`Already in progress, in ${tracker} or in this factory: ${progress}. Not marked as to do (backlog and triage): ${view.backlogText}.`}

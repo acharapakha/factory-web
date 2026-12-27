@@ -26,7 +26,7 @@ Every command on a page is made in `src/page/commands.ts`. It takes nothing but 
 - `GET /` and the files of the page need no login. They hold nothing of the project.
 - `POST /login` with `{"code"}` opens a session of 30 days. It needs two values: a cookie that no script can read, and a key that the page keeps for its own origin and sends along. A browser gives the cookie to every port of `factory.localhost`, so the cookie alone opens nothing. Only the page itself may send this request.
 - `POST /logout` with `{}` ends only the session named by the cookie and key and clears the cookie. It has the same request checks as `/login`.
-- `GET /data/board` gives the newest items, the open approvals and whether each is critical. It needs a session. All tabs share an answer for 4 seconds, and one question at a time.
+- `GET /data/board` gives the newest items, the open approvals and whether each is critical, and how tickets start: by themselves or not, how many may be open, which are, and whether new starts are closed. If that can't be read, the page doesn't say it. It needs a session. All tabs share an answer for 4 seconds, and one question at a time.
 - `GET /data/approvals/<id>` gives one approval with its exact change, under the same rules. The change is sent only when its bytes have the digest that the approval names. At most 5,000 lines are sent, with the number of the others.
 - `GET /data/usage/<id>` gives the agent time and the tokens of one item, under the same rules. The page of an item asks when it opens and at each new step of the item, never for the list. If it gets no answer, only that line of the page says so.
 - `GET /data/reviews/<id>` gives what the last review of one item said, under the same rules. The page of an item asks at each new step once the item went on from a review. What the reviewer wrote stands there as a quotation and decides nothing.
@@ -38,7 +38,7 @@ Every command on a page is made in `src/page/commands.ts`. It takes nothing but 
 
 ## Limit
 
-The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code calls only ten reads: `ListWork`, `GetInbox`, `GetApproval`, `GetApprovalMark`, `GetEntryEvidence`, `GetSpend`, `GetProjectSpend`, `GetWorkReview`, `GetRunActivity` and `GetTicketQueue`. The login has a name of its own, `factory-board`, so it can be ended alone.
+The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code calls only eleven reads: `ListWork`, `GetAdmission`, `GetInbox`, `GetApproval`, `GetApprovalMark`, `GetEntryEvidence`, `GetSpend`, `GetProjectSpend`, `GetWorkReview`, `GetRunActivity` and `GetTicketQueue`. The login has a name of its own, `factory-board`, so it can be ended alone.
 
 ## State
 

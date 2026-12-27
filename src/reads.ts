@@ -69,6 +69,11 @@ export interface ApprovalDetail {
   readonly evidence: readonly { readonly name: string; readonly digest: string }[];
   readonly change: Change;
 }
+/** Whether tickets start by themselves, and how many may be open at once. The IDs are those of all that are open. */
+export type Admission = Pick<
+  Awaited<ReturnType<Client["getAdmission"]>>,
+  "mode" | "maxOpen" | "draining" | "activeItemIds"
+>;
 export interface Board {
   readonly projectId: string;
   /** When the factory was asked. */
@@ -80,6 +85,8 @@ export interface Board {
   readonly approvals: readonly OpenApproval[] | null;
   /** Whether the inbox was read to its end. */
   readonly allApprovals: boolean;
+  /** Absent when it can't be read. */
+  readonly admission?: Admission;
 }
 /** What the agents of one item used. A unit that is absent is not known. */
 export interface ItemUsage {
@@ -296,13 +303,21 @@ export function boardReads(
     return { approvals: open, allApprovals: inbox.next === undefined };
   }
 
+  async function admission(signal: AbortSignal): Promise<Pick<Board, "admission">> {
+    const answer = await read(signal, (signal) => client.getAdmission({ signal }), "item").catch(optional);
+    if (!answer) return {};
+    const { mode, maxOpen, draining, activeItemIds } = answer;
+    return { admission: { mode, maxOpen, draining, activeItemIds } };
+  }
+
   async function ask(): Promise<Board> {
     const asOf = new Date().toISOString();
     const signal = deadline();
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
       const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
-      return { projectId, asOf, items, older: next !== undefined, ...(await approvals(signal)) };
+      const [inbox, starts] = await Promise.all([approvals(signal), admission(signal)]);
+      return { projectId, asOf, items, older: next !== undefined, ...inbox, ...starts };
     } catch (error) {
       return failed(error);
     }
