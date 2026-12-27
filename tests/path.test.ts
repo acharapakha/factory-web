@@ -36,7 +36,7 @@ function path({
       status,
       ...(stage && { stage: { stageId: stage[0], traversalSeq: stage[1], state: "unknown" } }),
       tasks: {
-        variant: "known",
+        variant: phases.length ? "known" : "unknown",
         items: phases.map((phase, n) => ({ assignmentId: `a${n}`, state: "unknown", run: { runId: `r${n}`, phase } })),
         omitted: 0,
       },
@@ -82,13 +82,14 @@ test("only what a record proves is done, and what follows is expected", () => {
 });
 
 // Why: the ticket goes on to the owner from a review that broke, and "done" would say that somebody had looked.
-test("a review is done only if every earlier stage has a completed task", () => {
-  const review = (phases: readonly string[], more: Case = {}) =>
-    states(path({ stage: ["ship", 3], phases, ...more }))?.[1];
-  assert.equal(review(["completed", "completed"]), "Review: done");
-  assert.equal(review(["completed", "failed"]), "Review: unknown");
-  assert.equal(review(["completed"]), "Review: unknown");
-  assert.equal(review(["completed", "failed"], { status: "delivered", progress: pull(true) }), "Review: unknown");
+test("a review that the ticket went on from isn't called done", () => {
+  assert.equal(states(path({ stage: ["ship", 3] }))?.[1], "Review: unknown");
+  const merged = path({ status: "delivered", stage: ["ship", 3], progress: pull(true) });
+  assert.ok(merged);
+  assert.deepEqual(
+    merged.parts.filter(({ state }) => state !== "done").map(({ name }) => name),
+    ["Review"],
+  );
 });
 
 // Why: after a return the pull request on record is that of the earlier change.
@@ -119,6 +120,7 @@ test("an ended ticket expects nothing, and says where it ended only if that is r
     "Push and pull request: unknown",
     "Checks: ended",
   ]);
+  assert.deepEqual(end("ci_returns_exhausted")?.slice(0, 2), ["Approval: done", "Push and pull request: done"]);
   assert.deepEqual(end("some_new_code"), [
     "Approval: unknown",
     "Push and pull request: unknown",
@@ -130,11 +132,6 @@ test("an ended ticket expects nothing, and says where it ended only if that is r
 });
 
 test("a delivered ticket without a recorded merge doesn't say that it was merged", () => {
-  assert.ok(
-    path({ status: "delivered", stage: ["ship", 3], progress: pull(true) })?.parts.every(
-      ({ state }) => state === "done",
-    ),
-  );
   assert.equal(states(path({ status: "delivered" }))?.at(-1), "Merge: unknown");
 });
 

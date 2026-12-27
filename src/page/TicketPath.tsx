@@ -60,15 +60,16 @@ export function PathBar({ path, now }: Props) {
       placement="below"
       alignment="start"
       touchTrigger="tap"
+      focusTrigger="always"
       className="pathPopup"
     >
       <button
         type="button"
         className="pathBar"
-        onKeyDown={(event) => {
-          // The card opens when the focus comes. After Escape the focus is still here, so it has to come once more.
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
+        onClick={(event) => {
+          // The card opens when the focus comes. After Escape the focus is still here, so it has to come once more for a
+          // key or a screen reader. Their click has no pointer, unlike that of a mouse or a finger.
+          if (event.detail !== 0) return;
           event.currentTarget.blur();
           event.currentTarget.focus();
         }}

@@ -69,6 +69,9 @@ function endedAt(reason: string | undefined): number | undefined {
   return code.startsWith("ci_") && code !== "ci_dispatch_exhausted" ? 2 : undefined;
 }
 
+/** Checks can also fail before the approval. Only these failures are those of a change that was sent. */
+const SENT = /^ci_(returns_exhausted$|return_unconfirmed$|failed:)/;
+
 function shipping({ row, card, open, inboxRead, fresh }: Facts, firstPass: boolean, over: boolean): Part[] {
   const { progress, reason } = row;
   const { pullRequest: pull, waitsFor } = progress;
@@ -89,8 +92,9 @@ function shipping({ row, card, open, inboxRead, fresh }: Facts, firstPass: boole
     const at = endedAt(reason.endReason);
     const end = (name: string): Part => ({ name, state: "ended", says: card.says });
     if (at === 0) return [end(approval), rest(push), rest(checks), rest(merge)];
-    // Checks can also fail before the approval, so their failure alone doesn't prove that anything was approved.
     if (at === 2) {
+      if (SENT.test(reason.endReason ?? ""))
+        return [...given(sent ?? "The checks ran on it."), end(checks), rest(merge)];
       const why = "The ticket ended at the checks. Whether this came before isn't recorded.";
       return [...(sent ? given(sent) : [unknown(approval, why), unknown(push, why)]), end(checks), rest(merge)];
     }
@@ -140,22 +144,11 @@ function shipping({ row, card, open, inboxRead, fresh }: Facts, firstPass: boole
   ];
 }
 
-/**
- * A ticket goes on from a review that broke or took too long, too. So a review is done only if every stage before the
- * present one has a task and all of them are completed. The records don't say which task was the review.
- */
-function reviewed({ row }: Facts): Part {
-  const { stage, tasks } = row.status;
-  const whole =
-    stage?.stageId === SHIP.id &&
-    tasks.variant === "known" &&
-    tasks.omitted === 0 &&
-    tasks.items.length === stage.traversalSeq - 1 &&
-    tasks.items.every(({ run }) => run?.phase === "completed");
-  return whole
-    ? done(REVIEW.name, "The reviewer finished. That doesn't say what the review found.")
-    : unknown(REVIEW.name, "The ticket went on, but nothing here shows that the reviewer finished.");
-}
+/** A ticket also goes on from a review that broke or took too long, and the board reads nothing that tells them apart. */
+const REVIEWED = unknown(
+  REVIEW.name,
+  "The ticket went on from the review. Whether the reviewer finished isn't known on this board.",
+);
 
 /** The parts of a finished ticket. That it is delivered doesn't prove a merge that nothing recorded. */
 function delivered(facts: Facts, stages: readonly Stage[]): Part[] {
@@ -167,7 +160,7 @@ function delivered(facts: Facts, stages: readonly Stage[]): Part[] {
       return merged
         ? shipping(facts, true, true)
         : SHIPPING.map((part) => unknown(part, "The ticket was delivered, but no merge is recorded."));
-    if (id === REVIEW.id) return [reviewed(facts)];
+    if (id === REVIEW.id) return [REVIEWED];
     const part = proven ? done(name, "The ticket was delivered.") : unknown(name, card.says);
     if (id !== "brief") return [part];
     return [part, proven ? done(DIRECTION, "The research went on, so you chose one.") : unknown(DIRECTION, card.says)];
@@ -200,7 +193,7 @@ export function pathOf(facts: Facts): Path | undefined {
   const rest = ends ? notReached : expected;
   const parts = stages.flatMap(({ id, name }, index): Part[] => {
     if (index < here) {
-      if (id === REVIEW.id) return [reviewed(facts)];
+      if (id === REVIEW.id) return [REVIEWED];
       const past = done(name, "The ticket went on from here.");
       return id === "brief" ? [past, done(DIRECTION, "You chose one.")] : [past];
     }

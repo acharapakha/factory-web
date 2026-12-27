@@ -22,18 +22,12 @@ const row = (n, title, status, extra, progress = {}) => {
 };
 const pull = { pullRequest: { variant: "known", repository: "o/r", number: 7, url: "https://github.com/o/r/pull/7" } };
 const merged = { pullRequest: { ...pull.pullRequest, mergeRevision: "abc" } };
-const tasks = (...phases) => ({
-  variant: "known",
-  omitted: 0,
-  items: phases.map((phase, n) => ({ assignmentId: "a" + n, state: "unknown", run: { runId: "r" + n, phase } })),
-});
-const reviewed = (item, ...phases) => ({ ...item, status: { ...item.status, tasks: tasks(...phases) } });
 const items = [
   row(1, "Keep export fast", "running", { stageId: "implement", phase: "in_turn" }),
-  reviewed(row(2, "Drop the old audit columns", "running", { stageId: "ship", traversalSeq: 3 }), "completed", "completed"),
-  reviewed(row(3, "Say who left a project", "running", { stageId: "ship", traversalSeq: 3 }, { ...pull, waitsFor: { kind: "checks" } }), "completed", "completed"),
-  reviewed(row(4, "Fix the welcome mail", "failed", { stageId: "ship", traversalSeq: 3, endReason: "ci_failed" }, pull), "completed", "completed"),
-  reviewed(row(5, "Round the totals", "delivered", { stageId: "ship", traversalSeq: 3 }, merged), "completed", "completed"),
+  row(2, "Drop the old audit columns", "running", { stageId: "ship", traversalSeq: 3 }),
+  row(3, "Say who left a project", "running", { stageId: "ship", traversalSeq: 3 }, { ...pull, waitsFor: { kind: "checks" } }),
+  row(4, "Fix the welcome mail", "failed", { stageId: "ship", traversalSeq: 3, endReason: "ci_failed" }, pull),
+  row(5, "Round the totals", "delivered", { stageId: "ship", traversalSeq: 3 }, merged),
   row(6, "Name each export", "running", { stageId: "implement", traversalSeq: 4, phase: "in_turn" }, pull),
 ];
 const source = scenarioSource({
@@ -65,7 +59,7 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(address);
-    const bar = page.getByRole("button", { name: "Checks: now · 4 of 6 parts done" });
+    const bar = page.getByRole("button", { name: "Checks: now · 3 of 6 parts done" });
     await bar.waitFor();
     return { page, bar };
   };
@@ -95,6 +89,11 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
   await breakdown(wide.page).waitFor({ state: "hidden" });
 
   await wide.page.keyboard.press("Enter");
+  await breakdown(wide.page).waitFor();
+  await wide.page.keyboard.press("Escape");
+  await breakdown(wide.page).waitFor({ state: "hidden" });
+  // A screen reader sends only the click.
+  await wide.bar.evaluate((button: HTMLElement) => button.click());
   await breakdown(wide.page).waitFor();
   await wide.page.keyboard.press("Tab");
   await breakdown(wide.page).waitFor({ state: "hidden" });
