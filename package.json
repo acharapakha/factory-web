@@ -10,6 +10,7 @@
   },
   "packageManager": "pnpm@12.31.0",
   "scripts": {
+    "prepare": "node scripts/git-hooks.ts install",
     "lint": "biome ci .",
     "format": "biome check --write .",
     "typecheck": "tsc -p tsconfig.json",
