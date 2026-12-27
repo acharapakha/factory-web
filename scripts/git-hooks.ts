@@ -4,7 +4,7 @@
 // does nothing in one whose branch has no such script.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 
 const git = (...args: readonly string[]): string =>
@@ -14,6 +14,13 @@ const names = (...args: readonly string[]): string[] =>
     .split("\0")
     .filter(Boolean);
 const isFile = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+
+/** Says so when a tool isn't installed here: a new worktree is not held up, and CI still checks. */
+function installed(hook: string, name: string): boolean {
+  const found = existsSync(`node_modules/.bin/${name}`);
+  if (!found) console.error(`${hook}: not checked: run pnpm install.`);
+  return found;
+}
 
 /** Runs a tool of the installed dependencies; false when it failed or isn't installed. */
 function tool(name: string, args: readonly string[]): boolean {
@@ -45,7 +52,7 @@ function install(): void {
 
 function preCommit(): boolean {
   const staged = names("--cached", "--diff-filter=ACMR").filter(isFile);
-  if (staged.length === 0) return true;
+  if (staged.length === 0 || !installed("pre-commit", "biome")) return true;
   // `git commit <paths>` commits from a temporary index: a correction staged there would leave
   // the real index behind, so nothing is written then.
   const temporary = basename(process.env.GIT_INDEX_FILE ?? "").startsWith("next-index");
@@ -54,13 +61,12 @@ function preCommit(): boolean {
   const check = ["check", "--no-errors-on-unmatched", "--files-ignore-unknown=true"];
   const whole = staged.filter((file) => !unstaged.has(file));
   const partial = staged.filter((file) => unstaged.has(file));
-  let passed = true;
-  if (whole.length > 0) {
-    passed = tool("biome", [...check, "--write", ...whole]);
-    const corrected = names("--", ...whole);
-    if (corrected.length > 0) git("add", "--", ...corrected);
-  }
+  const before = whole.map((file) => [file, readFileSync(file)] as const);
+  let passed = whole.length === 0 || tool("biome", [...check, "--write", ...whole]);
   if (partial.length > 0) passed = tool("biome", [...check, ...partial]) && passed;
+  // Only what Biome itself rewrote is staged, and only for a commit that goes on: an editor may save meanwhile.
+  const corrected = before.filter(([file, text]) => isFile(file) && !text.equals(readFileSync(file)));
+  if (passed && corrected.length > 0) git("add", "--", ...corrected.map(([file]) => file));
   // A partly staged file is read as it is on disk, so a report there can stem from an unstaged line.
   if (!passed) console.error("pre-commit: correct what Biome reports above (pnpm run format), git add, commit again.");
   return passed;
@@ -68,10 +74,14 @@ function preCommit(): boolean {
 
 function prePush(): boolean {
   // One line per ref: local ref, local object, remote ref, remote object. A deletion has a zero object.
-  const pushed = readFileSync(0, "utf8")
+  // Tags alone don't check: the checkout need not be what they point to.
+  const branch = readFileSync(0, "utf8")
     .split("\n")
-    .some((line) => line !== "" && !/^0+$/.test(line.split(" ")[1] ?? ""));
-  if (!pushed) return true;
+    .some((line) => {
+      const [, object = "", ref = ""] = line.split(" ");
+      return ref.startsWith("refs/heads/") && !/^0+$/.test(object);
+    });
+  if (!branch || !installed("pre-push", "tsc")) return true;
   const passed = tool("tsc", ["-p", "tsconfig.json"]);
   if (!passed) console.error("pre-push: correct the type errors above (pnpm run typecheck), commit, push again.");
   return passed;
