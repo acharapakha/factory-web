@@ -23,11 +23,15 @@ function nameOf(both: string): string {
 /** No content of a file can start like a line of Git. A `---` or `+++` before the first `@@` is a name and no code. */
 export function readDiff(lines: readonly string[]): Diff {
   const files: string[] = [];
+  const begun = new Set<string>();
   let code = false;
   const rows = lines.map((text): DiffLine => {
     const both = BEGINS.exec(text)?.[1];
     if (both !== undefined) {
       code = false;
+      // Git writes a file that changes its kind in two parts with the same first line. The server counts it once, too.
+      if (begun.has(text)) return { text };
+      begun.add(text);
       return { text, file: files.push(nameOf(both)) };
     }
     if (/^!?@@/.test(text)) code = true;

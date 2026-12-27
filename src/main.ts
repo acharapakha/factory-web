@@ -13,13 +13,21 @@ function setting(name: string): string {
   return value;
 }
 
+/** `Number` alone would take `1e3`, and a blank as 0. */
+function portSetting(name: string): number {
+  const value = setting(name);
+  if (!/^[1-9]\d{0,4}$/.test(value) || Number(value) > 65_535)
+    throw new Error(`${name} must be a port from 1 to 65535.`);
+  return Number(value);
+}
+
 const usage = `Usage: node main.js        serves the board
        node main.js code   prints a new one-time code to sign in`;
 
 async function main([command, ...rest]: string[]): Promise<void> {
   if (command === "--help") return console.log(usage);
   if (rest.length > 0 || (command !== undefined && command !== "code")) throw new Error(usage);
-  const port = Number(setting("FACTORY_BOARD_PORT"));
+  const port = portSetting("FACTORY_BOARD_PORT");
   const known = sessions(setting("FACTORY_BOARD_ROOT"));
   if (command === "code") {
     console.log(`Open ${addressOf(port)} and enter this code: ${known.newCode()}`);
