@@ -103,6 +103,7 @@ export function sampleBoard(
     readonly revision2?: string;
     readonly approvals?: readonly OpenApproval[] | null;
     readonly allApprovals?: boolean;
+    readonly questions?: Board["questions"];
   } = {},
 ): Board {
   return {
@@ -122,6 +123,8 @@ export function sampleBoard(
     older: false,
     approvals: overrides.approvals === undefined ? [openApproval()] : overrides.approvals,
     allApprovals: overrides.allApprovals ?? true,
+    questions: overrides.questions ?? [],
+    steps: [],
   };
 }
 
@@ -166,6 +169,7 @@ export function sampleApprovalDetail(overrides: Partial<ApprovalDetail> = {}): A
       writtenOut: 0,
       binaryFiles: 0,
     },
+    returns: { state: "possible", left: 1 },
     ...overrides,
   };
 }

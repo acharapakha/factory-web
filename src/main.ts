@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { boardActions } from "./actions.ts";
 import { builtPage } from "./built-page.ts";
 import { boardReads } from "./reads.ts";
 import { addressOf, serveBoard } from "./server.ts";
@@ -41,7 +42,7 @@ async function main([command, ...rest]: string[]): Promise<void> {
   const reads = boardReads(login, KEEP_MS);
   // The build puts the page beside this program.
   const files = builtPage(join(import.meta.dirname, "page"));
-  const stop = await serveBoard({ port, files, sessions: known, reads });
+  const stop = await serveBoard({ port, files, sessions: known, reads, act: boardActions(login) });
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void stop());
   console.log(`Board ready: ${addressOf(port)}`);
 }

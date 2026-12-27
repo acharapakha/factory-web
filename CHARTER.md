@@ -4,7 +4,7 @@ Purpose: The board of a project in the browser, with a small server of its own.
 
 ## Boundary
 
-A client of the factory. It shows and changes nothing. Of the engine it takes only the released package `@acharapakha/factory-client`: the generated client (`sdk`) and shared text (`words`). `src/page/` runs in the browser and asks only this app's server. Everything else runs in that server, which alone holds the factory's login: no answer and no page ever contains it. The page imports nothing of the server but types.
+A client of the factory. It shows the project and sends what its owner decides. Of the engine it takes only the released package `@acharapakha/factory-client`: the generated client (`sdk`) and shared text (`words`). `src/page/` runs in the browser and asks only this app's server. Everything else runs in that server, which alone holds the factory's login: no answer and no page ever contains it. The page imports nothing of the server but types.
 
 What isn't known is said to be unknown. An answer older than a minute, or one that the last question didn't renew, is shown as old, and then nothing says that nobody is needed.
 
@@ -14,9 +14,11 @@ The parts of a ticket and their order come from its kind of work, which `src/pag
 
 The steps that an agent tells are its own words. They stand in quotes as plain text and under its name, prove nothing, and change neither the parts of the ticket nor what can be decided. One is called present only while the run that told it is at work.
 
-A request for an approval is shown only while the board's last answer has it with the same digest. The command that decides it stands there only when, in addition, that answer is fresh, both answers say that a decision is possible, and the change could be read.
+A request for an approval is shown only while the board's last answer has it with the same digest. The buttons that decide it stand there only when, in addition, that answer is fresh, both answers say that a decision is possible, and the whole change could be read and is on the page. A change with a file that can't be shown is decided in the terminal.
 
-Every command on a page is made in `src/page/commands.ts`. It takes nothing but IDs of the contracts' form, whether they come from an answer or from the page's address, and gives no command otherwise. A file's name never gets into an address: links to files hold numbers.
+Each button sends one press: what to do, to what, in which state it was shown, and an ID that is made for this press alone. After a lost answer only a receipt of the factory settles a press. The page reads it with every new board, and sends the press again only with the same ID, so the factory carries it out once. Until it is settled its button makes no other press, and of the three answers to a request only one can be open. The owner can stop waiting for a press, and the page says that this doesn't take it back. How a press ended stays until the page of its item or ticket has shown it. `src/page/presses.ts` alone decides all of this. A decision names the digest of the request on the page, and is sent again only while its buttons may stand there. A cancel or resume names the revision of the item, and an instruction the agent and the state of the conversation that the page showed. If that has changed, the factory refuses it. The page says that something is done only after the factory has confirmed it, and what is refused is said in plain words. Cancelling asks once more.
+
+A file's name never gets into an address: links to files hold numbers.
 
 `@acharapakha/factory-client/words` lists the lines of a request that are harmless. Every other line of the factory stands in the box that the owner reads before a decision. The engine holds that list against the code that writes the lines.
 
@@ -29,8 +31,10 @@ Every command on a page is made in `src/page/commands.ts`. It takes nothing but 
 - `POST /login` with `{"code"}` opens a session of 30 days. It needs two values: a cookie that no script can read, and a key that the page keeps for its own origin and sends along. A browser gives the cookie to every port of `factory.localhost`, so the cookie alone opens nothing. Only the page itself may send this request.
 - `POST /logout` with `{}` ends only the session named by the cookie and key and clears the cookie. It has the same request checks as `/login`.
 - `GET /data/board` gives the newest items, the open approvals and whether each is critical. For an item whose agent is at work it adds what that agent said last, if the factory answers that within two seconds. It needs a session. All tabs share an answer for 4 seconds, and one question at a time.
-- `GET /data/approvals/<id>` gives one approval with its exact change, under the same rules. The change is sent only when its bytes have the digest that the approval names. At most 5,000 lines are sent, with the number of the others.
+- `GET /data/approvals/<id>` gives one approval with its exact change, under the same rules. The change is sent only when its bytes have the digest that the approval names. At most 5,000 lines are sent, with the number of the others. `GET /data/whole/<id>` sends all of them.
 - `GET /data/usage/<id>` gives the agent time and the tokens of one item, under the same rules. The page of an item asks when it opens and at each new step of the item, never for the list. If it gets no answer, only that line of the page says so.
+- `GET /data/talk/<id>` gives what the owner told the agent of one item, and which agent is there to hear more. `GET /data/receipts/<id>` gives what became of one press.
+- `POST /data/actions` carries out one press. `src/actions.ts` lists the only things it can be: approve, reject, send back, start, resume, cancel and instruct. It has the request checks of `/login` and needs a session, which is checked before anything of the request is read. A field that isn't known refuses the whole press. The answer is `done`, `accepted`, `refused` with a code, or `unknown` when the factory's answer got lost.
 - `GET /data/reviews/<id>` gives what the last review of one item said, under the same rules. The page of an item asks at each new step once the item went on from a review. What the reviewer wrote stands there as a quotation and decides nothing.
 - `GET /data/checkpoints/<id>` gives the visits of one item to its stages and the steps that its agents told in each, under the same rules. The page of an item asks when it opens, at each new step of the item, and every five seconds while its agent is at work and the page is in sight. The last answer stays, and is then shown as old. Without any answer the page says nothing of steps.
 - `GET /data/activity/<run>` gives the actions of the present turn of one run, under the same rules: which tool, when and how it ended, and no text, file name or command. The page of a ticket asks once a second while its agent is at work and the page is in sight. All tabs together ask the factory once in that time.
@@ -41,7 +45,7 @@ Every command on a page is made in `src/page/commands.ts`. It takes nothing but 
 
 ## Limit
 
-The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code calls only eleven reads: `ListWork`, `GetInbox`, `GetApproval`, `GetApprovalMark`, `GetEntryEvidence`, `GetSpend`, `GetProjectSpend`, `GetWorkReview`, `GetWorkPath`, `GetRunActivity` and `GetTicketQueue`. The login has a name of its own, `factory-board`, so it can be ended alone.
+The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code sends only the commands behind the seven presses. An approval that needs a one-time code, the answer to an agent's question and the report of a step outside the factory are not possible here. The login has a name of its own, `factory-board`, so it can be ended alone.
 
 ## State
 

@@ -1,6 +1,18 @@
 // The one boundary between the web controller and where data comes from.
+
+import type { Outcome, Press } from "../actions.ts";
 import type { TicketQueue } from "../queue-read.ts";
-import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, ReadProblem, Review, Visits } from "../reads.ts";
+import type {
+  Activity,
+  ApprovalDetail,
+  Board,
+  ItemUsage,
+  Numbers,
+  ReadProblem,
+  Review,
+  Talk,
+  Visits,
+} from "../reads.ts";
 
 /** `offline`: the board's own server does not answer. */
 export type Problem = ReadProblem | "offline";
@@ -8,8 +20,10 @@ export type ReadFailure = Problem | "signed_out";
 
 export type ReadQuery =
   | { readonly kind: "board" }
-  | { readonly kind: "approval"; readonly approvalId: string }
+  | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
   | { readonly kind: "usage"; readonly itemId: string }
+  | { readonly kind: "talk"; readonly itemId: string }
+  | { readonly kind: "receipt"; readonly commandId: string }
   | { readonly kind: "review"; readonly itemId: string }
   | { readonly kind: "checkpoints"; readonly itemId: string }
   | { readonly kind: "activity"; readonly runId: string }
@@ -20,6 +34,8 @@ export interface ReadValues {
   readonly board: Board;
   readonly approval: ApprovalDetail;
   readonly usage: ItemUsage;
+  readonly talk: Talk;
+  readonly receipt: Outcome;
   readonly review: Review;
   readonly checkpoints: Visits;
   readonly activity: Activity;
@@ -38,6 +54,8 @@ export type ChangeHint = "board" | "queue" | "all" | "signed_out";
 
 export interface FactorySource {
   read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>>;
+  /** Carries out one press. The same press again counts once. */
+  act(press: Press, signal: AbortSignal): Promise<Outcome>;
   signIn(code: string, signal: AbortSignal): Promise<SignInResult>;
   endSession(signal: AbortSignal): Promise<boolean>;
   /** Subscribes to refresh hints until the returned function is called. */

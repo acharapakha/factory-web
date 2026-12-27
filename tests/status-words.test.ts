@@ -84,7 +84,7 @@ test("the board says the same as the terminal in every case of the client packag
   for (const { facts, now: says, next } of status) {
     const example = JSON.stringify(facts);
     const board = boardOf(facts);
-    const { card, cancel } = itemOf(board, "item", NOW);
+    const { card } = itemOf(board, "item", NOW);
     const view = viewOf(board, NOW);
     const listed =
       view.approvals[0]?.card ?? [...view.look, ...view.failed, ...view.underWay, ...view.ended, ...view.unknown][0];
@@ -97,7 +97,7 @@ test("the board says the same as the terminal in every case of the client packag
       assert.equal(listed.next, next, example);
     // Such a question can't be answered here, but the owner can still end the item.
     if (phases.includes("awaiting_input") || phases.includes("awaiting_approval"))
-      assert.equal(cancel, "node apps/cli/src/main.ts --project proj-1 cancel item --revision 1", example);
+      assert.deepEqual(card.cancel, { kind: "cancel", itemId: "item", revision: "1" }, example);
     // The same words on both sides don't show a false reassurance.
     if (phases.length === 1 && [undefined, "a_new_phase", "unknown", "suspended"].includes(phases[0]))
       assert.deepEqual([card.state, card.next], ["unknown", "Unknown."], example);

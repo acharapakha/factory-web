@@ -1,5 +1,6 @@
 // An in-memory source with a fixed clock and scripted events, for previews and tests without a server.
-import { isId } from "./commands.ts";
+import type { Outcome, Press } from "../actions.ts";
+import { isId } from "./ids.ts";
 import type { ChangeHint, FactorySource, ReadQuery, ReadResult, ReadValues, SignInResult } from "./source.ts";
 
 export type Answer<K extends ReadQuery["kind"]> = ReadResult<K> | ReadValues[K];
@@ -8,6 +9,9 @@ export interface ScenarioWorld {
   readonly board: Answer<"board">;
   readonly approvals?: Readonly<Record<string, Answer<"approval">>>;
   readonly usage?: Readonly<Record<string, Answer<"usage">>>;
+  readonly talk?: Readonly<Record<string, Answer<"talk">>>;
+  /** By command ID. */
+  readonly receipts?: Readonly<Record<string, Answer<"receipt">>>;
   readonly reviews?: Readonly<Record<string, Answer<"review">>>;
   readonly checkpoints?: Readonly<Record<string, Answer<"checkpoints">>>;
   /** By run. */
@@ -24,6 +28,8 @@ export interface ScenarioOptions {
   readonly signInCode?: string;
   /** Optional hook to delay, abort-test, or override a read before the world answers it. */
   readonly intercept?: (query: ReadQuery, signal: AbortSignal) => Promise<ReadResult<ReadQuery["kind"]> | undefined>;
+  /** What the factory does with a press. Without it every press is refused. */
+  readonly act?: (press: Press) => Promise<Outcome>;
 }
 
 export interface ScenarioSource extends FactorySource {
@@ -79,6 +85,10 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
         return asResult<"approval">(world.approvals?.[query.approvalId], at) as ReadResult<Q["kind"]>;
       case "usage":
         return asResult<"usage">(world.usage?.[query.itemId], at) as ReadResult<Q["kind"]>;
+      case "talk":
+        return asResult<"talk">(world.talk?.[query.itemId], at) as ReadResult<Q["kind"]>;
+      case "receipt":
+        return asResult<"receipt">(world.receipts?.[query.commandId], at) as ReadResult<Q["kind"]>;
       case "review":
         return asResult<"review">(world.reviews?.[query.itemId], at) as ReadResult<Q["kind"]>;
       case "checkpoints":
@@ -137,6 +147,7 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
       if (signal.aborted) return { ok: false, problem: "offline" };
       return resolveQuery(query);
     },
+    act: async (press: Press) => options.act?.(press) ?? { state: "refused", code: "access_denied" },
     async signIn(code: string, signal: AbortSignal): Promise<SignInResult> {
       if (signal.aborted) return { ok: false, problem: "offline" };
       if (pendingCode === undefined || remainingTries < 1) return { ok: false, problem: "no_code" };

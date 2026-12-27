@@ -26,24 +26,33 @@ test("the board offers an explicit decision at the revision whose workflow was m
   const status = { ...row.status, status: "received" as const, revision: "0" };
   const item = itemOf({ ...board, items: [{ ...row, status, progress }] }, status.itemId, NOW);
   assert.match(item.card?.says ?? "", /server and namespace/);
-  assert.equal(
-    item.cancel,
-    'node apps/cli/src/main.ts --project proj-1 cancel item-1 "End item-1 even though its workflows may still run and publish" --revision 0',
-  );
+  assert.deepEqual(item.card?.cancel, {
+    kind: "cancel",
+    itemId: "item-1",
+    revision: "0",
+    reason: "End item-1 even though its workflows may still run and publish",
+  });
 });
 
-// Why: copying the command from an old row must not cancel work that has since resumed.
-test("the cancel command names the revision of the stopped run's item", () => {
+// Why: the button of an old row must not cancel or resume work that has moved on since.
+test("the buttons of a stopped run name the revision of its item", () => {
   const board = sampleBoard();
   const [row] = board.items;
   assert.ok(row);
   const progress = { ...row.progress, waitsFor: { kind: "resume" as const } };
-  const cancel = (revision: string) => {
-    const status = { ...row.status, revision };
-    return itemOf({ ...board, items: [{ ...row, status, progress }] }, status.itemId, NOW).cancel;
+  const acts = (revision: string, runs: readonly string[], omitted = 0) => {
+    const items = runs.map((runId) => ({ assignmentId: runId, state: "active", run: { runId, phase: "stopped" } }));
+    const status = { ...row.status, revision, tasks: { variant: "known", items, omitted } } as typeof row.status;
+    const { card } = itemOf({ ...board, items: [{ ...row, status, progress }] }, status.itemId, NOW);
+    assert.equal(card?.note !== undefined, card?.resume === undefined, "a missing button is explained");
+    return [card?.resume, card?.cancel];
   };
-  assert.equal(cancel("7"), "node apps/cli/src/main.ts --project proj-1 cancel item-1 --revision 7");
-  assert.equal(cancel("7; exit"), undefined);
+  const target = { itemId: "item-1", revision: "7" };
+  const cancel = { ...target, kind: "cancel" };
+  assert.deepEqual(acts("7", ["run-1"]), [{ ...target, kind: "resume", runId: "run-1" }, cancel]);
+  assert.deepEqual(acts("7", ["run-1", "run-2"]), [undefined, cancel], "nobody can say which of the two is meant");
+  assert.deepEqual(acts("7", ["run-1"], 1), [undefined, cancel], "the one that is left out can be stopped, too");
+  assert.deepEqual(acts("7; exit", ["run-1"]), [undefined, undefined]);
 });
 
 // A wait left over from a run says nothing about an item without a type. A paused item has a resume of its own.
@@ -58,7 +67,8 @@ test("a paused item offers only to go on, and one without a type offers nothing"
   ] as const) {
     const items = [{ ...row, status: { ...row.status, status }, progress }];
     const item = itemOf({ ...board, items }, row.status.itemId, NOW);
-    assert.deepEqual([item.card?.says, item.card?.way, item.cancel], [says, way, undefined]);
+    assert.deepEqual([item.card?.says, item.card?.way, item.card?.cancel], [says, way, undefined]);
+    assert.equal(item.card?.resume !== undefined, way === "resume");
   }
 });
 
@@ -302,6 +312,9 @@ test("only a fresh, complete answer says that nobody is needed", () => {
   const board = sampleBoard({ approvals: [] });
   assert.match(itemOf(board, "item-1", NOW).card?.next ?? "", /Nobody has to do anything now/);
   assert.equal(itemOf(board, "item-1", NOW, false).card?.next, undefined);
+  // Whether an agent asks something is a part of that.
+  const { questions: _, ...unasked } = board;
+  assert.doesNotMatch(itemOf(unasked, "item-1", NOW).card?.next ?? "", /Nobody/);
   const partial = { ...board, allApprovals: false };
   assert.doesNotMatch(itemOf(partial, "item-1", NOW).card?.next ?? "", /Nobody/);
   assert.equal(itemOf(partial, "item-2", NOW).card?.state, "unknown");
@@ -311,7 +324,7 @@ test("only a fresh, complete answer says that nobody is needed", () => {
   }
   const pending = itemOf(sampleBoard({ allApprovals: false }), "item-2", NOW);
   assert.equal(pending.card?.says, "The change is ready and waits for an approval.");
-  assert.equal(pending.cancel, undefined);
+  assert.equal(pending.card?.cancel, undefined);
 });
 
 // Why: the merge can be visible before the last wait is cleared. Neither rerunning nor cancelling can undo it.
@@ -326,5 +339,32 @@ test("a merged change takes precedence over an old failed check", () => {
   };
   const item = itemOf({ ...board, items: [{ ...row, progress }] }, row.status.itemId, NOW);
   assert.equal(item.card?.says, "The change is merged.");
-  assert.equal(item.cancel, undefined);
+  assert.equal(item.card?.cancel, undefined);
+});
+
+// Why: an agent that waits for an answer stops all work on its ticket, so it must not stand among what goes on by itself.
+test("a question of an agent needs the owner until its item has ended", () => {
+  const question = { itemId: "item-1", text: "Which table?", options: [], waitUntil: "2030-01-01T11:00:00.000Z" };
+  const board = sampleBoard({ questions: [question, { ...question, itemId: "item-4" }] });
+  assert.deepEqual(
+    viewOf(board, NOW).look.map(({ itemId, state }) => [itemId, state]),
+    [["item-1", "needs_you"]],
+  );
+  assert.equal(itemOf(board, "item-1", NOW).question, question);
+  // Paused work can still go on.
+  const [row, ...others] = board.items;
+  assert.ok(row);
+  const paused = { ...row, status: { ...row.status, status: "paused" as const } };
+  assert.equal(itemOf({ ...board, items: [paused, ...others] }, "item-1", NOW).card?.resume?.kind, "resume");
+});
+
+// Why: the factory works on one ticket at a time and refuses another start.
+test("a failed ticket can start again only while no other one is open", () => {
+  const board = sampleBoard({ approvals: [] });
+  const [row, other] = board.items;
+  assert.ok(row && other);
+  const failed = { ...row, status: { ...row.status, status: "failed" as const } };
+  const start = (items: typeof board.items) => itemOf({ ...board, items }, "item-1", NOW).card?.start;
+  assert.deepEqual(start([failed]), { kind: "start", ticket: "EX-1" });
+  assert.equal(start([failed, other]), undefined);
 });
