@@ -1,11 +1,13 @@
 import { fileCountPoint, usageLines, warningsIn } from "@acharapakha/factory-client/words";
 import { Button } from "@astryxdesign/core/Button";
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from "react";
-import type { ApprovalDetail, Board, Change, OpenApproval } from "../reads.ts";
+import type { ApprovalDetail, Board, Change, OpenApproval, Review } from "../reads.ts";
 import { CardActions, Decision, Instruct, Outcomes } from "./Actions.tsx";
-import { type Asked, approvalKey, type BoardController, type Told, type Used } from "./controller.ts";
+import { type Asked, approvalKey, type BoardController, type Live, type Told, type Used } from "./controller.ts";
 import { type DiffLine, readDiff } from "./diff.ts";
+import { LivePanel } from "./LivePanel.tsx";
 import { CriticalWord, PullRequest, placeOn, Since, StateWord, Warning } from "./parts.tsx";
+import { withReview } from "./path.ts";
 import { TicketPath } from "./TicketPath.tsx";
 import { clock, itemOf } from "./view.ts";
 
@@ -291,12 +293,25 @@ interface Props {
   readonly usage: Used;
   readonly told: Told;
   readonly showWhole: BoardController["showWhole"];
+  readonly review: Review | undefined;
+  readonly live: Live;
   readonly fresh: boolean;
   readonly now: number;
 }
 /** One item and its approval. The board says what still waits, and a request is shown only as long as it does. */
-export function ItemPage({ itemId, board, approvals: askedByKey, usage, told, showWhole, fresh, now: live }: Props) {
-  const { card, step, mergedAs, open, question, now } = itemOf(board, itemId, live, fresh);
+export function ItemPage({
+  itemId,
+  board,
+  approvals: askedByKey,
+  usage,
+  told,
+  showWhole,
+  fresh,
+  review,
+  live,
+  now: clockNow,
+}: Props) {
+  const { card, step, mergedAs, open, question, now } = itemOf(board, itemId, clockNow, fresh);
   const { approvals, allApprovals } = board;
   const phase = board.items.find(({ status }) => status.itemId === itemId)?.status.status;
   const name = card?.ticket ?? itemId;
@@ -379,7 +394,8 @@ export function ItemPage({ itemId, board, approvals: askedByKey, usage, told, sh
       </section>
       <Outcomes about={itemId} except={open} />
       {card && <Outcomes about={card.ticket} />}
-      {card?.path && <TicketPath path={card.path} now={now} />}
+      {card?.path && <TicketPath path={withReview(card.path, review)} now={now} />}
+      <LivePanel live={live} />
       {["running", "paused"].includes(phase ?? "") && (
         <Instruct itemId={itemId} told={told} question={question} fresh={fresh} />
       )}

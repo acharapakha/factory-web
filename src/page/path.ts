@@ -1,6 +1,6 @@
 // The parts that a ticket goes through, and where it is among them. Pure, so it can be tested without a browser.
 import type { State } from "@acharapakha/factory-client/words";
-import type { Board, OpenApproval } from "../reads.ts";
+import type { Board, OpenApproval, Review } from "../reads.ts";
 
 type Row = Board["items"][number];
 
@@ -8,13 +8,16 @@ type Row = Board["items"][number];
  * `done` needs a record that proves it. `expected` is only what the kind of work says will follow. `not_reached` is what
  * would have followed in a ticket that has ended. `unknown` is what the records can't tell.
  */
-export type PartState = "done" | "now" | "needs_you" | "stuck" | "ended" | "expected" | "not_reached" | "unknown";
+export type PartState =
+  "done" | "unfinished" | "now" | "needs_you" | "stuck" | "ended" | "expected" | "not_reached" | "unknown";
 export interface Part {
   readonly name: string;
   readonly state: PartState;
   /** What shows that it is so. */
   readonly says: string;
   readonly when?: { readonly word: string; readonly at: string };
+  /** What an agent wrote about it. It proves nothing. */
+  readonly quote?: readonly string[];
 }
 export interface Path {
   readonly parts: readonly Part[];
@@ -150,6 +153,29 @@ const REVIEWED = unknown(
   "The ticket went on from the review. Whether the reviewer finished isn't known on this board.",
 );
 
+/** The page of a ticket reads what its last review said. An answer counts only for the change that shipping is about. */
+export function withReview(path: Path, review: Review | undefined): Path {
+  if (review?.variant !== "answered" && review?.variant !== "unanswered") return path;
+  const part: Part =
+    review.variant === "unanswered"
+      ? { name: REVIEW.name, state: "unfinished", says: "The review ended without a valid answer." }
+      : {
+          ...done(
+            REVIEW.name,
+            review.answer === "approve"
+              ? "The reviewer has no objection."
+              : review.answer === "ask_owner"
+                ? "The reviewer wants you to look at the change."
+                : "The reviewer gave an answer that this board doesn't know.",
+          ),
+          quote: [
+            review.summary,
+            ...review.reasons.map(({ text, paths }) => (paths.length ? `${text} (${paths.join(", ")})` : text)),
+          ],
+        };
+  return { ...path, parts: path.parts.map((each) => (each === REVIEWED ? part : each)) };
+}
+
 /** The parts of a finished ticket. That it is delivered doesn't prove a merge that nothing recorded. */
 function delivered(facts: Facts, stages: readonly Stage[]): Part[] {
   const { row, card } = facts;
@@ -211,6 +237,7 @@ export function pathOf(facts: Facts): Path | undefined {
 
 const WORDS: Readonly<Record<PartState, { readonly word: string; readonly old: string; readonly mark: string }>> = {
   done: { word: "Done", old: "Done", mark: "✓" },
+  unfinished: { word: "Not finished", old: "Not finished", mark: "!" },
   now: { word: "Now", old: "Was at work", mark: "●" },
   needs_you: { word: "Needs you", old: "Needed you", mark: "!" },
   stuck: { word: "Stuck", old: "Was stuck", mark: "!" },

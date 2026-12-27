@@ -174,7 +174,17 @@ test("only the board's own signed-in page can send a press", async (t) => {
     port: Number(port),
     files: new Map(),
     sessions: known,
-    reads: { board: nothing, approval: nothing, usage: nothing, talk: nothing, queue: nothing, forget: () => {} },
+    reads: {
+      board: nothing,
+      approval: nothing,
+      whole: nothing,
+      usage: nothing,
+      talk: nothing,
+      review: nothing,
+      activity: nothing,
+      queue: nothing,
+      forget: () => {},
+    },
     act: async (press) => {
       presses.push(press);
       return { state: "done" };

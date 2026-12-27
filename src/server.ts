@@ -18,10 +18,13 @@ export interface BoardServer {
   readonly sessions: ReturnType<typeof sessions>;
   readonly reads: {
     readonly board: () => Promise<object>;
-    readonly approval: (id: string, whole: boolean) => Promise<object>;
+    readonly approval: (id: string) => Promise<object>;
+    readonly whole: (id: string) => Promise<object>;
     readonly usage: (itemId: string) => Promise<object>;
     readonly talk: (itemId: string) => Promise<object>;
     readonly forget: () => void;
+    readonly review: (itemId: string) => Promise<object>;
+    readonly activity: (runId: string) => Promise<object>;
     readonly queue: (askNow: boolean) => Promise<object>;
   };
   readonly act: (press: Press) => Promise<Outcome>;
@@ -44,7 +47,7 @@ const ACTION_BYTES = 128 * 1024;
 /** Any program that serves another port of the same name gets the cookie. This value it never sees. */
 const KEY_HEADER = "x-board-key";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
-const ONE = /^\/data\/(approvals|whole|usage|talk)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
+const ONE = /^\/data\/(approvals|whole|usage|talk|reviews|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 /**
@@ -73,6 +76,17 @@ async function bodyOf(request: IncomingMessage, limit: number): Promise<Record<s
     return undefined;
   }
 }
+
+const KINDS = {
+  approvals: "approval",
+  whole: "whole",
+  talk: "talk",
+  usage: "usage",
+  reviews: "review",
+  activity: "activity",
+} as const;
+const isKind = (kind: string | undefined): kind is keyof typeof KINDS =>
+  kind !== undefined && Object.hasOwn(KINDS, kind);
 
 /**
  * Serves the page, its reads and the one path that changes something in the factory. It never sends the factory's login.
@@ -136,13 +150,7 @@ function answer({ port, files, sessions, reads, act }: BoardServer) {
     }
     if (method !== "GET") return say(405, { problem: "method" }, { Allow: "GET" });
     const [, kind, id] = ONE.exec(path ?? "") ?? [];
-    const read =
-      id === undefined
-        ? paths.get(path ?? "")
-        : () => {
-            if (kind === "usage") return reads.usage(id);
-            return kind === "talk" ? reads.talk(id) : reads.approval(id, kind === "whole");
-          };
+    const read = id !== undefined && isKind(kind) ? () => reads[KINDS[kind]](id) : paths.get(path ?? "");
     if (read) {
       if (!ownPage) return say(403, { problem: "other_page" });
       if (!sessions.knows(sessionOf(request), key)) return say(401, { problem: "signed_out" });

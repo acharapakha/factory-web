@@ -260,6 +260,10 @@ export interface ItemView {
   /** Another one each time the item goes a step on. As absent as the card. */
   readonly step?: string;
   readonly mergedAs?: string;
+  /** The run of the agent that is at work now. */
+  readonly run?: string;
+  /** Whether the item went on from a review. */
+  readonly reviewed: boolean;
   readonly open: readonly OpenApproval[];
   readonly question?: OpenQuestion;
 }
@@ -268,14 +272,21 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   const now = boardTime(board, clock, fresh);
   const row = board.items.find(({ status }) => status.itemId === itemId);
   const open = waiting(board).filter((approval) => approval.itemId === itemId);
-  if (!row) return { now, open };
+  if (!row) return { now, open, reviewed: false };
   const count = approvalCount(board, open.length);
   const card = withPath(cardOf(row, board, now, count, fresh ? "item" : "old"), row, open, board, fresh);
   const question = board.questions?.find((each) => each.itemId === itemId);
   const { pullRequest: pull } = row.progress;
+  const { status, stage, tasks, workTypeId } = row.status;
+  const run =
+    status === "running" && tasks.variant === "known"
+      ? tasks.items.find(({ state }) => state === "running")?.run
+      : null;
   return {
     now,
     ...(question && { question }),
+    ...(run && { run: run.runId }),
+    reviewed: workTypeId === "ticket_with_review" && stage?.stageId === "ship",
     step: `${row.status.revision} ${row.status.status}`,
     card,
     ...(pull.variant === "known" && pull.mergeRevision !== undefined && { mergedAs: pull.mergeRevision }),

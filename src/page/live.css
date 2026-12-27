@@ -1,0 +1,37 @@
+.live {
+  max-height: 20rem;
+  margin: 0;
+  padding: var(--spacing-3);
+  overflow-y: auto;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-container);
+  background: var(--color-background-surface);
+  font-family: var(--font-family-code);
+  font-size: var(--text-supporting-size);
+}
+.live:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+.live ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.live li {
+  display: flex;
+  gap: var(--spacing-3);
+}
+.liveAt {
+  flex: none;
+  min-width: 4em;
+  color: var(--color-text-secondary);
+  text-align: end;
+}
+[data-action="now"] {
+  color: var(--state-waiting-word);
+  font-weight: 700;
+}
+[data-action="problem"] {
+  color: var(--state-needs-you-word);
+}
