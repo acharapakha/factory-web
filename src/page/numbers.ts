@@ -108,10 +108,9 @@ function median(all: readonly Money[]): Money | undefined {
   const middle = cents.length / 2;
   const [low = 0, high = 0] = [cents[Math.ceil(middle) - 1], cents[Math.floor(middle)]];
   const has = (...bounds: Money["bound"][]) => all.some(({ bound }) => bounds.includes(bound));
-  return {
-    cents: Math.round((low + high) / 2),
-    bound: boundOf(has("at_least", "about"), has("at_most", "about")),
-  };
+  const bound = boundOf(has("at_least", "about"), has("at_most", "about"));
+  const round = bound === "at_least" ? Math.floor : bound === "at_most" ? Math.ceil : Math.round;
+  return { cents: round((low + high) / 2), bound };
 }
 
 export function figuresOf({ attempts, older, spend }: Numbers, span: Span, now: number): Figures {
@@ -122,8 +121,9 @@ export function figuresOf({ attempts, older, spend }: Numbers, span: Span, now: 
   for (const attempt of attempts) {
     const end = endOf(attempt);
     if (!end) continue;
-    // A start that failed has no step, so its start is also its end.
-    const ended = attempt.movedAt ?? (end === "failed" ? attempt.startedAt : undefined);
+    // A start that failed before its first stage has no step, so its start is also its end.
+    const ended =
+      attempt.movedAt ?? (end === "failed" && attempt.entries === undefined ? attempt.startedAt : undefined);
     const at = ended === undefined ? Number.NaN : Date.parse(ended);
     if (Number.isNaN(at)) undated += 1;
     else if (at >= from && at < until) inPeriod.push({ attempt, end, at });
@@ -192,7 +192,8 @@ function costsOf(
     if (ticket && seen.has(ticket)) continue;
     if (ticket) seen.add(ticket);
     const tries = ticket?.tries ?? [];
-    const total = sum(tries.map(({ cost }) => cost));
+    // The sum of rounded attempts can differ by some cents.
+    const total = ticket && sum([ticket.total]);
     if (!total) {
       unpriced += 1;
       continue;

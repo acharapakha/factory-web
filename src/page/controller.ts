@@ -645,6 +645,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       now = clock.now();
       if (!visible) {
         stopLive();
+        stopNumbers();
         liveIsOld();
       }
       if (started && visible) syncEffects();

@@ -17,6 +17,11 @@ let n = 0;
 const add = (key, title, ...tries) => {
   tickets.push({
     ticket: key,
+    total: {
+      usd: tries.some(([, , usd]) => usd) ? tries.reduce((sum, [, , usd]) => sum + Number(usd), 0).toFixed(2) : null,
+      atMost: false,
+      unpriced: tries.reduce((sum, [, , , , unpriced = 0]) => sum + unpriced, 0),
+    },
     tries: tries.map(([status, days, usd, extra = {}, unpriced = 0]) => {
       const itemId = "item-" + ++n;
       attempts.push({
@@ -37,9 +42,13 @@ add("EX-35", "Drop the old audit columns", ["failed", 6, "1.10", { endReason: "a
 add("EX-34", "Show the time of the last login", ["delivered", 9, "1.95", { entries: 6 }]);
 add("EX-33", "Sort by name", ["delivered", 30, "2.50"]);
 attempts.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+const board = sampleBoard({ asOf: at(0) });
+const [item] = board.items;
+const shown = attempts.find(({ ticket }) => ticket === "EX-40");
+const items = [...board.items, { ...item, status: { ...item.status, itemId: shown.itemId } }];
 const source = scenarioSource({
   initial: {
-    board: sampleBoard({ asOf: at(0) }),
+    board: { ...board, items },
     queue: sampleQueue({ at: at(0) }),
     numbers: { asOf: at(0), attempts, older: false, spend: { priceListDate: "2030-01-01", tickets } },
   },
@@ -77,6 +86,9 @@ test("the page of numbers can be read and used in both themes at both widths", {
       const main = page.getByRole("main");
       await main.getByText("4 of 6 delivered changes").waitFor();
       await main.getByText("est. $9.85").waitFor();
+      // The board can't open every item that is counted here.
+      assert.equal(await main.getByRole("link", { name: /^EX-40/ }).count(), 1);
+      assert.equal(await main.getByRole("link", { name: /^EX-37/ }).count(), 0);
       await page.locator(".tile").getByText("at least $3.42").waitFor();
       const today = page.locator(".column").last();
       if (width === 400) await today.tap();

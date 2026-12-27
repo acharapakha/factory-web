@@ -123,6 +123,7 @@ export interface Numbers {
     readonly priceListDate: string;
     readonly tickets: readonly {
       readonly ticket: string;
+      readonly total: Cost;
       readonly tries: readonly { readonly itemId: string; readonly cost: Cost }[];
     }[];
   } | null;
@@ -421,8 +422,9 @@ export function boardReads(
         spend: spend
           ? {
               priceListDate: spend.priceListDate,
-              tickets: spend.tickets.map(({ ticketIdentifier, starts }) => ({
+              tickets: spend.tickets.map(({ ticketIdentifier, total, starts }) => ({
                 ticket: ticketIdentifier,
+                total: costOf(total),
                 tries: starts.map(({ itemId, total }) => ({ itemId, cost: costOf(total) })),
               })),
             }

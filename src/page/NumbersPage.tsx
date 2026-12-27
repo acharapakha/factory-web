@@ -2,6 +2,7 @@
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { proportional, Table } from "@astryxdesign/core/Table";
 import { type ReactNode, useEffect, useState } from "react";
+import type { Board } from "../reads.ts";
 import type { Counted } from "./controller.ts";
 import { type Column, counted as count, ENDS, type Figures, figuresOf, SPANS, type Span, usd } from "./numbers.ts";
 import { itemLink } from "./parts.tsx";
@@ -137,8 +138,8 @@ function Returns({ figures: { changes, period } }: { readonly figures: Figures }
     <section>
       <h2>Delivered without a return</h2>
       <p className="quiet">
-        {count(all, "delivered change")}, {period}. A change is sent back when its review or its checks want another
-        version. Research has no such return and isn’t counted.
+        {count(all, "delivered change")}, {period}. A change is sent back when you want another version or its checks
+        fail. Research has no such return and isn’t counted.
       </p>
       {all > 0 && (
         <>
@@ -148,7 +149,11 @@ function Returns({ figures: { changes, period } }: { readonly figures: Figures }
           </div>
           <Values
             name="Delivered without a return"
-            rows={parts.map(([, word, n]) => ({ Change: word, Count: n, Share: `${Math.round((n / all) * 100)}%` }))}
+            rows={parts.map(([, word, n]) => ({
+              Change: word,
+              Count: n,
+              "Share of all": `${Math.round((n / all) * 100)}%`,
+            }))}
           />
         </>
       )}
@@ -157,7 +162,13 @@ function Returns({ figures: { changes, period } }: { readonly figures: Figures }
 }
 
 const SHOWN = 12;
-function Costs({ figures: { costs, ends, period } }: { readonly figures: Figures }) {
+function Costs({
+  figures: { costs, ends, period },
+  onBoard,
+}: {
+  readonly figures: Figures;
+  readonly onBoard: ReadonlySet<string>;
+}) {
   if (!costs)
     return (
       <section>
@@ -188,9 +199,15 @@ function Costs({ figures: { costs, ends, period } }: { readonly figures: Figures
           <ul className="bars">
             {tickets.slice(0, SHOWN).map(({ itemId, ticket, title, delivering, others, total }) => (
               <li key={itemId}>
-                <a href={itemLink(itemId)}>
-                  <code>{ticket}</code> {title}
-                </a>
+                {onBoard.has(itemId) ? (
+                  <a href={itemLink(itemId)}>
+                    <code>{ticket}</code> {title}
+                  </a>
+                ) : (
+                  <p>
+                    <code>{ticket}</code> {title}
+                  </p>
+                )}
                 <div className="bar">
                   {delivering && delivering.cents > 0 && (
                     <span data-mark="delivered" style={barWidth(delivering.cents / highest)} />
@@ -267,7 +284,9 @@ function Tiles({ figures: { ends, attempts, changes, costs } }: { readonly figur
         of {count(attempts, "attempt")} that ended
       </Tile>
       <Tile name="Without a return" value={told === 0 ? "–" : `${Math.round((changes.straight / told) * 100)}%`}>
-        {told === 0 ? "No delivered change to tell it from" : `${changes.straight} of ${told} delivered changes`}
+        {told === 0
+          ? "No delivered change to tell it from"
+          : `${changes.straight} of ${told} delivered changes${changes.unknown > 0 ? `. ${changes.unknown} more can’t be told` : ""}`}
       </Tile>
       <Tile name="Cost of a delivered ticket" value={costs?.median ? usd(costs.median) : "–"}>
         {costs?.median
@@ -281,7 +300,12 @@ function Tiles({ figures: { ends, attempts, changes, costs } }: { readonly figur
   );
 }
 
-function Read({ counted, now }: { readonly counted: Extract<Counted, { state: "read" }>; readonly now: number }) {
+interface Seen {
+  /** The items that the board can open. It holds fewer than are counted here. */
+  readonly onBoard: ReadonlySet<string>;
+  readonly now: number;
+}
+function Read({ counted, onBoard, now }: Seen & { readonly counted: Extract<Counted, { state: "read" }> }) {
   const [span, setSpan] = useState<Span>("days");
   const { numbers, failed } = counted;
   const figures = figuresOf(numbers, span, now);
@@ -322,7 +346,7 @@ function Read({ counted, now }: { readonly counted: Extract<Counted, { state: "r
           <Tiles figures={figures} />
           <Ended key={span} figures={figures} span={span} />
           <Returns figures={figures} />
-          <Costs figures={figures} />
+          <Costs figures={figures} onBoard={onBoard} />
           <Reasons figures={figures} />
         </>
       )}
@@ -330,7 +354,16 @@ function Read({ counted, now }: { readonly counted: Extract<Counted, { state: "r
   );
 }
 
-export function NumbersPage({ counted, now }: { readonly counted: Counted; readonly now: number }) {
+export function NumbersPage({
+  counted,
+  board,
+  now,
+}: {
+  readonly counted: Counted;
+  readonly board: Board;
+  readonly now: number;
+}) {
+  const onBoard = new Set(board.items.map(({ status }) => status.itemId));
   useEffect(() => {
     document.title = "Numbers · Factory board";
   }, []);
@@ -339,7 +372,7 @@ export function NumbersPage({ counted, now }: { readonly counted: Counted; reado
       <a href="#/">Back to the board</a>
       <h1>Numbers</h1>
       {counted.state === "read" ? (
-        <Read counted={counted} now={now} />
+        <Read counted={counted} onBoard={onBoard} now={now} />
       ) : counted.state === "unreadable" ? (
         <p className="problem">The numbers can’t be read at the moment. The page asks again in a minute.</p>
       ) : (

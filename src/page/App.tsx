@@ -350,7 +350,7 @@ function Shown({
           />
         )}
         {numbers.state !== "closed" ? (
-          <NumbersPage counted={numbers} now={now} />
+          <NumbersPage counted={numbers} board={board} now={now} />
         ) : itemId === undefined ? (
           <BoardPage board={board} queue={queue} onRefreshQueue={onRefreshQueue} fresh={fresh} now={now} />
         ) : !isId(itemId) ? (
