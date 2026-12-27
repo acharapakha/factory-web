@@ -118,7 +118,8 @@ pre {
   color: var(--strong);
   white-space: pre-wrap;
 }
-a {
+/* A link that looks like a button keeps the colors of one. */
+a:where(:not(.astryx-button)) {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
@@ -190,7 +191,7 @@ section {
   border: var(--border-width) solid var(--color-border-warning);
   border-radius: var(--radius-container);
 }
-.card a {
+.card a:where(:not(.astryx-button)) {
   color: var(--card-link);
 }
 .card h3 {
@@ -245,11 +246,47 @@ main > [role="status"]:empty {
   flex-wrap: wrap;
   gap: 2px 28px;
 }
-.command {
+.acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-3);
+}
+/* It stays, so that a screen reader says what appears in it. */
+.outcomes {
+  display: grid;
+  gap: var(--spacing-2);
+}
+.outcomes:empty {
+  display: contents;
+}
+.outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4);
+  background: var(--state-quiet-fill);
+  border: var(--border-width) solid var(--color-border-emphasized);
+  border-radius: var(--radius-container);
+  color: var(--strong);
+}
+.outcome[data-outcome="refused"],
+.outcome[data-outcome="unknown"] {
+  background: var(--state-needs-you-fill);
+  border-color: var(--color-border-warning);
+}
+.remarks {
+  display: grid;
+  gap: var(--spacing-2);
+  max-width: var(--line-length);
+}
+.remarks > li {
+  padding-left: 14px;
+  border-left: 3px solid var(--color-border-emphasized);
+}
+.remarks p:first-child {
+  white-space: pre-wrap;
 }
 /* Text that others wrote: in the order of its signs, whatever script they are from, and without joined signs. */
 .lines {
@@ -324,7 +361,7 @@ details[open] > .cards {
   margin-top: 14px;
 }
 
-a:focus-visible,
+a:where(:not(.astryx-button)):focus-visible,
 h1:focus-visible,
 .notice:focus-visible,
 .field:focus-within,
@@ -334,7 +371,7 @@ summary:focus-visible {
   border-radius: 6px;
 }
 
-.card a:focus-visible {
+.card a:where(:not(.astryx-button)):focus-visible {
   outline-offset: 0;
   outline-color: var(--card-focus);
 }

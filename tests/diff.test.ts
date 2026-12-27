@@ -55,3 +55,20 @@ test("names after a repeated first line are no added or removed code", () => {
     [undefined, "@", "-", undefined, undefined, undefined, "@", "+"],
   );
 });
+
+// Why: the owner has to know which files they have not seen before they decide elsewhere.
+test("the files whose content is not in the change are named", () => {
+  const file = (name: string) => [`diff --git a/${name} b/${name}`, "index 1..2 100644"];
+  const hidden = "BINARY FILE: Git takes this file as binary. ITS CONTENT IS NOT SHOWN.";
+  const { binary } = readDiff([
+    ...file("logo.png"),
+    hidden,
+    ...file("a.ts"),
+    "@@ -1 +1 @@",
+    "-a",
+    "+b",
+    ...file("b.ico"),
+    hidden,
+  ]);
+  assert.deepEqual(binary, ["logo.png", "b.ico"]);
+});

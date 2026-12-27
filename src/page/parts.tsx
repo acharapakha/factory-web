@@ -1,6 +1,5 @@
 // What the board and the page of an item both show.
-import { Button } from "@astryxdesign/core/Button";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import type { Critical } from "../reads.ts";
 import type { Problem } from "./source.ts";
 import { age, type Card, clock, looks, type State } from "./view.ts";
@@ -92,45 +91,6 @@ export function CriticalWord({ critical }: { readonly critical: Critical }) {
 }
 
 export const Warning = ({ children }: { readonly children: ReactNode }) => <p className="warn">{children}</p>;
-/** A command to copy. Where there can be none, the page says so and shows nothing of what stood there. */
-export const Line = ({ command }: { readonly command: string | undefined }) =>
-  command === undefined ? (
-    <Warning>No command can stand here: an ID in it doesn't have the form of an ID.</Warning>
-  ) : (
-    <pre>{command}</pre>
-  );
-
-/** The same with a button that copies it. `label` is the button's name, which starts with `text` if that is given. */
-export function Command({
-  command,
-  label,
-  text,
-}: {
-  readonly command: string | undefined;
-  readonly label: string;
-  readonly text?: string;
-}) {
-  const [said, say] = useState("");
-  if (command === undefined) return <Line command={command} />;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      say("Copied.");
-    } catch {
-      say("The browser doesn't allow it. Select the command and copy it.");
-    }
-  };
-  return (
-    <div className="command">
-      <Line command={command} />
-      <Button label={label} onClick={copy}>
-        {text ?? label}
-      </Button>
-      <span role="status">{said}</span>
-    </div>
-  );
-}
-
 const ITEM = "#/items/";
 export const itemLink = (itemId: string) => `${ITEM}${itemId}`;
 /** A place on the page of an item: an address of numbers only, whatever the files are called. */

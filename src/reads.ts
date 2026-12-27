@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { changeText } from "@acharapakha/factory-client/words";
+import { type Outcome, outcomeOf } from "./actions.ts";
 import { queueRead } from "./queue-read.ts";
 
 type Client = ReturnType<typeof createClient>;
@@ -12,6 +13,7 @@ type ApprovalView = Extract<Inline["data"], { variant: "approval" }>["view"];
 
 type Mark = NonNullable<Awaited<ReturnType<Client["getApprovalMark"]>>["mark"]>;
 type Hit = Mark["hits"][number];
+type Returns = Awaited<ReturnType<Client["getApprovalReturns"]>>;
 
 /** Whether a rule of the factory found something in the change that always waits for the owner. */
 export type Critical =
@@ -68,6 +70,25 @@ export interface ApprovalDetail {
   }[];
   readonly evidence: readonly { readonly name: string; readonly digest: string }[];
   readonly change: Change;
+  /** Whether the change can go back to the agent, and how often after this one. Absent when that can't be read. */
+  readonly returns?: { readonly state: Returns["state"]; readonly left: number };
+}
+/** A question of an agent that still waits for an answer. */
+export interface OpenQuestion {
+  readonly itemId: string;
+  readonly text: string;
+  readonly options: readonly string[];
+  readonly waitUntil: string;
+}
+/** What was said to the agent of one item, and which one is there to hear more. */
+export interface Talk {
+  /** Absent while no agent writes. An instruction names both, so that it reaches this one or nobody. */
+  readonly writer?: { readonly runId: string; readonly revision: string };
+  readonly remarks: readonly {
+    readonly id: string;
+    readonly text: string;
+    readonly state: "pending" | "received" | "cancelled";
+  }[];
 }
 export interface Board {
   readonly projectId: string;
@@ -80,6 +101,10 @@ export interface Board {
   readonly approvals: readonly OpenApproval[] | null;
   /** Whether the inbox was read to its end. */
   readonly allApprovals: boolean;
+  /** Absent when they can't be read. */
+  readonly questions?: readonly OpenQuestion[];
+  /** Steps that only a person can do. Absent when they can't be read. */
+  readonly steps?: readonly { readonly stepId: string; readonly goal: string }[];
 }
 /** What the agents of one item used. A unit that is absent is not known. */
 export interface ItemUsage {
@@ -150,13 +175,14 @@ const EMPTY_MARK = digestOf('{"hits":[]}');
 const LINES_LIMIT = 5_000;
 const SIGNS_LIMIT = 1_000_000;
 
-function shownChange(commit: string, digest: string, bytes: Uint8Array): Change {
+function shownChange(commit: string, digest: string, bytes: Uint8Array, whole: boolean): Change {
   const { lines: all, writtenOut, binaryFiles } = changeText(bytes);
   const fileCount = new Set(all.filter((line) => /^!?diff --git /.test(line))).size;
   let signs = 0;
   // Only whole lines: a line that is cut could read as something else.
   const over = all.findIndex((line, index) => {
     signs += line.length;
+    if (whole) return false;
     return index >= LINES_LIMIT || signs > SIGNS_LIMIT;
   });
   const lines = over < 0 ? all : all.slice(0, over);
@@ -296,13 +322,42 @@ export function boardReads(
     return { approvals: open, allApprovals: inbox.next === undefined };
   }
 
+  /** What an agent asks, or undefined when one of the items can't tell. An item that rests has no agent. */
+  async function questions(items: Board["items"], signal: AbortSignal): Promise<Pick<Board, "questions">> {
+    const working = items.filter(({ status: { status } }) => status === "running" || status === "paused");
+    const found = await Promise.all(
+      working.map(async ({ status: { itemId } }) => {
+        const talk = await read(signal, (signal) => client.getWriterConversation(itemId, { signal }), "item").catch(
+          optional,
+        );
+        return talk?.entries.flatMap((entry) =>
+          entry.variant === "question" && entry.state === "open" && entry.runId === talk.runId
+            ? [{ itemId, text: entry.text, options: entry.options, waitUntil: entry.waitUntil }]
+            : [],
+        );
+      }),
+    );
+    return found.includes(undefined) ? {} : { questions: found.flatMap((each) => each ?? []) };
+  }
+
+  async function steps(signal: AbortSignal): Promise<Pick<Board, "steps">> {
+    const list = await read(signal, (signal) => client.listHumanSteps({ state: "open" }, { signal }), "item").catch(
+      optional,
+    );
+    // Before and after these a step waits for the factory. A list that goes on can't say how many there are.
+    if (!list || list.nextCursor !== undefined) return {};
+    const waiting = list.items.filter(({ state }) => state === "with_human");
+    return { steps: waiting.map(({ stepId, goal }) => ({ stepId, goal: shorten(goal) })) };
+  }
+
   async function ask(): Promise<Board> {
     const asOf = new Date().toISOString();
     const signal = deadline();
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
       const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
-      return { projectId, asOf, items, older: next !== undefined, ...(await approvals(signal)) };
+      const [open, asked, own] = await Promise.all([approvals(signal), questions(items, signal), steps(signal)]);
+      return { projectId, asOf, items, older: next !== undefined, ...open, ...asked, ...own };
     } catch (error) {
       return failed(error);
     }
@@ -323,7 +378,7 @@ export function boardReads(
   }
 
   /** The change is shown only when its bytes are the ones that the approval's evidence names. */
-  async function changeOf({ scope, bundle }: ApprovalView, signal: AbortSignal): Promise<Change> {
+  async function changeOf({ scope, bundle }: ApprovalView, signal: AbortSignal, whole: boolean): Promise<Change> {
     const [diff, ...others] = bundle.items.filter(({ variant }) => variant === "diff");
     const [commit, ...further] = new Set(scope.steps.map(({ artifactRevision }) => artifactRevision));
     if (!diff || others.length > 0 || !commit || further.length > 0) return { state: "none" };
@@ -335,15 +390,26 @@ export function boardReads(
     if (!sent) return { state: "unreadable" };
     const bytes = Buffer.from(sent.bytes, "base64");
     return digestOf(bytes) === diff.digest && bytes.length === sent.byteCount
-      ? shownChange(commit, diff.digest, bytes)
+      ? shownChange(commit, diff.digest, bytes, whole)
       : { state: "differs" };
   }
 
-  async function approval(id: string): Promise<ApprovalDetail> {
+  async function returnsOf(id: string, signal: AbortSignal): Promise<Pick<ApprovalDetail, "returns">> {
+    const answer = await read(signal, (signal) => client.getApprovalReturns(id, { signal }), "item").catch(optional);
+    if (!answer) return {};
+    const { state, used, limit } = answer;
+    return { returns: { state, left: Math.max(0, limit - used - (state === "possible" ? 1 : 0)) } };
+  }
+
+  async function approval(id: string, whole: boolean): Promise<ApprovalDetail> {
     const signal = deadline();
     try {
       const view = await read(signal, (signal) => client.getApproval(id, { signal }), "item");
-      const [critical, change] = await Promise.all([criticalOf(view, signal), changeOf(view, signal)]);
+      const [critical, change, returns] = await Promise.all([
+        criticalOf(view, signal),
+        changeOf(view, signal, whole),
+        returnsOf(id, signal),
+      ]);
       const { scope, bundle } = view;
       return {
         approvalId: scope.approvalId,
@@ -364,6 +430,7 @@ export function boardReads(
         })),
         evidence: bundle.items.map(({ variant, ref, digest }) => ({ name: `${variant}: ${ref.id}`, digest })),
         change,
+        ...returns,
       };
     } catch (error) {
       return failed(error);
@@ -378,6 +445,37 @@ export function boardReads(
         "item",
       );
       return { quantitiesByUnit: quantitiesByUnit.map(({ unit, quantity }) => ({ unit, quantity })) };
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async function talk(itemId: string): Promise<Talk> {
+    try {
+      const { runId, revision, entries } = await read(
+        deadline(),
+        (signal) => client.getWriterTalk(itemId, { signal }),
+        "item",
+      );
+      return {
+        ...(runId !== undefined && { writer: { runId, revision } }),
+        remarks: entries.map(({ id, text, state }) => ({ id, text, state })),
+      };
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  /** What became of one press. `unknown` when the factory has none with this ID, or none of the board. */
+  async function receipt(commandId: string): Promise<Outcome> {
+    try {
+      const stored = await read(deadline(), (signal) => client.getCommand(commandId, { signal }), "item").catch(
+        (error: unknown) => {
+          if (error instanceof ApiError && error.problem.code === "access_denied") return undefined;
+          throw error;
+        },
+      );
+      return stored ? outcomeOf(stored) : { state: "unknown" };
     } catch (error) {
       return failed(error);
     }
@@ -492,8 +590,15 @@ export function boardReads(
   };
   return {
     board,
-    approval,
+    approval: (id: string) => approval(id, false),
+    whole: (id: string) => approval(id, true),
     usage,
+    talk,
+    receipt,
+    /** After a command the kept answer is no longer how it is now. */
+    forget() {
+      last = undefined;
+    },
     review,
     activity,
     numbers,

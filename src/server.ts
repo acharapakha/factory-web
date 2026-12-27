@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { type Outcome, type Press, pressIn } from "./actions.ts";
 import { ReadFailed } from "./reads.ts";
 import { SESSION_MS, type sessions } from "./sessions.ts";
 
@@ -18,13 +19,20 @@ export interface BoardServer {
   readonly reads: {
     readonly board: () => Promise<object>;
     readonly approval: (id: string) => Promise<object>;
+    readonly whole: (id: string) => Promise<object>;
     readonly usage: (itemId: string) => Promise<object>;
+    readonly talk: (itemId: string) => Promise<object>;
+    readonly receipt: (commandId: string) => Promise<object>;
+    readonly forget: () => void;
     readonly review: (itemId: string) => Promise<object>;
     readonly activity: (runId: string) => Promise<object>;
     readonly numbers: () => Promise<object>;
     readonly queue: (askNow: boolean) => Promise<object>;
   };
+  readonly act: (press: Press) => Promise<Outcome>;
 }
+
+const ACTIONS = "/data/actions";
 
 const HEADERS = {
   "Cache-Control": "no-store",
@@ -36,10 +44,12 @@ const HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 const SESSION_BYTES = 1024;
+/** Room for the longest text of an action, whatever signs it holds. */
+const ACTION_BYTES = 128 * 1024;
 /** Any program that serves another port of the same name gets the cookie. This value it never sees. */
 const KEY_HEADER = "x-board-key";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
-const ONE = /^\/data\/(approvals|usage|reviews|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
+const ONE = /^\/data\/(approvals|whole|usage|talk|receipts|reviews|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 /**
@@ -53,12 +63,12 @@ const written = (body: object): string =>
       : value,
   );
 
-async function sessionBody(request: IncomingMessage): Promise<Record<string, unknown> | undefined> {
+async function bodyOf(request: IncomingMessage, limit: number): Promise<Record<string, unknown> | undefined> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of request) {
     size += part.length;
-    if (size > SESSION_BYTES) return undefined;
+    if (size > limit) return undefined;
     parts.push(part);
   }
   try {
@@ -69,12 +79,22 @@ async function sessionBody(request: IncomingMessage): Promise<Record<string, unk
   }
 }
 
-const KINDS = { approvals: "approval", usage: "usage", reviews: "review", activity: "activity" } as const;
+const KINDS = {
+  approvals: "approval",
+  whole: "whole",
+  talk: "talk",
+  usage: "usage",
+  receipts: "receipt",
+  reviews: "review",
+  activity: "activity",
+} as const;
 const isKind = (kind: string | undefined): kind is keyof typeof KINDS =>
   kind !== undefined && Object.hasOwn(KINDS, kind);
 
-/** Serves the page and its reads. It knows no path that changes the factory, and never sends the factory's login. */
-function answer({ port, files, sessions, reads }: BoardServer) {
+/**
+ * Serves the page, its reads and the one path that changes something in the factory. It never sends the factory's login.
+ */
+function answer({ port, files, sessions, reads, act }: BoardServer) {
   const paths = new Map([
     ["/data/board", reads.board],
     ["/data/numbers", reads.numbers],
@@ -101,11 +121,21 @@ function answer({ port, files, sessions, reads }: BoardServer) {
 
     const header = headers[KEY_HEADER];
     const key = typeof header === "string" ? header : undefined;
-    if (path === "/login" || path === "/logout") {
+    if (path === "/login" || path === "/logout" || path === ACTIONS) {
       if (method !== "POST") return say(405, { problem: "method" }, { Allow: "POST" });
       if (!ownPage || headers.origin !== addressOf(port) || headers["content-type"] !== "application/json")
         return say(403, { problem: "other_page" });
-      const body = await sessionBody(request);
+      // Before anything of the request is read: a page without a session gets no further.
+      if (path === ACTIONS && !sessions.knows(sessionOf(request), key))
+        return say(401, { problem: "signed_out" }, { Connection: "close" });
+      const body = await bodyOf(request, path === ACTIONS ? ACTION_BYTES : SESSION_BYTES);
+      if (path === ACTIONS) {
+        const press = pressIn(body);
+        if (!press) return say(400, { problem: "bad_request" }, { Connection: "close" });
+        const outcome = await act(press);
+        reads.forget();
+        return say(200, outcome);
+      }
       if (path === "/logout") {
         if (!body || Object.keys(body).length) return say(400, { problem: "bad_request" }, { Connection: "close" });
         if (!sessions.leave(sessionOf(request), key)) return say(401, { problem: "signed_out" });

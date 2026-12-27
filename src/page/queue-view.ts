@@ -2,7 +2,7 @@
 import type { Board } from "../reads.ts";
 import type { QueueState as Asked } from "./controller.ts";
 import { evaluateQueue } from "./queue-rules.ts";
-import { itemOf, type ToDo } from "./view.ts";
+import { FREE, itemOf, type ToDo } from "./view.ts";
 
 export {
   type Blocker,
@@ -31,8 +31,6 @@ export function ticketsToDo(
   return { at, tickets: new Set(list.tickets.map(({ key }) => key)) };
 }
 
-/** After these the factory lets another ticket start. It has at most one item of a project open at a time. */
-const FREE = ["closed", "failed", "cancelled"];
 /** What the open item does, so that nobody waits for one that waits for them. Undefined when none is open. */
 export function openWork(board: Board, now: number): string | undefined {
   // It is the one that was started last, so the board has read it.
