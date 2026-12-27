@@ -1,6 +1,6 @@
 // The one boundary between the web controller and where data comes from.
 import type { TicketQueue } from "../queue-read.ts";
-import type { Activity, ApprovalDetail, Board, ItemUsage, ReadProblem, Review } from "../reads.ts";
+import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, ReadProblem, Review } from "../reads.ts";
 
 /** `offline`: the board's own server does not answer. */
 export type Problem = ReadProblem | "offline";
@@ -12,6 +12,7 @@ export type ReadQuery =
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "review"; readonly itemId: string }
   | { readonly kind: "activity"; readonly runId: string }
+  | { readonly kind: "numbers" }
   | { readonly kind: "queue"; readonly askNow: boolean };
 
 export interface ReadValues {
@@ -20,6 +21,7 @@ export interface ReadValues {
   readonly usage: ItemUsage;
   readonly review: Review;
   readonly activity: Activity;
+  readonly numbers: Numbers;
   readonly queue: TicketQueue;
 }
 

@@ -31,13 +31,14 @@ Every command on a page is made in `src/page/commands.ts`. It takes nothing but 
 - `GET /data/usage/<id>` gives the agent time and the tokens of one item, under the same rules. The page of an item asks when it opens and at each new step of the item, never for the list. If it gets no answer, only that line of the page says so.
 - `GET /data/reviews/<id>` gives what the last review of one item said, under the same rules. The page of an item asks at each new step once the item went on from a review. What the reviewer wrote stands there as a quotation and decides nothing.
 - `GET /data/activity/<run>` gives the actions of the present turn of one run, under the same rules: which tool, when and how it ended, and no text, file name or command. The page of a ticket asks once a second while its agent is at work and the page is in sight. All tabs together ask the factory once in that time.
+- `GET /data/numbers` gives every start of a ticket with its end, its reason, how many stages it entered and what it cost, under the same rules. Only the page of numbers asks, once a minute while it is in sight, and all tabs share an answer for that long. It ends after the 500 newest starts and says so. What the numbers mean is in `src/page/numbers.ts`: a share stands beside its count, a cost is an estimate at list prices, and what has no price or can't be told is named and never counted as zero.
 - `GET /data/queue` gives the tracker's tickets as the factory last read them, under the same rules, and `GET /data/queue/now` asks for a new answer. The factory alone decides when the tracker is asked: at most every ten minutes, or once a minute for `now`, for all tabs and programs together. A page out of sight asks nothing.
 - Every text in an answer has its control, direction and invisible characters written out, line ends too.
 - Nothing else is served. Another `Host` is refused, so a foreign name that points at this machine reaches nothing.
 
 ## Limit
 
-The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code calls only nine reads: `ListWork`, `GetInbox`, `GetApproval`, `GetApprovalMark`, `GetEntryEvidence`, `GetSpend`, `GetWorkReview`, `GetRunActivity` and `GetTicketQueue`. The login has a name of its own, `factory-board`, so it can be ended alone.
+The factory has no login yet that can only read. The one this server holds is the owner's, so whoever takes over the server's process could do what the owner can in the terminal: start and cancel work, and approve where no code is asked for. This code calls only ten reads: `ListWork`, `GetInbox`, `GetApproval`, `GetApprovalMark`, `GetEntryEvidence`, `GetSpend`, `GetProjectSpend`, `GetWorkReview`, `GetRunActivity` and `GetTicketQueue`. The login has a name of its own, `factory-board`, so it can be ended alone.
 
 ## State
 

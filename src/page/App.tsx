@@ -5,6 +5,7 @@ import type { Board } from "../reads.ts";
 import { commandFor, isId } from "./commands.ts";
 import type { Asked, BoardController, BoardSnapshot, QueueState, Used } from "./controller.ts";
 import { ItemPage } from "./ItemPage.tsx";
+import { NumbersPage } from "./NumbersPage.tsx";
 import { CriticalWord, focusLinkTo, Heading, Line, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
 import { Queue } from "./Queue.tsx";
 import { ticketsToDo } from "./queue-view.ts";
@@ -276,6 +277,7 @@ interface ShownProps {
   readonly usage: Used;
   readonly review: BoardSnapshot["review"];
   readonly live: BoardSnapshot["live"];
+  readonly numbers: BoardSnapshot["numbers"];
   readonly queue: QueueState;
   readonly onRefreshQueue: () => void;
   readonly now: number;
@@ -302,6 +304,7 @@ function Shown({
   usage,
   review,
   live,
+  numbers,
   queue,
   onRefreshQueue,
   now,
@@ -315,7 +318,7 @@ function Shown({
     if (itemId === undefined && left.current !== undefined) focusLinkTo(left.current);
     left.current = itemId;
   }, [itemId]);
-  const Name = itemId === undefined ? "h1" : "p";
+  const Name = itemId === undefined && numbers.state === "closed" ? "h1" : "p";
   return (
     <>
       {/* It stays on the page, so that a screen reader says each new number. */}
@@ -332,6 +335,7 @@ function Shown({
         <p className={fresh ? "quiet" : "problem"}>
           As of <time dateTime={board.asOf}>{clock(board.asOf)}</time>
         </p>
+        {numbers.state === "closed" && <a href="#/numbers">Numbers</a>}
         <ThemeSwitch />
         <SignOut signOut={signOut} />
       </header>
@@ -345,7 +349,9 @@ function Shown({
             description={problem === undefined ? "The board asks again." : PROBLEMS[problem]}
           />
         )}
-        {itemId === undefined ? (
+        {numbers.state !== "closed" ? (
+          <NumbersPage counted={numbers} board={board} now={now} />
+        ) : itemId === undefined ? (
           <BoardPage board={board} queue={queue} onRefreshQueue={onRefreshQueue} fresh={fresh} now={now} />
         ) : !isId(itemId) ? (
           <>
@@ -378,7 +384,7 @@ const Alone = ({ children }: { readonly children: ReactNode }) => (
 );
 
 export function App({ controller }: { readonly controller: BoardController }) {
-  const { connection, now, itemId, approvals, usage, review, live, queue } = useSyncExternalStore(
+  const { connection, now, itemId, approvals, usage, review, live, numbers, queue } = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
   );
@@ -421,6 +427,7 @@ export function App({ controller }: { readonly controller: BoardController }) {
           usage={usage}
           review={review}
           live={live}
+          numbers={numbers}
           queue={queue}
           onRefreshQueue={controller.refreshQueue}
           now={now}

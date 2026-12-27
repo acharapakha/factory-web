@@ -249,6 +249,7 @@ test("only a login or project refusal invalidates the shared board, even on an i
     [/\/approvals\/appr-2$/, "approvals/appr-2"],
     [/\/evidence\//, "approvals/appr-2"],
     [/\/spend$/, "usage/item-2"],
+    [/\/spend$/, "numbers"],
     [/\/review$/, "reviews/item-2"],
     [/\/activity$/, "activity/run-2"],
     [/\/tickets$/, "queue"],
@@ -723,8 +724,9 @@ test("an item shows the exact change its approval is about, and no command once 
   await page.goto(board.address);
   await page.getByLabel("One-time code").fill(board.newCode());
   await page.keyboard.press("Enter");
-  // By keyboard alone, past the theme switch and sign-out to the first card and into it.
+  // By keyboard alone, past the numbers, the theme switch and sign-out to the first card and into it.
   await page.getByRole("link", { name: "EX-2 Drop the old audit columns" }).waitFor();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");

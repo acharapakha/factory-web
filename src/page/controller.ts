@@ -1,6 +1,6 @@
 // External store and polling controller for the web board. Runs without React or a browser DOM.
 import type { TicketQueue } from "../queue-read.ts";
-import type { Activity, ApprovalDetail, Board, ItemUsage, Review } from "../reads.ts";
+import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, Review } from "../reads.ts";
 import { isId } from "./commands.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemOf } from "./view.ts";
@@ -26,6 +26,11 @@ export type Live =
   | { readonly state: "none" | "loading" | "unreadable" }
   | { readonly state: "read"; readonly activity: Activity; readonly old: boolean };
 
+/** The numbers of the project. The last answer stays when no new one comes, and `failed` says so. */
+export type Counted =
+  | { readonly state: "closed" | "loading" | "unreadable" }
+  | { readonly state: "read"; readonly numbers: Numbers; readonly failed: boolean };
+
 export interface QueueState {
   /** The last one that arrived. */
   readonly queue?: TicketQueue;
@@ -48,6 +53,8 @@ export interface BoardSnapshot {
   /** What the last review of the open item said. Absent until it is read. */
   readonly review: Review | undefined;
   readonly live: Live;
+  /** `closed` while another page is open. */
+  readonly numbers: Counted;
   readonly queue: QueueState;
 }
 
@@ -67,6 +74,7 @@ export interface BoardController {
   signOut(): Promise<boolean>;
   refreshQueue(): void;
   setItemId(itemId: string | undefined): void;
+  setNumbersOpen(open: boolean): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
 }
@@ -78,12 +86,14 @@ const LIVE_EVERY_MS = 1_000;
 const LIVE_OLD_MS = 6_000;
 /** In these a run does nothing. The board says when a stopped one goes on. */
 const RUN_OVER = ["stopped", "completed", "failed", "cancelled", "superseded"];
+const NUMBERS_EVERY_MS = 60_000;
 const QUEUE_EVERY_MS = 10_000;
 const QUEUE_SOON_MS = 2_000;
 const TICK_MS = 5_000;
 const READ_WITHIN_MS = 15_000;
 const QUEUE_WITHIN_MS = 30_000;
 
+const NUMBERS_HASH = "#/numbers";
 const ITEM_HASH = "#/items/";
 /** The item that the page's address names. */
 const itemIn = (hash: string): string | undefined =>
@@ -144,6 +154,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let liveTimer: TimerHandle | undefined;
   let oldTimer: TimerHandle | undefined;
 
+  let countedState: Counted = { state: "closed" };
+  let cancelNumbers: Cancel | undefined;
+  let numbersTimer: TimerHandle | undefined;
+  let numbersOpen = false;
+
   let queueActive = false;
   let queuePending = false;
   let cancelQueue: Cancel | undefined;
@@ -160,6 +175,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     usage: usageState,
     review: reviewState,
     live: liveState,
+    numbers: countedState,
     queue: queueState,
   };
 
@@ -175,6 +191,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       usage: usageState,
       review: reviewState,
       live: liveState,
+      numbers: countedState,
       queue: queueState,
     };
     for (const listener of listeners) listener();
@@ -331,6 +348,25 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     });
   }
 
+  function stopNumbers() {
+    if (numbersTimer !== undefined) clock.clearTimeout(numbersTimer);
+    numbersTimer = undefined;
+    cancelNumbers?.();
+    cancelNumbers = undefined;
+  }
+
+  function pollNumbers() {
+    stopNumbers();
+    if (!started || !visible || countedState.state === "closed") return;
+    cancelNumbers = read({ kind: "numbers" }, (result) => {
+      cancelNumbers = undefined;
+      if (result.ok) countedState = { state: "read", numbers: result.value, failed: false };
+      else countedState = countedState.state === "read" ? { ...countedState, failed: true } : { state: "unreadable" };
+      numbersTimer = clock.setTimeout(pollNumbers, NUMBERS_EVERY_MS);
+      notify();
+    });
+  }
+
   function pollQueue(askNow: boolean) {
     if (!started || !queueActive) return;
     if (!askNow && !visible) return;
@@ -378,8 +414,14 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function syncEffects() {
     const board = connection.state === "shown" ? connection.board : undefined;
 
+    const wantNumbers = board !== undefined && numbersOpen;
+    if (wantNumbers !== (countedState.state !== "closed")) {
+      countedState = { state: wantNumbers ? "loading" : "closed" };
+      pollNumbers();
+    }
+
     // Queue polling runs only on the board overview while signed in.
-    const wantQueue = board !== undefined && itemId === undefined;
+    const wantQueue = board !== undefined && itemId === undefined && !numbersOpen;
     if (wantQueue && !queueActive) {
       queueActive = true;
       queueState = EMPTY_QUEUE;
@@ -592,11 +634,18 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       syncEffects();
       notify();
     },
+    setNumbersOpen(open) {
+      if (open === numbersOpen) return;
+      numbersOpen = open;
+      syncEffects();
+      notify();
+    },
     setVisible(nextVisible) {
       visible = nextVisible;
       now = clock.now();
       if (!visible) {
         stopLive();
+        stopNumbers();
         liveIsOld();
       }
       if (started && visible) syncEffects();
@@ -605,6 +654,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         if (connection.state !== "signed_out") pollBoard();
         if (queueActive && cancelQueue === undefined) pollQueue(false);
         if (cancelLive === undefined) pollLive();
+        if (cancelNumbers === undefined) pollNumbers();
         for (const task of approvalTasks.values()) {
           if (!task.complete && !task.cancel) pollApproval(task);
         }
@@ -619,10 +669,13 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
 /** Connects a controller to browser hash navigation, visibility and page-show events, and starts it. */
 export function attachBrowser(controller: BoardController): () => void {
-  const syncHash = () => controller.setItemId(itemIn(location.hash));
+  const syncHash = () => {
+    controller.setItemId(itemIn(location.hash));
+    controller.setNumbersOpen(location.hash === NUMBERS_HASH);
+  };
   const onVisibility = () => controller.setVisible(!document.hidden);
   const onPageShow = () => controller.refreshClock();
-  controller.setItemId(itemIn(location.hash));
+  syncHash();
   controller.setVisible(!document.hidden);
   controller.start();
   addEventListener("hashchange", syncHash);

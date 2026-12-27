@@ -21,6 +21,7 @@ export interface BoardServer {
     readonly usage: (itemId: string) => Promise<object>;
     readonly review: (itemId: string) => Promise<object>;
     readonly activity: (runId: string) => Promise<object>;
+    readonly numbers: () => Promise<object>;
     readonly queue: (askNow: boolean) => Promise<object>;
   };
 }
@@ -76,6 +77,7 @@ const isKind = (kind: string | undefined): kind is keyof typeof KINDS =>
 function answer({ port, files, sessions, reads }: BoardServer) {
   const paths = new Map([
     ["/data/board", reads.board],
+    ["/data/numbers", reads.numbers],
     ["/data/queue", () => reads.queue(false)],
     ["/data/queue/now", () => reads.queue(true)],
   ]);
