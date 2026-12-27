@@ -116,6 +116,21 @@ test("the agent's words are plain text that waits for its reader", { timeout: 12
       );
       assert.ok(Math.abs(below - read.below) < 2, `${read.below} became ${below}`);
       assert.notEqual(await top(), before, "older messages above have gone");
+      // With the end of a leaving message still in sight, the one below it is the one that is read.
+      const second = await box.evaluate((el) => {
+        const [first, next] = el.querySelectorAll<HTMLElement>("[data-line]");
+        el.scrollTop += (first?.getBoundingClientRect().bottom ?? 0) - el.getBoundingClientRect().top - 10;
+        return next?.dataset.line;
+      });
+      await page.waitForTimeout(100);
+      await say();
+      const moved = await box.evaluate(
+        (el, line) =>
+          (el.querySelector(`[data-line="${line}"]`)?.getBoundingClientRect().top ?? Number.NaN) -
+          el.getBoundingClientRect().top,
+        second,
+      );
+      assert.ok(Math.abs(moved - 10) < 3, `10 became ${moved}`);
       await page.keyboard.press("End");
       await page.waitForTimeout(400);
       await say();

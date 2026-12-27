@@ -99,10 +99,18 @@ test("the server sends the words as lines, and only those of the present turn", 
 
 // Why: the board is often newer than the factory, and what the agent does must stay visible then.
 test("an older factory isn't asked for words, and a failed answer leaves the actions", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
   const older = factory(t, { capabilities: () => capabilities.value, activity: activityNow });
   assert.equal("said" in (await older.reads.activity("run-1")), false);
-  await older.reads.activity("run-2").catch(() => {});
-  assert.equal(older.asked.filter((name) => name === "capabilities").length, 1);
+  for (const [at, times] of [
+    [59_000, 1],
+    [61_000, 2],
+  ] as const) {
+    now = at;
+    await older.reads.activity("run-1");
+    assert.equal(older.asked.filter((name) => name === "capabilities").length, times, `after ${at} ms`);
+  }
   assert.equal(older.asked.includes("output"), false);
   const failing = factory(t, { capabilities: () => withOutput, activity: activityNow, output: () => 500 });
   const activity = await failing.reads.activity("run-1");

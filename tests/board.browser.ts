@@ -303,9 +303,9 @@ test("only a login or project refusal invalidates the shared board, even on an i
 test("all tabs share one question for as long as the factory takes", { timeout: 60_000 }, async (t) => {
   const board = await setup(t);
   const { newCode } = board;
-  const asked: ServerResponse[] = [];
-  const slow = createHttpServer((_, response) => {
-    asked.push(response);
+  const asked: { readonly url: string | undefined; readonly response: ServerResponse }[] = [];
+  const slow = createHttpServer(({ url }, response) => {
+    asked.push({ url, response });
     slow.emit("asked");
   }).listen(0, "127.0.0.1");
   t.after(() => slow.close());
@@ -327,8 +327,9 @@ test("all tabs share one question for as long as the factory takes", { timeout: 
     await setTimeout(4_500);
     const second = read();
     await setTimeout(500);
-    assert.equal(asked.length, 1, path);
-    asked[0]?.writeHead(500).end();
+    // One page can need several answers of the factory, but asks for each once.
+    assert.equal(new Set(asked.map(({ url }) => url)).size, asked.length, path);
+    for (const { response } of asked) response.writeHead(500).end();
     for (const { status, body } of await Promise.all([first, second]))
       assert.deepEqual([status, JSON.parse(body)], [502, { problem: "no_answer" }]);
   }
@@ -571,8 +572,16 @@ test("the header signs out from the board and an item, keeping the address", asy
     await page.getByText("proj-1", { exact: true }).waitFor();
     const leave = page.locator("header").getByRole("button", { name: "Sign out" });
     assert.ok(await leave.isVisible());
+    // Another tab hears of it from the browser alone, because a tab out of sight asks nothing.
+    const other = await context.newPage();
+    await other.goto(`${board.address}/${hash}`);
+    await other.getByText("proj-1", { exact: true }).waitFor();
+    await other.route("**/data/**", () => {});
     await leave.click();
     await code.waitFor();
+    await other.getByLabel("One-time code").waitFor();
+    assert.equal(await other.getByText("proj-1", { exact: true }).count(), 0);
+    await other.close();
     assert.equal(page.url(), `${board.address}/${hash}`);
     assert.equal(await page.getByText("proj-1", { exact: true }).count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem("board-key")), null);
