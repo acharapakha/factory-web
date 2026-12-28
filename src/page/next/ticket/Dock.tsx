@@ -29,7 +29,9 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
     instruction && connection.state === "shown" ? { ...instruction, projectId: connection.board.projectId } : undefined;
   // Keep the conversation that owned the field when the owner began typing.
   const [editing, edit] = useState<DraftTarget>();
-  const { text, write, controls, field, previous } = useDraft(props.state, target, editing, () => edit(target));
+  const { text, write, controls, field, previous, keepCaret, nextLine } = useDraft(props.state, target, editing, () =>
+    edit(target),
+  );
   const action = instruction && { ...instruction, text };
   const busy = busyFor(sent, itemId);
   // An empty field holds no words of the earlier conversation.
@@ -58,6 +60,7 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
               <textarea
                 ref={field}
                 onFocus={() => edit((current) => current ?? target)}
+                onSelect={(e) => keepCaret(e.currentTarget)}
                 onBlur={() => {
                   if (!text) edit(undefined);
                 }}
@@ -67,6 +70,7 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
                 value={text}
                 onChange={(e) => {
                   edit((current) => current ?? target);
+                  keepCaret(e.target);
                   write(e.target.value);
                 }}
                 placeholder="Instruction for the agent’s next turn…"
@@ -82,8 +86,8 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
               disabled={!action || previous || !fresh || busy(action) || !text.trim()}
               onClick={(e) => {
                 if (!action || previous) return;
-                // Sent by key: the owner may type on. The next words replace the sent ones.
-                if (field.current?.matches(":focus")) field.current.select();
+                // Sent by key: the owner may type on.
+                if (field.current?.matches(":focus")) nextLine();
                 else {
                   edit(undefined);
                   e.currentTarget.focus({ preventScroll: true });

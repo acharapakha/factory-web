@@ -26,6 +26,7 @@ const source=scenarioSource({now,initial:{board,queue,projects,talk:talk("1"),ap
 window.change=what=>{
  if(what==="delay")delay=true;
  if(what==="lost")answer({state:"unknown"});
+ if(what==="refused")answer({state:"refused",code:"access_denied"});
  if(what==="delivered"){
    source.update({talk:talk("2")},false);
    answer({state:"done"});
@@ -489,6 +490,51 @@ test("words typed after Ctrl+Enter become the next instruction", async (t) => {
     assert.equal(await page.locator(".modal").count(), 0);
     assert.equal((await presses()).length, 1);
   }
+});
+
+// Why: a refused text was never sent, so both texts have to be there still. Nothing may be cut from the wrong end.
+test("a sent instruction stays in the field until the factory has it", async (t) => {
+  const { page, open, change, press, presses } = await setup(t);
+  await open("overview?peek=item-1");
+  const field = page.locator(".instruction textarea");
+  await change("delay");
+  await field.fill("A long first one");
+  await press("Control+Enter");
+  await page.getByText(/Sending your instruction/).waitFor();
+  await page.keyboard.type("use this too");
+  await change("refused");
+  await page.getByText(/Refused/).waitFor();
+  assert.equal(await field.inputValue(), "A long first one\nuse this too");
+  await page.getByLabel("Close peek").click();
+  await page.locator(".peek").waitFor({ state: "detached" });
+  await page.locator(".cards a").first().click();
+  assert.equal(await field.inputValue(), "A long first one\nuse this too");
+  // Delivered while the owner corrects a word in the middle of the next one.
+  await field.fill("Second");
+  await press("Control+Enter");
+  await page.getByText(/Sending your instruction/).waitFor();
+  await page.keyboard.type("use ths");
+  await press("ArrowLeft");
+  await change("delivered");
+  await page.getByText(/Recorded/).waitFor();
+  await page.keyboard.type("i");
+  assert.equal(await field.inputValue(), "use this");
+  assert.equal((await presses()).length, 2);
+});
+
+// Why: Escape closes the reason on purpose. The next key is meant for the ticket.
+test("keys work at once after Escape closes a reason", async (t) => {
+  const { page, open, press } = await setup(t);
+  await page.clock.install();
+  await open("ticket/item-2/2");
+  await page.locator('[data-key="s"]').click();
+  await page.getByLabel("Your reason").focus();
+  // With the clock stopped, no gap in typing can end the wait.
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.keyboard.type("Fix");
+  await dismiss(page);
+  await press("?");
+  await page.getByRole("dialog", { name: "Ticket shortcuts" }).waitFor();
 });
 
 // Why: a field that was only visited holds no words of the earlier conversation.
