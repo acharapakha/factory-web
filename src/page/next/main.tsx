@@ -1,0 +1,30 @@
+import "./ui/theme.css";
+import "./shell/layout.css";
+import "./overview/work.css";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { createBoardController } from "../controller.ts";
+import { liveSource } from "../live-source.ts";
+import { createProjectsStore } from "../projects-store.ts";
+import { App } from "./App.tsx";
+
+const source = liveSource();
+const controller = createBoardController(source);
+const projects = createProjectsStore(source, controller);
+// The project list stays open in the rail. Neither preview view needs the tracker queue.
+controller.setProjectsOpen(true);
+function visibility() {
+  controller.setVisible(!document.hidden);
+  projects.setVisible(!document.hidden);
+}
+visibility();
+document.addEventListener("visibilitychange", visibility);
+window.addEventListener("pageshow", controller.refreshClock);
+controller.start();
+const root = document.getElementById("root");
+if (root)
+  createRoot(root).render(
+    <StrictMode>
+      <App controller={controller} projects={projects} />
+    </StrictMode>,
+  );

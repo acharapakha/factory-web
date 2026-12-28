@@ -1,0 +1,191 @@
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { type Glyph, Icon } from "./Icon.tsx";
+
+export function IconButton({
+  label,
+  icon,
+  click,
+  extra = "",
+}: {
+  label: string;
+  icon: Glyph;
+  click: () => void;
+  extra?: string;
+}) {
+  return (
+    <button type="button" className={`plain square ${extra}`} aria-label={label} title={label} onClick={click}>
+      <Icon name={icon} size={17} />
+    </button>
+  );
+}
+
+export function Notice({ children }: { children: ReactNode }) {
+  return (
+    <div className="warning row wrap" role="status">
+      {children}
+    </div>
+  );
+}
+
+export function Dialog({
+  title,
+  close,
+  mobile,
+  children,
+}: {
+  title: string;
+  close: () => void;
+  mobile?: boolean;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    const node = ref.current;
+    const opener = document.activeElement;
+    node?.showModal();
+    return () => {
+      node?.close();
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <dialog
+      aria-labelledby={id}
+      ref={ref}
+      className={mobile ? "mobile" : "modal"}
+      closedby="any"
+      onClose={(event) => {
+        // A cleanup can queue a close event before StrictMode reopens this dialog.
+        const node = event.currentTarget;
+        if (node.isConnected && !node.open) close();
+      }}
+    >
+      <div className="modalhead">
+        <h2 className="grow" id={id}>
+          {title}
+        </h2>
+        <IconButton icon="close" label="Close" click={close} />
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
+export function Tabs({ label, panels }: { label: string; panels: Record<string, ReactNode> }) {
+  const names = Object.keys(panels);
+  const [active, setActive] = useState(0);
+  const id = useId();
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label={label}>
+        {names.map((name, i) => (
+          <button
+            type="button"
+            key={name}
+            id={id + i}
+            role="tab"
+            aria-selected={active === i}
+            aria-controls={`${id}panel${i}`}
+            tabIndex={active === i ? 0 : -1}
+            className="plain"
+            onClick={() => setActive(i)}
+            onKeyDown={(e) => {
+              const target = new Map([
+                ["ArrowRight", i + 1],
+                ["ArrowLeft", i - 1],
+                ["Home", 0],
+                ["End", names.length - 1],
+              ]).get(e.key);
+              if (target === undefined) return;
+              e.preventDefault();
+              const index = (target + names.length) % names.length;
+              setActive(index);
+              document.getElementById(id + index)?.focus();
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {names.map((name, i) => (
+        <div key={name} role="tabpanel" id={`${id}panel${i}`} aria-labelledby={id + i} hidden={i !== active}>
+          {panels[name]}
+        </div>
+      ))}
+    </>
+  );
+}
+
+let hideCurrent: (() => void) | undefined;
+let showFocused: (() => void) | undefined;
+
+// A popover keeps the path readable outside the clipped edge of the card.
+export function Tooltip({ id, text }: { id: string; text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const tip = ref.current;
+    const target = tip?.parentElement;
+    if (!tip || !target) return;
+    const position = () => {
+      const rect = target.getBoundingClientRect();
+      tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, rect.left))}px`;
+      // Touch the card so the pointer can reach the popover without crossing a gap.
+      tip.style.top = `${rect.bottom + tip.offsetHeight < innerHeight ? rect.bottom : Math.max(0, rect.top - tip.offsetHeight)}px`;
+    };
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // Dismissed is dismissed: leaving another card must not bring it back.
+      if (showFocused === show) showFocused = undefined;
+      hide();
+    };
+    const hide = () => {
+      if (hideCurrent !== hide) return;
+      hideCurrent = undefined;
+      window.removeEventListener("keydown", dismiss);
+      window.removeEventListener("scroll", position, true);
+      window.removeEventListener("resize", position);
+      tip.hidePopover();
+    };
+    const show = () => {
+      if (hideCurrent === hide) return;
+      hideCurrent?.();
+      hideCurrent = hide;
+      tip.showPopover();
+      position();
+      window.addEventListener("keydown", dismiss);
+      window.addEventListener("scroll", position, true);
+      window.addEventListener("resize", position);
+    };
+    const leave = () => {
+      if (hideCurrent !== hide || target.matches(":focus, :hover") || tip.matches(":hover")) return;
+      hide();
+      showFocused?.();
+    };
+    const focus = () => {
+      showFocused = show;
+      show();
+    };
+    const blur = () => {
+      if (showFocused === show) showFocused = undefined;
+      leave();
+    };
+    target.addEventListener("focus", focus);
+    target.addEventListener("blur", blur);
+    target.addEventListener("mouseenter", show);
+    target.addEventListener("mouseleave", leave);
+    return () => {
+      hide();
+      if (showFocused === show) showFocused = undefined;
+      target.removeEventListener("focus", focus);
+      target.removeEventListener("blur", blur);
+      target.removeEventListener("mouseenter", show);
+      target.removeEventListener("mouseleave", leave);
+    };
+  }, []);
+  return (
+    <span ref={ref} className="tip" popover="manual" role="tooltip" id={id}>
+      {text}
+    </span>
+  );
+}

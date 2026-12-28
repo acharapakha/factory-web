@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { pageFiles } from "../src/page-files.ts";
+import { pageHeaders, pagePath } from "../src/server.ts";
 
 const LIVE = join(import.meta.dirname, "../src/page/live-source.ts");
 
@@ -13,8 +14,9 @@ export async function scenarioPage(t: TestContext, code: string): Promise<string
     { name: "scenario-source", enforce: "pre", load: (id) => (id === LIVE ? code : undefined) },
   ]);
   const server = createServer((request, response) => {
-    const file = files.get(request.url ?? "");
-    if (file) response.writeHead(200, { "Content-Type": file.type }).end(file.bytes);
+    const page = pagePath(request.url ?? "");
+    const file = files.get(page);
+    if (file) response.writeHead(200, pageHeaders(page, file.type)).end(file.bytes);
     else response.writeHead(404).end();
   }).listen(0, "127.0.0.1");
   t.after(() => new Promise<void>((done) => server.close(() => done())));
