@@ -1,12 +1,12 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ApprovalDetail, OpenApproval } from "../../../reads.ts";
 import { againLabel, TEXT_LIMIT } from "../../action-words.ts";
 import { approvalKey } from "../../controller.ts";
-import { type Diff, readDiff } from "../../diff.ts";
+import { type Diff, type DiffLine, readDiff } from "../../diff.ts";
 import { CriticalWord } from "../../parts.tsx";
 import { actionKey, busyFor } from "../../presses.ts";
-import { Lines, NO_CHANGE, OpenPoints, Request } from "../../Request.tsx";
+import { NO_CHANGE, OpenPoints, Request } from "../../Request.tsx";
 import { obstacle } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import type { Controls } from "./Dock.tsx";
@@ -178,10 +178,50 @@ function Decision({
   );
 }
 
-const Patch = memo(function Patch({ rows }: Pick<Diff, "rows">) {
+function Counts({ diff, file }: { diff: Diff; file: number }) {
+  if (diff.binary.includes(diff.files[file] ?? "")) return "Binary · content hidden";
   return (
-    <div className="patch">
-      <Lines rows={rows.map((r) => (r.file ? { ...r, id: `file-${r.file}` } : r))} />
+    <>
+      <span className="green">+{diff.counts[file]?.added}</span>
+      <span className="red">−{diff.counts[file]?.removed}</span>
+    </>
+  );
+}
+
+/** The lines to show, in parts that each begin with a file. */
+function byFile(rows: readonly DiffLine[]) {
+  const parts: { file: number | undefined; lines: DiffLine[] }[] = [];
+  for (const row of rows) {
+    if (row.file !== undefined || parts.length === 0) parts.push({ file: row.file, lines: [] });
+    if (!row.repeated) parts.at(-1)?.lines.push(row);
+  }
+  return parts;
+}
+
+const Patch = memo(function Patch({ diff }: { diff: Diff }) {
+  const widest = diff.rows.reduce((most, row) => Math.max(most, row.old ?? 0, row.new ?? 0), 0);
+  return (
+    <div className="patch" style={{ "--digits": `${String(widest).length}ch` } as CSSProperties}>
+      {byFile(diff.rows).map(({ file, lines }) => (
+        <section key={file ?? 0}>
+          {file !== undefined && (
+            <h3 id={`file-${file}`} className="row" data-file={file}>
+              <b className="grow">{diff.files[file - 1]}</b>
+              <Counts diff={diff} file={file - 1} />
+            </h3>
+          )}
+          <div className="lines">
+            {lines.map((line, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the lines never change places
+              <div key={index} data-sign={line.sign}>
+                <span className="number">{line.old}</span>
+                <span className="number">{line.new}</span>
+                <span className="code">{line.text || " "}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 });
@@ -272,18 +312,11 @@ function Review({ detail, approval, props }: { detail: ApprovalDetail; approval:
               >
                 <span className="muted">{i + 1}</span>
                 <b className="grow">{name}</b>
-                {diff.binary.includes(name) ? (
-                  "Binary · content hidden"
-                ) : (
-                  <>
-                    <span className="green">+{diff.counts[i]?.added}</span>
-                    <span className="red">−{diff.counts[i]?.removed}</span>
-                  </>
-                )}
+                <Counts diff={diff} file={i} />
               </a>
             ))}
           </nav>
-          <Patch rows={diff.rows} />
+          <Patch diff={diff} />
           <p className="small">
             {change.byteCount} bytes · Commit <code>{change.commit}</code>
           </p>

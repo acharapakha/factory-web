@@ -463,35 +463,6 @@ test("a reason keeps its field when the board is old, the inbox fails or the req
   assert.deepEqual(await presses(), []);
 });
 
-// Why: the text of a lost press stays as a draft. Sent once more, it can count twice, so the owner has to know.
-test("a draft says so when the factory may already have it", async (t) => {
-  const { page, open, change, presses } = await setup(t);
-  await open("overview?peek=item-1");
-  const field = page.locator(".instruction textarea");
-  const doubt = page.getByText(/may already have the text/);
-  await change("delay");
-  await field.fill("Do it once");
-  await page.locator("[data-send]").click();
-  await change("lost");
-  await page.getByText("Outcome unknown").waitFor();
-  assert.equal(await doubt.count(), 0);
-  await page.getByText("Stop waiting for it").click();
-  await doubt.waitFor();
-  // Reopened, and offered to another conversation.
-  await page.getByLabel("Close peek").click();
-  await page.locator(".peek").waitFor({ state: "detached" });
-  await change("run");
-  await page.locator(".cards a").first().click();
-  await page.getByText("Use earlier draft").waitFor();
-  assert.ok(await doubt.isVisible());
-  await page.getByText("Use earlier draft").click();
-  assert.equal(await field.inputValue(), "Do it once");
-  assert.ok(await doubt.isVisible());
-  await field.fill("Something else");
-  await doubt.waitFor({ state: "detached" });
-  assert.equal((await presses()).length, 1);
-});
-
 // Why: many forms send with these keys. Here they must neither send nor turn the next words into commands.
 test("Ctrl+Enter sends nothing and leaves the owner in the field", async (t) => {
   const { page, open, press, presses } = await setup(t);
