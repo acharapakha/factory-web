@@ -168,3 +168,15 @@ test("of the attempts of one ticket, one that search and filters leave stands fo
     );
   }
 });
+
+// Why: the Delivered filter and a search choose the cards, as in the list.
+test("a delivered ticket that search or filters leave is there though nothing waits for it", () => {
+  const { rows } = lanesOf(
+    { ...sampleBoard(), items: [itemRow("item-1", "EX-1", "a", "closed")] },
+    { readAt: BASE_NOW, failed: false, refreshing: false },
+    BASE_NOW,
+    true,
+  );
+  assert.deepEqual(states(graphOf(rows, undefined)), {});
+  assert.deepEqual(states(graphOf(rows, undefined, rows)), { "EX-1": "delivered" });
+});

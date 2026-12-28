@@ -59,7 +59,8 @@ function stateOf({ group, tracker }: LaneRow, blocked: boolean): NodeState {
  * ticket that is worked on usually has no tracker card there, so what it waits for is only in the list.
  *
  * `shown` are the rows that search and filters leave. Only their tickets are in the graph, each with one of these rows.
- * The arrows and circles are still those of all tickets.
+ * The arrows and circles are still those of all tickets. A delivered ticket is there if it is among them, or if an open
+ * ticket waits for it.
  */
 export function graphOf(
   rows: readonly LaneRow[],
@@ -102,7 +103,7 @@ export function graphOf(
   });
   const nodes: GraphNode[] = eligible.flatMap((row) => {
     const { key, title, lane } = row;
-    if (rowOfKey.get(key) !== row || (lane === "delivered" && !named.has(key))) return [];
+    if (rowOfKey.get(key) !== row || (lane === "delivered" && !named.has(key) && !sought?.has(key))) return [];
     return { ...nodeOf(key, stateOf(row, !!before.get(key)?.size), title), row };
   });
   for (const key of named) {
