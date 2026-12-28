@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
+import type { OpenApproval } from "../../../reads.ts";
 import { againLabel, HEARD, outcomeText, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { useInstruction } from "../../instruction.ts";
@@ -16,7 +17,24 @@ export function Results({
   itemId,
   ticket,
   fresh,
-}: Controls & { ticket: string | undefined }) {
+  open,
+  shown,
+  link,
+}: Controls & {
+  ticket: string | undefined;
+  open: readonly OpenApproval[];
+  shown: number;
+  link: (request: number, file: "decide") => string;
+}) {
+  function requestLink(action: TicketAction) {
+    if (!("approvalId" in action)) return null;
+    const number = open.findIndex((a) => a.approvalId === action.approvalId && a.scopeDigest === action.digest) + 1;
+    return number && number !== shown ? (
+      <a className="button" href={link(number, "decide")}>
+        Review request {number}
+      </a>
+    ) : null;
+  }
   const own = Object.entries(sent).filter(([, p]) => p.about === itemId || p.about === ticket);
   const ended = own.flatMap(([, p]) => (isOpen(p) ? [] : [p.commandId])).join(" ");
   useEffect(() => {
@@ -25,6 +43,7 @@ export function Results({
   const result = useRef<HTMLDivElement>(null);
   const changes = own.map(([, p]) => p.commandId + (p.outcome === "sending" ? "sending" : p.outcome.state)).join();
   useLayoutEffect(() => {
+    // The owner can press at the end of a long change. The answer has to come into sight.
     if (changes && !document.activeElement?.matches("textarea,input")) result.current?.focus();
   }, [changes]);
   return (
@@ -41,6 +60,7 @@ export function Results({
                 Open it
               </a>
             )}
+            {p.outcome !== "sending" && p.outcome.state === "unknown" && requestLink(p.action)}
             {p.again && !("approvalId" in p.action) && (
               <button type="button" disabled={!fresh} onClick={() => controller.sendAgain(key)}>
                 {againLabel(p.action)}
@@ -62,6 +82,7 @@ export function WorkDock({ controller, card, state: { sent, told }, fresh, itemI
   const { text, write, action, another } = useInstruction(itemId, told, sent);
   const [asked, ask] = useState<TicketAction>();
   const busy = busyFor(sent, itemId);
+  const current = asked?.kind === "cancel" ? cancel : asked?.kind === "resume" ? resume : start;
   const about = asked?.kind === "start" ? ticket : itemId;
   const title = asked?.kind === "cancel" ? "Cancel run" : asked?.kind === "resume" ? "Resume" : "Start again";
   return (
@@ -80,13 +101,15 @@ export function WorkDock({ controller, card, state: { sent, told }, fresh, itemI
                 placeholder="Instruction for the agent’s next turn…"
                 aria-label="Instruction"
               />
-              <kbd>I</kbd>
+              <span className="shortcut" aria-hidden="true">
+                I
+              </span>
             </span>
             <button
               type="button"
               disabled={!fresh || busy(action) || !text.trim()}
               onClick={(e) => {
-                e.currentTarget.focus();
+                e.currentTarget.focus({ preventScroll: true });
                 controller.act(action, itemId);
               }}
             >
@@ -129,7 +152,7 @@ export function WorkDock({ controller, card, state: { sent, told }, fresh, itemI
               : asked.kind === "start"
                 ? "Start a new attempt on this ticket?"
                 : card.next}
-            {!fresh || !(asked.kind === "cancel" ? cancel : asked.kind === "resume" ? resume : start) ? (
+            {!fresh || JSON.stringify(current) !== JSON.stringify(asked) ? (
               <Notice>Work changed or is out of date. Close and check the ticket.</Notice>
             ) : (
               <div className="row">

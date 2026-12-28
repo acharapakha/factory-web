@@ -75,9 +75,11 @@ export function App({ controller, projects }: { controller: BoardController; pro
       window.removeEventListener("keydown", move);
     };
   }, []);
+  const board = connection.state === "shown" ? connection.board : undefined;
+  const ticket = target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? target.name);
   useEffect(() => {
-    document.title = allowed ? `${target?.name ?? title} · Factory` : "Factory";
-  }, [allowed, title, target?.name]);
+    document.title = allowed ? `${ticket ?? title} · Factory` : "Factory";
+  }, [allowed, title, ticket]);
   if (connection.state === "loading")
     return (
       <main className="alone" role="status">
@@ -93,7 +95,6 @@ export function App({ controller, projects }: { controller: BoardController; pro
       </main>
     );
 
-  const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const data = board && summary(board, now, fresh, page.choices.oldest === "1");
   const choices = options(list, inbox);
@@ -107,21 +108,22 @@ export function App({ controller, projects }: { controller: BoardController; pro
     list?.state === "listed" &&
     (!choices.length || settingUp || (!board && snapshot.adding.state !== "none"));
   const global = settings || system || first;
+  const selected = full || missing || first ? undefined : page.page;
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
         <a
           href={hashOf(overview)}
-          className={inbox || global ? "nav" : "nav selected"}
-          aria-current={inbox || global ? undefined : "page"}
+          className={selected === "overview" ? "nav selected" : "nav"}
+          aria-current={selected === "overview" ? "page" : undefined}
         >
           <Icon name="overview" size={17} />
           Overview
         </a>
         <a
           href={hashOf(inboxRoute)}
-          className={inbox ? "nav selected" : "nav"}
-          aria-current={inbox ? "page" : undefined}
+          className={selected === "inbox" ? "nav selected" : "nav"}
+          aria-current={selected === "inbox" ? "page" : undefined}
         >
           <Icon name="inbox" size={17} />
           Inbox{data && data.total !== "0" && <span className="badge">{data.total}</span>}
@@ -157,11 +159,19 @@ export function App({ controller, projects }: { controller: BoardController; pro
           if (e.target instanceof Element && e.target.closest("a")) open(false);
         }}
       >
-        <a href="#system" className={system ? "nav selected" : "nav"} aria-current={system ? "page" : undefined}>
+        <a
+          href="#system"
+          className={selected === "system" ? "nav selected" : "nav"}
+          aria-current={selected === "system" ? "page" : undefined}
+        >
           <Icon name="time" size={17} />
           System
         </a>
-        <a href="#settings" className={settings ? "nav selected" : "nav"} aria-current={settings ? "page" : undefined}>
+        <a
+          href="#settings"
+          className={selected === "settings" ? "nav selected" : "nav"}
+          aria-current={selected === "settings" ? "page" : undefined}
+        >
           <Icon name="settings" size={17} />
           Settings
         </a>

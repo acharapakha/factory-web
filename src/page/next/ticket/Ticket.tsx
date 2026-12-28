@@ -67,14 +67,53 @@ export default function Ticket(props: Props) {
   const notice = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each replacement needs attention
   useLayoutEffect(() => {
-    if (changed && !document.activeElement?.closest(".results")) notice.current?.focus();
+    if (changed && !document.activeElement?.closest(".results")) notice.current?.focus({ preventScroll: true });
   }, [changed, requests]);
   useLayoutEffect(() => {
     if (document.activeElement?.matches('.ticket [role="tab"][aria-selected="false"]'))
-      dialog.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+      dialog.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
     if (document.activeElement === document.body || document.activeElement === dialog.current) {
-      (dialog.current?.querySelector<HTMLElement>(".results:not(:empty)") ?? heading.current)?.focus();
+      (dialog.current?.querySelector<HTMLElement>(".results:not(:empty)") ?? heading.current)?.focus({
+        preventScroll: true,
+      });
     }
+  });
+  useLayoutEffect(() => {
+    function shortcutKey(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        document.querySelector("dialog[open]:not(.ticket),.choices:popover-open") ||
+        document.activeElement?.closest("textarea,input,select,[contenteditable]")
+      )
+        return;
+      const key = e.key.toLowerCase();
+      const node = dialog.current;
+      if (!node) return;
+      if (key === "?") show(true);
+      if (e.shiftKey) return;
+      if (key === "u" || (key === "escape" && full)) back();
+      if (key === "i") {
+        e.preventDefault();
+        node.querySelector("textarea")?.focus({ preventScroll: true });
+      }
+      const shortcut = node.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(key)}"]`);
+      if (shortcut) {
+        e.preventDefault();
+        shortcut.click();
+      }
+      if (tab === 2 && (key === "j" || key === "k")) {
+        const files = node.querySelectorAll<HTMLAnchorElement>("nav a");
+        const at = typeof target.place?.file === "number" ? target.place.file : 0;
+        const next = at && key === "k" ? at - 2 : at;
+        if (next >= 0) files[next]?.click();
+      }
+    }
+    window.addEventListener("keydown", shortcutKey);
+    return () => window.removeEventListener("keydown", shortcutKey);
   });
   const color =
     card?.state === "delivered"
@@ -106,37 +145,6 @@ export default function Ticket(props: Props) {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
         closeTicket();
-      }}
-      onKeyDown={(e) => {
-        if (
-          e.nativeEvent.isComposing ||
-          e.altKey ||
-          e.ctrlKey ||
-          e.metaKey ||
-          document.querySelector(".modal[open],.mobile[open]") ||
-          document.activeElement?.matches("textarea,input,select,[contenteditable]")
-        )
-          return;
-        const key = e.key.toLowerCase();
-        const node = dialog.current;
-        if (!node) return;
-        if (key === "?") show(true);
-        if (e.shiftKey) return;
-        if (key === "u" || (key === "escape" && full)) back();
-        if (key === "i") {
-          e.preventDefault();
-          node.querySelector("textarea")?.focus();
-        }
-        const shortcut = node.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(key)}"]`);
-        if (shortcut) {
-          e.preventDefault();
-          shortcut.click();
-        }
-        if (tab === 2 && (key === "j" || key === "k")) {
-          const files = node.querySelectorAll<HTMLAnchorElement>("nav a");
-          const at = typeof target.place?.file === "number" ? target.place.file : 0;
-          files[Math.max(0, at + (key === "j" ? 0 : -2))]?.click();
-        }
       }}
     >
       <div className="reading">
@@ -192,7 +200,7 @@ export default function Ticket(props: Props) {
           ) : (
             <Notice>This item is outside the latest {board.items.length} attempts. Its state is unknown.</Notice>
           )}
-          <Results {...props} ticket={card?.ticket} />
+          <Results {...props} ticket={card?.ticket} open={open} shown={tab === 2 ? request : 0} link={link} />
           {changed && (
             <div className="warning requestChanged" role="status" ref={notice} tabIndex={-1}>
               {open.length
@@ -230,17 +238,19 @@ export default function Ticket(props: Props) {
                         key={t}
                         data-key={t + 1}
                         role="tab"
-                        aria-label={labels[t]}
                         aria-selected={t === tab}
                         tabIndex={t === tab ? 0 : -1}
                         aria-controls="panel"
                         onClick={(e) => {
-                          e.currentTarget.focus();
+                          e.currentTarget.focus({ preventScroll: true });
                           if (t !== tab) navigate(address({ name: itemId, tab: t }));
                         }}
                         onKeyDown={(e) => moveTab(e, i, tabs.length)}
                       >
-                        {labels[t]} <kbd>{t + 1}</kbd>
+                        {labels[t]}{" "}
+                        <span className="shortcut" aria-hidden="true">
+                          {t + 1}
+                        </span>
                       </button>
                     ))}
                   </div>

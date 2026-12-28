@@ -245,3 +245,14 @@ test("partial lists retain ages and stable keys while the count stays open", () 
   const changed = summary({ ...data, partialQuestions: [{ ...question, id: "other" }, question] }, BASE_NOW, true);
   assert.equal(changed.needs[1]?.id, result.needs[1]?.id);
 });
+
+// Why: shipping can be waiting for approval even when the item itself reports no obstacle.
+test("an incomplete inbox leaves work and delivery counts open for a shipping item", () => {
+  const ship = itemRow("ship", "TICKET-12", "Shipping", "running", { stageId: "ship" });
+  for (const inbox of [{ approvals: null }, { approvals: [], allApprovals: false }]) {
+    const alone = summary({ ...board, ...inbox, items: [ship] }, BASE_NOW, true);
+    assert.deepEqual([alone.unknown.length, alone.active, alone.deliveries], [1, "?", "?"]);
+    const beside = summary({ ...board, ...inbox }, BASE_NOW, true);
+    assert.deepEqual([beside.active, beside.deliveries], ["1+", "1+"]);
+  }
+});
