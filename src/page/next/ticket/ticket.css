@@ -313,6 +313,16 @@
 .review details:not([open]) {
   margin-block: -4px;
 }
+/* A long instruction must not push the field out of the dock. */
+.stoppedInstruction {
+  /* In a narrow dock the button goes below the text instead of squeezing it. */
+  flex: 1 1 16em;
+  min-width: 0;
+  max-height: 4lh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .instruction {
   position: relative;
 }
