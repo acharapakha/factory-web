@@ -74,6 +74,7 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     const row = main.locator(".need").filter({ hasText: "Fix portal" });
     assert.equal(await row.getAttribute("href"), "/?project=portal#inbox?peek=same&tab=2");
     await fit();
+    await page.locator("header h1:focus").waitFor();
     const reached: (string | null)[] = [];
     for (let i = 0; i < 3; i++) {
       await page.keyboard.press("j");
