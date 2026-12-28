@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { type Outcome, type Press, pressIn } from "./actions.ts";
+import { NOT_SENT, type Outcome, type Press, pressIn } from "./actions.ts";
 import { ReadFailed } from "./reads.ts";
 import { SESSION_MS, type sessions } from "./sessions.ts";
 
@@ -150,7 +150,14 @@ function answer({ port, files, sessions, projects }: BoardServer) {
       if (path === ACTIONS) {
         const press = pressIn(body);
         if (!press) return say(400, { problem: "bad_request" }, { Connection: "close" });
-        const shown = await project();
+        let shown: ServedProject | undefined;
+        try {
+          shown = await project();
+        } catch (error) {
+          if (!(error instanceof ReadFailed)) throw error;
+          // Only the question for the project failed, so the press never left.
+          return say(200, NOT_SENT);
+        }
         if (!shown) return say(404, { problem: "no_project" });
         const outcome = await shown.act(press);
         shown.reads.forget();

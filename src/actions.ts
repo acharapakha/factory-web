@@ -41,6 +41,9 @@ export type Outcome =
   /** The answer got lost. Only the same press again can tell. */
   | { readonly state: "unknown" };
 
+/** The board could not find out about the press's project, so it asked the factory for nothing. */
+export const NOT_SENT: Outcome = { state: "refused", code: "not_sent" };
+
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,127}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 /** What the contract allows for words that go back with a change. An instruction gets the same room. */

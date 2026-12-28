@@ -169,6 +169,8 @@ const OFFLINE = { ok: false, problem: "offline" } as const;
 const EMPTY_QUEUE: QueueState = { failed: false, refreshing: false };
 
 /** Creates the board's external store for a single window against any `FactorySource`. */
+const BOARD: ReadQuery = { kind: "board" };
+
 export function createBoardController(source: FactorySource, clock: Clock = realClock): BoardController {
   let started = false;
   let visible = true;
@@ -242,7 +244,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   };
 
   // A refused item may no longer exist. Check the project even after navigating away.
-  let refused: "board" | "queue" | undefined;
+  // The board comes back only once this read succeeds.
+  let refused: ReadQuery | undefined;
 
   function notify() {
     snapshot = {
@@ -295,7 +298,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (cancelled) return;
       if (answer.ok) receive(answer);
       else if (answer.problem === "signed_out") reset("signed_out");
-      else if (answer.problem === "login_refused" || refused) refuse(query.kind === "queue" ? "queue" : "board");
+      else if (answer.problem === "login_refused" || refused) refuse(query);
       else receive({ ok: false, problem: answer.problem });
     });
     return () => {
@@ -304,10 +307,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     };
   }
 
-  function refuse(part: "board" | "queue") {
+  function refuse(query: ReadQuery) {
     clearBoardPoll();
     stopReceipts();
-    refused = part;
+    if (query.kind === "queue") refused = { kind: "queue", askNow: false };
+    else refused = query.kind === "projects" ? query : BOARD;
     connection = { state: "failed", problem: "login_refused" };
     syncEffects();
     boardTimer = clock.setTimeout(pollBoard, BOARD_EVERY_MS);
@@ -657,11 +661,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     if (cancelBoard) return;
     if (boardTimer !== undefined) clock.clearTimeout(boardTimer);
     boardTimer = undefined;
-    if (refused === "queue") {
+    if (refused && refused.kind !== "board") {
       // Check access even if the owner has since opened another page. Read that page afresh afterwards.
-      cancelBoard = read({ kind: "queue", askNow: false }, () => {
+      cancelBoard = read(refused, () => {
         cancelBoard = undefined;
-        refused = "board";
+        refused = BOARD;
         pollBoard();
       });
       return;
@@ -714,7 +718,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     if (!started) return;
     if (hint === "signed_out") return reset("signed_out");
     if (!visible) return;
-    if ((hint !== "queue" || refused === "queue") && connection.state !== "signed_out") {
+    if ((hint !== "queue" || refused?.kind === "queue") && connection.state !== "signed_out") {
       if (cancelBoard) boardPending = true;
       else pollBoard();
     }
@@ -851,7 +855,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     refusedElsewhere(problem) {
       if (!started || connection.state === "signed_out") return;
       if (problem === "signed_out") reset("signed_out");
-      else if (!refused) refuse("board");
+      else if (!refused) refuse({ kind: "projects" });
     },
   };
 }

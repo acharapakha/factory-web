@@ -40,6 +40,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   rate_limited: "The factory gets too many requests at the moment. Try again in a minute.",
   unroutable: "This project takes no work at the moment. Is it stopped?",
   IDEMPOTENCY_CONFLICT: "This press was already used for something else. Press the button again.",
+  not_sent: "The board got no usable answer from the factory, so it sent nothing. Try again in a minute.",
   signed_out: "Your session has ended. Sign in again.",
 };
 
