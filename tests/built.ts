@@ -66,10 +66,7 @@ test("the preview has an independent entry and stays within the first load budge
       first.add(join("next", file));
   assert.ok(first.size > 2);
   assert.ok(![...first].some((name) => /(Commands|Results)-/.test(name)));
-  assert.doesNotMatch(
-    html,
-    /\/next\/(Agents|AllProjects|Analytics|Board|Commands|Factory|SignIn|Ticket|Changes|Metrics)-/,
-  );
+  assert.doesNotMatch(html, /\/next\/(Agents|AllProjects|Analytics|Board|Commands|Factory|Ticket|Changes|Metrics)-/);
   let all = 0;
   let zipped = 0;
   let raw = 0;

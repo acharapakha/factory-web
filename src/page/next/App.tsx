@@ -11,7 +11,7 @@ import Overview from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { listen } from "./shell/keys.ts";
 import { options, Scope } from "./shell/Scope.tsx";
-import { SignOut } from "./shell/Session.tsx";
+import { SignIn, SignOut } from "./shell/Session.tsx";
 import { Tools } from "./shell/Tools.tsx";
 import { Failed, PageBoundary } from "./ui/Boundary.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
@@ -23,7 +23,6 @@ const Analytics = lazy(() => import("./analytics/Analytics.tsx"));
 const Agents = lazy(() => import("./agents/Agents.tsx"));
 const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
-const SignIn = lazy(() => import("./shell/SignIn.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 
 export function App({ controller, projects }: { controller: BoardController; projects: ProjectsStore }) {
@@ -89,14 +88,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
         Asking the factory…
       </main>
     );
-  if (connection.state === "signed_out")
-    return (
-      <PageBoundary address="sign-in">
-        <Suspense>
-          <SignIn controller={controller} ended={!!connection.ended} />
-        </Suspense>
-      </PageBoundary>
-    );
+  if (connection.state === "signed_out") return <SignIn controller={controller} ended={!!connection.ended} />;
   if (connection.state === "failed" && connection.problem === "login_refused")
     return (
       <main className="alone">
