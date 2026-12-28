@@ -261,3 +261,9 @@ test("the answer says when the list can be incomplete and keeps what it knows", 
     assert.deepEqual(runIds(found.running), ["r1"]);
   }
 });
+
+// Why: a newer factory may have work this board cannot recognise.
+test("an unfamiliar item state leaves the agent count open", () => {
+  const future = row("future", { status: "new_state" });
+  assert.equal(runsOf(boardOf([future]), true).complete, false);
+});

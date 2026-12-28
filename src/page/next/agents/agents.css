@@ -1,0 +1,139 @@
+.agents section {
+  margin-top: 27px;
+}
+.agents .outcome {
+  margin-bottom: 16px;
+}
+.agents .idle {
+  display: grid;
+  justify-items: center;
+  padding: 32px;
+  gap: 8px;
+}
+.timing b {
+  color: var(--ink);
+}
+.workers {
+  overflow: hidden;
+}
+.worker {
+  display: grid;
+  position: relative;
+  grid-template-columns: 1.35fr 0.72fr 1fr auto;
+  align-items: center;
+  gap: 12px;
+  --inset: 16px;
+  padding: 12px var(--inset) 19px;
+  overflow-wrap: anywhere;
+}
+.worker.silent {
+  background: light-dark(#fffaf0, #322c26);
+}
+.worker.silent .progress .current {
+  background: repeating-linear-gradient(120deg, var(--wait) 0 4px, light-dark(#bc6d13, #e69a36) 4px 8px);
+}
+.worker + .worker {
+  border-top: 1px solid var(--faint);
+}
+.agents .wait {
+  position: relative;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+}
+.worker:has(a:hover),
+.wait:has(a:hover) {
+  background: var(--soft);
+}
+.worktitle {
+  display: grid;
+  gap: 3px;
+  font-weight: var(--medium);
+}
+.worker a::after,
+.wait a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.worker a:focus-visible,
+.wait a:focus-visible {
+  outline: none;
+}
+.worker a:focus-visible::after,
+.wait a:focus-visible::after {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+.worker > .row,
+.wait > .row:not(a) {
+  position: relative;
+}
+.worker .progress {
+  pointer-events: none;
+}
+.snippet {
+  padding: 5px 11px;
+  font:
+    var(--text-sm) / var(--line-sm) ui-monospace,
+    monospace;
+  border-radius: var(--radius-md);
+  background: var(--soft);
+  white-space: pre-wrap;
+  color: light-dark(#454b5c, #d2d7e8);
+}
+.snippet.unavailable {
+  font-family: inherit;
+  color: var(--wait);
+}
+.wait .grow {
+  flex-basis: 210px;
+}
+.wait .sub {
+  margin-top: 1px;
+}
+.capacity > span:not(.pi) {
+  margin-left: 9px;
+}
+@media (max-width: 1210px) {
+  .worker {
+    grid-template-columns: 1.2fr 0.65fr auto;
+  }
+  .snippet {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+@media (max-width: 760px) {
+  .worker {
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .worktitle {
+    grid-column: 1 / -1;
+  }
+  .worker > .row {
+    gap: 5px;
+  }
+  .agents .wait {
+    gap: 8px;
+  }
+  .capacity .grow {
+    flex-basis: 80%;
+  }
+  .wait a.grow {
+    flex-basis: 100%;
+  }
+  .wait > div.row {
+    margin-left: auto;
+  }
+  .wait a .grow {
+    flex-basis: 100%;
+    order: 2;
+  }
+  .wait .key {
+    flex: 1;
+  }
+  .capacity > span:not(.pi) {
+    margin: 0;
+  }
+}

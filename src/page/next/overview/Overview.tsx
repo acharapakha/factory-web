@@ -107,7 +107,7 @@ function TicketCard({ card: c, base, data }: { card: Card; base: ListRoute; data
             (agent ? (
               <>
                 <Icon name="agents" size={15} />
-                {looks[c.state].word}
+                {data.preparing.has(c.itemId) ? "Preparing" : looks[c.state].word}
               </>
             ) : null))}
         <span className="grow" />
@@ -215,10 +215,10 @@ export function Overview({ data, base, inbox }: { data: Summary; base: ListRoute
       {!inbox && (
         <>
           <div className="pulse">
-            <span>
+            <a className="link" href="#agents">
               <Icon name="agents" />
               {agents === "?" ? "Agent count unknown" : `${agents} ${agents === "1" ? "agent" : "agents"}`}
-            </span>
+            </a>
           </div>
           <Section title="In progress" count={data.active} />
           {work.length ? (

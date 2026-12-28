@@ -119,10 +119,13 @@ export interface BoardController {
   stopWaiting(key: string): void;
   /** The page of their item or ticket shows how these presses ended. They go when the owner moves on. */
   outcomesShown(commandIds: readonly string[]): void;
+  dropReadOutcomes(): void;
   /** Reads a change to its end that was too long to show at once. */
   showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
   setNumbersOpen(open: boolean): void;
+  /** A list shares the ticket's transport, deadline and handling of a refused login. */
+  readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjectsOpen(open: boolean): void;
   setProjects(list: ProjectList | undefined): void;
   setVisible(visible: boolean): void;
@@ -138,11 +141,11 @@ export interface BoardController {
 
 const BOARD_EVERY_MS = 5_000;
 const APPROVAL_EVERY_MS = 5_000;
-const LIVE_EVERY_MS = 1_000;
+export const LIVE_EVERY_MS = 1_000;
 /** The factory itself holds an agent for silent after this time. */
-const LIVE_OLD_MS = 6_000;
+export const LIVE_OLD_MS = 6_000;
 /** In these a run does nothing. The board says when a stopped one goes on. */
-const RUN_OVER = ["stopped", "completed", "failed", "cancelled", "superseded"];
+export const RUN_OVER = ["stopped", "completed", "failed", "cancelled", "superseded"];
 const NUMBERS_EVERY_MS = 60_000;
 const QUEUE_EVERY_MS = 10_000;
 const QUEUE_SOON_MS = 2_000;
@@ -160,7 +163,7 @@ const itemIn = (hash: string): string | undefined =>
 
 export const approvalKey = (approvalId: string, scopeDigest: string) => `${approvalId} ${scopeDigest}`;
 
-const realClock: Clock = {
+export const realClock: Clock = {
   now: () => Date.now(),
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (handle) => clearTimeout(handle),
@@ -216,6 +219,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   });
 
   let liveState: Live = { state: "none" };
+  const listReads = new Set<Cancel>();
   let liveRun: string | undefined;
   let liveOver = false;
   let cancelLive: Cancel | undefined;
@@ -538,6 +542,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function syncEffects() {
     const board = connection.state === "shown" ? connection.board : undefined;
 
+    if (!board || itemId !== undefined) for (const cancel of listReads) cancel();
+
     const wantNumbers = board !== undefined && numbersOpen;
     if (wantNumbers !== (countedState.state !== "closed")) {
       countedState = { state: wantNumbers ? "loading" : "closed" };
@@ -857,6 +863,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     outcomesShown(commandIds) {
       presses = markRead(presses, commandIds);
     },
+    dropReadOutcomes() {
+      presses = withoutRead(presses);
+      notify();
+    },
     showWhole(approvalId, scopeDigest) {
       const task = approvalTasks.get(approvalKey(approvalId, scopeDigest));
       if (!task || task.whole) return;
@@ -871,6 +881,19 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       syncEffects();
       pollTalk();
       notify();
+    },
+    readActivity(runId, receive) {
+      if (!started || !visible || connection.state !== "shown" || itemId !== undefined) return () => {};
+      const stop = read({ kind: "activity", runId }, (answer) => {
+        listReads.delete(cancel);
+        receive(answer);
+      });
+      const cancel = () => {
+        listReads.delete(cancel);
+        stop();
+      };
+      listReads.add(cancel);
+      return cancel;
     },
     setNumbersOpen(open) {
       if (open === numbersOpen) return;
@@ -893,6 +916,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       now = clock.now();
       checkpoints.setVisible(visible);
       if (!visible) {
+        for (const cancel of listReads) cancel();
         stopLive();
         stopNumbers();
         liveIsOld();

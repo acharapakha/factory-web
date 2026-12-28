@@ -200,7 +200,7 @@ export default function Ticket(props: Props) {
           ) : (
             <Notice>This item is outside the latest {board.items.length} attempts. Its state is unknown.</Notice>
           )}
-          <Results {...props} ticket={card?.ticket} open={open} shown={tab === 2 ? request : 0} link={link} />
+          <Results {...props} ticket={{ name: card?.ticket, open, shown: tab === 2 ? request : 0, link }} />
           {changed && (
             <div className="warning requestChanged" role="status" ref={notice} tabIndex={-1}>
               {open.length

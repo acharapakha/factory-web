@@ -46,7 +46,9 @@ export function Dialog({
     node?.showModal();
     return () => {
       node?.close();
-      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+      if (opener instanceof HTMLElement && opener.isConnected && !opener.matches(":disabled"))
+        opener.focus({ preventScroll: true });
+      else document.querySelector<HTMLElement>("header h1")?.focus();
     };
   }, []);
   return (

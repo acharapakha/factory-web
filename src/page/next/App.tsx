@@ -14,6 +14,7 @@ import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
+const Agents = lazy(() => import("./agents/Agents.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 
@@ -63,12 +64,13 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
   const { page, full, target, missing } = useNavigation(controller);
+  const agents = page.page === "agents";
   const inbox = page.page === "inbox";
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
   const settings = page.page === "settings";
   const system = page.page === "system";
-  const choices = options(list, inbox);
+  const choices = options(list, page.page);
   // Keep the result through the first board answer, only for this visit to the page.
   const [settingUp, keepSetup] = useState<typeof page>();
   useEffect(() => {
@@ -76,7 +78,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
     else if (!choices.length) keepSetup(page);
   }, [snapshot.adding.state, choices.length, allowed, settings, system, page]);
   const main = useRef<HTMLElement>(null);
-  const title = missing ? "Page unavailable" : settings ? "Settings" : system ? "System" : inbox ? "Inbox" : "Overview";
+  const title = missing ? "Page unavailable" : page.page.charAt(0).toUpperCase() + page.page.slice(1);
   useEffect(() => {
     projects.run(allowed ? "page" : "off");
     if (!allowed) open(false);
@@ -139,6 +141,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
         >
           <Icon name="inbox" size={17} />
           Inbox{data && data.total !== "0" && <span className="badge">{data.total}</span>}
+        </a>
+        <a
+          href="#agents"
+          className={selected === "agents" ? "nav selected" : "nav"}
+          aria-current={selected === "agents" ? "page" : undefined}
+        >
+          <Icon name="agents" size={17} />
+          Agents
         </a>
       </nav>
       <div className="group">Projects</div>
@@ -279,11 +289,19 @@ export function App({ controller, projects }: { controller: BoardController; pro
               </Notice>
             )}
             {!global && board?.closed && <Notice>{board.closed}</Notice>}
-            {!global && !inbox && board?.older && (
+            {!global && page.page === "overview" && board?.older && (
               <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
             )}
             {missing ? (
               <Notice>Check the address or open Overview.</Notice>
+            ) : agents && !global && board && data ? (
+              <Suspense fallback={<p role="status">Opening agents…</p>}>
+                <Agents
+                  key={board.projectId}
+                  {...{ board, data, state, controller, name, snapshot }}
+                  covered={!!target}
+                />
+              </Suspense>
             ) : (
               !global && data && <Overview key={title} data={data} inbox={inbox} base={page} />
             )}
