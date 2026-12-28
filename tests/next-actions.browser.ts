@@ -28,6 +28,7 @@ window.change=what=>{
  if(what==="revision") step.revision="10";
  if(what==="recorded") delete research.expectedRevision;
  if(what==="onward") study.status.stage.stageId="report";
+ if(what==="cancelled") {study.status.status="cancelled";delete research.expectedRevision;}
  if(what==="digest") research.resultDigest=DIGEST_B;
  if(what==="stopped") {work.status.tasks.items[0].run.phase="stopped";work.progress.waitsFor={kind:"resume"};}
  source.update(structuredClone({manual:{job:{steps:board.steps}},board:{...board,asOf:new Date().toISOString()},steps:{step},research:{study:research}}));
@@ -242,6 +243,11 @@ test("a ticket shows the recommendation and resets a selection on a new digest",
         0,
       );
     }
+    // Research that ended at its brief keeps that stage, and a new page remembers no press.
+    await open(width, "ticket/study");
+    await button("Decline research").waitFor();
+    await change("cancelled");
+    await page.getByText("No direction is due now.").waitFor();
     await open(width, "inbox");
     await row.click();
     await button("Decline research").waitFor();

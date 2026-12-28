@@ -133,9 +133,10 @@ function ResultPanel(props: Props) {
     revision === status.revision &&
     status.status === "running" &&
     status.stage?.stageId === "brief";
-  // The brief stays the last result until the report is there.
+  // The brief stays the last result until the report is there, and the last stage that of an item which ended.
   const over =
-    status.stage?.stageId !== "brief" ||
+    ["closed", "failed", "cancelled", "stopping"].includes(status.status) ||
+    (status.stage !== undefined && status.stage.stageId !== "brief") ||
     (last?.action.kind === "direction" &&
       last.action.digest === resultDigest &&
       last.outcome !== "sending" &&
