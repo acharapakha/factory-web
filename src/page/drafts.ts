@@ -29,10 +29,6 @@ export interface Drafts {
   discard(target: DraftTarget): void;
   /** The factory has `sentText`. A draft that was edited since stays. */
   confirmed(target: DraftTarget, sentText: string): void;
-  /** The owner stopped waiting for `sentText`, so the factory may have it. */
-  unsettled(target: DraftTarget, sentText: string): void;
-  /** The draft still holds a text that the factory may have. */
-  doubtful(target: DraftTarget): boolean;
   clear(): void;
 }
 
@@ -47,7 +43,7 @@ export function draftKey(target: DraftTarget): string {
 }
 
 export function createDrafts(): Drafts {
-  const texts = new Map<string, { target: DraftTarget; text: string; origins?: Set<string>; doubt?: string }>();
+  const texts = new Map<string, { target: DraftTarget; text: string; origins?: Set<string> }>();
   return {
     get: (target) => texts.get(draftKey(target))?.text,
     earlier(target, eligible) {
@@ -66,10 +62,7 @@ export function createDrafts(): Drafts {
     },
     put(target, text) {
       if (text === "") texts.delete(draftKey(target));
-      else {
-        const doubt = texts.get(draftKey(target))?.doubt;
-        texts.set(draftKey(target), { target: { ...target }, text, ...(doubt !== undefined && { doubt }) });
-      }
+      else texts.set(draftKey(target), { target: { ...target }, text });
     },
     move(from, to) {
       const key = draftKey(from);
@@ -78,7 +71,7 @@ export function createDrafts(): Drafts {
       const origins = new Set(draft.origins);
       origins.add(key);
       texts.delete(key);
-      texts.set(draftKey(to), { ...draft, target: { ...to }, origins });
+      texts.set(draftKey(to), { target: { ...to }, text: draft.text, origins });
     },
     discard(target) {
       texts.delete(draftKey(target));
@@ -88,14 +81,6 @@ export function createDrafts(): Drafts {
       for (const [at, draft] of texts) {
         if (draft.text === sentText && (at === key || draft.origins?.has(key))) texts.delete(at);
       }
-    },
-    unsettled(target, sentText) {
-      const key = draftKey(target);
-      for (const [at, draft] of texts) if (at === key || draft.origins?.has(key)) draft.doubt = sentText;
-    },
-    doubtful(target) {
-      const draft = texts.get(draftKey(target));
-      return draft?.doubt !== undefined && draft.text.includes(draft.doubt);
     },
     clear() {
       texts.clear();

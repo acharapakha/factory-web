@@ -52,9 +52,6 @@ export function useDraft(
   }
   const controls = (
     <>
-      {[editing, old].some((draft) => draft && words.doubtful(draft)) && (
-        <Notice>The factory may already have the text you stopped waiting for. Check before you send it again.</Notice>
-      )}
       {text && !previous && (
         <div className="row small">
           Draft kept until reload
