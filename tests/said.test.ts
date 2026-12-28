@@ -10,7 +10,7 @@ import outputExample from "@acharapakha/factory-client/examples/session/RunOutpu
 import { createBoardController, scenarioSource } from "../src/page/client.ts";
 import { saidOf } from "../src/page/said.ts";
 import { boardReads, type Said } from "../src/reads.ts";
-import { BASE_NOW, fakeClock, itemRow, sampleActivity, sampleBoard } from "./examples.ts";
+import { BASE_NOW, fakeClock, itemRow, sampleActivity, sampleBoard, visit } from "./examples.ts";
 
 const said = (extra: Partial<Said> = {}): Said => ({ state: "none", omitted: false, messages: [], ...extra });
 const message = {
@@ -41,12 +41,17 @@ test("the words of the agent are gone with the sign-out and with the ticket", as
     itemRow(id, `EX-${id}`, "Keep export fast", "running", { stageId: "implement", phase: "in_turn" }),
   );
   const activity = sampleActivity([], { said: said({ state: "text", messages: [message] }) });
+  const steps = [visit("v1", "implement", "run-item-1", [[1, "Reading the parser"]], undefined, BASE_NOW)];
   const source = scenarioSource({
-    initial: { board: { ...sampleBoard(), items }, activity: { "run-item-1": activity } },
+    initial: {
+      board: { ...sampleBoard(), items },
+      activity: { "run-item-1": activity },
+      checkpoints: { "item-1": steps },
+    },
     now: BASE_NOW,
   });
   const controller = createBoardController(source, fakeClock());
-  const kept = () => JSON.stringify(controller.getSnapshot()).includes("Then I test.");
+  const kept = () => /Then I test\.|Reading the parser/.test(JSON.stringify(controller.getSnapshot()));
   controller.setItemId("item-1");
   controller.start();
   await flush();

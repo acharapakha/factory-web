@@ -185,11 +185,11 @@ export class ReadFailed extends Error {
 
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
-/** The board waits no longer than this for what is only an addition to it. */
+/** An answer waits no longer than this for what is only an addition to it. */
 const ADDITION_WITHIN_MS = 2_000;
+/** A page asks for the board every five seconds, and for the steps of its ticket as often. */
+const PATHS_KEPT_MS = 6_000;
 const ACTIVITY_KEPT_MS = 1_000;
-/** The actions wait no longer for the words beside them. */
-const SAID_WITHIN_MS = 2_000;
 /** A factory that doesn't pass on the words is asked again after this time. It may have been updated. */
 const UNSAID_KEPT_MS = 60_000;
 const NUMBERS_KEPT_MS = 60_000;
@@ -277,6 +277,9 @@ export function boardReads(
   const deadline = () => AbortSignal.any([active.signal, AbortSignal.timeout(WITHIN_MS)]);
   /** The mark of an approval belongs to its exact content, so an answer stays true. */
   let marks = new Map<string, Critical>();
+  type Path = Awaited<ReturnType<Client["getWorkPath"]>>;
+  /** What the last board read of the items whose agents work, so that the page of one need not ask for it again. */
+  let paths: { readonly of: ReadonlyMap<string, Promise<Path | undefined>>; readonly at: number } | undefined;
   type Check = (signal: AbortSignal) => Promise<unknown>;
   const checkProject = (signal: AbortSignal) => client.listWork({ limit: 1 }, { signal });
   let retry: Check | undefined;
@@ -313,6 +316,7 @@ export function boardReads(
       last = undefined;
       counted = undefined;
       marks.clear();
+      paths = undefined;
       const failure = new ReadFailed("login_refused");
       active.abort(failure);
       active = new AbortController();
@@ -374,12 +378,13 @@ export function boardReads(
       ({ status: { status, tasks } }) =>
         status === "running" && tasks.variant === "known" && tasks.items.some(({ state }) => state === "running"),
     );
-    const paths = await Promise.all(
-      working.map(({ status: { itemId } }) =>
-        read(signal, (signal) => client.getWorkPath(itemId, { signal }), "item").catch(optional),
-      ),
+    const asked = working.map(
+      ({ status: { itemId } }) =>
+        [itemId, read(signal, (signal) => client.getWorkPath(itemId, { signal }), "item").catch(optional)] as const,
     );
-    return paths.flatMap((path) => {
+    // They were asked after the list, so none is older than the step of its item on that board.
+    paths = { of: new Map(asked), at: performance.now() };
+    return (await Promise.all(asked.map(([, path]) => path))).flatMap((path) => {
       const visit = path?.passes.at(-1);
       const last = visit?.checkpoints.at(-1);
       return last && visit?.endedAt === null ? [{ runId: last.runId, now: last.step.now }] : [];
@@ -569,6 +574,10 @@ export function boardReads(
 
   async function checkpoints(itemId: string): Promise<Visits> {
     try {
+      const shared =
+        !retry && paths && performance.now() - paths.at <= PATHS_KEPT_MS ? paths.of.get(itemId) : undefined;
+      const known = await shared;
+      if (known) return known.passes;
       return (await read(deadline(), (signal) => client.getWorkPath(itemId, { signal }), "item")).passes;
     } catch (error) {
       return failed(error);
@@ -640,7 +649,7 @@ export function boardReads(
   let passesOn = false;
   async function outputOf(runId: string, within: AbortSignal): Promise<RunOutput | undefined> {
     if (unsaidAt !== undefined && performance.now() - unsaidAt < UNSAID_KEPT_MS) return undefined;
-    const signal = AbortSignal.any([within, AbortSignal.timeout(SAID_WITHIN_MS)]);
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     if (!passesOn) {
       const { operations } = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item");
       passesOn = operations.includes("GetRunOutput");

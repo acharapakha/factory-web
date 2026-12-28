@@ -10,7 +10,7 @@ export function SaidPanel({ activity }: { readonly activity: Activity }) {
   const { note, messages } = view;
   return (
     <>
-      <h3>In the agent’s own words</h3>
+      <h3>What the agent says</h3>
       {note && <p className="quiet">{note}</p>}
       {messages.length > 0 && (
         <section

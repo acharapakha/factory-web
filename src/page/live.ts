@@ -10,6 +10,7 @@ const TOOLS: Readonly<Record<string, Words>> = {
   edit_file: ["Changes a file", "Changed a file", "change a file"],
   search: ["Searches the files", "Searched the files", "search the files"],
   run: ["Runs a command", "Ran a command", "run a command"],
+  checkpoint: ["Tells its step", "Told its step", "tell its step"],
   evidence_read: ["Reads evidence", "Read evidence", "read evidence"],
   get_work_context: ["Reads the ticket", "Read the ticket", "read the ticket"],
   pipeline_read: ["Reads the state of the ticket", "Read the state of the ticket", "read the state of the ticket"],

@@ -148,6 +148,19 @@ test("the board has the last step of an agent at work, and does without it", { t
   const reads = boardReads({ baseUrl: "http://127.0.0.1:1", token: "t".repeat(43), projectId: "proj-1" }, -1);
   assert.deepEqual((await reads.board()).checkpoints, [{ runId: "run-1", now: "Checking the parser" }]);
   assert.deepEqual(asked, ["/v1/projects/proj-1/work/item-2/path"], "one that has ended is not asked about");
+  // The page of that ticket is open beside the board. It takes the same answer, until that is old or was none.
+  let later = 0;
+  const clock = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => clock() + later);
+  assert.deepEqual(await reads.checkpoints("item-2"), workPath.value.passes);
+  assert.equal(asked.length, 1);
+  later = 7_000;
+  await reads.checkpoints("item-2");
+  assert.equal(asked.length, 2);
+  path = "POLICY_STORE_UNAVAILABLE";
+  await reads.board();
+  path = "answers";
+  assert.deepEqual(await reads.checkpoints("item-2"), workPath.value.passes);
   assert.deepEqual(await reads.checkpoints("item-1"), workPath.value.passes);
   for (const answer of ["ended", "access_denied", "POLICY_STORE_UNAVAILABLE", "silent"] as const) {
     path = answer;
