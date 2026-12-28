@@ -352,6 +352,16 @@ function lastAttempts(items: Board["items"]): ReadonlySet<string> {
 }
 
 /**
+ * The item that an address names: the one with this ID, else the attempt that counts of the ticket with this key. A name
+ * that is neither stays as it was.
+ */
+export function itemNamed({ items }: Board, name: string | undefined): string | undefined {
+  if (name === undefined || items.some(({ status }) => status.itemId === name)) return name;
+  const [id] = lastAttempts(items.filter(({ ticket }) => ticket.key === name));
+  return id ?? name;
+}
+
+/**
  * Sorts what the factory said. An item whose approval is open stands on top and not a second time below. `toDo` is
  * undefined while it isn't known. What it said before an attempt ended says nothing about that attempt.
  */

@@ -14,6 +14,7 @@ import {
   DIGEST_A,
   DIGEST_B,
   fakeClock,
+  itemRow,
   openApproval,
   sampleApprovalDetail,
   sampleBoard,
@@ -1010,4 +1011,37 @@ test("whoever sees no board can still sign out", async (t) => {
   await flush();
   assert.equal(await controller.signOut(), true);
   assert.equal(controller.getSnapshot().connection.state, "signed_out");
+});
+
+// Why: whoever writes a link knows the ticket's key, not the ID that the factory gave its attempt.
+test("a ticket's key opens the attempt that counts, and an item ID exactly that one", async (t) => {
+  const items = [
+    itemRow("item-a", "EX-7", undefined, "closed", { minutesAgo: 60 }),
+    itemRow("item-b", "EX-7", undefined, "failed", { minutesAgo: 10 }),
+  ];
+  const source = scenarioSource({ initial: { board: { ...sampleBoard(), items } } });
+  const clock = fakeClock();
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.setItemId("EX-7");
+  controller.start();
+  await flush();
+  assert.equal(controller.getSnapshot().itemId, "item-a");
+  const asked = source.reads.flatMap((query) => (query.kind === "usage" ? [query.itemId] : []));
+  assert.deepEqual(asked, ["item-a"]);
+
+  const failed = [
+    itemRow("item-c", "EX-8", undefined, "failed", { minutesAgo: 60 }),
+    itemRow("item-d", "EX-8", undefined, "failed", { minutesAgo: 10 }),
+  ];
+  source.update({ board: { ...sampleBoard(), items: [...items, ...failed] } });
+  await clock.tick(5_000);
+  for (const [name, opened] of [
+    ["EX-8", "item-d"],
+    ["item-c", "item-c"],
+    ["EX-9", "EX-9"],
+  ] as const) {
+    controller.setItemId(name);
+    assert.equal(controller.getSnapshot().itemId, opened);
+  }
 });
