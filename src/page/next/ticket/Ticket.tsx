@@ -10,6 +10,7 @@ import { age, clock, itemOf, looks } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
 import { canStart } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
+import { caughtUp, type Need, nextNeed, type Summary } from "../overview/summary.ts";
 import { Tools } from "../shell/Tools.tsx";
 import { PageBoundary } from "../ui/Boundary.tsx";
 import { IconButton, moveTab, Notice } from "../ui/controls.tsx";
@@ -29,6 +30,7 @@ interface Props extends Controls {
   board: Board;
   historical: Attempt | undefined;
   rows: Decisions["rows"];
+  inbox: Summary;
   page: ListRoute;
   target: Target;
   full: boolean;
@@ -37,7 +39,7 @@ interface Props extends Controls {
 }
 
 export default function Ticket(props: Props) {
-  const { board, state, page, target, full, name, toggle, controller, fresh, itemId } = props;
+  const { board, state, page, target, full, name, toggle, controller, fresh, itemId, inbox } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
   const statusOfItem = board.items.find((row) => row.status.itemId === itemId)?.status;
@@ -70,6 +72,19 @@ export default function Ticket(props: Props) {
   }
   const link = (request: number, file: number | "decide") =>
     address({ name: itemId, tab: 2, place: { request, file } });
+  // A decided row leaves the board. The inbox as it stood with it says what followed.
+  const orders = useRef(new Map<string, readonly Need[]>());
+  useLayoutEffect(() => {
+    for (const { item, decides } of inbox.needs)
+      if (item === itemId && decides) orders.current.set(decides, inbox.needs);
+  }, [inbox, itemId]);
+  function onward(decided: string, taken: ReadonlySet<string>) {
+    const next = nextNeed(inbox, decided, taken, orders.current.get(decided));
+    if (!next?.item) return caughtUp(inbox, taken) ? "caught_up" : undefined;
+    const { item: name, request } = next;
+    if (!request) return { href: address({ name, tab: 0 }) };
+    return { href: address({ name, tab: 2, ...(request > 1 && { place: { request, file: "decide" } }) }) };
+  }
   function back() {
     if (full && history.state?.back) history.go(-history.state.back);
     else closeTicket();
@@ -205,6 +220,7 @@ export default function Ticket(props: Props) {
             allowStart={() => allowStart}
             ticket={card?.ticket}
             requests={{ open, shown: tab === 2 ? request : 0, link }}
+            onward={onward}
           />
           {changed && (
             <div className="warning requestChanged" role="status" ref={notice} tabIndex={-1}>

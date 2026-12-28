@@ -1,3 +1,4 @@
+import type { TicketAction } from "../../../actions.ts";
 import type { Board } from "../../../reads.ts";
 import { decisionsOf } from "../../decisions.ts";
 import { openElsewhere } from "../../queue-view.ts";
@@ -14,7 +15,42 @@ export interface Need {
   item?: string | undefined;
   reason: string;
   at?: string | undefined;
+  /** The key of the decision in the ticket that answers this row. */
+  decides?: string | undefined;
 }
+
+/** What one decision answers. Other presses decide no row. */
+export function decisionKey(action: TicketAction): string | undefined {
+  if ("approvalId" in action) return `decide ${action.approvalId} ${action.digest}`;
+  if (action.kind === "direction") return `direction ${action.itemId} ${action.revision}`;
+  return undefined;
+}
+
+/**
+ * The row to open after a decision: the one that followed it in `order`, the inbox as it stood with the decided row, and
+ * after the last one the first. An old board can still hold rows that are decided.
+ */
+export function nextNeed(
+  { needs, fresh }: { needs: readonly Need[]; fresh: boolean },
+  decided: string,
+  taken: ReadonlySet<string> = new Set([decided]),
+  order: readonly Need[] = needs,
+): Need | undefined {
+  if (!fresh) return undefined;
+  const left = new Map(
+    needs.filter((n) => n.item && n.decides !== decided && !(n.decides && taken.has(n.decides))).map((n) => [n.id, n]),
+  );
+  const at = order.findIndex((n) => n.decides === decided);
+  const after = [...order.slice(at + 1), ...order.slice(0, at + 1)].find((n) => left.has(n.id));
+  // A row that came since stands in no earlier order.
+  return after ? left.get(after.id) : left.values().next().value;
+}
+
+/** Whether nothing waits but what is decided. `total` is exact only for a whole and fresh answer. */
+export const caughtUp = (
+  { needs, total }: { needs: readonly Need[]; total: string },
+  taken: ReadonlySet<string>,
+): boolean => total !== "?" && !total.endsWith("+") && needs.every((n) => n.decides && taken.has(n.decides));
 
 function request(
   id: string,
@@ -86,7 +122,12 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
           ?.filter((a) => a.itemId === item)
           .findIndex((a) => a.approvalId === row.record.approvalId && a.scopeDigest === row.record.scopeDigest);
         const need = request(id, (index ?? 0) + 1, at, row.record);
-        return warning ? { ...need, reason: `${warning} ${need.reason}` } : need;
+        const decides = decisionKey({
+          kind: "approve",
+          approvalId: row.record.approvalId,
+          digest: row.record.scopeDigest,
+        });
+        return { ...need, decides, ...(warning && { reason: `${warning} ${need.reason}` }) };
       }
       case "question":
         return {
@@ -109,9 +150,11 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
         };
       }
       default:
-        if (row.record.direction)
+        if (row.record.direction) {
+          const revision = board.items.find((r) => r.status.itemId === item)?.status.revision;
           return {
             ...common,
+            decides: revision === undefined ? undefined : `direction ${item} ${revision}`,
             title: row.record.title || row.record.ticket,
             kind: "Direction",
             reason:
@@ -119,6 +162,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
                 ? "Read the brief and choose a direction."
                 : "Choose a direction in the terminal.",
           };
+        }
         return {
           ...common,
           title: row.record.title || row.record.ticket,
