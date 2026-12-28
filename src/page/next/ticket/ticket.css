@@ -294,7 +294,7 @@
     padding-inline: 10px;
   }
   .ticket .dock .wrap button {
-    flex: 1;
+    flex: 1 0 auto;
   }
   .ticket .lines {
     font-size: var(--text-xs);

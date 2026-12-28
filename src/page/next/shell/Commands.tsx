@@ -74,7 +74,7 @@ function Help({ place }: { place: Place }) {
 }
 
 interface Result {
-  group: "Actions" | "Pages" | "Projects" | "Tickets";
+  group: "Actions" | "Pages" | "Projects" | "Tickets" | "Help";
   label: string;
   icon: Glyph;
   hint?: string | undefined;
@@ -108,7 +108,7 @@ function results(place: Place, state: BoardSnapshot) {
     )
       continue;
     all.push({
-      group: "Actions",
+      group: command === "help" ? "Help" : "Actions",
       label: names[command],
       node,
       hint: hint(command),
@@ -120,7 +120,6 @@ function results(place: Place, state: BoardSnapshot) {
     const label = labelOf(node);
     if (label && available(node)) all.push({ group: "Actions", label, node, icon: "right", run: () => node.click() });
   }
-  all.sort((a, b) => Number(a.label === names.help) - Number(b.label === names.help));
   for (const a of document.querySelectorAll<HTMLAnchorElement>("aside a.nav")) {
     const page = pageName(a);
     const id = `go-${page}` as Command;
@@ -145,6 +144,8 @@ function results(place: Place, state: BoardSnapshot) {
         run: () => navigate(hash),
       });
   }
+  // Help matches many words. It must not stand before the page or ticket somebody looks for.
+  all.sort((a, b) => Number(a.group === "Help") - Number(b.group === "Help"));
   return all.map((item, i) => ({ ...item, i, controlLabel: item.node && meaning(item.node) }));
 }
 
