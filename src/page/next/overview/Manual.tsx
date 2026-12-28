@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
 import type { Board, Step } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
-import { actionKey, busyFor } from "../../presses.ts";
+import { actionKey, busyFor, isOpen } from "../../presses.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { useDetail } from "../ui/detail.ts";
 import { Results } from "../ui/Results.tsx";
@@ -10,6 +10,7 @@ import "./manual.css";
 
 type Report = Extract<TicketAction, { kind: "report" }>;
 type Props = { itemId?: string; controller: BoardController; state: BoardSnapshot; fresh: boolean; board: Board };
+const over = "This step no longer waits for a report.";
 const places = { host_terminal: "Host terminal", browser: "Browser", both: "Host terminal and browser" };
 
 function Instructions({ text: i }: { text: NonNullable<Step["instructions"]> }) {
@@ -78,6 +79,9 @@ function ReportButtons({ step, controller, state, fresh, itemId }: { step: Step 
   const disabled = !fresh || busyFor(state.sent, about)(action);
   return (
     <>
+      {last && isOpen(last) && last.about !== about && (
+        <Notice>Your earlier report isn’t settled yet. {itemId ? "Inbox" : "Its ticket"} shows it.</Notice>
+      )}
       <div className="row wrap">
         {(["done", "failed", "unsure"] as const).map((value) => (
           <button type="button" key={value} disabled={disabled} onClick={() => ask(value)}>
@@ -115,12 +119,12 @@ function ReportButtons({ step, controller, state, fresh, itemId }: { step: Step 
 
 function Details({ stepId, ...props }: Props & { stepId: string }) {
   const { board, controller, fresh } = props;
-  const { detail, current } = useDetail(controller, "step", stepId, board.asOf);
+  const detail = useDetail(controller, "step", stepId, board.asOf);
   if (detail === undefined) return <p role="status">Reading instructions…</p>;
   if (!detail || detail.stepId !== stepId)
     return <Notice>Instructions unavailable. Check this step in the terminal.</Notice>;
-  if (detail.state !== "with_human" || !detail.instructions)
-    return <Notice>The factory isn’t asking for a report here. Check the step in the terminal.</Notice>;
+  if (detail.state !== "with_human") return <p>{over}</p>;
+  if (!detail.instructions) return <Notice>Instructions unavailable. Check this step in the terminal.</Notice>;
   return (
     <>
       <p>
@@ -129,7 +133,7 @@ function Details({ stepId, ...props }: Props & { stepId: string }) {
       <Instructions text={detail.instructions} />
       {!fresh && <Notice>Out of date. Wait for a fresh board before answering.</Notice>}
       {board.operations?.includes("HumanReport") ? (
-        <ReportButtons key={detail.revision} {...props} step={detail} fresh={fresh && current} />
+        <ReportButtons key={detail.revision} {...props} step={detail} fresh={fresh} />
       ) : (
         <Notice>Report this step in the terminal.</Notice>
       )}
@@ -163,6 +167,8 @@ export default function Manual({
             board.operations?.includes("ListHumanSteps") &&
             board.operations.includes("GetHumanStepDetails") ? (
               <Details key={selected} {...props} stepId={selected} />
+            ) : board.steps && !waiting ? (
+              <p>{over}</p>
             ) : (
               <Notice>This step can’t be confirmed here. Check or report it in the terminal.</Notice>
             )}
@@ -175,9 +181,10 @@ export default function Manual({
 
 function Waiting({ itemId, ...props }: Props & { itemId: string }) {
   const [selected, inspect] = useState<string>();
-  const { detail, current } = useDetail(props.controller, "manual", itemId, props.board.asOf);
+  const detail = useDetail(props.controller, "manual", itemId, props.board.asOf);
   if (detail === undefined) return <p role="status">Reading manual steps…</p>;
   const steps = detail?.steps ?? detail?.partialSteps;
+  if (detail?.steps && !detail.steps.length) return <p>No step waits for your report now.</p>;
   if (!steps?.length) return <Notice>No instructions confirmed here. Check manual steps in the terminal.</Notice>;
   return (
     <>
@@ -186,7 +193,7 @@ function Waiting({ itemId, ...props }: Props & { itemId: string }) {
         <section className="surface pad stack" key={step.stepId}>
           <h2>Manual step · {step.goal}</h2>
           {steps.length === 1 || selected === step.stepId ? (
-            <Details {...props} itemId={itemId} stepId={step.stepId} fresh={props.fresh && current} />
+            <Details {...props} itemId={itemId} stepId={step.stepId} />
           ) : (
             <button type="button" onClick={() => inspect(step.stepId)}>
               Read instructions

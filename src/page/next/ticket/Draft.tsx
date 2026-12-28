@@ -44,9 +44,11 @@ export function useDraft(
               ))),
       );
   function resume() {
+    field.current?.focus();
     release?.();
     changed();
-    field.current?.focus();
+    // Without a conversation, the emptied field goes.
+    if (!target) document.querySelector<HTMLElement>(".ticket h1")?.focus({ preventScroll: true });
   }
   const controls = (
     <>

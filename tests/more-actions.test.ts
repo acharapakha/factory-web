@@ -16,7 +16,7 @@ import { summary } from "../src/page/next/overview/summary.ts";
 import { actionKey, answered, begun, boardRead, busyFor, shown, startsToRead } from "../src/page/presses.ts";
 import { boardReads } from "../src/reads.ts";
 import { commandsApi } from "./commands-api.ts";
-import { BASE_NOW, sampleBoard } from "./examples.ts";
+import { BASE_NOW, itemRow, sampleBoard } from "./examples.ts";
 
 const login = { projectId: "proj-1", token: "synthetic" };
 const stop = { kind: "stop", itemId: "item-1", runId: "run-1" } as const;
@@ -173,17 +173,34 @@ test("the board carries the operations of its own project alone", async (t) => {
   assert.equal((await read()).operations, undefined);
 });
 
-// Why: Resume can put the same run back to work. A stop that ended before must not hold its button for ever.
-test("an ended stop holds its button only until the board was read again", () => {
-  const board = { board: sampleBoard() };
+// Why: the factory confirms a stop when it has told the run, which can take minutes to end while it prepares. And Resume
+// can put the same run back to work, so an ended stop must not hold its button for ever.
+test("a confirmed stop holds its button until its run has stopped or was resumed", () => {
+  const working = {
+    ...sampleBoard(),
+    items: [itemRow("item-1", "TICKET-12", "Export", "running", { stageId: "implement", phase: "in_turn" })],
+  };
+  const action = { ...stop, runId: "run-item-1" };
   const busy = (presses: Parameters<typeof shown>[0]) =>
     busyFor(
-      shown(presses, board, BASE_NOW, () => undefined),
+      shown(presses, { board: working }, BASE_NOW, () => undefined),
       "item-1",
-    )(stop);
-  const done = answered(begun({}, { commandId: "id", action: stop }, "item-1"), "id", { state: "done" }, BASE_NOW);
+    )(action);
+  const done = answered(begun({}, { commandId: "id", action }, "item-1"), "id", { state: "done" }, BASE_NOW);
+  const read = (board: typeof working) => boardRead(done, startsToRead(done), board);
   assert.equal(busy(done), true);
-  assert.equal(busy(boardRead(done, startsToRead(done))), false);
+  assert.equal(busy(read(working)), true, "it is still at work");
+  assert.equal(busy(read({ ...working, items: [] })), false);
+  const resume = { kind: "resume", itemId: "item-1", revision: "1", runId: action.runId } as const;
+  const resumed = (itemId: string) =>
+    answered(
+      begun(done, { commandId: "go", action: { ...resume, itemId } }, itemId),
+      "go",
+      { state: "done" },
+      BASE_NOW,
+    );
+  assert.equal(busy(resumed("item-1")), false);
+  assert.equal(busy(resumed("other")), true, "another ticket's");
 });
 
 // Why: the scenarios replace the browser's own transport, so only this sees an address that belongs to another read.

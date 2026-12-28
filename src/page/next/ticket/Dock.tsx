@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
 import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { DraftTarget } from "../../drafts.ts";
-import { busyFor } from "../../presses.ts";
+import { actionKey, busyFor } from "../../presses.ts";
 import type { Card } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { words } from "../words.ts";
 import { useDraft } from "./Draft.tsx";
 import { TicketStops } from "./Stop.tsx";
 
@@ -30,27 +31,85 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
     instruction && connection.state === "shown" ? { ...instruction, projectId: connection.board.projectId } : undefined;
   // Keep the conversation that owned the field when the owner began typing.
   const [editing, edit] = useState<DraftTarget>();
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const { text, write, controls, field, previous } = useDraft(props.state, target, editing, () => edit(target));
   const action = instruction && { ...instruction, text };
   const busy = busyFor(sent, itemId);
-  if (editing && !target) edit(undefined);
+  // An empty field holds no words of the earlier conversation.
+  if (editing && previous && !text) edit(target);
   // A reopened draft is already on screen before the field takes focus.
   if (!editing && target && text && action && !busy(action)) edit(target);
+  // The field stays under the owner's hands when the conversation goes. It leaves once it is empty and left.
+  useEffect(() => {
+    if (editing && !target && !text && !field.current?.matches(":focus")) edit(undefined);
+  });
+  const item = connection.state === "shown" ? { projectId: connection.board.projectId, itemId } : undefined;
+  const outcome = sent[actionKey({ kind: "instruct", itemId, runId: "", revision: "", text: "" })]?.outcome;
+  const refused = typeof outcome === "object" && outcome.state === "refused";
+  // A sent text is selected so that the next words replace it. A refused one is the owner's again.
+  useLayoutEffect(() => {
+    const node = field.current;
+    if (refused && node?.matches(":focus") && node.selectionStart === 0 && node.selectionEnd === node.value.length)
+      node.setSelectionRange(node.value.length, node.value.length);
+  }, [refused, field]);
   return (
     <>
-      {action && (
+      {item &&
+        words.lost(item).map((lost) => (
+          <Notice key={lost}>
+            Not sent, because the factory refused it: <bdi>“{lost}”</bdi>
+            <button
+              type="button"
+              disabled={!target || previous || !!text}
+              onClick={() => {
+                words.forget(item, lost);
+                edit(target);
+                write(lost);
+                field.current?.focus();
+              }}
+            >
+              Edit it again
+            </button>
+            <button
+              className="plain"
+              type="button"
+              onClick={() => {
+                words.forget(item, lost);
+                redraw();
+                document.querySelector<HTMLElement>(".ticket h1")?.focus({ preventScroll: true });
+              }}
+            >
+              Discard it
+            </button>
+          </Notice>
+        ))}
+      {(action || editing) && (
         <div className="stack composer">
+          {!action && (
+            <Notice>
+              {told.state === "unreadable"
+                ? "The conversation can’t be read right now. The board will ask again. "
+                : "No agent takes instructions here now. "}
+              Your words stay here.
+            </Notice>
+          )}
           {controls}
           <div className="row">
             <span className="grow row instruction">
               <textarea
                 ref={field}
                 onFocus={() => edit((current) => current ?? target)}
+                onBlur={() => {
+                  if (!text) edit(undefined);
+                }}
                 rows={1}
                 className="grow"
                 maxLength={TEXT_LIMIT}
                 value={text}
-                onChange={(e) => write(e.target.value)}
+                onChange={(e) => {
+                  edit((current) => current ?? target);
+                  write(e.target.value);
+                }}
                 placeholder="Instruction for the agent’s next turn…"
                 aria-label="Instruction"
               />
@@ -61,11 +120,15 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
             <button
               type="button"
               data-send=""
-              disabled={previous || !fresh || busy(action) || !text.trim()}
+              disabled={!action || previous || !fresh || busy(action) || !text.trim()}
               onClick={(e) => {
-                if (previous) return;
-                edit(undefined);
-                e.currentTarget.focus({ preventScroll: true });
+                if (!action || previous) return;
+                // Sent by key: the owner may type on. The next words replace the sent ones.
+                if (field.current?.matches(":focus")) field.current.select();
+                else {
+                  edit(undefined);
+                  e.currentTarget.focus({ preventScroll: true });
+                }
                 controller.act(action, itemId);
               }}
             >

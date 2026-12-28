@@ -743,7 +743,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         // A press that nobody can tell about outlives an ended session, but not its project.
         if (pressesOf !== result.value.projectId) presses = {};
         pressesOf = result.value.projectId;
-        presses = boardRead(presses, before);
+        presses = boardRead(presses, before, result.value);
         connection = { state: "shown", board: result.value };
         itemId = itemNamed(result.value, itemId);
         readReceipts();
