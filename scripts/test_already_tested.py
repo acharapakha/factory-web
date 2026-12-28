@@ -29,13 +29,14 @@ GREEN = {
     "commits/head": {"commit": {"tree": {"sha": "files"}}},
     "compare/before...head": {"behind_by": 0},
     f"{RUNS} head": {"workflow_runs": [run(7, "head", "pull_request")]},
+    f"{RUNS} merge": {"workflow_runs": []},
     f"{RUNS} before": {"workflow_runs": [run(5, "before", "push")]},
     "actions/runs/7/jobs": {"jobs": [job("changes (main)"), job("texts", "skipped"), job("board / build"), job("board / browser"), job("ci-ok")]},
 }
 
 
 class AlreadyTested(unittest.TestCase):
-    def decide(self, change=lambda answers: None):
+    def decide(self, change=lambda answers: None, event="push"):
         answers = copy.deepcopy(GREEN)
         change(answers)
         for answer in answers.values():
@@ -62,7 +63,7 @@ class AlreadyTested(unittest.TestCase):
                 output, summary = Path(folder, "output"), Path(folder, "summary")
                 subprocess.run([SCRIPT, "texts", "board"], check=True, timeout=30, capture_output=True, env=dict(
                     os.environ, GITHUB_API_URL=f"http://127.0.0.1:{server.server_port}", GITHUB_REPOSITORY="some/repo",
-                    GITHUB_SHA="merge", GITHUB_TOKEN="made-up", GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)))
+                    GITHUB_SHA="merge", GITHUB_EVENT_NAME=event, GITHUB_TOKEN="made-up", GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)))
                 return output.read_text().split(), summary.read_text()
         finally:
             server.shutdown()
@@ -100,6 +101,52 @@ class AlreadyTested(unittest.TestCase):
         for name, change in cases.items():
             with self.subTest(name):
                 self.assertEqual(self.decide(change)[0], ["texts=true", "board=true"])
+
+    def test_the_queue_goes_by_the_pull_request_and_never_by_its_own_run(self):
+        def own_run(answers):
+            answers[f"{RUNS} merge"]["workflow_runs"].append(run(9, "merge", "merge_group", conclusion=None))
+
+        def other_files(answers):
+            own_run(answers)
+            answers["commits/head"]["commit"]["tree"].update(sha="others")
+
+        self.assertEqual(self.decide(own_run, "merge_group")[0], ["texts=false", "board=false"])
+        self.assertEqual(self.decide(other_files, "merge_group")[0], ["texts=true", "board=true"])
+
+    def test_main_goes_by_what_the_queue_tested(self):
+        def queue(jobs, **more):
+            def change(answers):
+                # Behind another pull request in the queue, the merge holds other files than the pull request.
+                answers["commits/head"]["commit"]["tree"].update(sha="others")
+                answers[f"{RUNS} merge"]["workflow_runs"].append(
+                    run(9, "merge", "merge_group", **{"head_branch": "gh-readonly-queue/main/pr-1-before", **more}))
+                answers["actions/runs/9/jobs"] = {"jobs": jobs}
+            return change
+
+        jobs = [job("texts", "skipped"), job("board / build"), job("board / browser"), job("ci-ok")]
+        output, summary = self.decide(queue(jobs))
+        self.assertEqual(output, ["texts=false", "board=false"])
+        for evidence in ("https://example.com/9", "https://example.com/5"):
+            self.assertIn(evidence, summary)
+
+        def after_a_red_main(answers):
+            queue(jobs)(answers)
+            answers[f"{RUNS} before"]["workflow_runs"][0].update(conclusion="failure")
+        self.assertEqual(self.decide(after_a_red_main)[0], ["texts=true", "board=false"])
+        for name, change in {
+            "red": queue(jobs, conclusion="failure"),
+            "not over": queue(jobs, conclusion=None),
+            "for another branch": queue(jobs, head_branch="gh-readonly-queue/other/pr-1-before"),
+            "without its last job": queue(jobs[:-1]),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.decide(change)[0], ["texts=true", "board=true"])
+
+        # The pull request's own proof doesn't stand against a red queue.
+        def red(answers):
+            queue(jobs, conclusion="failure")(answers)
+            answers["commits/head"]["commit"]["tree"].update(sha="files")
+        self.assertEqual(self.decide(red)[0], ["texts=true", "board=true"])
 
     def test_a_group_that_was_skipped_needs_a_green_main(self):
         def main(*found):
