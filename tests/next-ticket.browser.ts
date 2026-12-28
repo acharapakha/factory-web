@@ -32,6 +32,7 @@ board.admission={maxOpen:6,activeItemIds:["item-1","item-2","paused"]};
 const detail=sampleApprovalDetail();
 const change={...detail.change,fileCount:2,lines:[...detail.change.lines,"diff --git a/later.sql b/later.sql","@@ -1 +1 @@","+select 2;"]};
 detail.change=mode==="partial"?{...change,leftOut:3,lines:change.lines.slice(0,4)}:change;
+if(mode==="names")detail.change={...change,fileCount:3,lines:["diff --git a/a b b/a b","@@ -12,2 +12,3 @@"," kept","-old","+new","+more","diff --git a/a  b b/a  b","@@ -1 +1 @@","-a","+b","diff --git a/pkg/py.typed  b/pkg/py.typed ","new file mode 100644"]};
 if(mode==="binary")detail.change={...change,binaryFiles:1};
 if(mode==="different")detail.change={state:"differs"};
 if(mode==="blocked")detail.decidable=false;
@@ -320,6 +321,34 @@ test("open preview tickets pass accessibility checks in both sizes", async (t) =
       );
     }
   }
+});
+
+// Why: a merge is decided from these names and numbers, and two names can differ in their spaces alone.
+test("each file of a change has a header with its name and counts, and its code has line numbers", async (t) => {
+  const { page, open } = await setup(t);
+  await open("names");
+  const headers = page.locator(".patch h3");
+  await headers.nth(1).waitFor();
+  assert.deepEqual(await headers.locator("b").allInnerTexts(), ["a b", "a  b", "pkg/py.typed "]);
+  assert.deepEqual(await headers.nth(0).locator("span").allInnerTexts(), ["+2", "−1"]);
+  assert.deepEqual(await headers.nth(1).locator("span").allInnerTexts(), ["+1", "−1"]);
+  const rows = await page
+    .locator(".patch section")
+    .first()
+    .locator(".lines > div")
+    .evaluateAll((lines) => lines.map((line) => Array.from(line.children, (cell) => cell.textContent)));
+  assert.deepEqual(rows, [
+    ["", "", "@@ -12,2 +12,3 @@"],
+    ["12", "12", " kept"],
+    ["13", "", "-old"],
+    ["", "13", "+new"],
+    ["", "14", "+more"],
+  ]);
+  // The header doesn't show where such a name ends, so the line of Git stays below it.
+  assert.deepEqual(await page.locator(".patch section").nth(2).locator(".code").allInnerTexts(), [
+    "diff --git a/pkg/py.typed  b/pkg/py.typed ",
+    "new file mode 100644",
+  ]);
 });
 
 // Why: clicking plain text can leave focus on the dialog itself until the next board update.
