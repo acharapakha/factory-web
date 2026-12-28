@@ -195,6 +195,8 @@ test("only the board's own signed-in page can send a press", async (t) => {
     approval: nothing,
     whole: nothing,
     usage: nothing,
+    manual: nothing,
+    step: nothing,
     talk: nothing,
     receipt: nothing,
     numbers: nothing,

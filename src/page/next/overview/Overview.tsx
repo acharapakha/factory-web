@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import type { BoardSnapshot } from "../../controller.ts";
+import { lazy, type ReactNode, Suspense, useState } from "react";
+import type { Board } from "../../../reads.ts";
+import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { weekOf } from "../../delivery.ts";
 import { hashOf } from "../../routes.ts";
 import { age, type Card } from "../../view.ts";
@@ -10,6 +11,7 @@ import { Icon } from "../ui/Icon.tsx";
 import type { Need, Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
+const Manual = lazy(() => import("./Manual.tsx"));
 function peek(base: ListRoute, name: string, request?: number) {
   return hashOf({
     ...base,
@@ -30,7 +32,17 @@ function Section({ title, count, children }: { title: string; count?: string; ch
   );
 }
 
-function DecisionRow({ need: n, base, data }: { need: Need; base: ListRoute; data: Summary }) {
+function DecisionRow({
+  need: n,
+  base,
+  data,
+  inspect,
+}: {
+  inspect: (id: string) => void;
+  need: Need;
+  base: ListRoute;
+  data: Summary;
+}) {
   const shield = n.kind === "Critical approval" || n.kind === "Approval (risk unknown)";
   const question = n.kind === "Question";
   const color = shield ? "red" : question ? "blue" : "orange";
@@ -60,6 +72,17 @@ function DecisionRow({ need: n, base, data }: { need: Need; base: ListRoute; dat
       )}
     </>
   );
+  const step = n.step;
+  if (step)
+    return (
+      <button type="button" className="need" onClick={() => inspect(step)}>
+        {body}
+        <span className="button">
+          Inspect
+          <Icon name="right" size={13} />
+        </span>
+      </button>
+    );
   return n.item ? (
     <a className="need" href={peek(base, n.item, n.request)}>
       {body}
@@ -83,17 +106,22 @@ function Attempts({ cards, base, data }: { cards: readonly Card[]; base: ListRou
   );
 }
 
-export function Overview({
+export default function Overview({
+  board,
+  controller,
   data,
   base,
   inbox,
   state,
 }: {
+  board: Board;
+  controller: BoardController;
   state: BoardSnapshot;
   data: Summary;
   base: ListRoute;
   inbox: boolean;
 }) {
+  const [selected, inspect] = useState<string>();
   const { needs, total, work, unknown, today, agents, deliveries } = data;
   const week = !inbox && data.fresh && state.connection.state === "shown" && weekOf(state.connection.board);
   const kind = base.choices.kind ?? "";
@@ -108,7 +136,7 @@ export function Overview({
     <>
       <Section title="Needs you" count={total}>
         {inbox ? (
-          shown.some((n) => n.item) && <span className="muted small">J K move · Enter inspect</span>
+          shown.some((n) => n.item || n.step) && <span className="muted small">J K move · Enter inspect</span>
         ) : (
           <a className="link" href={hashOf(inboxRoute)}>
             {needs.length > 3 && total !== "?" ? `View all ${total}` : "View inbox"}
@@ -116,6 +144,14 @@ export function Overview({
           </a>
         )}
       </Section>
+      {!state.itemId && (selected || Object.values(state.sent).some((p) => p.action.kind === "report")) && (
+        <Suspense fallback={<p role="status">Opening manual step…</p>}>
+          <Manual {...{ controller, state, board, selected }} fresh={data.fresh} close={() => inspect(undefined)} />
+        </Suspense>
+      )}
+      {inbox && !board.operations?.includes("ListHumanSteps") && (
+        <Notice>Check and report manual steps in the terminal.</Notice>
+      )}
       {data.incomplete && (
         <Notice>Incomplete information about {data.incomplete}. More decisions may be waiting.</Notice>
       )}
@@ -138,7 +174,7 @@ export function Overview({
       {shown.length ? (
         <div className="surface rows">
           {shown.map((n) => (
-            <DecisionRow key={n.id} data={data} base={base} need={n} />
+            <DecisionRow key={n.id} data={data} base={base} need={n} inspect={inspect} />
           ))}
         </div>
       ) : kind ? (

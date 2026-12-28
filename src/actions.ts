@@ -13,6 +13,12 @@ export type TicketAction =
     }
   | { readonly kind: "start"; readonly ticket: string }
   | { readonly kind: "stop"; readonly itemId: string; readonly runId: string }
+  | {
+      readonly kind: "report";
+      readonly stepId: string;
+      readonly revision: string;
+      readonly outcome: "done" | "failed" | "unsure";
+    }
   | { readonly kind: "resume"; readonly itemId: string; readonly revision: string; readonly runId?: string }
   | { readonly kind: "cancel"; readonly itemId: string; readonly revision: string; readonly reason?: string }
   | {
@@ -91,6 +97,7 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   send_back: { approvalId: id, digest, text },
   start: { ticket: id },
   stop: { itemId: id, runId: id },
+  report: { stepId: id, revision: id, outcome: (v) => v === "done" || v === "failed" || v === "unsure" },
   resume: { itemId: id, revision: id, runId: maybe(id) },
   cancel: { itemId: id, revision: id, reason: maybe(text) },
   instruct: { itemId: id, runId: id, revision: id, text },
@@ -119,6 +126,7 @@ const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project">, string
   send_back: "SendBackApproval",
   start: "SubmitIntake",
   stop: "StopWork",
+  report: "HumanReport",
   resume: "ResumeWork",
   cancel: "CancelWork",
   instruct: "SubmitSteer",
@@ -235,10 +243,12 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   }
 
   async function send(commandId: Receipt["commandId"], action: Exclude<Action, AddProject>): Promise<Receipt> {
-    if (action.kind === "stop") {
+    if (action.kind === "stop" || action.kind === "report") {
       const available = await client.getProjectCapabilities(call).catch(() => undefined);
       if (!available || available.projectId !== login.projectId) throw new Refused("not_sent");
-      if (!available.operations.includes(OPERATIONS.stop)) throw new Refused("unsupported");
+      const needed = action.kind === "report" ? ["ListHumanSteps", "GetHumanStepDetails"] : [];
+      if (![...needed, OPERATIONS[action.kind]].every((op) => available.operations.includes(op)))
+        throw new Refused("unsupported");
     }
     switch (action.kind) {
       case "stop":
@@ -248,6 +258,17 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
             commandId,
             schemaId: "urn:factory:work:StopWork:1",
             payload: { runId: action.runId as Parameters<Client["stopWork"]>[1]["payload"]["runId"] },
+          },
+          call,
+        );
+      case "report":
+        return client.humanReport(
+          action.stepId,
+          {
+            commandId,
+            schemaId: "urn:factory:human-desk:HumanReportRequest:1",
+            expectedRevision: action.revision,
+            payload: { commandId, outcome: action.outcome },
           },
           call,
         );

@@ -11,12 +11,13 @@ const SENDING: Readonly<Record<Action["kind"], string>> = {
   send_back: "Sending the change back…",
   start: "Asking the factory to start it. It reads the ticket first, which can take a minute…",
   stop: "Stopping this agent…",
+  report: "Sending your report…",
   resume: "Asking the factory to let it go on…",
   cancel: "Asking the factory to cancel it…",
   instruct: "Sending your instruction…",
 };
 
-const DONE: Readonly<Record<Action["kind"], string>> = {
+const DONE: Readonly<Record<Exclude<Action["kind"], "report">, string>> = {
   approve: "Approved. The factory ships the change and merges it when the checks are green.",
   reject: "Rejected. Nothing of this change is merged, and the work on this ticket ends.",
   send_back: "Sent back. The agent goes on from this change with your words, and then the factory asks you again.",
@@ -64,6 +65,7 @@ const WHAT: Readonly<Record<Action["kind"], string>> = {
   send_back: "your request to change it",
   start: "your request to start it",
   stop: "your request to stop the agent",
+  report: "your report",
   resume: "your request to let it go on",
   cancel: "your cancellation",
   instruct: "your instruction",
@@ -86,6 +88,7 @@ function stateText(told: Told, now: number): string {
   if (outcome === "sending") return SENDING[action.kind];
   switch (outcome.state) {
     case "done":
+      if (action.kind === "report") return `Reported “${action.outcome}”. The factory checks the step separately.`;
       return outcome.already ? "This ticket is already at work. Nothing new was started." : DONE[action.kind];
     case "accepted":
       if (action.kind === "stop" && !mayStop(told, now))

@@ -1,4 +1,5 @@
 // The factory's commands that the engine's development API doesn't answer yet. Everything else goes on to that one.
+
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, request, type ServerResponse } from "node:http";
@@ -24,6 +25,7 @@ const AT = "2030-01-01T10:00:00.000Z";
 const LABELS = { untrusted: false, sensitive: false, uSources: [], sSources: [] };
 const OPERATIONS: readonly (readonly [RegExp, string, string])[] = [
   [/\/commands\/stop$/, "StopWork", "item"],
+  [/\/reports$/, "HumanReport", "item"],
   [/\/intakes$/, "SubmitIntake", "item"],
   [/\/commands\/resume$/, "ResumeWork", "item"],
   [/\/commands\/cancel$/, "CancelWork", "item"],
