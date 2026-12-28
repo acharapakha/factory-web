@@ -381,6 +381,26 @@ test("sending and unknown instructions cannot be reused before a late receipt", 
   assert.equal((await presses()).length, 1);
 });
 
+// Why: the confirmation of an earlier press must not take a new draft, also one with the same words.
+test("a late confirmation keeps a new instruction with the same words", async (t) => {
+  const { page, open, change, presses } = await setup(t);
+  await open("ticket/item-1/0");
+  const field = page.locator(".instruction textarea");
+  await change("delay");
+  await field.fill("Run the checks");
+  await page.locator("[data-send]").click();
+  await page.getByText(/Sending your instruction/).waitFor();
+  await change("lost");
+  await page.getByText("Outcome unknown").waitFor();
+  await page.getByText("Discard draft", { exact: true }).click();
+  assert.equal(await field.inputValue(), "");
+  await field.fill("Run the checks");
+  await change("receipt");
+  await page.getByText(/Recorded/).waitFor();
+  assert.equal(await field.inputValue(), "Run the checks");
+  assert.equal((await presses()).length, 1);
+});
+
 // Why: after "Stop waiting" the field still holds the words, and the factory may have carried them out already.
 test("a stopped instruction stays named beside the field until it is dismissed", async (t) => {
   const { page, open, change, presses } = await setup(t);
