@@ -74,7 +74,7 @@ const SESSION_BYTES = 1024;
 const ACTION_BYTES = 128 * 1024;
 /** Any program that serves another port of the same name gets the cookie. This value it never sees. */
 const KEY_HEADER = "x-board-key";
-/** The project that the page shows. Every read and every press names it, so none can reach another one. */
+/** The project of a read or a press. The totals of all projects read each board under its own name. */
 const PROJECT_HEADER = "x-board-project";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
 const ONE =

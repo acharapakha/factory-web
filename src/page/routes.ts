@@ -31,10 +31,10 @@ export type Route =
 
 /** The parameters that a page keeps, in the order in which they are written. */
 const CHOICES: Readonly<Record<Page, readonly string[]>> = {
-  overview: [],
-  inbox: ["kind", "oldest"],
+  overview: ["all"],
+  inbox: ["all", "kind", "oldest"],
   board: ["list", "lane", "filter", "q", "priority", "older", "batch0", "batch1", "batch2", "batch3", "batch4"],
-  agents: [],
+  agents: ["all"],
   analytics: ["range", "from", "to", "interval", "metric", "stat", "split", "drill"],
   system: [],
   settings: [],
@@ -74,6 +74,7 @@ function pageRoute(page: Page, params: URLSearchParams, section?: "projects"): R
 
   const [name, tab, request, file] = TARGET.map((key) => params.get(key));
   if (name == null) return tab === null && request === null && file === null ? route : MISSING;
+  if (choices.all === "1") return MISSING;
   let place: Place | undefined;
   if (request !== null || file !== null) {
     place = placeOf(request ?? "", file ?? "");

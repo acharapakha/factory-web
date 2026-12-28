@@ -130,6 +130,7 @@ export interface BoardController {
     query: { kind: K; id: string },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
+  readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjectsOpen(open: boolean): void;
   setProjects(list: ProjectList | undefined): void;
@@ -144,7 +145,7 @@ export interface BoardController {
   refusedElsewhere(problem: "signed_out" | "login_refused", query: ReadQuery): void;
 }
 
-const BOARD_EVERY_MS = 5_000;
+export const BOARD_EVERY_MS = 5_000;
 const APPROVAL_EVERY_MS = 5_000;
 export const LIVE_EVERY_MS = 1_000;
 /** The factory itself holds an agent for silent after this time. */
@@ -337,6 +338,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (cancelled) return;
       if (answer.ok) receive(answer);
       else if (answer.problem === "signed_out") reset("signed_out");
+      // The factory can refuse one project while the login is good. The page's own board tells when the login isn't.
+      else if (query.kind === "board" && query.projectId !== undefined) receive({ ok: false, problem: "no_answer" });
       else if (answer.problem === "login_refused" || refused) refuse(query);
       else receive({ ok: false, problem: answer.problem });
     });
@@ -344,6 +347,33 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       cancelled = true;
       pending.cancel();
     };
+  }
+
+  // Other projects may still answer even when the selected board is unavailable.
+  const canList = () => connection.state === "shown" || (connection.state === "failed" && !refused);
+
+  function listRead<Q extends Extract<ReadQuery, { kind: "board" | "activity" }>>(
+    query: Q,
+    receive: (result: ReadResult<Q["kind"], Problem>) => void,
+  ): Cancel {
+    if (
+      !started ||
+      !visible ||
+      itemId !== undefined ||
+      !canList() ||
+      (query.kind === "activity" && connection.state !== "shown")
+    )
+      return () => {};
+    const stop = read(query, (answer) => {
+      listReads.delete(cancel);
+      receive(answer);
+    });
+    const cancel = () => {
+      listReads.delete(cancel);
+      stop();
+    };
+    listReads.add(cancel);
+    return cancel;
   }
 
   function refuse(query: ReadQuery) {
@@ -549,7 +579,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function syncEffects() {
     const board = connection.state === "shown" ? connection.board : undefined;
 
-    if (!board || itemId !== undefined) for (const cancel of listReads) cancel();
+    if (!canList() || itemId !== undefined) for (const cancel of listReads) cancel();
 
     const wantNumbers = board !== undefined && numbersOpen;
     if (wantNumbers !== (countedState.state !== "closed")) {
@@ -891,17 +921,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     },
     readDetail: read,
     readActivity(runId, receive) {
-      if (!started || !visible || connection.state !== "shown" || itemId !== undefined) return () => {};
-      const stop = read({ kind: "activity", runId }, (answer) => {
-        listReads.delete(cancel);
-        receive(answer);
-      });
-      const cancel = () => {
-        listReads.delete(cancel);
-        stop();
-      };
-      listReads.add(cancel);
-      return cancel;
+      return listRead({ kind: "activity", runId }, receive);
+    },
+    readProject(projectId, receive) {
+      return listRead({ kind: "board", projectId }, receive);
     },
     setNumbersOpen(open) {
       if (open === numbersOpen) return;

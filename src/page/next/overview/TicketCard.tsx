@@ -16,6 +16,7 @@ export function Priority({ value }: { value: string }) {
 
 interface Props {
   base: ListRoute;
+  project?: { name: string; url: string };
   data: Summary;
   state?: BoardSnapshot;
   list?: boolean;
@@ -31,6 +32,7 @@ interface Props {
 
 export function TicketCard({
   base,
+  project,
   data,
   state,
   list,
@@ -76,7 +78,10 @@ export function TicketCard({
       <span className="pi">
         <Icon name="cube" size={15} />
       </span>
-      <span className="key">{ticket ?? card?.ticket}</span>
+      <span className="key">
+        {project && `${project.name} · `}
+        {ticket ?? card?.ticket}
+      </span>
     </>
   );
   const name = <strong className="grow">{title || card?.title || "Title unknown"}</strong>;
@@ -162,7 +167,7 @@ export function TicketCard({
   const link = card && (
     <a
       className={board ? "face" : cls}
-      href={hashOf({ ...base, peek: { name: card.itemId, tab: 0 } })}
+      href={(project?.url ?? "") + hashOf({ ...base, peek: { name: card.itemId, tab: 0 } })}
       aria-describedby={list ? undefined : id}
     >
       {face}

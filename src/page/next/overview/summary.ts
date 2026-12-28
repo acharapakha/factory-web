@@ -51,7 +51,7 @@ function request(
   };
 }
 
-function count(n: number, partial: boolean) {
+export function count(n: number, partial: boolean) {
   return partial ? (n ? `${n}+` : "?") : String(n);
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { BoardSnapshot } from "../../controller.ts";
+import { routeOf } from "../../routes.ts";
 import { type Command, shortcutsFor } from "../../shortcuts.ts";
 import { navigate } from "../navigation.ts";
 import { type Glyph, Icon } from "../ui/Icon.tsx";
@@ -133,7 +134,8 @@ function results(place: Place, state: BoardSnapshot) {
     if (a.closest(".projects"))
       all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", run: () => a.click() });
   }
-  if (state.connection.state === "shown") {
+  const route = routeOf(location.hash);
+  if (state.connection.state === "shown" && !(route.kind === "page" && route.choices.all === "1")) {
     for (const { label, hash } of destinations(state.connection.board, state.queue.queue))
       all.push({
         group: "Tickets",

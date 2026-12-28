@@ -64,12 +64,12 @@ export function liveSource(): FactorySource {
   async function read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>> {
     const path = pathFor(query);
     if (!path) return { ok: false, problem: "no_answer" };
-    const headers = { "X-Board-Key": sessionKey(), ...about(query.kind === "receipt" ? query.projectId : undefined) };
+    const headers = { "X-Board-Key": sessionKey(), ...about("projectId" in query ? query.projectId : undefined) };
     const response = await fetch(path, { headers, signal });
     if (response.status === 401) return { ok: false, problem: "signed_out" };
     if (response.ok) {
       const value = await response.json();
-      if (query.kind === "board") shown ??= value.projectId;
+      if (query.kind === "board" && query.projectId === undefined) shown ??= value.projectId;
       return { ok: true, value, at: new Date().toISOString() };
     }
     const { problem } = await response.json();
