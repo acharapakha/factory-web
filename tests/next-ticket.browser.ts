@@ -174,6 +174,8 @@ test("preview repeats the same decision until its receipt takes focus", async (t
   await page.locator('[data-key="a"]').click();
   assert.deepEqual(await presses(page), []);
   await page.keyboard.press("Escape");
+  // The browser moves the focus back before the page hears that the dialog is closed.
+  await page.locator(".modal").waitFor({ state: "detached" });
   await page.locator('.peek [data-key="a"]:focus').waitFor();
   await page.keyboard.press("a");
   await page.locator(".modal .primary").click();

@@ -140,7 +140,10 @@ export function Tooltip({ id, text }: { id: string; text: string }) {
       tip.style.top = `${rect.bottom + tip.offsetHeight < innerHeight ? rect.bottom : Math.max(0, rect.top - tip.offsetHeight)}px`;
     };
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key === "Escape") hide();
+      if (event.key !== "Escape") return;
+      // Dismissed is dismissed: leaving another card must not bring it back.
+      if (showFocused === show) showFocused = undefined;
+      hide();
     };
     const hide = () => {
       if (hideCurrent !== hide) return;

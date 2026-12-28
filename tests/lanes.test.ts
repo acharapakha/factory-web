@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Board, TicketQueue } from "../src/page/client.ts";
+import type { QueueState } from "../src/page/controller.ts";
+import { type Lane, type LaneRow, type Lanes, lanesOf } from "../src/page/lanes.ts";
+import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
+
+type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
+
+const boardOf = (items: Board["items"], extra: Partial<Board> = {}): Board => ({
+  ...sampleBoard({ approvals: [] }),
+  items,
+  ...extra,
+});
+
+const answered = (queue: TicketQueue = sampleQueue(), extra: Partial<QueueState> = {}): QueueState => ({
+  queue,
+  readAt: BASE_NOW,
+  failed: false,
+  refreshing: false,
+  ...extra,
+});
+
+const ticket = (key: string, extra: Partial<Ticket> = {}): Ticket => ({
+  key,
+  title: `Title of ${key}`,
+  url: `https://linear.app/example/issue/${key}/x`,
+  state: "unstarted",
+  priority: "low",
+  createdAt: new Date(BASE_NOW - 3_600_000).toISOString(),
+  ready: true,
+  dependsOn: [],
+  ...extra,
+});
+
+function queueWith(tickets: Ticket[], complete = true): TicketQueue {
+  const queue = sampleQueue();
+  assert.ok(queue.answer);
+  const list = { ...queue.answer.list, complete, tickets };
+  return { ...queue, answer: { ...queue.answer, list } };
+}
+
+const lanes = (board: Board, queue = answered(), fresh = true): Lanes => lanesOf(board, queue, BASE_NOW, fresh);
+
+const rowsOf = ({ rows }: Lanes, key: string): readonly LaneRow[] => rows.filter((row) => row.key === key);
+function only(result: Lanes, key: string): LaneRow {
+  const [row, ...others] = rowsOf(result, key);
+  assert.ok(row, `a row for ${key}`);
+  assert.equal(others.length, 0, `one row for ${key}`);
+  return row;
+}
+const place = ({ lane, group }: LaneRow): [Lane, string] => [lane, group];
+
+test("ready work that already runs stands once, and its dependent sees it in progress", () => {
+  const board = boardOf([
+    itemRow("item-1", "EX-31", "Leave a project", "running", { stageId: "implement", phase: "in_turn" }),
+  ]);
+  const result = lanes(board);
+  const row = only(result, "EX-31");
+  assert.deepEqual(place(row), ["progress", "working"]);
+  assert.deepEqual([row.itemId, row.state, row.priority], ["item-1", "working", "urgent"]);
+  assert.equal(row.tracker, undefined, "a started ticket without a problem has no tracker card");
+  const dependent = only(result, "EX-33");
+  assert.deepEqual(place(dependent), ["queue", "blocked"]);
+  assert.equal(dependent.itemId, undefined);
+  assert.equal(dependent.card, undefined);
+  assert.deepEqual(
+    dependent.tracker?.blockers.map(({ key, state }) => [key, state]),
+    [["EX-31", "working"]],
+  );
+});
+
+test("a cancelled dependency and a started ticket with a problem keep their explanations", () => {
+  const dependsOn: Ticket["dependsOn"] = [{ key: "EX-9", state: "cancelled" }];
+  const queue = queueWith([
+    ticket("EX-40", { ready: false, dependsOn }),
+    ticket("EX-41", { state: "started", ready: false, dependsOn, priority: "none" }),
+    ticket("EX-42", { state: "started" }),
+    ticket("EX-1", { state: "started", ready: false, dependsOn }),
+  ]);
+  const result = lanes(boardOf(sampleBoard().items.slice(0, 1)), answered(queue));
+  assert.deepEqual(place(only(result, "EX-40")), ["queue", "blocked"]);
+  const started = only(result, "EX-41");
+  assert.deepEqual(place(started), ["queue", "started_problem"]);
+  assert.equal(started.priority, "none");
+  for (const row of [only(result, "EX-40"), started, only(result, "EX-1")])
+    assert.match(row.tracker?.blockers[0]?.says ?? "", /Cancelled/);
+  assert.equal(only(result, "EX-1").lane, "progress");
+  assert.deepEqual(rowsOf(result, "EX-42"), [], "the tracker alone doesn't prove that an agent is at work");
+});
+
+test("two approvals on one item give one work card", () => {
+  const board = sampleBoard({
+    approvals: [openApproval(), openApproval({ approvalId: "appr-3" }), openApproval({ itemId: "item-99" })],
+  });
+  const result = lanes(board);
+  const row = only(result, "EX-2");
+  assert.deepEqual(place(row), ["attention", "approval"]);
+  assert.deepEqual(row.approvals.map(({ approvalId }) => approvalId).sort(), ["appr-2", "appr-3"]);
+  assert.equal(result.rows.filter(({ itemId }) => itemId === "item-99").length, 0);
+});
+
+test("a failed second start doesn't displace running or delivered work", () => {
+  for (const [status, lane] of [
+    ["running", "progress"],
+    ["closed", "delivered"],
+  ] as const) {
+    const first = itemRow("item-1", "EX-31", "One", status, { stageId: "implement", phase: "in_turn", minutesAgo: 60 });
+    const second = itemRow("item-2", "EX-31", "One", "failed", { minutesAgo: 1 });
+    const row = only(lanes(boardOf([second, first])), "EX-31");
+    assert.deepEqual([row.itemId, row.lane], ["item-1", lane]);
+    assert.deepEqual(
+      row.history.map(({ itemId }) => itemId),
+      ["item-2"],
+    );
+  }
+});
+
+test("two failed starts keep the latest first and the other accessible", () => {
+  const older = itemRow("item-1", "EX-31", "One", "failed", { minutesAgo: 60 });
+  const newer = itemRow("item-2", "EX-31", "One", "failed", { minutesAgo: 1 });
+  // An unrelated item whose ID is the key can't win.
+  const other = itemRow("EX-31", "EX-50", "Other", "cancelled", { minutesAgo: 1 });
+  const result = lanes(boardOf([older, newer, other]));
+  const row = only(result, "EX-31");
+  assert.deepEqual([row.itemId, row.history.map(({ itemId }) => itemId)], ["item-2", ["item-1"]]);
+  assert.deepEqual(place(row), ["queue", "failed"]);
+  assert.equal(row.tracker?.state, "ready", "the tracker says that a retry is ready");
+  assert.equal(only(result, "EX-50").itemId, "EX-31");
+});
+
+test("a separate open item with its own decision stays on the board", () => {
+  const asks = itemRow("item-1", "EX-2", "One", "paused", { minutesAgo: 60 });
+  const runs = itemRow("item-2", "EX-2", "One", "running", { stageId: "implement", phase: "in_turn" });
+  const rows = rowsOf(lanes(boardOf([asks, runs])), "EX-2");
+  assert.deepEqual(
+    rows.map((row) => [row.itemId, row.lane, row.history.length]),
+    [
+      ["item-2", "progress", 0],
+      ["item-1", "attention", 0],
+    ],
+  );
+  assert.equal(new Set(rows.map(({ id }) => id)).size, 2);
+});
+
+test("waiting, working, failed, cancelled, unknown and delivered work are told apart", () => {
+  const result = lanes(
+    boardOf([
+      itemRow("item-1", "EX-1", "a", "closed"),
+      itemRow("item-2", "EX-2", "b", "unknown"),
+      itemRow("item-3", "EX-3", "c", "cancelled"),
+      itemRow("item-4", "EX-4", "d", "failed"),
+      itemRow("item-5", "EX-5", "e", "running", { stageId: "implement", phase: "in_turn" }),
+      itemRow("item-6", "EX-6", "f", "ready", { minutesAgo: 0 }),
+      itemRow("item-7", "EX-7", "g", "paused"),
+    ]),
+  );
+  assert.deepEqual(
+    result.rows.map((row) => [row.key, row.lane, row.group, row.state]),
+    [
+      ["EX-31", "queue", "ready", undefined],
+      ["EX-33", "queue", "blocked", undefined],
+      ["EX-4", "queue", "failed", "failed"],
+      ["EX-3", "queue", "cancelled", "cancelled"],
+      ["EX-2", "queue", "unknown", "unknown"],
+      ["EX-5", "progress", "working", "working"],
+      ["EX-6", "progress", "waiting", "waiting"],
+      ["EX-7", "attention", "needs_you", "needs_you"],
+      ["EX-1", "delivered", "delivered", "delivered"],
+    ],
+  );
+  assert.equal(only(result, "EX-6").record?.status.status, "ready");
+  assert.equal(only(result, "EX-4").priority, undefined);
+});
+
+test("four deliveries give three recent ones and all four in the list", () => {
+  const delivered = (n: number, minutesAgo: number) =>
+    itemRow(`item-${n}`, `EX-${n}`, "Done", "closed", { minutesAgo });
+  const dated = delivered(4, 1);
+  const { lastTransitionAt: _, ...status } = dated.status;
+  const result = lanes(
+    boardOf([
+      { ...dated, status: status as typeof dated.status },
+      delivered(1, 30),
+      delivered(2, 10),
+      delivered(3, 20),
+    ]),
+  );
+  const keys = (rows: readonly LaneRow[]) => rows.map(({ key }) => key);
+  assert.deepEqual(keys(result.delivered), ["EX-2", "EX-3", "EX-1", "EX-4"]);
+  assert.deepEqual(keys(result.recent), ["EX-2", "EX-3", "EX-1"]);
+  assert.deepEqual(keys(result.rows.filter(({ lane }) => lane === "delivered")), keys(result.delivered));
+  for (const row of result.delivered) {
+    assert.equal(row.card?.pullRequest, undefined);
+    assert.equal(row.record?.progress.pullRequest.variant, "none", "nothing says that it was merged");
+  }
+});
+
+test("a queue of another project supplies no title, priority or readiness", () => {
+  const board = boardOf([itemRow("item-1", "EX-31", undefined, "failed")]);
+  const result = lanes(board, answered({ ...sampleQueue(), projectId: "proj-2" as TicketQueue["projectId"] }));
+  assert.equal(result.rows.length, 1);
+  const row = only(result, "EX-31");
+  assert.deepEqual([row.title, row.priority, row.tracker], [undefined, undefined, undefined]);
+  assert.equal(result.coverage.queue, undefined);
+});
+
+test("missing, old, partial and failed answers give no false ready count", () => {
+  const board = boardOf([], { older: true });
+  const ready = (result: Lanes) => result.rows.filter(({ group }) => group === "ready").length;
+  const missing = lanes(board, { failed: false, refreshing: false });
+  assert.deepEqual([missing.rows.length, missing.coverage.queue], [0, undefined]);
+  assert.deepEqual(missing.coverage.work, { older: true, openElsewhere: undefined });
+
+  const aged = queueWith([ticket("EX-31")]);
+  assert.ok(aged.answer);
+  const old = { ...aged, answer: { ...aged.answer, at: new Date(BASE_NOW - 13 * 60_000).toISOString() } };
+  const failure = { ...sampleQueue(), failure: { at: new Date(BASE_NOW).toISOString(), reason: "unavailable" } };
+  for (const result of [
+    lanes(board, answered(old)),
+    lanes(board, answered(sampleQueue(), { failed: true })),
+    lanes(board, answered(failure as TicketQueue)),
+    lanes(board, answered(sampleQueue(), { readAt: BASE_NOW - 60_000 })),
+    lanes(board, answered(), false),
+  ]) {
+    assert.equal(ready(result), 0);
+    assert.equal(only(result, "EX-31").group, "was_ready");
+    assert.deepEqual(result.coverage.queue, { current: false, complete: true });
+  }
+
+  const partial = lanes(board, answered(queueWith([ticket("EX-31")], false)));
+  assert.deepEqual(partial.coverage.queue, { current: true, complete: false });
+  assert.equal(ready(partial), 1);
+});
+
+test("the work's coverage counts open items that are not on the board", () => {
+  const admission = { mode: "auto", maxOpen: 3, draining: false, activeItemIds: ["item-1", "item-77"] } as const;
+  const board = boardOf(sampleBoard().items, { admission: admission as unknown as NonNullable<Board["admission"]> });
+  assert.equal(lanes(board).coverage.work.openElsewhere, 1);
+});

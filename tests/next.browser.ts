@@ -167,6 +167,11 @@ test("preview leaves old and incomplete answers uncertain and clears every view 
   await card.getByRole("tooltip").waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("tooltip").waitFor({ state: "hidden" });
+  await page.locator(".card").nth(1).hover();
+  assert.equal(await page.locator(".tip:popover-open").count(), 1);
+  await page.mouse.move(0, 0);
+  // The first card still has the focus. What was dismissed stays away.
+  await page.getByRole("tooltip").waitFor({ state: "hidden" });
   await change(page, "empty");
   await page.getByText("✓ All caught up", { exact: true }).waitFor();
   await change(page, "stale");

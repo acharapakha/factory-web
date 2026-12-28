@@ -1,7 +1,7 @@
 // What needs the owner, as one list. Pure, like view.ts.
 import type { Board, OpenQuestion, OpenStep } from "../reads.ts";
 import { openElsewhere } from "./queue-view.ts";
-import { type ApprovalCard, type Card, OVER, stoppedReason, viewOf } from "./view.ts";
+import { type ApprovalCard, type Card, OVER, stoppedReason, untold, viewOf } from "./view.ts";
 
 interface Row {
   /** Made from the kind and the identity of the record, so it stays when words or places change. */
@@ -108,13 +108,13 @@ export function decisionsOf(
 
   const elsewhere = openElsewhere(board);
   const allWork = elsewhere === 0 || (elsewhere === undefined && !board.older);
-  // An item in a state that can't be told may be at work and ask something.
-  const allAsked = allWork && !board.items.some(({ status }) => status.status === "unknown");
+  // An item in a state that can't be told, or that a newer factory names, may be at work and ask something.
+  const allAsked = allWork && !board.items.some((row) => untold(row, view.now));
   const complete: Record<Decision["kind"], boolean> = {
     approval: board.approvals !== null && board.allApprovals,
     question: board.questions !== undefined && allAsked,
     step: board.steps !== undefined,
-    attention: allWork && view.unknown.every(({ itemId }) => represented.has(itemId)),
+    attention: allAsked,
   };
 
   const list = [...rows.values()].toSorted(
