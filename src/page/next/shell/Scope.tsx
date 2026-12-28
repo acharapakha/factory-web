@@ -44,7 +44,7 @@ export function Scope({
     current = "*";
     name = "All projects";
   }
-  if (choices.length && ["overview", "inbox", "agents"].includes(page)) {
+  if ((all || choices.length > 1) && ["overview", "inbox", "agents"].includes(page)) {
     choices = [{ id: "*", name: "All projects", href: `#${page}?all=1`, board: "" }, ...choices];
   }
   const id = useId();

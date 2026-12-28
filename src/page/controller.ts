@@ -334,6 +334,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (cancelled) return;
       if (answer.ok) receive(answer);
       else if (answer.problem === "signed_out") reset("signed_out");
+      // The factory can refuse one project while the login is good. The page's own board tells when the login isn't.
+      else if (query.kind === "board" && query.projectId !== undefined) receive({ ok: false, problem: "no_answer" });
       else if (answer.problem === "login_refused" || refused) refuse(query);
       else receive({ ok: false, problem: answer.problem });
     });
@@ -375,7 +377,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     stopReceipts();
     if (query.kind === "queue") refused = { kind: "queue", askNow: false };
     else {
-      const elsewhere = query.kind === "projects" || ("projectId" in query && query.projectId !== undefined);
+      const elsewhere = query.kind === "projects" || (query.kind === "receipt" && query.projectId !== undefined);
       refused = elsewhere ? query : BOARD;
     }
     connection = { state: "failed", problem: "login_refused" };
@@ -747,7 +749,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     if (cancelBoard) return;
     if (boardTimer !== undefined) clock.clearTimeout(boardTimer);
     boardTimer = undefined;
-    if (refused && (refused.kind !== "board" || refused.projectId !== undefined)) {
+    if (refused && refused.kind !== "board") {
       // Check access even if the owner has since opened another page. Read that page afresh afterwards.
       cancelBoard = read(refused, () => {
         cancelBoard = undefined;

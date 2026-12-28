@@ -150,29 +150,23 @@ test("a list reads each other board once, limits concurrency and cancels on sign
   controller.stop();
 });
 
-// Why: after a refused login no project's data may return until the same read succeeds.
-test("a refused board is retried in its own project before the selected one", async () => {
+// Why: the factory can refuse a project while it is set up. That must not take the page's own board away.
+test("a project that refuses its board leaves the page's own board alone", async () => {
   const clock = fakeClock();
-  let denied = true;
   const source = scenarioSource({
     initial: { board: home },
     intercept: async (q) => {
-      if (q.kind === "board" && q.projectId === "second")
-        return denied ? { ok: false, problem: "login_refused" } : { ok: true, value: other, at: other.asOf };
+      if (q.kind === "board" && q.projectId === "second") return { ok: false, problem: "login_refused" };
     },
   });
   const controller = createBoardController(source, clock);
   controller.start();
   await clock.tick(0);
-  controller.readProject("second", () => assert.fail());
+  const answers: unknown[] = [];
+  controller.readProject("second", (answer) => answers.push(answer));
   await clock.tick(5000);
-  assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem: "login_refused" });
-  denied = false;
-  await clock.tick(5000);
-  assert.deepEqual(source.reads.filter((q) => q.kind === "board").slice(-2), [
-    { kind: "board", projectId: "second" },
-    { kind: "board" },
-  ]);
+  assert.deepEqual(answers, [{ ok: false, problem: "no_answer" }]);
   assert.equal(controller.getSnapshot().connection.state, "shown");
+  assert.deepEqual(source.reads.at(-1), { kind: "board" });
   controller.stop();
 });
