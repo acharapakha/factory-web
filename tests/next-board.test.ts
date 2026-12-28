@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Board, createBoardController, scenarioSource } from "../src/page/client.ts";
+import { decisionsOf } from "../src/page/decisions.ts";
 import { lanesOf } from "../src/page/lanes.ts";
-import { olderNotice, partialLane, resultsOf, startOf, startWarning } from "../src/page/next/board/model.ts";
+import { olderNotice, partialLane, resultsOf, startOf, startWarning, waitOf } from "../src/page/next/board/model.ts";
 import { visitText } from "../src/page/next/overview/visits.ts";
 import { actionKey, type Sent } from "../src/page/presses.ts";
-import { BASE_NOW, fakeClock, itemRow, sampleBoard, sampleQueue, visit } from "./examples.ts";
+import { BASE_NOW, fakeClock, itemRow, openApproval, sampleBoard, sampleQueue, visit } from "./examples.ts";
 
 const key = "TICKET-12";
 const board: Board = {
@@ -183,4 +184,34 @@ test("lanes that hold tracker tickets are complete only with a current, complete
   for (const q of [missing, { ...current, readAt: BASE_NOW - 60001 }, incomplete]) {
     assert.deepEqual(partial(q), [true, true, false, false]);
   }
+});
+
+// Why: the time on a card must be that of the request that waits longest, and never a guess.
+test("a card waits since its oldest open approval or question", () => {
+  const at = (minutes: number) => new Date(BASE_NOW - minutes * 60_000).toISOString();
+  const approval = (approvalId: string, minutes: number) =>
+    openApproval({ approvalId, itemId: "asks", createdAt: at(minutes) });
+  const question = {
+    itemId: "asks",
+    id: "question-1",
+    pipelineId: "pipeline-1",
+    runId: "run-1",
+    revision: "1",
+    sequence: 1,
+    openedAt: at(42),
+    text: "Which file?",
+    options: [],
+    waitUntil: at(-60),
+  };
+  const since = (approvals: ReturnType<typeof approval>[], questions: (typeof question)[] = []) => {
+    const items = [itemRow("asks", key, "Work", "running")];
+    return waitOf(decisionsOf({ ...board, items, approvals, questions }, BASE_NOW, true).rows, "asks");
+  };
+  assert.equal(since([approval("new", 5), approval("old", 30)]), at(30));
+  assert.equal(since([], [question]), at(42));
+  assert.equal(since([approval("new", 5)], [question]), at(42));
+  const stopped = { ...board, items: [itemRow("asks", key, "Work", "paused")] };
+  const { rows } = decisionsOf(stopped, BASE_NOW, true);
+  assert.equal(rows[0]?.kind, "attention");
+  assert.equal(waitOf(rows, "asks"), undefined);
 });

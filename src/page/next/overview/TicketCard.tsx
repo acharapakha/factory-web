@@ -21,6 +21,8 @@ interface Props {
   state?: BoardSnapshot;
   list?: boolean;
   card?: Card | undefined;
+  /** Since when an open approval or question waits. The card says it instead of when the work started. */
+  waitsSince?: string | undefined;
   ticket?: string;
   title?: string | undefined;
   badge?: string;
@@ -37,6 +39,7 @@ export function TicketCard({
   state,
   list,
   card,
+  waitsSince,
   ticket,
   title,
   badge,
@@ -131,8 +134,19 @@ export function TicketCard({
           {time && (
             <span className="row">
               <Icon name="time" size={13} />
-              {card.state !== "delivered" && "Started "}
-              {time}
+              {waitsSince ? (
+                <>
+                  Waits{" "}
+                  <time className="small" dateTime={waitsSince}>
+                    {age(waitsSince, data.now).replace(" ago", "").replace("just now", "under 1 min")}
+                  </time>
+                </>
+              ) : (
+                <>
+                  {card.state !== "delivered" && "Started "}
+                  {time}
+                </>
+              )}
             </span>
           )}
         </span>
