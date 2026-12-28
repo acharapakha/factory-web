@@ -1,12 +1,16 @@
 # Factory board
 
-Purpose: The board of a project in the browser, with a small server of its own.
+Purpose: The board of a factory's projects in the browser, with a small server of its own.
 
 ## Boundary
 
-A client of the factory. It shows the project and sends what its owner decides. Of the engine it takes only the released package `@acharapakha/factory-client`: the generated client (`sdk`) and shared text (`words`). `src/page/` runs in the browser and asks only this app's server. Everything else runs in that server, which alone holds the factory's login: no answer and no page ever contains it. The page imports nothing of the server but types.
+A client of the factory. It shows one project at a time and sends what its owner decides. Of the engine it takes only the released package `@acharapakha/factory-client`: the generated client (`sdk`) and shared text (`words`). `src/page/` runs in the browser and asks only this app's server. Everything else runs in that server, which alone holds the factory's login: no answer and no page ever contains it. The page imports nothing of the server but types.
 
 What isn't known is said to be unknown. An answer older than a minute, or one that the last question didn't renew, is shown as old, and then nothing says that nobody is needed.
+
+The page's address names its project (`/?project=<id>`), and without a name it is the one of the settings. The project stays the same for as long as the page lives. Another one is opened by a link, so the browser ends the old page with its data, its questions and its presses before the new one begins. Every read and every press names the project. The server opens only a project that the factory lists, and keeps the answers of each apart. The name of the project stands above every view of it. The list of all projects belongs to the factory, so it has a store of its own, `src/page/projects-store.ts`.
+
+A factory that can't list its projects is said to be older, and its board works as before.
 
 If the factory refuses the board's login on a read, the board drops the project's data and cancels outstanding reads. Only the notice and sign-out remain until the refused read succeeds and the board is read afresh.
 
@@ -28,6 +32,8 @@ A file's name never gets into an address: links to files hold numbers.
 - `GET /` and the files of the page need no login. They hold nothing of the project.
 - `POST /login` with `{"code"}` opens a session of 30 days. It needs two values: a cookie that no script can read, and a key that the page keeps for its own origin and sends along. A browser gives the cookie to every port of `factory.localhost`, so the cookie alone opens nothing. Only the page itself may send this request.
 - `POST /logout` with `{}` ends only the session named by the cookie and key and clears the cookie. It has the same request checks as `/login`.
+- `GET /data/projects` gives all projects of the factory and the requests to add or change one, under the rules of `/data/board`. The page asks every five seconds while the list is open, so a project added elsewhere appears by itself, and otherwise once a minute for the name. A text in it ends after 200 signs.
+- Every other read and press is about the project in the header `X-Board-Project`, or without one about that of the settings. A project that the factory doesn't list gives 404.
 - `GET /data/board` gives the newest items, the open approvals and whether each is critical, and how tickets start: by themselves or not, how many may be open, which are, and whether new starts are closed. If that can't be read, the page doesn't say it. It needs a session. All tabs share an answer for 4 seconds, and one question at a time.
 - `GET /data/approvals/<id>` gives one approval with its exact change, under the same rules. The change is sent only when its bytes have the digest that the approval names. At most 5,000 lines are sent, with the number of the others. `GET /data/whole/<id>` sends all of them.
 - `GET /data/usage/<id>` gives the agent time and the tokens of one item, under the same rules. The page of an item asks when it opens and at each new step of the item, never for the list. If it gets no answer, only that line of the page says so.

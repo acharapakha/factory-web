@@ -1,0 +1,98 @@
+// The projects of the factory: the list of them, and one set of reads and presses for each.
+import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
+import { boardActions } from "./actions.ts";
+import { boardReads, ReadFailed } from "./reads.ts";
+
+type Client = ReturnType<typeof createClient>;
+type Answer = Awaited<ReturnType<Client["listInstanceProjects"]>>;
+/** A project, or a request to add or change one. */
+export type ProjectRow = Omit<Answer["projects"][number], "found">;
+export type ProjectList =
+  | {
+      readonly state: "listed";
+      readonly rows: readonly ProjectRow[];
+      /** Why the factory takes no request now. */
+      readonly closedBecause?: NonNullable<Answer["closedBecause"]>;
+    }
+  /** This factory can't list projects. It says only which ones this login opens. */
+  | { readonly state: "older"; readonly projectIds: readonly string[] }
+  | { readonly state: "not_for_login" };
+
+const WITHIN_MS = 30_000;
+const TEXT_LIMIT = 200;
+/** Names and teams are somebody else's text. The server writes out their invisible signs, as in every answer. */
+const cut = <T extends object>(value: T): T =>
+  JSON.parse(
+    JSON.stringify(value, (_, each: unknown) => {
+      if (typeof each !== "string") return each;
+      const signs = [...each];
+      return signs.length > TEXT_LIMIT ? `${signs.slice(0, TEXT_LIMIT).join("")}…` : each;
+    }),
+  );
+
+export type Project = ReturnType<typeof projectOf>;
+const projectOf = (login: Parameters<typeof boardActions>[0], keepMs: number) => ({
+  reads: boardReads(login, keepMs),
+  act: boardActions(login),
+});
+
+/** `projectId` in the login is the project that the board opens when an address names none. */
+export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs: number) {
+  const { baseUrl, token } = login;
+  const client = createClient({ baseUrl, token });
+  /** Each project has its own reads, so no answer that is kept for one can be given for another. */
+  const opened = new Map<string, Project>();
+  let known: ReadonlySet<string> = new Set([login.projectId]);
+  let last: { readonly answer: Promise<ProjectList>; readonly at: number; over: boolean } | undefined;
+
+  async function ask(): Promise<ProjectList> {
+    const call = { timeoutMs: WITHIN_MS };
+    try {
+      const { operations, authorizedChoices } = await client.getCapabilities(call);
+      if (!operations.includes("ListInstanceProjects")) {
+        known = new Set([login.projectId, ...authorizedChoices]);
+        return { state: "older", projectIds: [...known] };
+      }
+      const { projects, closedBecause, acceptsProjects } = await client.listInstanceProjects(call);
+      known = new Set([login.projectId, ...projects.flatMap(({ projectId }) => projectId ?? [])]);
+      const closed = closedBecause ?? (acceptsProjects ? undefined : "unknown");
+      return cut({
+        state: "listed",
+        rows: projects.map(({ found: _, ...row }) => row),
+        ...(closed !== undefined && { closedBecause: closed }),
+      });
+    } catch (error) {
+      const code = error instanceof ApiError ? error.problem.code : undefined;
+      if (code === "access_denied") return { state: "not_for_login" };
+      console.error(`The factory gave no usable list of projects: ${code ?? "no answer"}`);
+      throw new ReadFailed(code === "unauthenticated" ? "login_refused" : "no_answer");
+    }
+  }
+
+  /** All tabs share an answer for a short while, and one question at a time. */
+  function list(): Promise<ProjectList> {
+    if (last && (!last.over || Date.now() - last.at < keepMs)) return last.answer;
+    const asked = { answer: ask(), at: Date.now(), over: false };
+    last = asked;
+    asked.answer.then(
+      () => {
+        asked.over = true;
+      },
+      () => {
+        if (last === asked) last = undefined;
+      },
+    );
+    return asked.answer;
+  }
+
+  /** Undefined for a project that the factory doesn't name. */
+  async function open(projectId = login.projectId): Promise<Project | undefined> {
+    if (!known.has(projectId)) await list();
+    if (!known.has(projectId)) return undefined;
+    const project = opened.get(projectId) ?? projectOf({ ...login, projectId }, keepMs);
+    opened.set(projectId, project);
+    return project;
+  }
+
+  return { list, open };
+}

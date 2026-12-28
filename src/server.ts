@@ -11,11 +11,8 @@ export interface PageFile {
   readonly type: string;
   readonly bytes: Uint8Array;
 }
-export interface BoardServer {
-  readonly port: number;
-  /** The files of the built page by path. `/` is the page itself. */
-  readonly files: ReadonlyMap<string, PageFile>;
-  readonly sessions: ReturnType<typeof sessions>;
+/** What the board reads and does in one project. */
+export interface ServedProject {
   readonly reads: {
     readonly board: () => Promise<object>;
     readonly approval: (id: string) => Promise<object>;
@@ -31,8 +28,20 @@ export interface BoardServer {
   };
   readonly act: (press: Press) => Promise<Outcome>;
 }
+export interface BoardServer {
+  readonly port: number;
+  /** The files of the built page by path. `/` is the page itself. */
+  readonly files: ReadonlyMap<string, PageFile>;
+  readonly sessions: ReturnType<typeof sessions>;
+  readonly projects: {
+    readonly list: () => Promise<object>;
+    /** Without an ID it is the project that the board opens first. Undefined for one that the factory doesn't name. */
+    readonly open: (projectId?: string) => Promise<ServedProject | undefined>;
+  };
+}
 
 const ACTIONS = "/data/actions";
+const PROJECTS = "/data/projects";
 
 const HEADERS = {
   "Cache-Control": "no-store",
@@ -48,6 +57,8 @@ const SESSION_BYTES = 1024;
 const ACTION_BYTES = 128 * 1024;
 /** Any program that serves another port of the same name gets the cookie. This value it never sees. */
 const KEY_HEADER = "x-board-key";
+/** The project that the page shows. Every read and every press names it, so none can reach another one. */
+const PROJECT_HEADER = "x-board-project";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
 const ONE = /^\/data\/(approvals|whole|usage|talk|receipts|reviews|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
@@ -91,16 +102,18 @@ const KINDS = {
 const isKind = (kind: string | undefined): kind is keyof typeof KINDS =>
   kind !== undefined && Object.hasOwn(KINDS, kind);
 
+type Read = (reads: ServedProject["reads"]) => Promise<object>;
+const READS: ReadonlyMap<string, Read> = new Map<string, Read>([
+  ["/data/board", (reads) => reads.board()],
+  ["/data/numbers", (reads) => reads.numbers()],
+  ["/data/queue", (reads) => reads.queue(false)],
+  ["/data/queue/now", (reads) => reads.queue(true)],
+]);
+
 /**
  * Serves the page, its reads and the one path that changes something in the factory. It never sends the factory's login.
  */
-function answer({ port, files, sessions, reads, act }: BoardServer) {
-  const paths = new Map([
-    ["/data/board", reads.board],
-    ["/data/numbers", reads.numbers],
-    ["/data/queue", () => reads.queue(false)],
-    ["/data/queue/now", () => reads.queue(true)],
-  ]);
+function answer({ port, files, sessions, projects }: BoardServer) {
   // Cookies don't keep ports apart, and two factories can run side by side.
   const cookie = `board-${port}`;
   const sessionOf = ({ headers }: IncomingMessage) =>
@@ -121,6 +134,8 @@ function answer({ port, files, sessions, reads, act }: BoardServer) {
 
     const header = headers[KEY_HEADER];
     const key = typeof header === "string" ? header : undefined;
+    const named = headers[PROJECT_HEADER];
+    const project = () => projects.open(typeof named === "string" ? named : undefined);
     if (path === "/login" || path === "/logout" || path === ACTIONS) {
       if (method !== "POST") return say(405, { problem: "method" }, { Allow: "POST" });
       if (!ownPage || headers.origin !== addressOf(port) || headers["content-type"] !== "application/json")
@@ -132,8 +147,10 @@ function answer({ port, files, sessions, reads, act }: BoardServer) {
       if (path === ACTIONS) {
         const press = pressIn(body);
         if (!press) return say(400, { problem: "bad_request" }, { Connection: "close" });
-        const outcome = await act(press);
-        reads.forget();
+        const shown = await project();
+        if (!shown) return say(404, { problem: "no_project" });
+        const outcome = await shown.act(press);
+        shown.reads.forget();
         return say(200, outcome);
       }
       if (path === "/logout") {
@@ -154,18 +171,22 @@ function answer({ port, files, sessions, reads, act }: BoardServer) {
     }
     if (method !== "GET") return say(405, { problem: "method" }, { Allow: "GET" });
     const [, kind, id] = ONE.exec(path ?? "") ?? [];
-    const read = id !== undefined && isKind(kind) ? () => reads[KINDS[kind]](id) : paths.get(path ?? "");
-    if (read) {
+    const read: Read | undefined =
+      id !== undefined && isKind(kind) ? (reads) => reads[KINDS[kind]](id) : READS.get(path ?? "");
+    if (read || path === PROJECTS) {
       if (!ownPage) return say(403, { problem: "other_page" });
       if (!sessions.knows(sessionOf(request), key)) return say(401, { problem: "signed_out" });
       try {
-        return say(200, await read());
+        if (!read) return say(200, await projects.list());
+        const shown = await project();
+        return shown ? say(200, await read(shown.reads)) : say(404, { problem: "no_project" });
       } catch (error) {
         if (error instanceof ReadFailed) return say(502, { problem: error.problem });
         throw error;
       }
     }
-    const file = files.get(path ?? "");
+    // The query names the project. Only the page reads it.
+    const file = files.get(path?.startsWith("/?") ? "/" : (path ?? ""));
     if (!file) return say(404, { problem: "not_found" });
     response.writeHead(200, { ...HEADERS, "Content-Type": file.type });
     response.end(file.bytes);

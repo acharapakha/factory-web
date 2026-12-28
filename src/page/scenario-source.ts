@@ -12,6 +12,7 @@ export interface ScenarioWorld {
   readonly talk?: Readonly<Record<string, Answer<"talk">>>;
   /** By command ID. */
   readonly receipts?: Readonly<Record<string, Answer<"receipt">>>;
+  readonly projects?: Answer<"projects">;
   readonly reviews?: Readonly<Record<string, Answer<"review">>>;
   /** By run. */
   readonly activity?: Readonly<Record<string, Answer<"activity">>>;
@@ -88,6 +89,8 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
         return asResult<"talk">(world.talk?.[query.itemId], at) as ReadResult<Q["kind"]>;
       case "receipt":
         return asResult<"receipt">(world.receipts?.[query.commandId], at) as ReadResult<Q["kind"]>;
+      case "projects":
+        return asResult<"projects">(world.projects, at) as ReadResult<Q["kind"]>;
       case "review":
         return asResult<"review">(world.reviews?.[query.itemId], at) as ReadResult<Q["kind"]>;
       case "activity":

@@ -1,11 +1,12 @@
 // The one boundary between the web controller and where data comes from.
 
 import type { Outcome, Press } from "../actions.ts";
+import type { ProjectList } from "../projects.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, ReadProblem, Review, Talk } from "../reads.ts";
 
-/** `offline`: the board's own server does not answer. */
-export type Problem = ReadProblem | "offline";
+/** `offline`: the board's own server does not answer. `no_project`: the page's address names one that isn't there. */
+export type Problem = ReadProblem | "offline" | "no_project";
 export type ReadFailure = Problem | "signed_out";
 
 export type ReadQuery =
@@ -14,6 +15,7 @@ export type ReadQuery =
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
   | { readonly kind: "receipt"; readonly commandId: string }
+  | { readonly kind: "projects" }
   | { readonly kind: "review"; readonly itemId: string }
   | { readonly kind: "activity"; readonly runId: string }
   | { readonly kind: "numbers" }
@@ -25,6 +27,7 @@ export interface ReadValues {
   readonly usage: ItemUsage;
   readonly talk: Talk;
   readonly receipt: Outcome;
+  readonly projects: ProjectList;
   readonly review: Review;
   readonly activity: Activity;
   readonly numbers: Numbers;
