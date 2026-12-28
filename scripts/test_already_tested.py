@@ -77,7 +77,7 @@ class AlreadyTested(unittest.TestCase):
     def test_a_merge_of_tested_files_runs_nothing_again(self):
         output, summary = self.decide()
         self.assertEqual(output, ["texts=false", "board=false"])
-        for evidence in ("https://example.com/7", "https://example.com/5", "`files`"):
+        for evidence in ("https://example.com/7", "https://example.com/5"):
             self.assertIn(evidence, summary)
 
     def test_a_group_that_was_skipped_goes_by_what_its_run_was_compared_with(self):
@@ -144,6 +144,9 @@ class AlreadyTested(unittest.TestCase):
         for name, change in {
             "red": base(run(5, "before", "push", conclusion="failure")),
             "red on main after the queue": base(queue(6, "before"), run(8, "before", "push", conclusion="failure")),
+            "red on main before a run that isn't over": base(queue(6, "before"), run(8, "before", "push"),
+                run(9, "before", "schedule", head_branch="main", conclusion="failure"),
+                run(10, "before", "workflow_dispatch", head_branch="main", conclusion=None)),
             "none": base(),
             "not over": base(run(5, "before", "push", conclusion=None)),
             "not over in the queue": base(queue(6, "before", conclusion=None)),
@@ -152,7 +155,19 @@ class AlreadyTested(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(decide(change)[0], ["board=false", "texts=true"])
 
-    def test_main_goes_by_a_green_queue(self):
+    def test_a_run_counts_for_every_group_that_it_ran(self):
+        def two(first, second):
+            def change(answers):
+                answers[f"{RUNS} before"].update(workflow_runs=[])
+                answers[f"{RUNS} head"]["workflow_runs"] = [run(first, "head", "pull_request"), run(second, "head", "pull_request")]
+                answers["actions/runs/8/jobs"] = {"jobs": [job("changes (main, 7a1)"), job("texts / build"), job("board", "skipped"), job("ci-ok")]}
+            return change
+
+        # Neither the order of the runs nor a base without a proof takes a proof away.
+        for order in ((7, 8), (8, 7)):
+            self.assertEqual(self.decide(two(*order), "merge_group", "board", "--unchanged", "texts")[0], ["board=false", "texts=false"])
+
+    def test_main_goes_by_what_the_queue_ran(self):
         def queued(jobs=(job("texts", "skipped"), job("board / build"), job("ci-ok")), files="others", **more):
             def change(answers):
                 answers["commits/7a1"]["commit"]["tree"].update(sha=files)
@@ -160,9 +175,17 @@ class AlreadyTested(unittest.TestCase):
                 answers["actions/runs/9/jobs"] = {"jobs": list(jobs)}
             return change
 
-        output, summary = self.decide(queued())
-        self.assertEqual(output, ["texts=false", "board=false"])
-        self.assertIn("https://example.com/9", summary)
+        # Behind another pull request in the queue, the merge holds other files than the pull request.
+        output, summary = self.decide(queued(), "push", "board", "--unchanged", "texts")
+        self.assertEqual(output, ["board=false", "texts=false"])
+        for evidence in ("https://example.com/9", "https://example.com/5"):
+            self.assertIn(evidence, summary)
+
+        # The queue left out what the pull request had proven, and that proof is gone.
+        def gone(answers):
+            queued([job("texts / build"), job("board", "skipped"), job("ci-ok")], files="files")(answers)
+            answers[f"{RUNS} head"]["workflow_runs"][0].update(conclusion="failure")
+        self.assertEqual(self.decide(gone)[0], ["texts=false", "board=true"])
         for name, change in {
             "red": queued(conclusion="failure"),
             "red, though the pull request was green with the same files": queued(files="files", conclusion="failure"),
@@ -183,7 +206,7 @@ class AlreadyTested(unittest.TestCase):
             "none": main(),
             "red after green": main(green, red),
             "a red weekly run after green": main(green, run(6, "before", "schedule", head_branch="main", conclusion="failure")),
-            "not over": main(green, run(6, "before", "push", conclusion=None)),
+            "not over": main(run(6, "before", "push", conclusion=None)),
             "green on another branch": main(run(5, "before", "push", head_branch="other")),
             "green in a pull request from a branch called main": main(run(5, "before", "pull_request", head_branch="main")),
             "more runs than shown": lambda answers: answers[f"{RUNS} before"].update(total_count=101),

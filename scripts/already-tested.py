@@ -2,12 +2,12 @@
 """Says which groups of jobs a merge still has to run: already-tested.py <group>... [--unchanged <group>...]
 
 It is asked in the merge queue, for the commit that the queue made and would put on main, and again when main has it.
-A group runs unless one of these proves it, also when GitHub doesn't answer:
-- On main: the queue's run of this very commit is green. In it each group ran or was proven as said here.
-- The pull request's run tested exactly these files, and the group ran there and is green. All CI runs of the pull
-  request's last commit have to be green, for main, and from this repository.
-- The group was left out there, or the queue found no change for it (--unchanged), and the commit it was compared with is
-  itself proven: by main's newest run, or while that isn't over by the queue's.
+Each time a group runs unless one of these proves it, also when GitHub doesn't answer:
+- It ran and is green for exactly these files: in the queue's run of this very commit, or in a run of the pull request.
+- It has no change since a commit that is itself proven: since what the queue or main had before (--unchanged), or since
+  what a run of the pull request compared exactly these files with. A commit is proven by main's newest finished run, or
+  by the queue's while main has none.
+A run counts only when all runs of its commit for the same purpose are green to the end, for main, and from this repository.
 Writes <group>=true or false for GitHub Actions, and the reason with its evidence into the job's summary.
 """
 import json
@@ -59,33 +59,32 @@ def finished(run):
 
 
 def queued(commit):
-    """The merge queue's green run of this commit, if the queue had it."""
+    """The merge queue's green runs of this commit, each with its jobs."""
     found = runs(commit, "merge_group")
     for run in found:
         need(run["head_branch"].startswith("gh-readonly-queue/main/"), f"Not queued for main: {run['html_url']}")
-        finished(run)
-    return found[0] if found else None
+    return [(run, finished(run)) for run in found]
 
 
 def proven(base):
-    """The green run of a commit that a group was compared with."""
+    """The green run of a commit since which a group has no change."""
     # A pull request can come from a branch that is called main as well, so its runs don't count here.
-    mains = [run for run in runs(base, "push", "schedule", "workflow_dispatch") if run["head_branch"] == "main"]
-    newest = max(mains, key=lambda run: run["run_number"], default=None)
-    if newest and newest["conclusion"]:
+    mains = [run for run in runs(base, "push", "schedule", "workflow_dispatch") if run["head_branch"] == "main" and run["conclusion"]]
+    if mains:
+        newest = max(mains, key=lambda run: run["run_number"])
         need(newest["conclusion"] == "success", f"It has no change, but what it was compared with isn't green: {newest['html_url']}")
         return newest
-    run = queued(base)
-    need(run, "It has no change, but what it was compared with isn't proven.")
-    return run
+    queue = queued(base)
+    need(queue, "It has no change, but what it was compared with isn't proven.")
+    return queue[0][0]
 
 
 def tested(commit):
-    """The pull request's green run that tested the files of this commit, with its jobs and what it compared them with."""
+    """The pull request's green runs that tested the files of this commit, each with its jobs and what it compared them with."""
     merge = ask(f"commits/{commit}")
     need(len(merge["parents"]) == 2, "This is not the merge of a pull request.")
     head, tree = merge["parents"][1]["sha"], merge["commit"]["tree"]["sha"]
-    found = None
+    found = []
     for run in runs(head, "pull_request"):
         need(run["head_repository"] and run["head_repository"]["id"] == run["repository"]["id"], "The pull request came from a fork.")
         jobs = finished(run)
@@ -95,22 +94,18 @@ def tested(commit):
         need(made, f"Not tested for main: {run['html_url']}")
         trial = ask(f"commits/{made}")
         if trial["commit"]["tree"]["sha"] == tree and [parent["sha"] for parent in trial["parents"]][1:] == [head]:
-            found = run, jobs, trial["parents"][0]["sha"], tree
+            found.append((run, jobs, trial["parents"][0]["sha"]))
     need(found, "No run of the pull request tested these files.")
     return found
 
 
-def reason(group, run, jobs, base, tree):
-    """Why this group doesn't have to run again."""
+def ran(group, jobs):
     own = [job for job in jobs if job["name"].startswith(f"{group} / ")]
-    if own and all(job["conclusion"] == "success" for job in own):
-        return f"[The pull request's run]({run['html_url']}) tested the same files (tree `{tree}`)."
-    need(any(job["name"] == group and job["conclusion"] == "skipped" for job in jobs), f"The pull request didn't run {group}.")
-    return f"[The pull request's run]({run['html_url']}) found no change for it (tree `{tree}`), and {unchanged(base)}"
+    return own and all(job["conclusion"] == "success" for job in own)
 
 
-def unchanged(base):
-    return f"[the run of what it was compared with]({proven(base)['html_url']}) is green."
+def skipped(group, jobs):
+    return any(job["name"] == group and job["conclusion"] == "skipped" for job in jobs)
 
 
 def attempt(step, *arguments):
@@ -126,16 +121,26 @@ def attempt(step, *arguments):
 def decide(changed, same):
     """Each group with the proof for it, or None and why there is none."""
     commit = os.environ["GITHUB_SHA"]
-    if os.environ["GITHUB_EVENT_NAME"] == "push":
-        run, red = attempt(queued, commit)
-        if run or red:
-            # A queue that isn't green may not be passed over for an older proof.
-            return {group: (run and f"[The merge queue's run]({run['html_url']}) proved this commit.", red) for group in changed}
-    facts, why = attempt(tested, commit) if changed else (None, None)
-    proofs = {group: attempt(reason, group, *facts) if facts else (None, why) for group in changed}
-    if same:
-        base = attempt(unchanged, os.environ["BASE"])
-        proofs |= dict.fromkeys(same, (base[0] and f"It has no change, and {base[0]}", base[1]))
+    # In the queue itself, its run for this commit is the one that asks.
+    queue, red = attempt(queued, commit) if os.environ["GITHUB_EVENT_NAME"] == "push" else ([], None)
+    if red:
+        # A queue that isn't green may not be passed over for another proof.
+        return dict.fromkeys(changed + same, (None, red))
+    trials, why = attempt(tested, commit)
+    proofs = {}
+    for group in changed + same:
+        runs_of_it = [run for run, jobs, *_ in queue + (trials or []) if ran(group, jobs)]
+        if runs_of_it:
+            proofs[group] = f"[This run]({runs_of_it[0]['html_url']}) tested the same files.", None
+            continue
+        bases = [os.environ["BASE"]] if group in same else []
+        bases += [base for _, jobs, base in trials or [] if skipped(group, jobs)]
+        proofs[group] = None, why or "The pull request didn't run it."
+        for base in dict.fromkeys(bases):
+            run, missing = attempt(proven, base)
+            proofs[group] = run and f"It has no change since `{base}`, and [the run of that]({run['html_url']}) is green.", missing
+            if run:
+                break
     return proofs
 
 
