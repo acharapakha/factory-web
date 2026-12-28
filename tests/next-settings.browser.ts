@@ -194,7 +194,7 @@ test("first run keeps the draft, corrects a refusal, retries a lost reply and op
   await detached();
   await button("View request").click();
   await open.click();
-  await page.waitForURL(`${base}&project=docs`);
+  await page.waitForURL(`${base.replace("?ui=next", "")}?project=docs`);
   await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
 });
 
@@ -315,7 +315,7 @@ test("settings load on demand and system follows the named project, including an
   assert.ok(!loaded.some((url) => url.endsWith("/data/queue")));
   await page.getByRole("link", { name: "System", exact: true }).click();
   await page.getByRole("link", { name: "View details for Docs" }).click();
-  await page.waitForURL(`${base}&project=docs#system`);
+  await page.waitForURL(`${base.replace("?ui=next", "")}?project=docs#system`);
   await page.getByText(/New starts closed · Draining/).waitFor();
   await fits();
   data.list = { state: "older", projectIds: ["shop", "docs"] };
@@ -324,6 +324,6 @@ test("settings load on demand and system follows the named project, including an
   await page.getByText(/factory is older/).waitFor();
   assert.equal(await button("Add project").count(), 0);
   assert.equal(await button("Stop project Shop").count(), 0);
-  assert.equal(await page.getByRole("link", { name: "Open Docs" }).getAttribute("href"), "/?ui=next&project=docs");
+  assert.equal(await page.getByRole("link", { name: "Open Docs" }).getAttribute("href"), "/?project=docs");
   await fits();
 });

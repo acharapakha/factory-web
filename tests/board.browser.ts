@@ -159,7 +159,7 @@ test("only the page itself, opened with a one-time code, gets the project's data
     assert.equal(reply.status, status);
     assert.doesNotMatch(reply.body, /EX-1/);
   }
-  const page = await send(port, "GET", "/", { Host: own.Host });
+  const page = await send(port, "GET", "/?ui=classic", { Host: own.Host });
   for (const { body, headers } of [page, good, ...refused.map(([, reply]) => reply)])
     assert.ok(!JSON.stringify([body, headers]).includes(LOGIN));
   assert.match(
@@ -167,7 +167,7 @@ test("only the page itself, opened with a one-time code, gets the project's data
     /default-src 'none'; script-src 'self'; style-src 'self';/,
   );
 
-  const preview = await send(port, "GET", "/?ui=next", { Host: own.Host });
+  const preview = await send(port, "GET", "/", { Host: own.Host });
   assert.equal(page.status, 200);
   assert.equal(preview.status, 200);
   assert.doesNotMatch(String(page.headers["content-security-policy"]), /font-src/);
@@ -444,7 +444,7 @@ async function checkDecisionText(page: Page, label: string) {
 // The notice wraps differently with the window width and the reason the board stopped answering.
 test("the stale notice leaves keyboard focus and file destinations in view", async (t) => {
   const { board, page } = await opened(t, true);
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   await page.getByLabel("One-time code").fill(board.newCode());
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Ask Linear now" }).waitFor();
@@ -493,7 +493,7 @@ test("the stale notice leaves keyboard focus and file destinations in view", asy
 test("Load the page again requests a new document", async (t) => {
   const { board, page } = await opened(t);
   await page.route("**/data/**", (route) => route.abort());
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   await Promise.all([
     page.waitForRequest((request) => request.isNavigationRequest(), { timeout: 5_000 }),
     page.getByRole("button", { name: "Load the page again" }).click(),
@@ -508,7 +508,7 @@ test("a 401 from the board, usage, approval or queue returns the page to sign-in
   );
   for (const path of ["/data/board", "/data/usage/item-2", "/data/approvals/appr-2", "/data/queue"]) {
     await page.goto("about:blank");
-    await page.goto(board.address + (path === "/data/queue" ? "/#/items/item-2" : "/"));
+    await page.goto(board.address + (path === "/data/queue" ? "/?ui=classic#/items/item-2" : "/?ui=classic"));
     await page.getByText("proj-1", { exact: true }).waitFor();
     await page.evaluate((path) => {
       const get = window.fetch;
@@ -530,7 +530,7 @@ test("a 401 from the board, usage, approval or queue returns the page to sign-in
 test("a refused queue or item read leaves only the login notice and sign-out", async (t) => {
   const { board, page } = await opened(t, true);
   for (const path of ["queue", "usage/item-2", "approvals/appr-2"]) {
-    await page.goto(board.address);
+    await page.goto(`${board.address}/?ui=classic`);
     await page.getByLabel("One-time code").fill(board.newCode());
     await page.keyboard.press("Enter");
     const refresh = page.getByRole("button", { name: "Ask Linear now" });
@@ -551,7 +551,7 @@ test("a refused queue or item read leaves only the login notice and sign-out", a
 
 test("the board recovers from a refused login even when the item's usage stays unavailable", async (t) => {
   const { board, page, context } = await opened(t);
-  await page.goto(`${board.address}/#/items/missing`);
+  await page.goto(`${board.address}/?ui=classic#/items/missing`);
   await page.getByLabel("One-time code").fill(board.newCode());
   // The tab still knows an item that the factory no longer has.
   const answer = sampleBoard({ asOf: new Date().toISOString(), approvals: [] });
@@ -569,18 +569,18 @@ test("the board recovers from a refused login even when the item's usage stays u
   await page.getByText("Agent time and tokens: Unknown.").waitFor({ timeout: 15_000 });
   assert.equal(await page.title(), "EX-1 · Factory board");
   const other = await context.newPage();
-  await other.goto(board.address);
+  await other.goto(`${board.address}/?ui=classic`);
   await other.getByText("Critical change", { exact: true }).waitFor();
 });
 
 test("the header signs out from the board and an item, keeping the address", async (t) => {
   const { board, page, context } = await opened(t);
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   const code = page.getByLabel("One-time code");
   await code.waitFor();
   assert.equal(await page.getByText("Your session has ended.").count(), 0);
   for (const hash of ["", "#/items/item-2"]) {
-    await page.goto(`${board.address}/${hash}`);
+    await page.goto(`${board.address}/?ui=classic${hash}`);
     await code.fill(board.newCode());
     await page.keyboard.press("Enter");
     await page.getByText("proj-1", { exact: true }).waitFor();
@@ -588,7 +588,7 @@ test("the header signs out from the board and an item, keeping the address", asy
     assert.ok(await leave.isVisible());
     // Another tab hears of it from the browser alone, because a tab out of sight asks nothing.
     const other = await context.newPage();
-    await other.goto(`${board.address}/${hash}`);
+    await other.goto(`${board.address}/?ui=classic${hash}`);
     await other.getByText("proj-1", { exact: true }).waitFor();
     await other.route("**/data/**", () => {});
     await leave.click();
@@ -596,7 +596,7 @@ test("the header signs out from the board and an item, keeping the address", asy
     await other.getByLabel("One-time code").waitFor();
     assert.equal(await other.getByText("proj-1", { exact: true }).count(), 0);
     await other.close();
-    assert.equal(page.url(), `${board.address}/${hash}`);
+    assert.equal(page.url(), `${board.address}/?ui=classic${hash}`);
     assert.equal(await page.getByText("proj-1", { exact: true }).count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem("board-key")), null);
     assert.equal((await context.cookies()).length, 0);
@@ -607,7 +607,7 @@ test("a failed start stands apart from what needs the owner, and counts today ev
   const { board, page } = await opened(t);
   const answer = sampleBoard({ approvals: [] });
   await page.clock.setFixedTime(new Date(answer.asOf));
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   await page.getByLabel("One-time code").fill(board.newCode());
   const [, , row, closed] = answer.items;
   assert.ok(row && closed);
@@ -646,7 +646,7 @@ test("the page shows what waits for the owner, and says so when it no longer kno
     if (message.type() === "error" && !/status of 40[13]/.test(message.text())) problems.push(message.text());
   });
 
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   await page.getByLabel("One-time code").fill("AAAA-AAAA");
   await page.keyboard.press("Enter");
   await page.getByRole("alert").getByText("There is no valid code now").waitFor();
@@ -709,7 +709,7 @@ test("the page shows what waits for the owner, and says so when it no longer kno
   const asleep = await browser.newContext({ storageState: await context.storageState() });
   const slept = await asleep.newPage();
   await slept.clock.install();
-  await slept.goto(board.address);
+  await slept.goto(`${board.address}/?ui=classic`);
   await slept.getByText("Critical change", { exact: true }).waitFor();
   await slept.route("**/data/board", () => {});
   await slept.clock.pauseAt(Date.now() + 1_000);
@@ -747,7 +747,7 @@ test("an item shows the exact change its approval is about, and no button once t
   timeout: 180_000,
 }, async (t) => {
   const { board, page, clean } = await opened(t);
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   await page.getByLabel("One-time code").fill(board.newCode());
   await page.keyboard.press("Enter");
   // By keyboard alone, past the projects, the numbers, the theme switch and sign-out to the first card and into it.
@@ -966,7 +966,7 @@ test("an item shows the exact change its approval is about, and no button once t
 
   // No command when the change can't be read, is another one, can't be decided, or when nobody knows any more.
   const open = async () => {
-    await page.goto(`${board.address}/#/items/item-2`);
+    await page.goto(`${board.address}/?ui=classic#/items/item-2`);
     await page.reload();
   };
   for (const [scenario, says] of [
@@ -992,7 +992,7 @@ test("an item shows the exact change its approval is about, and no button once t
 
   // A run that was stopped can go on. Both buttons are there, but only as long as that is known.
   await board.answers("stopped");
-  await page.goto(`${board.address}/#/items/item-2`);
+  await page.goto(`${board.address}/?ui=classic#/items/item-2`);
   await page.getByText("its work so far is lost.").waitFor();
   const [resume, cancel] = ["Let EX-2 go on", "Cancel EX-2…"].map((name) => page.getByRole("button", { name }));
   await resume?.waitFor();
@@ -1004,7 +1004,7 @@ test("an item shows the exact change its approval is about, and no button once t
 
   // A change that is too long says so above and below, and never that it ends.
   await board.answers("usual");
-  await page.goto(`${board.address}/#/items/item-3`);
+  await page.goto(`${board.address}/?ui=classic#/items/item-3`);
   await page.getByText("You have not seen the whole change: 1002 lines are missing.").waitFor();
   assert.equal(await page.getByText("Only the first 5000 of 6002 lines are here.").count(), 1);
   assert.equal(await page.getByText("End of the change").count(), 0);
@@ -1025,14 +1025,14 @@ test("an item says what it used, once per step, and a failed read changes nothin
     const { pathname } = new URL(sent.url());
     if (pathname.startsWith("/data/usage/")) reads.push(pathname);
   });
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   await page.getByLabel("One-time code").fill(board.newCode());
   await page.keyboard.press("Enter");
   await page.getByText("Critical change", { exact: true }).waitFor();
   assert.deepEqual(reads, [], "the list asks for no item's usage");
 
   const open = async (id: string) => {
-    await page.goto(`${board.address}/#/items/${id}`);
+    await page.goto(`${board.address}/?ui=classic#/items/${id}`);
     await page.reload();
     await page.getByRole("heading", { level: 1 }).waitFor();
   };
@@ -1098,7 +1098,7 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
   control.question = true;
   // All of this change can be shown, so it can be decided here.
   await board.answers("changed");
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   await page.getByLabel("One-time code").fill(board.newCode());
   await page.keyboard.press("Enter");
 
@@ -1158,7 +1158,7 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
   await page.getByText(/^Approved\./).waitFor();
 
   // A question of the agent, and an instruction to it.
-  await page.goto(`${board.address}/#/`);
+  await page.goto(`${board.address}/?ui=classic#/`);
   await page.getByRole("link", { name: "Read the question of EX-1" }).press("Enter");
   await page.getByText("Which of the two tables is the right one?").waitFor();
   const field = page.getByLabel("Instruction");
@@ -1197,7 +1197,7 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
   assert.deepEqual(last(), ["CancelWork", { target: { variant: "item" } }]);
   // It was read there, so it doesn't come back.
   const address = page.url();
-  await page.goto(`${board.address}/#/`);
+  await page.goto(`${board.address}/?ui=classic#/`);
   await page.getByRole("heading", { level: 1, name: "Factory board" }).waitFor();
   await page.goto(address);
   await page.getByRole("heading", { name: "Path" }).waitFor();
@@ -1207,7 +1207,7 @@ test("the owner decides, cancels and tells the agent something with buttons", { 
 // Why: the page's address can come from any link, so nothing in it may lead to a button for something else.
 test("an address that is no ID names no item, and an approval of no item says so", { timeout: 120_000 }, async (t) => {
   const { board, page } = await opened(t);
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   await page.getByLabel("One-time code").fill(board.newCode());
   await page.keyboard.press("Enter");
   await page.getByText("Critical change", { exact: true }).waitFor();
@@ -1223,7 +1223,7 @@ test("an address that is no ID names no item, and an approval of no item says so
   await page.route("**/data/board", (route) =>
     route.fulfill({ json: { ...usual, items: [], approvals, asOf: new Date().toISOString() } }),
   );
-  await page.goto(`${board.address}/#/`);
+  await page.goto(`${board.address}/?ui=classic#/`);
   await page.reload();
   await page.getByText("Critical change", { exact: true }).waitFor();
   assert.equal(await page.getByRole("link", { name: /^Review and decide/ }).count(), 0);
@@ -1316,7 +1316,7 @@ test("blocked storage still allows sign-in, queue refresh and a temporary theme"
       } else if (blocked === "reads") Storage.prototype.getItem = deny;
       else Object.defineProperty(window, "localStorage", { get: deny });
     }, blocked);
-    await page.goto(board.address);
+    await page.goto(`${board.address}/?ui=classic`);
     await page.getByLabel("One-time code").fill(board.newCode());
     const signIn = page.getByRole("button", { name: "Sign in" });
     await checkPress(page, signIn);
@@ -1347,7 +1347,7 @@ test("the theme switch changes between Solarized dark and Paper, survives a relo
   const board = await setup(t, true);
   await board.start();
   const hostHeader = { Host: `factory.localhost:${board.port}` };
-  const rootPage = await send(board.port, "GET", "/", hostHeader);
+  const rootPage = await send(board.port, "GET", "/?ui=classic", hostHeader);
   assert.equal(rootPage.status, 200);
   assert.match(rootPage.body, /<script src="\/theme\.js"><\/script>/);
   assert.doesNotMatch(rootPage.body, /<script(?![^>]*\bsrc=)[^>]*>/i);
@@ -1396,7 +1396,7 @@ test("the theme switch changes between Solarized dark and Paper, survives a relo
       background: getComputedStyle(document.body).backgroundColor,
     }));
 
-  await page.goto(board.address);
+  await page.goto(`${board.address}/?ui=classic`);
   assert.deepEqual(await readDocumentTheme(), {
     theme: "dark",
     astryxTheme: "solarized-dark",
@@ -1535,7 +1535,7 @@ test("the theme switch changes between Solarized dark and Paper, survives a relo
     storageState: await context.storageState(),
   });
   const darkOsPage = await darkOs.newPage();
-  await darkOsPage.goto(board.address);
+  await darkOsPage.goto(`${board.address}/?ui=classic`);
   await darkOsPage.getByText("Critical change", { exact: true }).waitFor();
   assert.equal(await darkOsPage.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(255, 255, 255)");
   await darkOs.close();

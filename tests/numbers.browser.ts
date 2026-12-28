@@ -76,7 +76,7 @@ test("the page of numbers can be read and used in both themes at both widths", {
       page.on("console", (message) => {
         if (message.type() === "error" && !message.text().includes("404")) errors.push(message.text());
       });
-      await page.goto(address);
+      await page.goto(`${address}/?ui=classic`);
       await page.getByText(theme, { exact: true }).click();
       await page.getByRole("link", { name: "Numbers" }).click();
       await page.getByRole("heading", { name: "Numbers", level: 1 }).waitFor();

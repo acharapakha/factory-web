@@ -4,13 +4,12 @@ import { summary } from "../src/page/next/overview/summary.ts";
 import { pagePath } from "../src/server.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard } from "./examples.ts";
 
-// Why: the build filename must not become a second public address.
-test("only the root with an explicit preview selector changes page", () => {
-  for (const path of ["/", "/?project=next", "/?ui=other", "/?project=a%26ui=next"]) assert.equal(pagePath(path), "/");
-  for (const path of ["/?ui=next", "/?project=one&ui=next", "/?ui=next&project=one"])
+// Why: a kept link of any age has to open the board, and the build filename must not become a second address.
+test("every page address opens the board", () => {
+  for (const path of ["/", "/?", "/?project=one", "/?ui=next", "/?project=one&ui=next", "/?project=a%26ui=classic"])
     assert.equal(pagePath(path), "/next.html");
   assert.equal(pagePath("/next.html"), "");
-  assert.equal(pagePath("/data/board?ui=next"), "/data/board?ui=next");
+  assert.equal(pagePath("/data/board"), "/data/board");
 });
 
 const board = { ...sampleBoard(), items: sampleBoard().items.filter((row) => row.status.status !== "unknown") };

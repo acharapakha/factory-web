@@ -44,8 +44,9 @@ export interface BoardServer {
 
 export function pagePath(path: string) {
   if (path === "/next.html") return "";
-  if (!path.startsWith("/?")) return path;
-  return new URLSearchParams(path.slice(2)).get("ui") === "next" ? "/next.html" : "/";
+  if (path !== "/" && !path.startsWith("/?")) return path;
+  // The earlier page serves only its own browser tests, until both go.
+  return new URLSearchParams(path.slice(2)).get("ui") === "classic" ? "/" : "/next.html";
 }
 
 const ACTIONS = "/data/actions";

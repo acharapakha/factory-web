@@ -56,7 +56,7 @@ async function setup(t: TestContext) {
     if (pathname.startsWith("/data/queue")) asked.push(pathname);
   });
   await page.clock.install();
-  await page.goto(address);
+  await page.goto(`${address}/?ui=classic`);
   const made = execFileSync(process.execPath, [MAIN, "code"], { env, encoding: "utf8" });
   await page.getByLabel("One-time code").fill(/[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(made)?.[0] ?? "");
   await page.keyboard.press("Enter");
