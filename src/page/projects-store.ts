@@ -11,7 +11,7 @@ import {
   canAsk,
   controlAnswered,
 } from "./project-presses.ts";
-import { outdated, unready, unsent } from "./project-words.ts";
+import { oldAt, outdated, unready, unsent } from "./project-words.ts";
 import type { FactorySource, Problem, ReadQuery } from "./source.ts";
 
 export interface ProjectsSnapshot {
@@ -22,6 +22,8 @@ export interface ProjectsSnapshot {
   readonly problem?: Problem;
   readonly adding: Adding;
   readonly control: Controlling;
+  /** These projects need a list asked for after the command succeeded. */
+  readonly awaitingList: readonly string[];
 }
 /** `name`: only the name of the shown project is needed. `off`: nobody is signed in. */
 export type Mode = "off" | "name" | "page";
@@ -43,12 +45,13 @@ function newId(): string {
 }
 
 const PROJECTS = { kind: "projects" } as const;
-const EMPTY: ProjectsSnapshot = { adding: { state: "none" }, control: { state: "none" } };
+const EMPTY: ProjectsSnapshot = { awaitingList: [], adding: { state: "none" }, control: { state: "none" } };
 
 /** What the board's controller has to hear, because it has the same login and shows one of the projects. */
 export interface Hearer {
   /** The login or the session is no longer good. The controller shows that and ends the rest. */
   readonly refusedElsewhere: (problem: "signed_out" | "login_refused", query: ReadQuery) => void;
+  readonly setProjects: (list: ProjectList | undefined) => void;
   /** A project was stopped or started. */
   readonly refresh: () => void;
 }
@@ -58,6 +61,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
   let visible = true;
   let now = EMPTY;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
   let reading: AbortController | undefined;
   let receiptTimer: ReturnType<typeof setTimeout> | undefined;
   /** The question about a receipt that is under way. There is one at a time. */
@@ -68,6 +72,8 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
 
   function set(change: Partial<ProjectsSnapshot>) {
     now = { ...now, ...change };
+    clearTimeout(expiry);
+    if (now.control.state === "asking" && now.at !== undefined) expiry = setTimeout(judge, oldAt(now.at) - Date.now());
     for (const listener of listeners) listener();
   }
 
@@ -80,6 +86,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     reading?.abort();
     leaveReceipt();
     now = EMPTY;
+    board.setProjects(undefined);
     set({});
   }
   function lose(problem: "signed_out" | "login_refused", query: ReadQuery) {
@@ -105,10 +112,13 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     const answer = await source.read(PROJECTS, signal).catch(() => ({ ok: false, problem: "offline" }) as const);
     if (own.signal.aborted) return;
     if (answer.ok) {
+      // A late timer must not let a new list renew a question that already expired.
+      judge();
       const { problem: _, ...rest } = now;
       const list = answer.value;
       now = { ...rest, list, at: answer.at };
-      set(list.state === "listed" ? { adding: addingListed(now.adding, list.rows) } : {});
+      board.setProjects(list);
+      set(list.state === "listed" ? { awaitingList: [], adding: addingListed(now.adding, list.rows) } : {});
     } else if (answer.problem === "login_refused" || answer.problem === "signed_out")
       return lose(answer.problem, PROJECTS);
     else set({ problem: answer.problem });
@@ -147,9 +157,12 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
 
   function controlled(commandId: string, outcome: Outcome) {
     const before = now.control;
-    set({ control: controlAnswered(before, commandId, outcome) });
-    if (now.control.state === before.state) return;
-    if (outcome.state === "done") board.refresh();
+    const control = controlAnswered(before, commandId, outcome);
+    if (control !== before && outcome.state === "done" && "press" in before) {
+      set({ control, awaitingList: [...now.awaitingList, before.press.action.projectId] });
+      board.refresh();
+    } else set({ control });
+    if (control.state === before.state) return;
     void poll();
   }
 
@@ -219,7 +232,8 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       if (now.adding.state !== "sending") set({ adding: { state: "none" } });
     },
     ask(action: ControlProject, name: string) {
-      if (canAsk(now.control)) set({ control: { state: "asking", action, name } });
+      if (canAsk(now.control) && !now.awaitingList.includes(action.projectId))
+        set({ control: { state: "asking", action, name } });
     },
     /** Ends a question, exactly once: a second answer finds none. */
     answer(yes: boolean) {

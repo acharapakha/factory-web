@@ -36,15 +36,8 @@ import type { ProjectsStore } from "./projects-store.ts";
 import { clock } from "./view.ts";
 import "./projects.css";
 
-const HASH = "#/projects";
-const onHash = (listener: () => void) => {
-  addEventListener("hashchange", listener);
-  return () => removeEventListener("hashchange", listener);
-};
-
-/** Keeps the list up to date while somebody is signed in, and tells whether its page is open. */
-export function useProjects(projects: ProjectsStore, signedIn: boolean): boolean {
-  const open = useSyncExternalStore(onHash, () => location.hash === HASH);
+/** Keeps the list up to date while somebody is signed in. */
+export function useProjects(projects: ProjectsStore, open: boolean, signedIn: boolean) {
   const mode = !signedIn ? "off" : open ? "page" : "name";
   useEffect(() => projects.run(mode), [projects, mode]);
   useEffect(() => {
@@ -53,13 +46,6 @@ export function useProjects(projects: ProjectsStore, signedIn: boolean): boolean
     document.addEventListener("visibilitychange", seen);
     return () => document.removeEventListener("visibilitychange", seen);
   }, [projects]);
-  return open;
-}
-
-/** What the list says of a project. Absent until it is read. */
-export function useProject(projects: ProjectsStore, projectId: string): ProjectRow | undefined {
-  const { list } = useSyncExternalStore(projects.subscribe, projects.getSnapshot);
-  return list?.state === "listed" ? list.rows.find((each) => each.projectId === projectId) : undefined;
 }
 
 interface NameProps {
@@ -99,7 +85,7 @@ interface CardProps {
   readonly correct: (fields: Fields) => void;
 }
 function ProjectCard({ row, list, isShown, projects, ready, correct }: CardProps) {
-  const { control, adding } = projects.getSnapshot();
+  const { control, adding, awaitingList } = projects.getSnapshot();
   const { name, projectId, requestId, repository, linearTeam, state, changeOf } = row;
   const action = controlOf(row);
   const stops = action?.kind === "stop_project";
@@ -142,7 +128,9 @@ function ProjectCard({ row, list, isShown, projects, ready, correct }: CardProps
             label={`${stops ? "Stop" : "Start"} ${name}…`}
             variant="secondary"
             isLoading={isSending}
-            isDisabled={!ready || !(canAsk(control) || control.state === "asking")}
+            isDisabled={
+              !ready || awaitingList.includes(action.projectId) || !(canAsk(control) || control.state === "asking")
+            }
             onClick={() => projects.ask(action, name)}
           >
             {stops ? "Stop…" : "Start…"}

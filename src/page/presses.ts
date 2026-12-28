@@ -136,6 +136,7 @@ export function shown(
   return Object.fromEntries(
     Object.entries(presses).map(([key, known]): [string, Sent] => {
       if (known.outcome === "sending" || known.outcome.state !== "unknown") return [key, { ...known, again: false }];
+      if (known.action.kind === "start" && seen.board.closed !== undefined) return [key, { ...known, again: false }];
       const request = "approvalId" in known.action ? requestNow(known.action, seen) : "decidable";
       return [key, request === "decidable" ? { ...known, again: true } : { ...known, again: false, request }];
     }),

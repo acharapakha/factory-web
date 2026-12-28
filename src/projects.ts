@@ -52,11 +52,9 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     try {
       const { operations, authorizedChoices } = await client.getCapabilities(call);
       if (!operations.includes("ListInstanceProjects")) {
-        known = new Set([login.projectId, ...authorizedChoices]);
-        return { state: "older", projectIds: [...known] };
+        return { state: "older", projectIds: [...new Set([login.projectId, ...authorizedChoices])] };
       }
       const { projects, closedBecause, acceptsProjects } = await client.listInstanceProjects(call);
-      known = new Set(projects.flatMap(({ projectId }) => projectId ?? []));
       const closed = closedBecause ?? (acceptsProjects ? undefined : "unknown");
       return cut({
         state: "listed",
@@ -77,8 +75,11 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     const asked = { answer: ask(), at: Date.now(), over: false };
     last = asked;
     asked.answer.then(
-      () => {
+      (list) => {
+        if (last !== asked) return;
         asked.over = true;
+        if (list.state === "older") known = new Set(list.projectIds);
+        if (list.state === "listed") known = new Set(list.rows.flatMap(({ projectId }) => projectId ?? []));
       },
       () => {
         if (last === asked) last = undefined;

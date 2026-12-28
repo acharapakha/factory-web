@@ -1,6 +1,7 @@
 // External store and polling controller for the web board. Runs without React or a browser DOM.
 
 import type { TicketAction as Action, Press as AnyPress } from "../actions.ts";
+import type { ProjectList, ProjectRow } from "../projects.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, Review, Talk } from "../reads.ts";
 import { type CheckpointsRead, checkpointReads } from "./checkpoint-reads.ts";
@@ -22,6 +23,7 @@ import {
   without,
   withoutRead,
 } from "./presses.ts";
+import { closedText } from "./project-words.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemOf } from "./view.ts";
 
@@ -76,6 +78,8 @@ export interface QueueState {
 
 export interface BoardSnapshot {
   readonly connection: Connection;
+  readonly project: ProjectRow | undefined;
+  readonly projectsOpen: boolean;
   readonly now: number;
   readonly itemId: string | undefined;
   readonly approvals: Readonly<Record<string, Asked>>;
@@ -119,6 +123,8 @@ export interface BoardController {
   showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
   setNumbersOpen(open: boolean): void;
+  setProjectsOpen(open: boolean): void;
+  setProjects(list: ProjectList | undefined): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
   /** Reads the board anew, because something else has changed what it says. */
@@ -175,9 +181,9 @@ type Cancel = () => void;
 const OFFLINE = { ok: false, problem: "offline" } as const;
 const EMPTY_QUEUE: QueueState = { failed: false, refreshing: false };
 
-/** Creates the board's external store for a single window against any `FactorySource`. */
 const BOARD: ReadQuery = { kind: "board" };
 
+/** Creates the board's external store for a single window against any `FactorySource`. */
 export function createBoardController(source: FactorySource, clock: Clock = realClock): BoardController {
   let started = false;
   let visible = true;
@@ -218,6 +224,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
   let told: Told = { state: "loading" };
   let cancelTalk: Cancel | undefined;
+  let session = new AbortController();
   let presses: Presses = {};
   let pressesOf: string | undefined;
   const receipts = new Map<string, Cancel>();
@@ -226,6 +233,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let cancelNumbers: Cancel | undefined;
   let numbersTimer: TimerHandle | undefined;
   let numbersOpen = false;
+  let projectsOpen = false;
+  let projects: ProjectList | undefined;
 
   let queueActive = false;
   let queuePending = false;
@@ -237,6 +246,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
   let snapshot: BoardSnapshot = {
     connection,
+    project: undefined,
+    projectsOpen,
     now,
     itemId,
     approvals: approvalsMap,
@@ -254,15 +265,26 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   // The board comes back only once this read succeeds.
   let refused: ReadQuery | undefined;
 
+  function current() {
+    if (connection.state !== "shown" || projects?.state !== "listed") return { connection };
+    const { board } = connection;
+    const project = projects.rows.find((row) => row.projectId === board.projectId);
+    const closed = closedText(project);
+    return { project, connection: closed === undefined ? connection : { ...connection, board: { ...board, closed } } };
+  }
+
   function notify() {
+    const view = current();
     snapshot = {
-      connection,
+      connection: view.connection,
+      project: view.project,
+      projectsOpen,
       now,
       itemId: refused ? undefined : itemId,
       approvals: approvalsMap,
       usage: usageState,
       told,
-      sent: sentNow(),
+      sent: sentNow(view.connection),
       review: reviewState,
       checkpoints: checkpoints.state(),
       live: liveState,
@@ -363,6 +385,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
   // Drop both published data and pending work before another session or project can be shown.
   function clearData() {
+    session.abort();
+    session = new AbortController();
+    // A command may have arrived even though this session won't hear its answer.
+    for (const { commandId, outcome } of Object.values(presses))
+      if (outcome === "sending") presses = answered(presses, commandId, { state: "unknown" }, clock.now());
     cancelSession?.();
     cancelSession = undefined;
     clearBoardPoll();
@@ -433,6 +460,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         const left = askedAt + LIVE_OLD_MS - clock.now();
         liveState = { state: "read", activity: result.value, old: left <= 0 };
         liveOver = RUN_OVER.includes(result.value.phase);
+        if (liveOver) syncEffects();
         if (left > 0)
           oldTimer = clock.setTimeout(() => {
             liveIsOld();
@@ -517,7 +545,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     }
 
     // Queue polling runs only on the board overview while signed in.
-    const wantQueue = board !== undefined && itemId === undefined && !numbersOpen;
+    const wantQueue = board !== undefined && itemId === undefined && !numbersOpen && !projectsOpen;
     if (wantQueue && !queueActive) {
       queueActive = true;
       queueState = EMPTY_QUEUE;
@@ -569,8 +597,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       }
     }
 
-    checkpoints.follow({ itemId: validItem, step, ...(itemView?.run !== undefined && { run: itemView.run }) });
-
     if (itemView?.run !== liveRun) {
       liveRun = itemView?.run;
       liveOver = false;
@@ -578,6 +604,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       liveState = { state: liveRun === undefined ? "none" : "loading" };
       pollLive();
     }
+
+    checkpoints.follow({ itemId: validItem, step, run: liveRun, over: liveOver });
 
     const open = itemView?.open ?? [];
     const wanted = new Set(open.map(({ approvalId, scopeDigest }) => approvalKey(approvalId, scopeDigest)));
@@ -628,20 +656,26 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     });
   }
 
-  const sentNow = (): Readonly<Record<string, Sent>> =>
-    connection.state !== "shown"
+  const sentNow = (view: Connection): Readonly<Record<string, Sent>> =>
+    view.state !== "shown"
       ? {}
-      : shown(presses, connection, now, ({ approvalId, scopeDigest }) => {
+      : shown(presses, view, now, ({ approvalId, scopeDigest }) => {
           const asked = approvalTasks.get(approvalKey(approvalId, scopeDigest))?.state;
           return asked?.state === "read" ? asked.detail : undefined;
         });
 
   /** It goes on when the page shows something else, because the factory may have it already. */
   function send({ commandId, action }: Press) {
+    const { signal } = session;
     notify();
-    void request((signal) => source.act({ commandId, action }, signal), ACT_WITHIN_MS).result.then((answer) => {
-      // After a sign-out or another project nobody waits for it any more.
-      if (!Object.values(presses).some((each) => each.commandId === commandId)) return;
+    const pending = request(
+      (attempt) => source.act({ commandId, action }, AbortSignal.any([signal, attempt])),
+      ACT_WITHIN_MS,
+    );
+    signal.addEventListener("abort", pending.cancel, { once: true });
+    void pending.result.then((answer) => {
+      signal.removeEventListener("abort", pending.cancel);
+      if (signal.aborted || !Object.values(presses).some((each) => each.commandId === commandId)) return;
       presses = answered(presses, commandId, "ok" in answer ? { state: "unknown" } : answer, clock.now());
       if ("code" in answer && answer.code === "signed_out") return reset("signed_out");
       notify();
@@ -810,7 +844,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     },
     sendAgain(key) {
       now = clock.now();
-      const press = sentNow()[key];
+      const press = sentNow(current().connection)[key];
       if (!press?.again) return notify();
       presses = repeated(presses, key);
       send(press);
@@ -840,6 +874,16 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (open === numbersOpen) return;
       numbersOpen = open;
       syncEffects();
+      notify();
+    },
+    setProjectsOpen(open) {
+      if (open === projectsOpen) return;
+      projectsOpen = open;
+      syncEffects();
+      notify();
+    },
+    setProjects(list) {
+      projects = list;
       notify();
     },
     setVisible(nextVisible) {
@@ -879,8 +923,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 /** Connects a controller to browser hash navigation, visibility and page-show events, and starts it. */
 export function attachBrowser(controller: BoardController): () => void {
   const syncHash = () => {
+    const projects = location.hash === "#/projects";
+    if (projects) controller.setProjectsOpen(true);
     controller.setItemId(itemIn(location.hash));
     controller.setNumbersOpen(location.hash === NUMBERS_HASH);
+    if (!projects) controller.setProjectsOpen(false);
   };
   const onVisibility = () => controller.setVisible(!document.hidden);
   const onPageShow = () => controller.refreshClock();

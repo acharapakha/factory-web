@@ -7,7 +7,7 @@ import { checkpointsOf } from "../src/page/checkpoints.ts";
 import { type Board, createBoardController, scenarioSource } from "../src/page/client.ts";
 import { itemOf, viewOf } from "../src/page/view.ts";
 import { boardReads, type Visits } from "../src/reads.ts";
-import { BASE_NOW, fakeClock, itemRow, sampleBoard, visit } from "./examples.ts";
+import { BASE_NOW, fakeClock, itemRow, noTurn, sampleActivity, sampleBoard, visit } from "./examples.ts";
 
 const RUN = "run-item-1";
 const read = (visits: Visits, old = false) => ({ state: "read", visits, old }) as const;
@@ -103,6 +103,34 @@ test("the page asks while the agent works and is in sight, and keeps the last an
   assert.equal(asked(), 5, "an item that has ended tells nothing new");
   controller.setItemId("item-2");
   assert.deepEqual(state(), { state: "none" });
+});
+
+test("when Live sees the run end its step stops being present and is read once more", async (t) => {
+  const clock = fakeClock();
+  const visits = [visit("v1", "implement", RUN, [[4, "Writing the tests"]])];
+  const last = Promise.withResolvers<undefined>();
+  let asked = 0;
+  const source = scenarioSource({
+    initial: { board: sampleBoard(), activity: { [RUN]: sampleActivity([]) }, checkpoints: { "item-1": visits } },
+    intercept: async ({ kind }) => {
+      if (kind === "checkpoints" && ++asked === 2) return last.promise;
+      return undefined;
+    },
+  });
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  const present = () => checkpointsOf(controller.getSnapshot().checkpoints, RUN)?.now;
+  controller.setItemId("item-1");
+  controller.start();
+  await flush();
+  assert.equal(present(), true);
+  source.update({ activity: { [RUN]: noTurn("completed") } }, false);
+  await clock.tick(1_000);
+  assert.deepEqual([present(), asked], [false, 2]);
+  last.resolve(undefined);
+  await flush();
+  await clock.tick(15_000);
+  assert.deepEqual([present(), asked], [false, 2]);
 });
 
 // Why: the words on a card are an addition. An older factory refuses this read, and a slow one must not hold the board.

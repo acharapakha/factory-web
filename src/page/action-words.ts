@@ -98,6 +98,8 @@ function stateText(told: Told, now: number): string {
       return `Refused, so nothing was done. ${why}`;
     }
     case "unknown":
+      if (action.kind === "start" && !again)
+        return `It is not known whether the factory got ${what}. This page goes on asking.`;
       return again
         ? `It is not known whether the factory got ${what}. This page goes on asking. Sent again, it counts only once.`
         : `It is not known whether the factory got ${what}. ${REQUEST[request ?? "unknown"]}`;

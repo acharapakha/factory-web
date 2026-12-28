@@ -53,11 +53,11 @@ test("a press about projects holds exactly the known fields", () => {
 });
 
 /** A factory that answers each call by its path. */
-async function factory(t: TestContext, answers: (path: string) => object | undefined) {
+async function factory(t: TestContext, answers: (path: string) => object | undefined | Promise<object>) {
   const asked: string[] = [];
-  const server = createServer(({ url = "" }, response) => {
+  const server = createServer(async ({ url = "" }, response) => {
     asked.push(url);
-    const body = answers(url);
+    const body = await answers(url);
     if (!body) return response.destroy();
     response
       .writeHead(url.endsWith("/project-requests") ? 202 : 200, { "Content-Type": "application/json" })
@@ -220,6 +220,7 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   const source = scenarioSource({ initial: { board, projects: list } });
   const refusals: string[] = [];
   const store = createProjectsStore(source, {
+    setProjects: () => {},
     refresh: () => {},
     refusedElsewhere: (problem) => {
       refusals.push(problem);
@@ -259,6 +260,33 @@ const listing = (rows: readonly object[]) => ({
   projects: rows,
 });
 const named = (name: string, projectId: string) => ({ name, projectId, state: "ready", revision: "1" });
+
+test("a late list cannot undo the projects named after an addition", async (t) => {
+  const started = Promise.withResolvers<void>();
+  const old = Promise.withResolvers<object>();
+  let first = true;
+  const { login } = await factory(t, (path) => {
+    if (path.startsWith("/v1/capabilities"))
+      return { versions, authorizedChoices: [SHOP], operations: ["ListInstanceProjects"] };
+    if (path.endsWith("/project-requests"))
+      return { requestId: REQUEST, name: "docs", state: "checking", since: new Date().toISOString() };
+    if (first) {
+      first = false;
+      started.resolve();
+      return old.promise;
+    }
+    return listing([named("docs", DOCS)]);
+  });
+  const board = boardProjects(login, 60_000);
+  const pending = board.list();
+  await started.promise;
+  assert.deepEqual(await board.act(addition), { state: "accepted" });
+  await board.list();
+  old.resolve(listing([named("shop", SHOP)]));
+  await pending;
+  assert.ok(await board.open(DOCS));
+  assert.equal(await board.open(SHOP), undefined);
+});
 
 // Why: the client throws before it sends such a request. That looked like an answer that got lost, and locked the form.
 test("a request that the client would never send is refused with its fields, and one that got lost is not", async (t) => {
@@ -357,7 +385,7 @@ async function managed(t: TestContext) {
   const heard: string[] = [];
   const asked: string[] = [];
   const about: ReadQuery[] = [];
-  const held = { receipts: false };
+  const held: { receipts: boolean; list?: Promise<undefined> } = { receipts: false };
   const next: { answer: Promise<Outcome> } = { answer: Promise.resolve({ state: "done" }) };
   const source = scenarioSource({
     initial: { board: { ok: false, problem: "no_answer" }, projects: list },
@@ -367,12 +395,14 @@ async function managed(t: TestContext) {
       return next.answer;
     },
     intercept: async (query) => {
+      if (query.kind === "projects") return held.list;
       if (query.kind !== "receipt") return undefined;
       asked.push(query.commandId);
       return held.receipts ? new Promise<never>(() => {}) : undefined;
     },
   });
   const store = createProjectsStore(source, {
+    setProjects: () => {},
     refresh: () => heard.push("refresh"),
     refusedElsewhere: (problem, query) => {
       heard.push(problem);
@@ -451,6 +481,49 @@ test("a question ends once and one press goes out for it, and what comes back af
   const [first, second] = sent.slice(-2);
   assert.match(first?.commandId ?? "", /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.deepEqual(second, first);
+});
+
+test("a completed control waits for a list asked for after its answer", async (t) => {
+  const { store, held, later, sent, control } = await managed(t);
+  const old = Promise.withResolvers<undefined>();
+  held.list = old.promise;
+  await later(5_000);
+  const next = Promise.withResolvers<undefined>();
+  held.list = next.promise;
+  store.ask(stopOf(DOCS), "docs");
+  store.answer(true);
+  await later(0);
+  old.resolve(undefined);
+  await later(0);
+  store.ask(stopOf(DOCS), "docs");
+  store.answer(true);
+  assert.equal(sent.length, 1);
+  store.ask(stopOf(SHOP), "shop");
+  assert.equal(control().state, "asking");
+  store.answer(false);
+  next.resolve(undefined);
+  await later(0);
+  store.ask(stopOf(DOCS), "docs");
+  assert.equal(control().state, "asking");
+});
+
+test("a question expires while the next list is still on its way", async (t) => {
+  const { store, held, later, jump, control, sent } = await managed(t);
+  jump(59_000);
+  store.ask(stopOf(DOCS), "docs");
+  await later(0);
+  // The new list gives the question another minute.
+  const next = Promise.withResolvers<undefined>();
+  held.list = next.promise;
+  jump(59_000);
+  await later(0);
+  assert.equal(control().state, "asking");
+  await later(1_001);
+  assert.deepEqual(control(), { state: "outdated", name: "docs", why: "old" });
+  next.resolve(undefined);
+  await later(0);
+  store.answer(true);
+  assert.equal(sent.length, 0);
 });
 
 // Why: the dialog stood over a list that had changed below it, and its button still sent the press.

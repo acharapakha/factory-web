@@ -8,9 +8,8 @@ import type { Asked, BoardController, BoardSnapshot, QueueState, Told, Used } fr
 import { ItemPage } from "./ItemPage.tsx";
 import { isId } from "./ids.ts";
 import { NumbersPage } from "./NumbersPage.tsx";
-import { ProjectName, ProjectsPage, useProject, useProjects } from "./ProjectsPage.tsx";
+import { ProjectName, ProjectsPage, useProjects } from "./ProjectsPage.tsx";
 import { CriticalWord, focusLinkTo, Heading, itemLink, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
-import { closedText } from "./project-words.ts";
 import type { ProjectsStore } from "./projects-store.ts";
 import { Queue } from "./Queue.tsx";
 import { openElsewhere, othersText, ticketsToDo } from "./queue-view.ts";
@@ -328,6 +327,7 @@ function measureNotice(notice: HTMLDivElement | null) {
 interface ShownProps {
   readonly projects: ProjectsStore;
   readonly projectsOpen: boolean;
+  readonly project: BoardSnapshot["project"];
   readonly signOut: BoardController["signOut"];
   readonly board: Board;
   readonly problem: Problem | undefined;
@@ -361,7 +361,8 @@ function SignOut({ signOut }: { readonly signOut: BoardController["signOut"] }) 
 function Shown({
   projects,
   projectsOpen,
-  board: given,
+  project,
+  board,
   problem,
   itemId,
   approvals,
@@ -377,9 +378,6 @@ function Shown({
   now,
   signOut,
 }: ShownProps) {
-  const row = useProject(projects, given.projectId);
-  const closed = closedText(row);
-  const board = closed === undefined ? given : { ...given, closed };
   const fresh = isFresh({ board, problem }, now);
   const open = waiting(board).length;
   // Whoever comes back to the board goes on where they left it.
@@ -406,7 +404,7 @@ function Shown({
       </p>
       <header>
         <Name className="name">Factory board</Name>
-        <ProjectName row={row} projectId={board.projectId} />
+        <ProjectName row={project} projectId={board.projectId} />
         {/* The list of projects says itself how old it is. */}
         {!projectsOpen && (
           <>
@@ -476,10 +474,12 @@ interface AppProps {
   readonly projects: ProjectsStore;
 }
 export function App({ controller, projects }: AppProps) {
-  const { connection, now, itemId, approvals, usage, review, checkpoints, live, numbers, told, sent, queue } =
-    useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const projectsOpen = useProjects(
+  const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const { connection, now, itemId, approvals, usage, review, checkpoints, live, numbers, told, sent, queue } = snapshot;
+  const { project, projectsOpen } = snapshot;
+  useProjects(
     projects,
+    projectsOpen,
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused"),
   );
   // Another project may well answer, and the list says how each one stands.
@@ -535,6 +535,7 @@ export function App({ controller, projects }: AppProps) {
             key={connection.board.projectId}
             projects={projects}
             projectsOpen={projectsOpen}
+            project={project}
             signOut={controller.signOut}
             board={connection.board}
             problem={connection.problem}
