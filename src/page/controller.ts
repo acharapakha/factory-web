@@ -25,7 +25,7 @@ import {
 } from "./presses.ts";
 import { closedText } from "./project-words.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
-import { itemOf } from "./view.ts";
+import { itemNamed, itemOf } from "./view.ts";
 
 type Press = AnyPress<Action>;
 
@@ -732,6 +732,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         pressesOf = result.value.projectId;
         presses = boardRead(presses, before);
         connection = { state: "shown", board: result.value };
+        itemId = itemNamed(result.value, itemId);
         readReceipts();
       } else {
         connection =
@@ -862,7 +863,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       task.whole = true;
       pollApproval(task);
     },
-    setItemId(nextItemId) {
+    setItemId(name) {
+      const nextItemId = connection.state === "shown" ? itemNamed(connection.board, name) : name;
       if (nextItemId === itemId) return;
       itemId = nextItemId;
       presses = withoutRead(presses);
