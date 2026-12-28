@@ -1,0 +1,29 @@
+.projectTotals > .row {
+  padding-block: 9px;
+  gap: 8px;
+}
+.projectTotals .small {
+  display: grid;
+  grid-template-columns: 90px 90px 134px;
+  text-align: right;
+}
+.projectTotals b {
+  color: var(--ink);
+}
+.projectTotals > div {
+  background: var(--soft);
+  padding-right: 40px;
+}
+@media (max-width: 760px) {
+  .projectTotals > .row {
+    padding: 10px 12px;
+    gap: 5px;
+  }
+  .projectTotals .small {
+    order: 1;
+    flex-basis: 100%;
+    grid-template-columns: auto auto auto;
+    justify-content: space-between;
+    text-align: left;
+  }
+}

@@ -16,6 +16,7 @@ export function Priority({ value }: { value: string }) {
 
 interface Props {
   base: ListRoute;
+  project?: { name: string; url: string };
   data: Summary;
   state?: BoardSnapshot;
   list?: boolean;
@@ -27,7 +28,19 @@ interface Props {
   children?: ReactNode;
 }
 
-export function TicketCard({ base, data, state, list, card, ticket, title, badge, priority, children }: Props) {
+export function TicketCard({
+  base,
+  project,
+  data,
+  state,
+  list,
+  card,
+  ticket,
+  title,
+  badge,
+  priority,
+  children,
+}: Props) {
   const id = useId();
   // Keep the visits already seen in the peek for as long as this card stays mounted.
   const read = state?.itemId === card?.itemId ? state?.checkpoints : undefined;
@@ -62,7 +75,10 @@ export function TicketCard({ base, data, state, list, card, ticket, title, badge
       <span className="pi">
         <Icon name="cube" size={15} />
       </span>
-      <span className="key">{ticket ?? card?.ticket}</span>
+      <span className="key">
+        {project && `${project.name} · `}
+        {ticket ?? card?.ticket}
+      </span>
     </>
   );
   const name = <strong className="grow">{title || card?.title || "Title unknown"}</strong>;
@@ -148,7 +164,7 @@ export function TicketCard({ base, data, state, list, card, ticket, title, badge
   const link = card && (
     <a
       className={board ? "face" : cls}
-      href={hashOf({ ...base, peek: { name: card.itemId, tab: 0 } })}
+      href={(project?.url ?? "") + hashOf({ ...base, peek: { name: card.itemId, tab: 0 } })}
       aria-describedby={list ? undefined : id}
     >
       {face}

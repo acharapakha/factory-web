@@ -63,6 +63,10 @@ function byAge(a: Decision, b: Decision): number {
 }
 const mayBeCritical = (row: Decision) => row.kind === "approval" && row.record.critical.state !== "not_critical";
 
+export function compareDecisions(a: Decision, b: Decision, oldest: boolean) {
+  return (!oldest ? Number(mayBeCritical(b)) - Number(mayBeCritical(a)) : 0) || byAge(a, b);
+}
+
 export function decisionsOf(
   board: Board,
   now: number,
@@ -117,9 +121,7 @@ export function decisionsOf(
     attention: allAsked,
   };
 
-  const list = [...rows.values()].toSorted(
-    (a, b) => (order === "critical" ? Number(mayBeCritical(b)) - Number(mayBeCritical(a)) : 0) || byAge(a, b),
-  );
+  const list = [...rows.values()].toSorted((a, b) => compareDecisions(a, b, order === "oldest"));
   const count = (kind: Decision["kind"]): Count => ({
     known: list.filter((row) => row.kind === kind).length,
     complete: fresh && complete[kind],

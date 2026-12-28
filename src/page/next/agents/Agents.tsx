@@ -7,7 +7,7 @@ import { stageName } from "../../path.ts";
 import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
-import { type AutomatedWait, type HeldItem, PREPARING, type RunRow } from "../../runs.ts";
+import type { AutomatedWait, HeldItem, RunRow } from "../../runs.ts";
 import { type Card, itemOf, looks } from "../../view.ts";
 import type { Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
@@ -16,6 +16,7 @@ import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
 import { activityList, activityText, signalAge } from "./activity.ts";
+import { phaseName } from "./phase.ts";
 import "./agents.css";
 
 interface Props {
@@ -57,24 +58,6 @@ function peek(name: string, running = false) {
   return hashOf({ kind: "page", page: "agents", choices: {}, peek: { name, tab: running ? 1 : 0 } });
 }
 
-const phases = new Map(
-  Object.entries({
-    in_turn: "In turn",
-    idle: "Between turns",
-    recovering: "Recovering",
-    attached: "Attached",
-    awaiting_input: "Waiting for input",
-    awaiting_approval: "Waiting for approval",
-    stopped: "Stopped",
-    stopping: "Stopping",
-    completed: "Completed",
-    failed: "Failed",
-    cancelled: "Cancelled",
-    superseded: "Superseded",
-    suspended: "Suspended",
-  }),
-);
-
 type Row = RunRow | AutomatedWait | HeldItem;
 type Question = {
   card: Card;
@@ -114,7 +97,7 @@ function Worker({
   const over = RUN_OVER.includes(current);
   const measured =
     activity?.state === "read" && !over && activity.ageMs !== undefined ? signalAge(activity.ageMs) : undefined;
-  const phase = PREPARING.includes(current) ? "Preparing" : (phases.get(current) ?? "Phase unknown");
+  const phase = phaseName(current);
   const role = activity?.role;
   const part = stage && stageName(stage);
   const step = fresh && !over && sayingOf(board, runId);
@@ -173,7 +156,7 @@ function Wait({ row, card, props, ask }: { row: Row; ask: Ask; card: Card; props
       ? automated[row.kind]
       : "phase" in row
         ? ["awaiting_input", "awaiting_approval", "stopped"].includes(row.phase)
-          ? phases.get(row.phase)
+          ? phaseName(row.phase)
           : "Paused"
         : looks[card.state].word;
   return (

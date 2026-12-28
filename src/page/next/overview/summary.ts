@@ -50,7 +50,7 @@ function request(
   };
 }
 
-function count(n: number, partial: boolean) {
+export function count(n: number, partial: boolean) {
   return partial ? (n ? `${n}+` : "?") : String(n);
 }
 
@@ -115,7 +115,14 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
   const delivered = view.ended.filter((c) => c.state === "delivered");
   const today = delivered.filter((c) => c.at && sameDay(c.at, clock));
   const partial = limited || unknown.length > 0 || board.items.some((row) => untold(row, view.now));
+  const coverage = {
+    total,
+    agents: { known: runs.running.length, complete: runs.complete },
+    active: { known: work.length, complete: fresh && !partial },
+    deliveries: { known: today.length, complete: fresh && !partial && !board.older && !delivered.some((c) => !c.at) },
+  };
   return {
+    coverage,
     needs,
     rows,
     incomplete,
@@ -131,7 +138,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     agents: fresh ? count(runs.running.length, !runs.complete) : "?",
     total: fresh ? count(total.known, !total.complete) : "?",
     active: fresh ? count(work.length, partial) : "?",
-    deliveries: count(today.length, !fresh || partial || board.older || delivered.some((c) => !c.at)),
+    deliveries: count(today.length, !coverage.deliveries.complete),
   };
 }
 

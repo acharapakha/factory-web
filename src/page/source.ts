@@ -20,7 +20,7 @@ export type Problem = ReadProblem | "offline" | "no_project";
 export type ReadFailure = Problem | "signed_out";
 
 export type ReadQuery =
-  | { readonly kind: "board" }
+  | { readonly kind: "board"; readonly projectId?: string }
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
