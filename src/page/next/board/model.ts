@@ -2,13 +2,13 @@ import type { Board } from "../../../reads.ts";
 import type { BoardSnapshot } from "../../controller.ts";
 import { type Filter, filteredLanes } from "../../filters.ts";
 import { isId } from "../../ids.ts";
-import type { Group, LaneRow, Lanes } from "../../lanes.ts";
+import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
 import { hasRoom } from "../../view.ts";
 
 export const names = { queue: "Queue", progress: "In progress", attention: "Needs you", delivered: "Delivered" };
 export const labels: Record<Group, string> = {
-  started_problem: "Started elsewhere",
+  started_problem: "Outside the factory",
   ready: "Ready",
   was_ready: "Previously ready",
   blocked: "Blocked",
@@ -22,6 +22,36 @@ export const labels: Record<Group, string> = {
   stuck: "Stuck",
   delivered: "Delivered",
 };
+
+/** What to say of the attempts older than the ones shown. Nothing when none of them is open. */
+export function olderNotice(shown: number, open: number | undefined): string | undefined {
+  if (open === 0) return;
+  if (open === undefined)
+    return `This board shows the latest ${shown} attempts. Whether older ones are still open is unknown.`;
+  const [still, they] = open === 1 ? ["attempt is", "It isn't"] : ["attempts are", "They aren't"];
+  return `${open} older ${still} still open. ${they} on this board, which shows the latest ${shown}.`;
+}
+
+/** Whether a lane may hold more than its number says. */
+export function partialLane(
+  lane: Lane,
+  {
+    coverage,
+    fresh,
+    unknown,
+    incomplete,
+    unplaced,
+  }: { coverage: Lanes["coverage"]; fresh: boolean; unknown: boolean; incomplete: boolean; unplaced: boolean },
+) {
+  return (
+    !fresh ||
+    coverage.work.older ||
+    ((lane === "progress" || lane === "delivered") && unknown) ||
+    (lane === "attention" && (incomplete || unplaced)) ||
+    // Both hold tickets that only the tracker knows of.
+    ((lane === "queue" || lane === "progress") && (!coverage.queue?.current || !coverage.queue.complete))
+  );
+}
 
 export function trackerOf(board: Board, { queue }: BoardSnapshot["queue"]) {
   return queue?.projectId === board.projectId ? queue : undefined;

@@ -8,7 +8,7 @@ import { hashOf } from "../../routes.ts";
 import { age, clock, hasRoom } from "../../view.ts";
 import { boardRoute, type ListRoute } from "../navigation.ts";
 import { Notice } from "../ui/controls.tsx";
-import { trackerOf } from "./model.ts";
+import { names, olderNotice, trackerOf } from "./model.ts";
 
 export function Queue({
   board,
@@ -32,6 +32,7 @@ export function Queue({
   const early = later && Date.parse(later) > now;
   const name = source ? trackerName(source) : "Tracker";
   const old = queue.failed || failure || (answer && !coverage.queue?.current);
+  const older = coverage.work.older ? olderNotice(board.items.length, coverage.work.openElsewhere) : undefined;
   return (
     <>
       <div className="row wrap admission small">
@@ -89,14 +90,7 @@ export function Queue({
         </Notice>
       )}
       {coverage.queue?.complete === false && <Notice>{name} returned only part of the list.</Notice>}
-      {coverage.work.older && (
-        <Notice>
-          Only the latest {board.items.length} attempts are shown.{" "}
-          {coverage.work.openElsewhere === undefined
-            ? "Other open work is unknown."
-            : `${coverage.work.openElsewhere} open outside this board.`}
-        </Notice>
-      )}
+      {older && <Notice>{older}</Notice>}
     </>
   );
 }
@@ -110,15 +104,16 @@ export function Blockers({ row, rows, base }: { row: LaneRow; rows: readonly Lan
       {!t.blockers.length && "Dependencies disagree. Check the tracker."}
       {t.blockers.map((b) => {
         const target = rows.find((r) => r.key === b.key);
+        const lane = target?.lane ?? "queue";
         const href = target?.itemId
           ? hashOf({ ...base, peek: { name: target.itemId, tab: 0 } })
           : hashOf({
               ...boardRoute,
               choices: {
-                lane: "queue",
-                batch0: String(
+                lane,
+                [`batch${Object.keys(names).indexOf(lane)}`]: String(
                   pageOf(
-                    rows.filter((r) => r.lane === "queue"),
+                    rows.filter((r) => r.lane === lane),
                     0,
                     target?.id,
                   ).page,
