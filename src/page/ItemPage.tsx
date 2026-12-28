@@ -88,7 +88,7 @@ const ExactChange = memo(({ change, itemId, request, onWhole }: ChangeProps) => 
   if (change.state !== "shown") return <Warning>{NO_CHANGE[change.state]}</Warning>;
   const { lines, leftOut, writtenOut, binaryFiles, byteCount, commit } = change;
   const all = lines.length + leftOut;
-  const { rows, files } = readDiff(lines);
+  const { rows, files, binary, counts } = readDiff(lines);
   return (
     <>
       {leftOut > 0 && (
@@ -119,11 +119,13 @@ const ExactChange = memo(({ change, itemId, request, onWhole }: ChangeProps) => 
         <ol className="files">
           {files.map((name, index) => {
             const place = placeOn(itemId, request, index + 1);
+            const count = counts[index];
             return (
               <li key={place}>
                 <a href={`#${place}`}>
                   <code>{name}</code>
-                </a>
+                </a>{" "}
+                {binary.includes(name) ? "content not shown" : `${count?.added} added, ${count?.removed} removed`}
               </li>
             );
           })}

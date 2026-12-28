@@ -12,6 +12,12 @@ export interface Diff {
   readonly files: readonly string[];
   /** Those of them whose content is not in the change. */
   readonly binary: readonly string[];
+  /** How many lines of code each file adds and removes, in the order of `files`. */
+  readonly counts: readonly Readonly<Counts>[];
+}
+interface Counts {
+  added: number;
+  removed: number;
 }
 
 const BEGINS = /^!?diff --git (.*)$/;
@@ -27,7 +33,9 @@ export function readDiff(lines: readonly string[]): Diff {
   const files: string[] = [];
   const binary = new Set<string>();
   let file = "";
-  const begun = new Set<string>();
+  const counts: Counts[] = [];
+  const begun = new Map<string, Counts>();
+  let count: Counts | undefined;
   let code = false;
   const rows = lines.map((text): DiffLine => {
     const both = BEGINS.exec(text)?.[1];
@@ -35,15 +43,22 @@ export function readDiff(lines: readonly string[]): Diff {
       code = false;
       file = nameOf(both);
       // Git writes a file that changes its kind in two parts with the same first line. The server counts it once, too.
-      if (begun.has(text)) return { text };
-      begun.add(text);
+      count = begun.get(text);
+      if (count) return { text };
+      count = { added: 0, removed: 0 };
+      begun.set(text, count);
+      counts.push(count);
       return { text, file: files.push(file) };
     }
     if (/^!?@@/.test(text)) code = true;
     const hidden = text.startsWith("BINARY FILE: ");
     if (hidden) binary.add(file);
     const sign = hidden ? "!" : (code ? /^[-+!@]/ : /^[!@]/).exec(text)?.[0];
+    if (code && count) {
+      if (/^!?\+/.test(text)) count.added++;
+      else if (/^!?-/.test(text)) count.removed++;
+    }
     return { text, ...(sign !== undefined && { sign }) };
   });
-  return { rows, files, binary: [...binary] };
+  return { rows, files, binary: [...binary], counts };
 }
