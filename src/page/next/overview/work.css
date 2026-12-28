@@ -1,0 +1,291 @@
+.rows > *,
+.card {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  font-weight: 510;
+}
+.section {
+  flex-wrap: wrap;
+  margin: 27px 0 12px;
+  gap: 9px;
+  min-height: 25px;
+}
+.section:first-child {
+  margin-top: 0;
+}
+.link {
+  font-size: 0.75rem;
+  color: light-dark(#454b5c, #d2d7e8);
+  gap: 6px;
+  padding: 2px 0 2px 6px;
+}
+.link:hover {
+  background: transparent;
+  color: var(--purple);
+}
+
+/* Overview */
+.rows {
+  overflow: hidden;
+}
+.rows > * {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--faint);
+  border-radius: 0;
+  box-shadow: none;
+  justify-content: flex-start;
+  padding: 12px 18px;
+  gap: 15px;
+}
+.rows > :last-child {
+  border: 0;
+}
+.rows > a:hover {
+  background: var(--soft);
+}
+.rows > :focus-visible {
+  outline-offset: -3px;
+}
+.rows strong {
+  font-size: 0.8125rem;
+  font-weight: 555;
+}
+.need {
+  min-height: 71px;
+}
+.tile,
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--light);
+  flex-shrink: 0;
+}
+.tile {
+  width: 35px;
+  height: 35px;
+  border-radius: 10px;
+}
+.need .row {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.sub {
+  display: block;
+  font-weight: 420;
+  margin-top: 4px;
+}
+.sub b {
+  font-weight: 540;
+}
+.sub span {
+  margin: 0 6px;
+}
+.need .button {
+  width: 115px;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  padding: 6px 10px 6px 13px;
+}
+.need:hover .button {
+  border-color: light-dark(#b9bdcc, #71768b);
+}
+.need > .small,
+.ticketrow > .small {
+  font-size: 0.6875rem;
+  font-weight: 435;
+  min-width: 52px;
+  text-align: right;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.card {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  flex-direction: column;
+  text-align: left;
+  overflow: hidden;
+  gap: 0;
+  padding: 11px 14px 14px;
+}
+.card:hover {
+  background: var(--surface);
+  box-shadow: 0 3px 12px #29214c0c;
+  border-color: light-dark(#c2c1d9, #66658a);
+}
+.card .row {
+  gap: 6px;
+}
+.card strong {
+  margin: 6px 0 3px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  letter-spacing: -0.22px;
+  font-weight: 580;
+  flex: 1;
+  min-height: 2.8em;
+}
+.checkpoint {
+  font-weight: 430;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meta {
+  margin-top: 10px;
+  font-weight: 470;
+  color: var(--muted);
+}
+.pill {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  font-weight: 550;
+  gap: 6px;
+}
+.pill i {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+}
+.progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 3px;
+  padding-top: 10px;
+}
+.progress i {
+  height: 4px;
+  flex: 1;
+  background: var(--track);
+}
+.progress .done {
+  background: light-dark(#7257e5, #a893ff);
+}
+.progress .current {
+  background: repeating-linear-gradient(120deg, #7351cc 0 4px, #8b78cd 4px 7px);
+}
+[data-theme="dark"] .progress .current {
+  background: repeating-linear-gradient(120deg, #836bc9 0 4px, #ac9fe5 4px 7px);
+}
+.pulse {
+  margin: 8px 0 -7px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-weight: 510;
+  font-size: 0.75rem;
+  min-height: 30px;
+}
+.pulse > span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.progress .unknown,
+.progress .unfinished {
+  background: var(--wait);
+}
+.progress .not_reached {
+  background: transparent;
+}
+
+.tools {
+  margin-bottom: 20px;
+}
+@media (max-width: 1210px) {
+  .rows > .need {
+    gap: 12px;
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 1000px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .need > .small {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .section {
+    margin-top: 21px;
+  }
+  .need .row {
+    gap: 4px;
+  }
+  .rows > .need {
+    padding: 12px;
+    gap: 10px;
+  }
+  .tile {
+    width: 29px;
+    height: 29px;
+    border-radius: 8px;
+  }
+  .need .button {
+    width: auto;
+    padding: 6px 8px;
+  }
+  .need .button svg,
+  .ticketrow > .small {
+    display: none;
+  }
+  .rows > .ticketrow {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 6px;
+    padding: 12px;
+  }
+  .ticketrow strong {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .pulse {
+    margin: 12px 0 -3px;
+  }
+}
+@media (max-width: 560px) {
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rows > .need {
+    display: grid;
+    grid-template-columns: 28px 1fr auto;
+    align-items: start;
+    gap: 8px 10px;
+  }
+  .need > .grow {
+    grid-column: 2 / -1;
+  }
+  .need .button {
+    grid-column: 3;
+    padding: 4px 10px;
+    font-size: 0.6875rem;
+  }
+  .need .key {
+    font-size: 0.6875rem;
+  }
+  .need > .small {
+    display: block;
+    grid-column: 2;
+    align-self: center;
+    text-align: left;
+  }
+}

@@ -4,6 +4,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } 
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { test } from "node:test";
+import { gzipSync } from "node:zlib";
 
 const DIST = join(import.meta.dirname, "../dist");
 
@@ -32,4 +33,33 @@ test("the built board is what the factory's launcher takes", () => {
 test("the built board names the licences of the packages in it", () => {
   assert.match(readFileSync(join(DIST, "page/licenses.md"), "utf8"), /react-dom/);
   assert.ok(readdirSync(join(DIST, "licenses")).length > 0);
+});
+
+// Charge the preview for every emitted asset, even a font or a chunk used only after sign-in.
+test("the preview has an independent entry and stays within the first load budget", (t) => {
+  const dir = join(DIST, "page");
+  const html = readFileSync(join(dir, "next.html"), "utf8");
+  const boot = "next-theme.js";
+  assert.match(html, /src="\/next-theme\.js"/);
+  assert.match(html, /href="\/next\/[^"]+\.css"/);
+  assert.match(html, /src="\/next\/[^"]+\.js"/);
+  assert.doesNotMatch(html, /\/assets\/|["']\/theme\.|astryx/i);
+  assert.doesNotMatch(readFileSync(join(dir, "index.html"), "utf8"), /\/next[/-]/);
+  const names = [
+    "next.html",
+    boot,
+    ...readdirSync(join(dir, "next"), { recursive: true, encoding: "utf8" }).map((n) => join("next", n)),
+  ];
+  assert.ok(names.some((name) => name.endsWith(".woff2")));
+  let raw = 0;
+  let compressed = 0;
+  for (const name of names) {
+    const bytes = readFileSync(join(dir, name));
+    if (!name.endsWith(".woff2")) assert.doesNotMatch(bytes.toString(), /astryx|scenarioSource|__scenario/i, name);
+    raw += bytes.length;
+    compressed += gzipSync(bytes).length;
+  }
+  t.diagnostic(`Preview including font: ${raw} bytes raw, ${compressed} bytes gzip`);
+  assert.ok(raw <= 550000);
+  assert.ok(compressed <= 175000);
 });

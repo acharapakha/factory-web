@@ -4,6 +4,7 @@
 # Binary files
 *.png binary
 *.jpg binary
+*.woff2 binary
 
 # Lockfile: not shown in full in pull requests
 pnpm-lock.yaml linguist-generated=true -diff
