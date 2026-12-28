@@ -90,6 +90,11 @@ export interface Talk {
     readonly state: "pending" | "received" | "cancelled";
   }[];
 }
+/** Whether tickets start by themselves, and how many may be open at once. The IDs are those of all that are open. */
+export type Admission = Pick<
+  Awaited<ReturnType<Client["getAdmission"]>>,
+  "mode" | "maxOpen" | "draining" | "activeItemIds"
+>;
 export interface Board {
   readonly projectId: string;
   /** When the factory was asked. */
@@ -101,6 +106,8 @@ export interface Board {
   readonly approvals: readonly OpenApproval[] | null;
   /** Whether the inbox was read to its end. */
   readonly allApprovals: boolean;
+  /** Absent when it can't be read. */
+  readonly admission?: Admission;
   /** Absent when they can't be read. */
   readonly questions?: readonly OpenQuestion[];
   /** Steps that only a person can do. Absent when they can't be read. */
@@ -164,6 +171,8 @@ export class ReadFailed extends Error {
 
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
+/** The board is worth more than the answer about starts, so it waits for that only a short while. */
+const ADMISSION_WITHIN_MS = 2_000;
 const ACTIVITY_KEPT_MS = 1_000;
 const NUMBERS_KEPT_MS = 60_000;
 /** The factory's own list of what tickets cost ends here, too. */
@@ -322,6 +331,14 @@ export function boardReads(
     return { approvals: open, allApprovals: inbox.next === undefined };
   }
 
+  async function admission(within: AbortSignal): Promise<Pick<Board, "admission">> {
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADMISSION_WITHIN_MS)]);
+    const answer = await read(signal, (signal) => client.getAdmission({ signal }), "item").catch(optional);
+    if (!answer) return {};
+    const { mode, maxOpen, draining, activeItemIds } = answer;
+    return { admission: { mode, maxOpen, draining, activeItemIds } };
+  }
+
   /** What an agent asks, or undefined when one of the items can't tell. An item that rests has no agent. */
   async function questions(items: Board["items"], signal: AbortSignal): Promise<Pick<Board, "questions">> {
     const working = items.filter(({ status: { status } }) => status === "running" || status === "paused");
@@ -356,8 +373,13 @@ export function boardReads(
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
       const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
-      const [open, asked, own] = await Promise.all([approvals(signal), questions(items, signal), steps(signal)]);
-      return { projectId, asOf, items, older: next !== undefined, ...open, ...asked, ...own };
+      const [open, asked, own, starts] = await Promise.all([
+        approvals(signal),
+        questions(items, signal),
+        steps(signal),
+        admission(signal),
+      ]);
+      return { projectId, asOf, items, older: next !== undefined, ...open, ...asked, ...own, ...starts };
     } catch (error) {
       return failed(error);
     }

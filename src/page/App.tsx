@@ -9,7 +9,7 @@ import { isId } from "./ids.ts";
 import { NumbersPage } from "./NumbersPage.tsx";
 import { CriticalWord, focusLinkTo, Heading, itemLink, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
 import { Queue } from "./Queue.tsx";
-import { ticketsToDo } from "./queue-view.ts";
+import { openElsewhere, othersText, ticketsToDo } from "./queue-view.ts";
 import { SignIn } from "./SignIn.tsx";
 import type { Problem } from "./source.ts";
 import { ThemeSwitch } from "./ThemeSwitch.tsx";
@@ -246,24 +246,35 @@ function BoardPage({
 }) {
   const toDo = ticketsToDo(queue, { projectId: board.projectId, fresh, now: live });
   const { approvals, look, failed, underWay, unknown, ended, now } = viewOf(board, live, fresh, toDo);
+  const elsewhere = openElsewhere(board) ?? 0;
+  /** A ticket that is open without being here can be under way or need the owner, too. */
+  const none = (what: string) =>
+    elsewhere === 0
+      ? undefined
+      : `None of the tickets here ${what}, but ${elsewhere === 1 ? "one more is" : `${elsewhere} more are`} open.`;
+  const asks = board.questions ? " or has a question" : "";
   const need = approvals.length + look.length + (board.steps?.length ?? 0);
   // As long as something of it isn't read to its end, there can be more.
-  const needed = board.allApprovals && board.questions && board.steps ? String(need) : need > 0 ? `${need}+` : "?";
+  const needed =
+    board.allApprovals && board.questions && board.steps && elsewhere === 0
+      ? String(need)
+      : need > 0
+        ? `${need}+`
+        : "?";
   useEffect(() => {
     document.title = `${needed === "0" ? "" : `(${needed}) `}Factory board`;
   }, [needed]);
-  // Only the item that was started last can be open, so an empty group is empty also when older items are not here.
   return (
     <>
       <Approvals board={board} open={approvals} fresh={fresh} now={now} />
       <Others board={board} />
-      {board.items.length === 0 && !board.older ? (
+      {board.items.length === 0 && !board.older && elsewhere === 0 ? (
         <p className="quiet">No ticket of this project was started yet.</p>
       ) : (
         <>
           <Group
             title="Needs you for something else"
-            none={board.questions ? "No ticket is stuck or has a question." : "No ticket is stuck."}
+            none={none(`is stuck${asks}`) ?? `No ticket is stuck${asks}.`}
             cards={look}
             acts={fresh}
             now={now}
@@ -278,7 +289,7 @@ function BoardPage({
               now={now}
             />
           )}
-          <Group title="Under way" none="Nothing is under way." cards={underWay} now={now} />
+          <Group title="Under way" none={none("is under way") ?? "Nothing is under way."} cards={underWay} now={now} />
         </>
       )}
       {unknown.length > 0 && <Group title="State unknown" none="" cards={unknown} now={now} />}
@@ -287,8 +298,7 @@ function BoardPage({
       {board.older && (
         <section>
           <p className="quiet">
-            Here are only the {board.items.length} tickets that were started last. All older ones have ended, because
-            only one can be open at a time.
+            Here are only the {board.items.length} tickets that were started last.{othersText(board, fresh)}
           </p>
         </section>
       )}

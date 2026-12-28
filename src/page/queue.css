@@ -151,3 +151,6 @@
     top: calc(-1 * var(--space) - 1px);
   }
 }
+.queue .starts:empty {
+  margin: 0;
+}
