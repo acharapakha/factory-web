@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { caughtUp, decisionKey, nextNeed, summary } from "../src/page/next/overview/summary.ts";
+import { entries } from "../src/page/next/shell/entries.ts";
 import { destinations } from "../src/page/next/shell/tickets.ts";
 import { pagePath } from "../src/server.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
@@ -27,6 +28,30 @@ const question = {
   openedAt: board.asOf,
   waitUntil: board.asOf,
 };
+
+// Why: the rail marks the open page once, and a full ticket is none of its pages.
+test("the rail's entries stand in order and mark only the open page", () => {
+  const pages = ["overview", "inbox", "board", "agents", "analytics"] as const;
+  for (const page of pages) {
+    const rail = entries(page, false, "");
+    assert.deepEqual(
+      rail.map((e) => e.label),
+      ["Overview", "Inbox", "Board", "Agents", "Analytics"],
+    );
+    assert.deepEqual(
+      rail.filter((e) => e.marked).map((e) => e.page),
+      [page],
+    );
+    assert.deepEqual(
+      entries(page, true, "").filter((e) => e.marked),
+      [],
+    );
+  }
+  assert.deepEqual(
+    entries("overview", false, "?all=1").map((e) => e.href),
+    ["#overview?all=1", "#inbox?all=1", "#board", "#agents?all=1", "#analytics?range=7&interval=day"],
+  );
+});
 
 // Why: one ticket can wait for several different decisions.
 test("the overview preserves separate requests, risk and quoted questions on the same item", () => {
