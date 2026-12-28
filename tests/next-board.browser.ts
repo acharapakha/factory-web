@@ -1,0 +1,431 @@
+import assert from "node:assert/strict";
+import { type TestContext, test } from "node:test";
+import { chromium, type Page } from "playwright-core";
+import { scenarioPage } from "./scenario-page.ts";
+
+const SOURCE = `
+import {scenarioSource} from "./scenario-source.ts";
+import {itemRow,openApproval,sampleBoard,sampleQueue,visit} from "../../tests/examples.ts";
+const now=Date.now();
+const at=m=>new Date(now-m*60000).toISOString();
+const board=sampleBoard({asOf:at(0),approvals:[]});
+board.items=[
+ itemRow("active","working","Review a change","running",{stageId:"review",phase:"in_turn",traversalSeq:2}),
+ itemRow("last","failed","An earlier attempt","failed"),
+ itemRow("pause","paused","Waiting for input","paused"),
+ ...Array.from({length:5},(_,i)=>itemRow("closed"+i,"done"+i,"Delivery "+i,"closed",{minutesAgo:i+1}))
+];
+board.admission={mode:"manual",activeItemIds:["active","pause"],maxOpen:3,draining:false};
+const q=sampleQueue({at:at(2)});
+const [ready,blocked]=q.answer.list.tickets;
+ready.key="TICKET-12";
+ready.title="Ready for work";
+blocked.key="dependent";
+blocked.dependsOn=[{key:"working",state:"open"},{key:"missing",state:"cancelled"}];
+const params=new URLSearchParams(location.search);
+if(params.has("many"))q.answer.list.tickets=Array.from({length:60},(_,i)=>({...ready,key:"task"+i,title:"A long "+ "word".repeat(45)+i}));
+if(params.has("restart")){
+ board.items.push(itemRow("cancelled",ready.key,ready.title,"cancelled"));
+ board.items[1].startedAt=at(10);
+ board.items[1].status.lastTransitionAt=at(1);
+ q.answer.list.tickets.push({...ready,key:"failed",state:"started"});
+}
+const presses=[];
+const source=scenarioSource({now,initial:{board,queue:q,projects:{state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Example"}]},
+ checkpoints:{active:[visit("first","implement","one",[]),visit("second","implement","two",[])]}},
+ act:async p=>{
+   presses.push(p);
+   if(params.has("late"))await new Promise(done=>{window.answer=done});
+   if(params.has("lost"))return p.action.ticket==="failed"?{state:"refused",code:"access_denied"}:{state:"unknown"};
+   return {state:"done",itemId:"next-attempt"};
+ }
+});
+window.presses=presses;
+window.reads=source.reads;
+window.change=mode=>{
+ if(mode==="more")source.update({queue:{...q,answer:{...q.answer,list:{...q.answer.list,tickets:[ready,...q.answer.list.tickets]}}}});
+ if(mode==="sync")source.update({queue:{...q,answer:{...q.answer,at:at(0),list:{...q.answer.list,tickets:[ready,{...ready,key:"failed"}]}}}});
+ if(["title","key","group","restore"].includes(mode)){
+   const last=itemRow("last",mode==="key"?"other":"failed",mode==="title"?"Different work":"An earlier attempt",mode==="group"?"cancelled":"failed");
+   source.update({board:{...board,items:[last]}});
+ }
+ if(mode==="unknown")source.update({board:{...board,items:[itemRow("unknown","unknown","Unclear","unknown"),...board.items.slice(1)],
+   approvals:[openApproval({itemId:"pause",critical:{state:"unknown"}})]}});
+ if(mode==="unplaced")source.update({board:{...board,items:board.items.slice(3),admission:{...board.admission,activeItemIds:[]},
+   approvals:[openApproval({itemId:undefined})]}});
+ if(mode==="waiting")source.update({board:{...board,items:[...board.items,itemRow("wait","waiting","Still waiting","running",{stageId:"implement"})]}});
+ if(mode==="limit")source.update({board:{...board,admission:{...board.admission,mode:"auto",draining:true}}});
+ if(mode==="old"){
+   let stale=true;
+   source.update({queue:ask=>{
+     if(ask)stale=false;
+     return stale?{...q,failure:{at:at(1),reason:"rate_limited"}}:q;
+   }});
+ }
+ if(mode==="receipt")source.update({receipts:{[presses[0].commandId]:{state:"done",itemId:"next-attempt"}},board:{...board,items:[itemRow("next-attempt","TICKET-12","New attempt","running"),...board.items]}});
+};
+export const liveSource=()=>source;
+`;
+interface Scenario {
+  presses: { commandId: string; action: { kind: string; ticket: string } }[];
+  reads: { kind: string }[];
+  change(mode: string): void;
+}
+const presses = (page: Page) => page.evaluate(() => (window as unknown as Scenario).presses);
+const change = (page: Page, mode: string) => page.evaluate((m) => (window as unknown as Scenario).change(m), mode);
+async function setup(t: TestContext) {
+  const address = await scenarioPage(t, SOURCE);
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 840 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(6000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const detached = () => page.locator("dialog").waitFor({ state: "detached" });
+  return { page, button, detached, url: `${address}/?ui=next` };
+}
+
+// Why: an eager chunk or tracker read charges every visit to Overview for the whole board.
+test("a project opens the board on demand and a peek keeps the layout and visit evidence", async (t) => {
+  const { page, button, detached, url } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    const response = await page.goto(url);
+    assert.ok(response?.headers()["content-security-policy"]);
+    await page.locator("main .card").first().waitFor();
+    const boardFiles = () =>
+      page.evaluate(
+        () => performance.getEntriesByType("resource").filter((e) => e.name.includes("/next/Board-")).length,
+      );
+    assert.equal(await boardFiles(), 0);
+    // The shell should load only the scripts and styles in its HTML.
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const entry = new Set([...document.querySelectorAll<HTMLScriptElement>("script[src]")].map((s) => s.src));
+        for (const link of document.querySelectorAll<HTMLLinkElement>("link[href]")) entry.add(link.href);
+        return performance
+          .getEntriesByType("resource")
+          .map((r) => r.name)
+          .filter((name) => /\.(js|css)$/.test(name) && !entry.has(name));
+      }),
+      [],
+    );
+    assert.equal(
+      await page.evaluate(() => (window as unknown as Scenario).reads.some((r) => r.kind === "queue")),
+      false,
+    );
+    if (width === 400) await button("Open navigation").click();
+    await page.getByRole("link", { name: "Example", exact: true }).click();
+    await detached();
+    await button("Start TICKET-12").waitFor();
+    assert.ok((await boardFiles()) > 0);
+    assert.equal(
+      await page.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .some((e) => /\/next\/(Agents|Factory|Ticket|Changes|Metrics|live|facts)-/.test(e.name)),
+      ),
+      false,
+    );
+    assert.equal(await page.locator(".lane:visible").count(), width === 400 ? 1 : 4);
+    const lane = page.getByLabel("Lane", { exact: true });
+    const blocker = page.locator(".blockers a");
+    assert.match(await page.locator(".blockers").innerText(), /Cancelled/);
+    await blocker.click();
+    await page.locator(".peek h1").waitFor();
+    await page.keyboard.press("Escape");
+    await detached();
+    await page.locator(".blockers a:focus").waitFor();
+    if (width === 400) await lane.selectOption("delivered");
+    const delivered = page.getByRole("region", { name: "Delivered" });
+    assert.equal(await delivered.locator(".card").count(), 3);
+    await button("Show older · 2").click();
+    assert.equal(await delivered.locator(".card").count(), 5);
+    if (width === 400) await lane.selectOption("progress");
+    await page.reload();
+    const active = page.locator('a.face[href*="peek=active"]');
+    await active.focus();
+    const tip = active.getByRole("tooltip");
+    await tip.waitFor();
+    assert.match(await tip.innerText(), /Write · Done[\s\S]*Review · Now[\s\S]*Expected/);
+    assert.doesNotMatch(await tip.innerText(), /visit/i);
+    assert.equal(await active.getAttribute("aria-describedby"), await tip.getAttribute("id"));
+    await page.keyboard.press("Enter");
+    await page.locator(".visit").filter({ hasText: "Visited again" }).waitFor();
+    await page.keyboard.press("Escape");
+    await detached();
+    await page.locator("a.face:focus").waitFor();
+    await tip.waitFor();
+    assert.match(await tip.innerText(), /Visited again.*earlier read/);
+    await button("List").click();
+    await page.reload();
+    await button("Start TICKET-12").waitFor();
+    assert.equal(await page.locator(".ticketrow").count(), 10);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }
+});
+
+// Why: the next page must be reachable on a phone and survive reload.
+test("the list keeps fifty rows at a time", async (t) => {
+  const { page, button, url } = await setup(t);
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto(`${url}&many#board?list=1`);
+  await button("Show next 50").waitFor();
+  assert.equal(await page.locator(".ticketrow").count(), 50);
+  await button("Show next 50").click();
+  await page.locator(".tools:focus").waitFor();
+  await button("Start task50").focus();
+  await page.goBack();
+  await button("Start task0").focus();
+  await page.goForward();
+  await button("Start task50").waitFor();
+  await page.reload();
+  await button("Previous 50").waitFor();
+  assert.equal(await page.locator(".ticketrow").count(), 18);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await button("Previous 50").click();
+  await page.locator(".ticketrow").first().getByText("task0").waitFor();
+});
+
+// Why: losing capacity or the tracker answer while a question is open must withdraw the action.
+test("a start needs confirmation against a current queue and available capacity", async (t) => {
+  const { page, button, url, detached } = await setup(t);
+  await page.goto(`${url}#board`);
+  const start = button("Start TICKET-12");
+  await start.click();
+  await page.getByRole("dialog", { name: "Start TICKET-12?" }).waitFor();
+  assert.equal((await presses(page)).length, 0);
+  await change(page, "old");
+  await page.getByText(/Work changed or is out of date/).waitFor();
+  assert.equal(await button("Confirm start").count(), 0);
+  await page.keyboard.press("Escape");
+  await detached();
+  await page.locator('[id="ticket:TICKET-12"]:focus').waitFor();
+  await page.getByText(/Linear gave no usable answer.*Last successful sync.*can't start work here/).waitFor();
+  assert.equal(await page.locator(".extras button").count(), 0);
+  await button("Retry").click();
+  await button("Start again failed").click();
+  await button("Confirm start").click();
+  await detached();
+  assert.deepEqual((await presses(page))[0]?.action, { kind: "start", ticket: "failed" });
+  await page.getByRole("link", { name: "Open attempt" }).waitFor();
+  await start.click();
+  await change(page, "limit");
+  await page.getByText(/Work changed or is out of date/).waitFor();
+  await page.keyboard.press("Escape");
+  await detached();
+  await page.getByText("No new starts").waitFor();
+  await page.getByText("Automatic starts").waitFor();
+  assert.equal(await page.locator(".extras button").count(), 0);
+  assert.equal((await presses(page)).length, 1);
+});
+
+// Why: a missing response permits only the same press, and the receipt identifies the new attempt.
+test("a lost board start remains one press until the receipt links to the attempt", async (t) => {
+  const { page, button, url, detached } = await setup(t);
+  await page.goto(`${url}&lost#board`);
+  await button("Start TICKET-12").click();
+  await button("Confirm start").click();
+  await detached();
+  await page.locator(".results:focus").getByText("Outcome unknown").waitFor();
+  assert.equal(await button("Start TICKET-12").count(), 0);
+  const again = button("Send your request to start it again");
+  await change(page, "old");
+  await button("Retry").waitFor();
+  assert.ok(await again.isDisabled());
+  await button("Retry").click();
+  await again.click();
+  await page.locator(".results:focus").getByText("Outcome unknown").waitFor();
+  const sent = await presses(page);
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], sent[1]);
+  assert.deepEqual(sent[0]?.action, { kind: "start", ticket: "TICKET-12" });
+  await change(page, "receipt");
+  await page.getByRole("link", { name: "Open attempt" }).click();
+  await page.getByRole("heading", { name: "New attempt" }).waitFor();
+  assert.equal(new URL(page.url()).hash, "#ticket/next-attempt/0");
+});
+
+// Why: a ticket beyond the first fifty is searchable and its filters survive Back and reload.
+test("both layouts search the whole loaded board and remember each filter", async (t) => {
+  const { page, button, url } = await setup(t);
+  await page.goto(`${url}&many#board`);
+  const search = page.getByRole("searchbox");
+  await button("Show next 50").waitFor();
+  await page.keyboard.press("/");
+  await search.fill("TASK59");
+  await page.getByText("task59", { exact: true }).waitFor();
+  await page.getByLabel("State", { exact: true }).selectOption("queue");
+  const priority = page.getByLabel("Priority", { exact: true });
+  await priority.selectOption("high");
+  await page.getByText("No matches among loaded tickets").waitFor();
+  await priority.selectOption("urgent");
+  await button("List").click();
+  await page.reload();
+  await page.getByText("task59", { exact: true }).waitFor();
+  assert.equal(await page.locator(".ticketrow").count(), 1);
+  assert.equal(await search.inputValue(), "TASK59");
+  assert.equal(await priority.inputValue(), "urgent");
+  assert.equal(await page.getByLabel("State", { exact: true }).inputValue(), "queue");
+  await button("Clear filters").click();
+  await button("Show next 50").waitFor();
+  await page.goBack();
+  await page.getByText("1 of 68 loaded").waitFor();
+});
+
+// Why: a refreshed list can push the focused row onto page two while the address still names page one.
+test("a pager press without focus can return to the page already in the address", async (t) => {
+  const { page, button, url } = await setup(t);
+  await page.goto(`${url}&many#board`);
+  await button("Start task49").focus();
+  await change(page, "more");
+  await button("Previous 50").evaluate((el) => (el as HTMLButtonElement).click());
+  await button("Start TICKET-12").waitFor();
+});
+
+// Why: the same item can still have a valid start after the work named in the dialog changes.
+test("a changed title, key or group withdraws confirmation even when the row can still start", async (t) => {
+  const { page, button, url, detached } = await setup(t);
+  await page.goto(`${url}#board`);
+  await button("Start again failed").waitFor();
+  await change(page, "sync");
+  for (const field of ["title", "key", "group"]) {
+    await button("Start again failed").click();
+    await change(page, field);
+    await page.getByText(/Work changed or is out of date/).waitFor();
+    assert.equal(await button("Confirm start").count(), 0);
+    await page.keyboard.press("Escape");
+    await detached();
+    await button(field === "key" ? "Start again other" : "Start again failed").waitFor();
+    await change(page, "restore");
+  }
+  assert.deepEqual(await presses(page), []);
+});
+
+// Why: a tracker can still show the factory's own attempt, or offer a cancelled ticket again.
+test("a failed row and its peek wait for sync and a ready cancellation can restart", async (t) => {
+  const { page, button, url, detached } = await setup(t);
+  await page.goto(`${url}&restart#board`);
+  await page.getByText(/before this attempt failed. Sync first/).waitFor();
+  assert.equal(await page.getByText("In progress in the tracker").count(), 0);
+  assert.equal(await button("Start again failed").count(), 0);
+  await page.locator('a.face[href*="peek=last"]').click();
+  await page.locator(".peek h1").waitFor();
+  assert.equal(await button("Start again").count(), 0);
+  await change(page, "sync");
+  await button("Start again").waitFor();
+  await page.keyboard.press("Escape");
+  await detached();
+  await button("Start again failed").waitFor();
+  await button("Start again TICKET-12").click();
+  assert.doesNotMatch(await page.getByRole("dialog").innerText(), /fail/i);
+  await button("Confirm start").click();
+  await detached();
+  assert.deepEqual((await presses(page))[0]?.action, { kind: "start", ticket: "TICKET-12" });
+});
+
+// Why: an unknown state can hide work or a delivery, and the Inbox can hold decisions without a ticket.
+test("lane counts distinguish missing information from an empty lane", async (t) => {
+  const { page, button, url } = await setup(t);
+  await page.goto(`${url}#board`);
+  await button("Start TICKET-12").waitFor();
+  const lane = (name: string) => page.getByRole("region", { name });
+  await change(page, "unknown");
+  await lane("Needs you").getByText("Approval (risk unknown)").waitFor();
+  assert.equal(await lane("In progress").locator(".count").innerText(), "?");
+  assert.equal(await lane("In progress").locator("p").innerText(), "None loaded");
+  assert.equal(await lane("Delivered").locator(".count").innerText(), "5+");
+  await change(page, "unplaced");
+  const inbox = page.getByRole("link", { name: "Open Inbox" });
+  await inbox.waitFor();
+  assert.equal(await lane("Needs you").locator(".count").innerText(), "?");
+  assert.equal(await lane("Needs you").locator("p").innerText(), "None loaded");
+  assert.equal(await lane("In progress").locator(".count").innerText(), "0");
+  await inbox.click();
+  await page.locator(".need").getByText("Critical approval").waitFor();
+});
+
+// Why: an empty middle lane must not strand the keyboard on either side.
+test("J and K move by row and L and H cross empty lanes", async (t) => {
+  const { page, button, url } = await setup(t);
+  await page.goto(`${url}#board`);
+  await button("Start TICKET-12").focus();
+  await change(page, "unknown");
+  await page.getByText("Approval (risk unknown)").waitFor();
+  for (const [key, id] of [
+    ["j", "ticket:dependent"],
+    ["k", "ticket:TICKET-12"],
+    ["l", "item:pause"],
+    ["h", "ticket:TICKET-12"],
+  ] as const) {
+    await page.keyboard.press(key);
+    await page.locator(`[id="${id}"]:focus-within`).waitFor();
+  }
+});
+
+// Why: after Back, the next edit starts a new history entry even when focus stayed in search.
+test("typing after Back preserves the unfiltered board", async (t) => {
+  const { page, button, url } = await setup(t);
+  await page.goto(`${url}#board`);
+  await button("Start TICKET-12").waitFor();
+  const search = page.getByRole("searchbox");
+  await search.pressSequentially("re");
+  await page.goBack();
+  await page.locator('input[type="search"]:focus:placeholder-shown').waitFor();
+  await page.keyboard.type("x");
+  await page.goBack();
+  await button("Start TICKET-12").waitFor();
+  assert.equal(await search.inputValue(), "");
+  assert.equal(new URL(page.url()).hash, "#board");
+});
+
+// Why: leaving the board clears a refusal but the factory may still have the unanswered press.
+test("Overview and back drops ended starts and keeps an open one", async (t) => {
+  const { page, button, url, detached } = await setup(t);
+  await page.goto(`${url}&lost#board`);
+  for (const name of ["Start again failed", "Start TICKET-12"]) {
+    await button(name).click();
+    await button("Confirm start").click();
+    await detached();
+  }
+  const results = page.locator(".projectBoard .results");
+  await results.getByText(/Refused/).waitFor();
+  await results.getByText("Outcome unknown").waitFor();
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("heading", { name: "Overview" }).waitFor();
+  await change(page, "waiting");
+  await page.locator(".card .pill").filter({ hasText: "Write" }).waitFor();
+  await page.goBack();
+  await results.getByText("Outcome unknown").waitFor();
+  await button("Start again failed").waitFor();
+  assert.equal(await results.locator(":scope > div").count(), 1);
+  assert.equal(await results.getByText(/Refused/).count(), 0);
+});
+
+// Why: a refusal that arrives behind a full ticket would look like a start that went through.
+test("a start refused behind a full ticket is still told on the board", async (t) => {
+  const { page, button, url, detached } = await setup(t);
+  await page.goto(`${url}&lost&late#board`);
+  await button("Start again failed").click();
+  await button("Confirm start").click();
+  await detached();
+  await page.getByText("Review a change").first().click();
+  await button("Open ticket page").click();
+  await page.locator(".projectBoard").waitFor({ state: "hidden" });
+  await page.evaluate(() => (window as unknown as { answer(): void }).answer());
+  await page
+    .locator(".projectBoard .results")
+    .getByText(/Refused/)
+    .waitFor({ state: "attached" });
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("heading", { name: "Overview" }).waitFor();
+  await page.evaluate(() => {
+    location.hash = "#board";
+  });
+  await page
+    .locator(".projectBoard .results")
+    .getByText(/Refused/)
+    .waitFor();
+});

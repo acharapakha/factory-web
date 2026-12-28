@@ -124,6 +124,10 @@ test("Agents opens Live, quotes the checkpoint and confirms the displayed revisi
   assert.doesNotMatch(await workers.nth(2).innerText(), /Silent/);
   assert.equal(
     await page.locator("aside").getByRole("link", { name: "Portal" }).getAttribute("href"),
+    "/?ui=next&project=proj-2#board",
+  );
+  assert.equal(
+    await page.locator(".choices a").filter({ hasText: "Portal" }).getAttribute("href"),
     "/?ui=next&project=proj-2#agents",
   );
   assert.equal(new URL(page.url()).hash, "#agents");

@@ -1,6 +1,6 @@
 import * as words from "@acharapakha/factory-client/words";
 import { useEffect, useRef, useState } from "react";
-import type { BoardController, BoardSnapshot } from "../../controller.ts";
+import type { BoardSnapshot } from "../../controller.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import { canAdd, canAsk } from "../../project-presses.ts";
@@ -34,7 +34,6 @@ interface Props {
   projects: ProjectsStore;
   snapshot: ProjectsSnapshot;
   state: BoardSnapshot;
-  controller: BoardController;
   first: boolean;
   total: string | undefined;
   section: "projects" | undefined;
@@ -45,7 +44,7 @@ const focus = (node: HTMLElement | null) => node?.focus();
 const tone = (mark: string) =>
   mark === "ready" ? "green" : mark === "failed" ? "red" : mark === "working" ? "blue" : "orange";
 
-export default function Factory({ projects, snapshot, state, controller, first, total, section, system }: Props) {
+export default function Factory({ projects, snapshot, state, first, total, section, system }: Props) {
   const { list, at, problem, control, adding, awaitingList } = snapshot;
   const { connection, now } = state;
   const board = connection.state === "shown" ? connection.board : undefined;
@@ -112,7 +111,7 @@ export default function Factory({ projects, snapshot, state, controller, first, 
   return (
     <>
       {system ? (
-        <System {...{ controller, state, snapshot, fresh, old, empty }} />
+        <System {...{ state, snapshot, fresh, old, empty }} />
       ) : (
         !first && (
           <>

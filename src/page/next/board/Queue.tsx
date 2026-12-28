@@ -1,0 +1,150 @@
+import { failureText } from "@acharapakha/factory-client/words";
+import type { Board } from "../../../reads.ts";
+import type { BoardSnapshot } from "../../controller.ts";
+import { pageOf } from "../../filters.ts";
+import type { LaneRow, Lanes } from "../../lanes.ts";
+import { trackerName } from "../../queue-view.ts";
+import { hashOf } from "../../routes.ts";
+import { age, clock, hasRoom } from "../../view.ts";
+import { boardRoute, type ListRoute } from "../navigation.ts";
+import { Notice } from "../ui/controls.tsx";
+import { trackerOf } from "./model.ts";
+
+export function Queue({
+  board,
+  state,
+  coverage,
+  fresh,
+  retry,
+}: {
+  board: Board;
+  state: BoardSnapshot;
+  coverage: Lanes["coverage"];
+  fresh: boolean;
+  retry: () => void;
+}) {
+  const { admission: a } = board;
+  const { queue, now } = state;
+  const tracker = trackerOf(board, queue);
+  const { source, answer, failure, asking } = tracker ?? {};
+  const busy = asking || queue.refreshing;
+  const later = queue.refreshFrom ?? tracker?.refreshFrom;
+  const early = later && Date.parse(later) > now;
+  const name = source ? trackerName(source) : "Tracker";
+  const old = queue.failed || failure || (answer && !coverage.queue?.current);
+  return (
+    <>
+      <div className="row wrap admission small">
+        {a ? (
+          <>
+            <b>
+              {a.activeItemIds.length} of {a.maxOpen} open
+            </b>
+            <span>{a.mode === "auto" ? "Automatic" : "Manual"} starts</span>
+            {a.draining ? (
+              <b className="orange">No new starts</b>
+            ) : !hasRoom(board) && !board.closed ? (
+              <b className="orange">At capacity</b>
+            ) : null}
+          </>
+        ) : (
+          <span>Capacity and start mode unknown</span>
+        )}
+        {!fresh && " · Last board answer"}
+        <span>By priority, then oldest first</span>
+        <span className="grow" />
+        {source && answer && !old && (
+          <span>
+            {name} · {age(answer.at, now)}
+          </span>
+        )}
+        {!tracker && !queue.failed ? (
+          "Reading queue…"
+        ) : tracker && !source && !queue.failed ? (
+          "No readable tracker"
+        ) : (
+          <>
+            {!answer && !old && !busy && "No tracker answer yet"}
+            {early && !busy && <span>Try again at {clock(later)}</span>}
+            <button type="button" disabled={busy || !!early} onClick={retry}>
+              {busy ? "Syncing…" : old ? "Retry" : `Sync ${name}`}
+            </button>
+          </>
+        )}
+      </div>
+      {old && (
+        <Notice>
+          {failure
+            ? `${name} gave no usable answer at ${clock(failure.at)}. ${failureText(failure.reason)}`
+            : queue.failed
+              ? "Queue unavailable."
+              : "Queue out of date."}{" "}
+          {answer ? `Last successful sync ${clock(answer.at)} (${age(answer.at, now)}).` : "No previous answer."} You
+          can't start work here until the queue is read again.
+        </Notice>
+      )}
+      {coverage.queue?.complete === false && <Notice>{name} returned only part of the list.</Notice>}
+      {coverage.work.older && (
+        <Notice>
+          Only the latest {board.items.length} attempts are shown.{" "}
+          {coverage.work.openElsewhere === undefined
+            ? "Other open work is unknown."
+            : `${coverage.work.openElsewhere} open outside this board.`}
+        </Notice>
+      )}
+    </>
+  );
+}
+
+export function Blockers({ row, rows, base }: { row: LaneRow; rows: readonly LaneRow[]; base: ListRoute }) {
+  const t = row.tracker;
+  if (!t || t.state === "ready" || t.state === "was_ready") return null;
+  return (
+    <div className="blockers small">
+      {t.circle.length > 0 && <b>Circular dependency · {t.circle.join(", ")}</b>}
+      {!t.blockers.length && "Dependencies disagree. Check the tracker."}
+      {t.blockers.map((b) => {
+        const target = rows.find((r) => r.key === b.key);
+        const href = target?.itemId
+          ? hashOf({ ...base, peek: { name: target.itemId, tab: 0 } })
+          : hashOf({
+              ...boardRoute,
+              choices: {
+                lane: "queue",
+                batch0: String(
+                  pageOf(
+                    rows.filter((r) => r.lane === "queue"),
+                    0,
+                    target?.id,
+                  ).page,
+                ),
+              },
+            });
+        return (
+          <div key={b.key}>
+            Blocked by{" "}
+            {target ? (
+              <a
+                className="link"
+                href={href}
+                onClick={(e) => {
+                  if (target.itemId || e.button || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+                  const el = document.getElementById(target.id);
+                  if (el?.offsetWidth) {
+                    e.preventDefault();
+                    el.focus();
+                  } else requestAnimationFrame(() => document.getElementById(target.id)?.focus());
+                }}
+              >
+                {b.key}
+              </a>
+            ) : (
+              b.key
+            )}{" "}
+            · {b.says}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

@@ -184,13 +184,8 @@
   overflow: auto;
   gap: 8px;
 }
-.dock:empty,
-.results:empty,
-.results .row:empty {
+.dock:empty {
   display: none;
-}
-.results:focus > div {
-  border-color: var(--focus);
 }
 .ticket textarea {
   font: inherit;

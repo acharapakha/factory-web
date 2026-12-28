@@ -124,6 +124,7 @@ export interface BoardController {
   showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
   setNumbersOpen(open: boolean): void;
+  setQueueOpen(open: boolean): void;
   /** A list shares the ticket's transport, deadline and handling of a refused login. */
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjectsOpen(open: boolean): void;
@@ -240,6 +241,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let projectsOpen = false;
   let projects: ProjectList | undefined;
 
+  let queueOpen: boolean | undefined;
   let queueActive = false;
   let queuePending = false;
   let cancelQueue: Cancel | undefined;
@@ -550,8 +552,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       pollNumbers();
     }
 
-    // Queue polling runs only on the board overview while signed in.
-    const wantQueue = board !== undefined && itemId === undefined && !numbersOpen && !projectsOpen;
+    // A preview board can stay open behind a ticket.
+    const wantQueue = board !== undefined && (queueOpen ?? (itemId === undefined && !numbersOpen && !projectsOpen));
     if (wantQueue && !queueActive) {
       queueActive = true;
       queueState = EMPTY_QUEUE;
@@ -898,6 +900,13 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     setNumbersOpen(open) {
       if (open === numbersOpen) return;
       numbersOpen = open;
+      syncEffects();
+      notify();
+    },
+    setQueueOpen(open) {
+      if (queueOpen === open) return;
+      queueOpen = open;
+      if (!open) presses = withoutRead(presses);
       syncEffects();
       notify();
     },

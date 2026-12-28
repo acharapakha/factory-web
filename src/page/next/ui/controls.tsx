@@ -48,7 +48,11 @@ export function Dialog({
       node?.close();
       if (opener instanceof HTMLElement && opener.isConnected && !opener.matches(":disabled"))
         opener.focus({ preventScroll: true });
-      else document.querySelector<HTMLElement>("header h1")?.focus();
+      // A list may take the focus back to its row first.
+      else
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) document.querySelector<HTMLElement>("header h1")?.focus();
+        });
     };
   }, []);
   return (
@@ -136,7 +140,7 @@ export function Tooltip({ id, text }: { id: string; text: string }) {
     const target = tip?.parentElement;
     if (!tip || !target) return;
     const position = () => {
-      const rect = target.getBoundingClientRect();
+      const rect = (target.closest(".card") ?? target).getBoundingClientRect();
       tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, rect.left))}px`;
       // Touch the card so the pointer can reach the popover without crossing a gap.
       tip.style.top = `${rect.bottom + tip.offsetHeight < innerHeight ? rect.bottom : Math.max(0, rect.top - tip.offsetHeight)}px`;

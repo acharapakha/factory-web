@@ -2,14 +2,18 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { Decisions } from "../../decisions.ts";
 import { LivePanel } from "../../LivePanel.tsx";
+import { lanesOf } from "../../lanes.ts";
 import { PROBLEMS, PullRequest } from "../../parts.tsx";
+import { actionKey } from "../../presses.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { age, clock, itemOf, looks } from "../../view.ts";
+import { canStart } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
 import { Dialog, IconButton, moveTab, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Results } from "../ui/Results.tsx";
 import { Timeline, Visits } from "./Activity.tsx";
-import { type Controls, Remarks, Results, WorkDock } from "./Dock.tsx";
+import { type Controls, Remarks, WorkDock } from "./Dock.tsx";
 import "./ticket.css";
 
 const Changes = lazy(() => import("./Changes.tsx"));
@@ -29,6 +33,13 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
+  // A peek over the board must respect the same tracker answer as its row.
+  let allowStart = true;
+  if (page.page === "board" && card && (card.start || state.sent[actionKey({ kind: "start", ticket: card.ticket })])) {
+    const { rows, coverage } = lanesOf(board, state.queue, state.now, fresh);
+    const row = rows.find((r) => r.itemId === itemId);
+    allowStart = !!row && canStart(row, board, state.queue, coverage);
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [dock, attach] = useState<HTMLElement | null>(null);
@@ -200,7 +211,12 @@ export default function Ticket(props: Props) {
           ) : (
             <Notice>This item is outside the latest {board.items.length} attempts. Its state is unknown.</Notice>
           )}
-          <Results {...props} ticket={{ name: card?.ticket, open, shown: tab === 2 ? request : 0, link }} />
+          <Results
+            {...props}
+            allowStart={() => allowStart}
+            ticket={card?.ticket}
+            requests={{ open, shown: tab === 2 ? request : 0, link }}
+          />
           {changed && (
             <div className="warning requestChanged" role="status" ref={notice} tabIndex={-1}>
               {open.length
@@ -280,7 +296,7 @@ export default function Ticket(props: Props) {
         </div>
       </div>
       <footer ref={attach} className="dock stack">
-        {card && <WorkDock {...props} card={card} />}
+        {card && <WorkDock {...props} allowStart={allowStart} card={card} />}
       </footer>
       {help && (
         <Dialog title="Ticket shortcuts" close={() => show(false)}>

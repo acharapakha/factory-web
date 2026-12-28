@@ -1,4 +1,6 @@
 const paths = {
+  board: "M3 4h18v16H3z M9 4v16 M15 4v16",
+  list: "M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12",
   expand: "M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6M4 4l6 6m4 4 6 6",
   back: "M20 12H4m6-6-6 6 6 6",
   overview: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",

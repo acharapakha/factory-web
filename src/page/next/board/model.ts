@@ -1,0 +1,103 @@
+import type { Board } from "../../../reads.ts";
+import type { BoardSnapshot } from "../../controller.ts";
+import { type Filter, filteredLanes } from "../../filters.ts";
+import { isId } from "../../ids.ts";
+import type { Group, LaneRow, Lanes } from "../../lanes.ts";
+import { busyFor } from "../../presses.ts";
+import { hasRoom } from "../../view.ts";
+
+export const names = { queue: "Queue", progress: "In progress", attention: "Needs you", delivered: "Delivered" };
+export const labels: Record<Group, string> = {
+  started_problem: "Started elsewhere",
+  ready: "Ready",
+  was_ready: "Previously ready",
+  blocked: "Blocked",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  unknown: "State unknown",
+  working: "Working",
+  waiting: "Waiting",
+  approval: "Approval",
+  needs_you: "Needs you",
+  stuck: "Stuck",
+  delivered: "Delivered",
+};
+
+export function trackerOf(board: Board, { queue }: BoardSnapshot["queue"]) {
+  return queue?.projectId === board.projectId ? queue : undefined;
+}
+
+export function startWarning(row: LaneRow, board: Board, queue: BoardSnapshot["queue"]) {
+  const answer = trackerOf(board, queue)?.answer;
+  if (!answer?.list.tickets.some((t) => t.key === row.key && t.state === "started")) return;
+  return row.card?.at && Date.parse(answer.at) < Date.parse(row.card.at)
+    ? "The queue was read before this attempt failed. Sync first."
+    : "In progress in the tracker";
+}
+
+function queueAllows(board: Board, queue: BoardSnapshot["queue"], coverage: Lanes["coverage"]) {
+  const tracker = trackerOf(board, queue);
+  return coverage.queue?.current ?? !!(tracker && !tracker.source && !queue.failed);
+}
+
+export function canStart(row: LaneRow, board: Board, queue: BoardSnapshot["queue"], coverage: Lanes["coverage"]) {
+  return (
+    hasRoom(board) &&
+    queueAllows(board, queue, coverage) &&
+    (!row.tracker || row.tracker.state === "ready") &&
+    !startWarning(row, board, queue)
+  );
+}
+
+export function startOf(
+  row: LaneRow,
+  board: Board,
+  { queue, sent }: Pick<BoardSnapshot, "queue" | "sent">,
+  coverage: Lanes["coverage"],
+  fresh: boolean,
+) {
+  const restart = row.group === "failed" || (row.group === "cancelled" && row.tracker?.state === "ready");
+  if (!fresh || (row.group !== "ready" && !restart) || !isId(row.key) || !canStart(row, board, queue, coverage)) return;
+  const action = row.group === "ready" ? ({ kind: "start", ticket: row.key } as const) : row.card?.start;
+  return action && !busyFor(sent, row.key)(action) ? action : undefined;
+}
+
+export const statuses = {
+  all: "All states",
+  ...names,
+  blocked: "Blocked",
+  paused: "Paused",
+  stopped: "Stopped",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  unknown: "Unknown",
+} satisfies Record<Filter["status"], string>;
+export const priorities = {
+  urgent: "Urgent",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+  none: "No priority",
+} satisfies Record<NonNullable<LaneRow["priority"]>, string>;
+
+export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>, selected?: string) {
+  const status = (Object.keys(statuses) as Filter["status"][]).find((k) => k === choices.filter) ?? "all";
+  const priority = Object.keys(priorities).find((k) => k === choices.priority) ?? "";
+  const query = choices.q ?? "";
+  const filtered = !!(query || status !== "all" || priority);
+  const rows = priority ? all.rows.filter((r) => r.priority === priority) : all.rows;
+  const pages = filteredLanes(
+    { ...all, rows },
+    { query, status },
+    {
+      queue: Number(choices.batch0),
+      progress: Number(choices.batch1),
+      attention: Number(choices.batch2),
+      delivered: Number(choices.batch3),
+      list: Number(choices.batch4),
+      older: choices.older === "1",
+    },
+    selected,
+  );
+  return { pages, query, priority, status, filtered };
+}

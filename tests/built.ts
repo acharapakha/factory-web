@@ -52,11 +52,20 @@ test("the preview has an independent entry and stays within the first load budge
     ...readdirSync(join(dir, "next"), { recursive: true, encoding: "utf8" }).map((n) => join("next", n)),
   ];
   assert.ok(names.some((name) => name.endsWith(".woff2")));
-  // Vite lists the entry, static dependencies and styles in HTML. Still count every font,
-  // image and other asset. A separate browser check guards against opening lazy views on startup.
-  const entry = names.find((file) => file.startsWith("next/") && file.endsWith(".js") && html.includes(file));
-  assert.ok(entry);
-  assert.match(readFileSync(join(dir, entry), "utf8"), /import\(.{1,3}Factory-/);
+  // Budget even a direct visit to the board. The other views and the ticket's tabs wait until they are opened.
+  const scripts = names.filter((name) => name.endsWith(".js") && name !== boot);
+  const first = new Set(
+    scripts.filter((name) => html.includes(name.replaceAll(sep, "/")) || name.startsWith(`next${sep}Board-`)),
+  );
+  assert.equal(first.size, 2);
+  // What these two import at once comes with them, also when other views share it.
+  for (const name of first)
+    for (const [, file = ""] of readFileSync(join(dir, name), "utf8").matchAll(
+      /(?:from|import)\s*["']\.\/([^"']+)["']/g,
+    ))
+      first.add(join("next", file));
+  assert.ok([...first].some((name) => name.startsWith(`next${sep}Results-`)));
+  assert.doesNotMatch(html, /\/next\/(Agents|Board|Factory|Ticket|Changes|Metrics)-/);
   let all = 0;
   let zipped = 0;
   let raw = 0;
@@ -67,12 +76,13 @@ test("the preview has an independent entry and stays within the first load budge
     all += bytes.length;
     const size = gzipSync(bytes).length;
     zipped += size;
-    if (/\.(css|js)$/.test(name) && !html.includes(name)) continue;
+    if (scripts.includes(name) && !first.has(name)) continue;
+    if (/(Agents|Factory|Ticket|Changes|Metrics)-[^/\\]*\.css$/.test(name)) continue;
     raw += bytes.length;
     compressed += size;
   }
   t.diagnostic(`All preview files: ${all} bytes raw, ${zipped} bytes gzip`);
-  t.diagnostic(`Preview including font: ${raw} bytes raw, ${compressed} bytes gzip`);
+  t.diagnostic(`First load including board and font: ${raw} bytes raw, ${compressed} bytes gzip`);
   assert.ok(raw <= 550000);
   assert.ok(compressed <= 175000);
 });

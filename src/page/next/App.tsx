@@ -5,7 +5,7 @@ import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
-import { inboxRoute, overview, useNavigation } from "./navigation.ts";
+import { boardRoute, inboxRoute, overview, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { options, Scope } from "./shell/Scope.tsx";
@@ -15,6 +15,7 @@ import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
 const Agents = lazy(() => import("./agents/Agents.tsx"));
+const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 
@@ -51,6 +52,7 @@ function move(event: KeyboardEvent) {
     document.activeElement?.matches("input,textarea,select,[contenteditable]")
   )
     return;
+  if (document.querySelector(".projectBoard")) return;
   const rows = [...document.querySelectorAll<HTMLAnchorElement>("main a:not(.link)")];
   const at = rows.indexOf(document.activeElement as HTMLAnchorElement);
   rows[Math.max(0, Math.min(rows.length - 1, at + (key === "j" ? 1 : -1)))]?.focus();
@@ -64,12 +66,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
   const { page, full, target, missing } = useNavigation(controller);
+  const onBoard = page.page === "board";
   const agents = page.page === "agents";
   const inbox = page.page === "inbox";
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
   const settings = page.page === "settings";
   const system = page.page === "system";
+  useEffect(() => controller.setQueueOpen(onBoard || system), [controller, onBoard, system]);
   const choices = options(list, page.page);
   // Keep the result through the first board answer, only for this visit to the page.
   const [settingUp, keepSetup] = useState<typeof page>();
@@ -156,9 +160,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
         {choices.map((p) => (
           <a
             key={p.id}
-            href={p.href}
-            className={current === p.id ? "nav selected" : "nav"}
-            aria-current={current === p.id ? "true" : undefined}
+            onClick={() => open(false)}
+            href={current === p.id ? hashOf(boardRoute) : p.board}
+            className={selected === "board" && current === p.id ? "nav selected" : "nav"}
+            aria-current={selected === "board" && current === p.id ? "page" : undefined}
           >
             <span className="pi">
               <Icon name="cube" />
@@ -272,11 +277,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
           <main id="content" ref={main} tabIndex={-1}>
             {global && (
               <Suspense fallback={<p role="status">Opening projects…</p>}>
-                <Factory
-                  {...{ projects, snapshot, controller, state, first, system }}
-                  section={page.section}
-                  total={data?.total}
-                />
+                <Factory {...{ projects, snapshot, state, first, system }} section={page.section} total={data?.total} />
               </Suspense>
             )}
             {!global && !fresh && (
@@ -302,8 +303,12 @@ export function App({ controller, projects }: { controller: BoardController; pro
                   covered={!!target}
                 />
               </Suspense>
+            ) : onBoard && !global && board && data ? (
+              <Suspense fallback={<p role="status">Opening board…</p>}>
+                <BoardPage key={board.projectId} {...{ board, data, controller, state }} base={page} />
+              </Suspense>
             ) : (
-              !global && data && <Overview key={title} data={data} inbox={inbox} base={page} />
+              !global && data && <Overview key={title} data={data} inbox={inbox} base={page} state={state} />
             )}
           </main>
         </div>

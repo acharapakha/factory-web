@@ -1,18 +1,20 @@
 import { checkpointsOf } from "../../checkpoints.ts";
 import type { BoardSnapshot } from "../../controller.ts";
-import { withReview, wordOf } from "../../path.ts";
+import { withReview } from "../../path.ts";
+import { segmentsOf } from "../../segments.ts";
 import { clock, type ItemView } from "../../view.ts";
+import { visitText } from "../overview/visits.ts";
 
 type Props = { state: BoardSnapshot; item: ItemView };
 
 export function Timeline({ state, item }: Props) {
-  const path = item.card?.path && withReview(item.card.path, state.review);
+  const path = segmentsOf(item.card?.path && withReview(item.card.path, state.review), state.checkpoints);
   if (!path) return null;
   return (
     <section className="stream surface pad">
       <h2>Run timeline</h2>
       {path.again && <p>Sent back for another pass.</p>}
-      {path.parts.map(({ name, state: status, says, when, quote }) => (
+      {path.parts.map(({ part: { name, state: status, says, when, quote }, word, visits }) => (
         <div className="visit" key={name} data-state={status}>
           <div className="row wrap">
             <strong className="grow">{name}</strong>
@@ -21,7 +23,8 @@ export function Timeline({ state, item }: Props) {
                 {clock(when.at)}
               </time>
             )}
-            {wordOf(status, path.fresh)}
+            {word}
+            {visitText(visits, path.read)}
           </div>
           {status !== "expected" && status !== "not_reached" && <p>{says}</p>}
           {quote?.map((line, i) => (

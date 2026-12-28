@@ -1,11 +1,9 @@
-import { useEffect } from "react";
-import type { BoardController, BoardSnapshot } from "../../controller.ts";
+import type { BoardSnapshot } from "../../controller.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { tracker, when } from "./facts.ts";
 
 interface Props {
-  controller: BoardController;
   state: BoardSnapshot;
   snapshot: ProjectsSnapshot;
   fresh: boolean;
@@ -13,15 +11,10 @@ interface Props {
   empty: boolean;
 }
 
-export function System({ controller, state, snapshot, fresh, old, empty }: Props) {
+export function System({ state, snapshot, fresh, old, empty }: Props) {
   const { list, at } = snapshot;
   const { connection, now, queue } = state;
   const board = connection.state === "shown" ? connection.board : undefined;
-  // Only this view needs tracker reads. The controller handles visibility, timeouts and login refusal.
-  useEffect(() => {
-    controller.setProjectsOpen(false);
-    return () => controller.setProjectsOpen(true);
-  }, [controller]);
   return (
     <div className="surface pad stack connection">
       <div className="row wrap">

@@ -356,7 +356,7 @@ test("the answer to a decision comes into sight from the end of a long change", 
 test("preview reads no ticket for an unavailable address and Back skips repeated links", async (t) => {
   const { page, address } = await setup(t);
   await page.addInitScript(() => history.replaceState({ list: "#overview?peek=item-1&tab=0" }, ""));
-  for (const path of ["?ui=next#board?peek=item-1&tab=0", "?ui=next&case=invalid#ticket/item-1/9"]) {
+  for (const path of ["?ui=next#missing?peek=item-1&tab=0", "?ui=next&case=invalid#ticket/item-1/9"]) {
     await page.goto(`${address}/${path}`);
     await page.getByText("Page unavailable").waitFor();
     assert.equal(await page.locator(".ticket").count(), 0);

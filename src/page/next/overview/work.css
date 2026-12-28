@@ -301,3 +301,11 @@
     text-align: left;
   }
 }
+.progress .ended,
+.progress .stuck,
+.progress .needs_you {
+  background: var(--wait);
+}
+.progress [data-repeat] {
+  box-shadow: 0 -3px 0 -1px var(--purple);
+}

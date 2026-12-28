@@ -11,9 +11,10 @@ import { type AutomatedWait, type HeldItem, PREPARING, type RunRow } from "../..
 import { type Card, itemOf, looks } from "../../view.ts";
 import type { Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
-import { Results, type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
+import { type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Results } from "../ui/Results.tsx";
 import { activityList, activityText, signalAge } from "./activity.ts";
 import "./agents.css";
 

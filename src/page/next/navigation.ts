@@ -5,6 +5,7 @@ import { hashOf, type Route, routeOf } from "../routes.ts";
 export type ListRoute = Extract<Route, { kind: "page" }>;
 export type Target = Extract<Route, { kind: "ticket" }>["ticket"];
 export const overview: ListRoute = { kind: "page", page: "overview", choices: {} };
+export const boardRoute: ListRoute = { ...overview, page: "board" };
 export const inboxRoute: ListRoute = { ...overview, page: "inbox" };
 export const pageOf = (ticket: Target) => hashOf({ kind: "ticket", ticket });
 
@@ -14,7 +15,8 @@ function current() {
   const page = list.kind === "page" ? list : overview;
   const full = route.kind === "ticket";
   const missing =
-    route.kind === "missing" || (!full && !["overview", "inbox", "agents", "settings", "system"].includes(page.page));
+    route.kind === "missing" ||
+    (!full && !["overview", "inbox", "board", "agents", "settings", "system"].includes(page.page));
   const target = missing ? undefined : full ? route.ticket : page.peek;
   return {
     page,
@@ -55,7 +57,10 @@ export function closeTicket() {
   }
 }
 
-const listLinks = () => [...document.querySelectorAll<HTMLAnchorElement>("main a:not(.link)")];
+const listLinks = () =>
+  [...document.querySelectorAll<HTMLAnchorElement>("main a:not(.link),main .entryRow a.link[href^='#']")].filter(
+    (a) => a.offsetWidth,
+  );
 
 export function useNavigation(controller: BoardController) {
   const [route, set] = useState(current);
