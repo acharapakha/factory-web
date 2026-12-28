@@ -5,10 +5,9 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { type Action, boardActions, type Press, pressIn } from "../src/actions.ts";
+import { type TicketAction as Action, boardActions, type Press, pressIn } from "../src/actions.ts";
 import { outcomeText } from "../src/page/action-words.ts";
 import type { Sent } from "../src/page/presses.ts";
-import { ReadFailed } from "../src/reads.ts";
 import { serveBoard } from "../src/server.ts";
 import { sessions } from "../src/sessions.ts";
 import { commandsApi } from "./commands-api.ts";
@@ -212,18 +211,12 @@ test("only the board's own signed-in page can send a press", async (t) => {
     sessions: known,
     projects: {
       list: nothing,
-      open: async (projectId) => {
-        if (projectId === "unread") throw new ReadFailed("no_answer");
-        return projectId === "gone"
-          ? undefined
-          : {
-              reads,
-              act: async (press) => {
-                presses.push([projectId, press]);
-                return { state: "done" };
-              },
-            };
+      act: async (press, projectId) => {
+        if (projectId === "gone") return undefined;
+        presses.push([projectId, press]);
+        return { state: "done" };
       },
+      open: async (projectId) => (projectId === "gone" ? undefined : { reads }),
     },
   });
   t.after(stop);
@@ -236,16 +229,12 @@ test("only the board's own signed-in page can send a press", async (t) => {
     "X-Board-Key": entry.key,
   };
   const start = { commandId: "press-1", kind: "start", ticket: "EX-31" };
-  let said = "";
   const send = (more: Record<string, string>, body: object = start, method = "POST") => {
     const { promise, resolve, reject } = Promise.withResolvers<number | undefined>();
     const headers = { ...own, ...more };
     request({ host: "127.0.0.1", port, method, path: "/data/actions", headers }, (response) => {
-      said = "";
-      response.setEncoding("utf8").on("data", (part) => {
-        said += part;
-      });
-      response.on("end", () => resolve(response.statusCode));
+      response.resume();
+      resolve(response.statusCode);
     })
       .on("error", reject)
       .end(JSON.stringify(body));
@@ -282,9 +271,6 @@ test("only the board's own signed-in page can send a press", async (t) => {
   // The press goes to the project that the page names, and to no other when that one is gone.
   assert.equal(await send({ "X-Board-Project": "proj-2" }), 200);
   assert.equal(await send({ "X-Board-Project": "gone" }), 404);
-  // Whether there is such a project could not be read. The press never left, so its answer isn't lost.
-  assert.equal(await send({ "X-Board-Project": "unread" }), 200);
-  assert.deepEqual(JSON.parse(said), { state: "refused", code: "not_sent" });
   const press = { commandId: "press-1", action: { kind: "start", ticket: "EX-31" } };
   assert.deepEqual(presses, [
     [undefined, press],

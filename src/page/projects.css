@@ -21,3 +21,10 @@
 .project > .acts:empty {
   display: none;
 }
+main form:has(.outcomes) {
+  max-width: 560px;
+}
+.project:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-outline-color);
+  outline-offset: var(--focus-outline-offset);
+}

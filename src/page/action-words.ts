@@ -1,6 +1,6 @@
 // What the page says about something the owner pressed. Pure, so that the words can be tested without a browser.
 import { reasonText } from "@acharapakha/factory-client/words";
-import type { Action } from "../actions.ts";
+import type { TicketAction as Action } from "../actions.ts";
 import { mayStop, type RequestNow, type Sent } from "./presses.ts";
 
 type Told = Pick<Sent, "action" | "outcome" | "again" | "request" | "acceptedAt">;

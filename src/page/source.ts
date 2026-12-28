@@ -24,7 +24,8 @@ export type ReadQuery =
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
-  | { readonly kind: "receipt"; readonly commandId: string }
+  /** Without a project it is about the one that the page shows. */
+  | { readonly kind: "receipt"; readonly commandId: string; readonly projectId?: string }
   | { readonly kind: "projects" }
   | { readonly kind: "review"; readonly itemId: string }
   | { readonly kind: "checkpoints"; readonly itemId: string }

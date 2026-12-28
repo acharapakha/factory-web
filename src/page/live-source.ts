@@ -41,7 +41,8 @@ function pathFor(query: ReadQuery) {
 export function liveSource(): FactorySource {
   let shown = new URLSearchParams(location.search).get("project");
   /** For what isn't an ID the server has to say that there is no such project, too. */
-  const about = (): Record<string, string> => (shown === null ? {} : { "X-Board-Project": isId(shown) ? shown : "-" });
+  const about = (projectId = shown): Record<string, string> =>
+    projectId === null ? {} : { "X-Board-Project": isId(projectId) ? projectId : "-" };
   let lastKey = "";
   let temporary = false;
   function sessionKey() {
@@ -58,7 +59,7 @@ export function liveSource(): FactorySource {
   async function read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>> {
     const path = pathFor(query);
     if (!path) return { ok: false, problem: "no_answer" };
-    const headers = { "X-Board-Key": sessionKey(), ...about() };
+    const headers = { "X-Board-Key": sessionKey(), ...about(query.kind === "receipt" ? query.projectId : undefined) };
     const response = await fetch(path, { headers, signal });
     if (response.status === 401) return { ok: false, problem: "signed_out" };
     if (response.ok) {

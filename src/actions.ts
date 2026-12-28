@@ -2,8 +2,8 @@
 import { randomUUID } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 
-/** Everything here names exactly what the page showed, so the factory can refuse it once that has changed. */
-export type Action =
+/** What the owner does with the work of one project. */
+export type TicketAction =
   | { readonly kind: "approve"; readonly approvalId: string; readonly digest: string }
   | {
       readonly kind: "reject" | "send_back";
@@ -22,22 +22,45 @@ export type Action =
       readonly revision: string;
       readonly text: string;
     };
+export type AddProject = {
+  readonly kind: "add_project";
+  readonly repository: string;
+  readonly linearTeam: string;
+  readonly name?: string;
+};
+/** The revision is the one that the page showed. */
+export type ControlProject = {
+  readonly kind: "stop_project" | "start_project";
+  readonly projectId: string;
+  readonly revision: string;
+};
+export type ProjectAction = AddProject | ControlProject;
+/** Everything here names exactly what the page showed, so the factory can refuse it once that has changed. */
+export type Action = TicketAction | ProjectAction;
 
 /** One press of a button. The same ID again is the same press, so the factory carries it out once. */
-export interface Press {
+export interface Press<A extends Action = Action> {
   readonly commandId: string;
-  readonly action: Action;
+  readonly action: A;
 }
 
+export type AddField = Exclude<keyof AddProject, "kind">;
 export type Outcome =
   | { readonly state: "done"; readonly itemId?: string; readonly already?: true }
   /** The factory has stored it, and its worker still has to carry it out. */
   | { readonly state: "accepted" }
   /**
    * Nothing was done. `reason` is the stored reason of a refusal, which says more than the code. With `receipt` the
-   * factory has stored the refusal of this very press. Without it, only this try was refused.
+   * factory has stored the refusal of this very press. Without it, only this try was refused. `fields` are those that
+   * can't be used, where that is known.
    */
-  | { readonly state: "refused"; readonly code: string; readonly reason?: string; readonly receipt?: true }
+  | {
+      readonly state: "refused";
+      readonly code: string;
+      readonly reason?: string;
+      readonly receipt?: true;
+      readonly fields?: readonly AddField[];
+    }
   /** The answer got lost. Only the same press again can tell. */
   | { readonly state: "unknown" };
 
@@ -57,6 +80,8 @@ const text = (value: unknown): value is string =>
   value.trim() !== "" &&
   value.isWellFormed() &&
   !value.includes("\0");
+/** What the owner typed. The client judges it by its own rule before it sends anything. */
+const typed = (value: unknown): value is string => typeof value === "string" && value.length <= TEXT_LIMIT;
 const maybe = (check: (value: unknown) => boolean) => (value: unknown) => value === undefined || check(value);
 
 const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: unknown) => boolean>>>> = {
@@ -67,6 +92,9 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   resume: { itemId: id, revision: id, runId: maybe(id) },
   cancel: { itemId: id, revision: id, reason: maybe(text) },
   instruct: { itemId: id, runId: id, revision: id, text },
+  add_project: { repository: typed, linearTeam: typed, name: maybe(typed) },
+  stop_project: { projectId: id, revision: id },
+  start_project: { projectId: id, revision: id },
 };
 
 /** The press in a request, or undefined if it holds anything but the known fields in their form. */
@@ -83,7 +111,7 @@ export function pressIn(body: Readonly<Record<string, unknown>> | undefined): Pr
   return known && good ? { commandId, action: action as unknown as Action } : undefined;
 }
 
-const OPERATIONS: Readonly<Record<Action["kind"], string>> = {
+const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project">, string>> = {
   approve: "SubmitApprovalDecision",
   reject: "SubmitApprovalDecision",
   send_back: "SendBackApproval",
@@ -91,6 +119,8 @@ const OPERATIONS: Readonly<Record<Action["kind"], string>> = {
   resume: "ResumeWork",
   cancel: "CancelWork",
   instruct: "SubmitSteer",
+  stop_project: "ControlProjectLifecycle",
+  start_project: "ControlProjectLifecycle",
 };
 /** With these the factory may have stored the command, or may still be at it. */
 const UNSURE = ["POLICY_STORE_UNAVAILABLE"];
@@ -104,9 +134,11 @@ type SteerTarget = Extract<Parameters<Client["submitSteer"]>[1]["payload"], { va
 type Receipt = Awaited<ReturnType<Client["getCommand"]>>;
 class Refused extends Error {
   readonly code: string;
-  constructor(code: string) {
+  readonly fields: readonly AddField[] | undefined;
+  constructor(code: string, fields?: readonly AddField[]) {
     super(code);
     this.code = code;
+    this.fields = fields;
   }
 }
 
@@ -158,7 +190,48 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     return { challengeId, proof: "yes" };
   }
 
-  async function send(commandId: Receipt["commandId"], action: Action): Promise<Receipt> {
+  /**
+   * Whether the client refuses to send this at all. It judges a request before it asks `beforeSend`, and here that sends
+   * nothing. Without this a request that never left would look like one whose answer got lost.
+   */
+  async function isUnfit(ask: (dry: Client) => Promise<unknown>): Promise<boolean> {
+    const fit = new Error("The request could be sent");
+    const dry = createClient({ ...login, beforeSend: () => Promise.reject(fit) });
+    return ask(dry).then(
+      () => false,
+      (error: unknown) => error !== fit,
+    );
+  }
+
+  /** The answer says only that the factory has the request. What comes of it the list of all projects tells. */
+  async function add(requestId: string, { kind: _, ...input }: AddProject): Promise<Outcome> {
+    if (await isUnfit((dry) => dry.requestProject({ requestId, ...input }))) {
+      const good = { requestId: randomUUID(), repository: "a/a", linearTeam: "A" };
+      const fields: AddField[] = [];
+      for (const field of ["repository", "linearTeam", "name"] as const)
+        if (
+          input[field] !== undefined &&
+          (await isUnfit((dry) => dry.requestProject({ ...good, [field]: input[field] })))
+        )
+          fields.push(field);
+      throw new Refused("invalid_request", fields);
+    }
+    const { state } = await client.requestProject({ requestId, ...input }, call);
+    return state === "refused" ? { state: "refused", code: "project_refused", receipt: true } : { state: "accepted" };
+  }
+
+  async function control(commandId: Receipt["commandId"], action: ControlProject): Promise<Receipt> {
+    const command = {
+      commandId,
+      schemaId: "urn:factory:projects:ProjectLifecycleCommand:1",
+      expectedRevision: action.revision,
+      payload: { variant: action.kind === "stop_project" ? "suspend" : "resume" },
+    } satisfies Parameters<Client["controlProjectLifecycle"]>[0];
+    if (await isUnfit((dry) => dry.controlProjectLifecycle(command))) throw new Refused("invalid_request");
+    return client.controlProjectLifecycle(command, call);
+  }
+
+  async function send(commandId: Receipt["commandId"], action: Exclude<Action, AddProject>): Promise<Receipt> {
     switch (action.kind) {
       case "approve":
       case "reject": {
@@ -214,6 +287,9 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
           call,
         );
       }
+      case "stop_project":
+      case "start_project":
+        return control(commandId, action);
       case "instruct": {
         return client.submitSteer(
           action.itemId,
@@ -237,6 +313,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   async function carryOut({ commandId: given, action }: Press): Promise<Outcome> {
     const commandId = given as Receipt["commandId"];
     try {
+      if (action.kind === "add_project") return await add(commandId, action);
       let receipt = await send(commandId, action);
       if (receipt.operationName !== OPERATIONS[action.kind]) return { state: "refused", code: "IDEMPOTENCY_CONFLICT" };
       if (receipt.disposition === "accepted") {
@@ -246,7 +323,8 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
       }
       return outcomeOf(receipt);
     } catch (error) {
-      if (error instanceof Refused) return { state: "refused", code: error.code };
+      if (error instanceof Refused)
+        return { state: "refused", code: error.code, ...(error.fields && { fields: error.fields }) };
       const code = error instanceof ApiError ? error.problem.code : undefined;
       if (code !== undefined && !UNSURE.includes(code)) return { state: "refused", code };
       console.error(`The factory gave no usable answer to a command: ${code ?? "no answer"}`);

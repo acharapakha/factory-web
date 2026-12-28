@@ -1,8 +1,10 @@
 // What became of each press of a button. The only place that decides whether one is settled, and whether it may be sent
 // again. Pure, so that every way through it can be tested without a browser.
-import type { Action, Outcome, Press } from "../actions.ts";
+import type { TicketAction as Action, Press as AnyPress, Outcome } from "../actions.ts";
 import type { ApprovalDetail, Board, OpenApproval } from "../reads.ts";
 import { isFresh, obstacle, waiting } from "./view.ts";
+
+type Press = AnyPress<Action>;
 
 /** One press and what is known of it. */
 interface Known {

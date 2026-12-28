@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { NOT_SENT, type Outcome, type Press, pressIn } from "./actions.ts";
+import { type Outcome, type Press, pressIn } from "./actions.ts";
 import { ReadFailed } from "./reads.ts";
 import { SESSION_MS, type sessions } from "./sessions.ts";
 
@@ -11,7 +11,7 @@ export interface PageFile {
   readonly type: string;
   readonly bytes: Uint8Array;
 }
-/** What the board reads and does in one project. */
+/** What the board reads in one project. */
 export interface ServedProject {
   readonly reads: {
     readonly board: () => Promise<object>;
@@ -27,7 +27,6 @@ export interface ServedProject {
     readonly numbers: () => Promise<object>;
     readonly queue: (askNow: boolean) => Promise<object>;
   };
-  readonly act: (press: Press) => Promise<Outcome>;
 }
 export interface BoardServer {
   readonly port: number;
@@ -38,6 +37,8 @@ export interface BoardServer {
     readonly list: () => Promise<object>;
     /** Without an ID it is the project that the board opens first. Undefined for one that the factory doesn't name. */
     readonly open: (projectId?: string) => Promise<ServedProject | undefined>;
+    /** The second value is the project that the page shows. The answer is as for `open`. */
+    readonly act: (press: Press, projectId?: string) => Promise<Outcome | undefined>;
   };
 }
 
@@ -138,7 +139,7 @@ function answer({ port, files, sessions, projects }: BoardServer) {
     const header = headers[KEY_HEADER];
     const key = typeof header === "string" ? header : undefined;
     const named = headers[PROJECT_HEADER];
-    const project = () => projects.open(typeof named === "string" ? named : undefined);
+    const project = typeof named === "string" ? named : undefined;
     if (path === "/login" || path === "/logout" || path === ACTIONS) {
       if (method !== "POST") return say(405, { problem: "method" }, { Allow: "POST" });
       if (!ownPage || headers.origin !== addressOf(port) || headers["content-type"] !== "application/json")
@@ -150,18 +151,8 @@ function answer({ port, files, sessions, projects }: BoardServer) {
       if (path === ACTIONS) {
         const press = pressIn(body);
         if (!press) return say(400, { problem: "bad_request" }, { Connection: "close" });
-        let shown: ServedProject | undefined;
-        try {
-          shown = await project();
-        } catch (error) {
-          if (!(error instanceof ReadFailed)) throw error;
-          // Only the question for the project failed, so the press never left.
-          return say(200, NOT_SENT);
-        }
-        if (!shown) return say(404, { problem: "no_project" });
-        const outcome = await shown.act(press);
-        shown.reads.forget();
-        return say(200, outcome);
+        const outcome = await projects.act(press, project);
+        return outcome ? say(200, outcome) : say(404, { problem: "no_project" });
       }
       if (path === "/logout") {
         if (!body || Object.keys(body).length) return say(400, { problem: "bad_request" }, { Connection: "close" });
@@ -188,7 +179,7 @@ function answer({ port, files, sessions, projects }: BoardServer) {
       if (!sessions.knows(sessionOf(request), key)) return say(401, { problem: "signed_out" });
       try {
         if (!read) return say(200, await projects.list());
-        const shown = await project();
+        const shown = await projects.open(project);
         return shown ? say(200, await read(shown.reads)) : say(404, { problem: "no_project" });
       } catch (error) {
         if (error instanceof ReadFailed) return say(502, { problem: error.problem });

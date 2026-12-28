@@ -1,6 +1,6 @@
 // The projects of the factory: the list of them, and one set of reads and presses for each.
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
-import { boardActions } from "./actions.ts";
+import { boardActions, NOT_SENT, type Outcome, type Press } from "./actions.ts";
 import { boardReads, ReadFailed } from "./reads.ts";
 
 type Client = ReturnType<typeof createClient>;
@@ -40,6 +40,7 @@ const projectOf = (login: Parameters<typeof boardActions>[0], keepMs: number) =>
 export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs: number) {
   const { baseUrl, token } = login;
   const client = createClient({ baseUrl, token });
+  const addition = boardActions(login);
   /** Each project has its own reads, so no answer that is kept for one can be given for another. */
   const opened = new Map<string, Project>();
   /** Before the first list it is the project of the settings. A list is then taken as it is. */
@@ -86,6 +87,11 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     return asked.answer;
   }
 
+  /** What a press changed must not wait for the end of a kept answer. */
+  function forget() {
+    last = undefined;
+  }
+
   /** Undefined for a project that the factory doesn't name. */
   async function open(projectId = login.projectId): Promise<Project | undefined> {
     if (!known.has(projectId)) await list();
@@ -95,5 +101,27 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     return project;
   }
 
-  return { list, open };
+  /**
+   * Carries out a press of the page that shows the project `shown`. A stop or a start names its own project, which has to
+   * be one that the factory lists, as for every read. An addition is about none. Undefined without such a project.
+   */
+  async function act(press: Press, shown?: string): Promise<Outcome | undefined> {
+    const { action } = press;
+    if (action.kind === "add_project") return addition(press).finally(forget);
+    const isControl = action.kind === "stop_project" || action.kind === "start_project";
+    let project: Project | undefined;
+    try {
+      project = await open(isControl ? action.projectId : shown);
+    } catch (error) {
+      if (!(error instanceof ReadFailed)) throw error;
+      return NOT_SENT;
+    }
+    if (!project) return undefined;
+    const outcome = await project.act(press);
+    project.reads.forget();
+    if (isControl) forget();
+    return outcome;
+  }
+
+  return { list, open, act };
 }

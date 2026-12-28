@@ -100,6 +100,8 @@ const assertFocused = async (on: Locator, what: string) => {
 };
 const picture = async (page: Page, name: string) => {
   const folder = process.env.BOARD_PICTURES;
+  // A dialog that still fades in can't be judged.
+  await page.waitForFunction(() => document.getAnimations().every(({ playState }) => playState !== "running"));
   if (folder) await page.screenshot({ path: join(folder, `${name}.png`), fullPage: true });
 };
 
@@ -225,11 +227,147 @@ test("the board of a stopped project starts no ticket, and a refused list ends t
   assert.equal(await page.getByRole("heading", { name: "Projects" }).count(), 0);
 });
 
+async function manage(t: TestContext, width: number) {
+  const { page, address, card, factory } = await setup(t, { width });
+  const press = async (name: string | RegExp, within: Page | Locator = page) => {
+    await within.getByRole("button", { name }).focus();
+    await page.keyboard.press("Enter");
+  };
+  const dialog = page.getByRole("alertdialog");
+  const confirm = async (name: string) => {
+    await press(name, dialog);
+    await dialog.waitFor({ state: "hidden" });
+  };
+  await page.locator("header").getByText("shop", { exact: true }).waitFor();
+  await page.goto(`${address}/#/projects`);
+  const field = (name: string) => page.getByRole("textbox", { name });
+  await field("Repository").waitFor();
+  await assertUsable(page, "the list");
+  await picture(page, `manage-${width}`);
+
+  await press("Add project");
+  // It stands at the field, and a screen reader is told.
+  await page.getByText("Write the owner and the repository, such as acme/docs").first().waitFor();
+  await assertFocused(field("Repository"), "the first field that has to be corrected");
+  await assertUsable(page, "the form with problems");
+  // What only the client's rule refuses is no lost answer, and the form stays open.
+  await page.keyboard.type("acme/notes.git.git");
+  await field("Linear team").focus();
+  await page.keyboard.type("SHO");
+  await page.keyboard.press("Enter");
+  await page.getByText("Write the owner and the repository, such as acme/docs").first().waitFor();
+  await assertFocused(field("Repository"), "the field that the client refused");
+  await picture(page, `problems-${width}`);
+  assert.equal(await field("Repository").getAttribute("aria-invalid"), "true");
+  await field("Repository").fill("acme/notes");
+  assert.notEqual(await field("Repository").getAttribute("aria-invalid"), "true");
+  // The answer gets lost after the factory has stored the request, and the list doesn't have it yet.
+  const before = await (await page.waitForResponse("**/data/projects")).json();
+  await page.route("**/data/projects", (route) => route.fulfill({ json: before }));
+  const ids: string[] = [];
+  await page.route("**/data/actions", async (route) => {
+    ids.push(route.request().postDataJSON().commandId);
+    const headers = { ...(await route.request().allHeaders()), "sec-fetch-site": "same-origin" };
+    const response = await route.fetch({ headers });
+    assert.equal(response.status(), 200);
+    await (ids.length === 1 ? route.abort() : route.fulfill({ response }));
+  });
+  await press("Add project");
+  await page.getByText("Outcome unknown").waitFor();
+  const again = page.getByRole("button", { name: "Send the same request again" });
+  await assertFocused(again, "the button that was pressed");
+  assert.ok(await page.getByRole("button", { name: "Stop waiting for it" }).isVisible());
+  await assertUsable(page, "an unknown outcome");
+  await picture(page, `unknown-${width}`);
+  // What would go out again stands there also after a look at the board.
+  await page.getByRole("link", { name: "Back to the board" }).click();
+  await page.getByRole("link", { name: "All projects" }).click();
+  assert.equal(await field("Repository").inputValue(), "acme/notes");
+  assert.equal(await field("Linear team").inputValue(), "SHO");
+  await again.focus();
+  await page.keyboard.press("Enter");
+  await page.getByText("The factory has the request").waitFor();
+  await assertFocused(page.getByRole("button", { name: "Add project" }), "the same button after the answer");
+  assert.ok(ids.length === 2 && ids[0] === ids[1], "the repeat is the same request");
+  await page.unroute("**/data/projects");
+  await card("notes").getByText("The factory checks the repository and the team.").waitFor();
+  assert.equal(await card("notes").count(), 1);
+  assert.equal(await field("Repository").inputValue(), "");
+
+  const inUse = { step: "checking", code: "team_in_use", subject: "shop" };
+  await factory({ project: { name: "notes", state: "refused", problem: inUse } });
+  await page.getByText("Not added").waitFor();
+  await card("notes").getByText("already belongs to the project shop").waitFor();
+  await assertUsable(page, "a refused addition");
+  await picture(page, `refused-${width}`);
+  await press("Correct and ask again: notes");
+  await assertFocused(field("Repository"), "the form to correct");
+  assert.equal(await field("Repository").inputValue(), "acme/notes");
+  assert.equal(await field("Name (optional)").inputValue(), "", "the factory's own name for it");
+
+  // The first answer to a question counts, and no is one.
+  await press("Stop docs…");
+  await dialog.getByText("Stop docs?").waitFor();
+  await assertUsable(page, "the question");
+  await picture(page, `question-${width}`);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await assertFocused(page.getByRole("button", { name: "Stop docs…" }), "the button that asked");
+  // No answer goes out to a question about something that has changed.
+  await press("Stop docs…");
+  await dialog.getByText("Stop docs?").waitFor();
+  await factory({ additions: "maintenance" });
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByText("The question about docs is closed").waitFor();
+  await assertUsable(page, "a closed question");
+  await picture(page, `closed-question-${width}`);
+  await factory({ additions: "open" });
+  await page.getByText("No requests now.", { exact: true }).waitFor({ state: "hidden" });
+  const paint = (name: string) =>
+    dialog.getByRole("button", { name, exact: true }).evaluate((button) => getComputedStyle(button).backgroundColor);
+  await press("Stop docs…");
+  await dialog.waitFor();
+  const red = await paint("Stop");
+  await confirm("Stop");
+  await card("docs").getByText("The owner has stopped the project.").waitFor();
+  await press("Start docs…");
+  await dialog.waitFor();
+  assert.notEqual(await paint("Start"), red, "a start is no danger");
+  await picture(page, `start-${width}`);
+  await confirm("Start");
+  await card("docs").getByText("its programs start").waitFor();
+  await assertFocused(card("docs"), "the card whose button is gone");
+  await picture(page, `started-${width}`);
+  await factory({ project: { name: "docs", state: "ready" } });
+  await card("docs").getByText("Ready", { exact: true }).waitFor();
+
+  await press("Stop shop…");
+  await confirm("Stop");
+  await page.getByText("shop was not stopped").waitFor();
+  await page.getByText(/is still open\. Finish or cancel it, then stop the project\./).waitFor();
+  await picture(page, `not-stopped-${width}`);
+  assert.ok(await page.getByRole("button", { name: "Stop docs…" }).isEnabled(), "another project is not held up");
+  await press("OK");
+  assert.equal(await page.getByText("shop was not stopped").count(), 0);
+
+  await page.route("**/data/projects", (route) => route.abort());
+  await page.getByText("Old answer.").waitFor();
+  assert.ok(await page.getByRole("button", { name: "Stop shop…" }).isDisabled());
+  await page.unroute("**/data/projects");
+  await factory({ additions: "maintenance" });
+  await page.getByText("The factory is being updated or backed up").waitFor();
+  assert.ok(await page.getByRole("button", { name: "Add project" }).isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Stop shop…" }).isDisabled());
+}
+test("a project is added, corrected, stopped and started by keyboard", { timeout: 120_000 }, (t) => manage(t, 1280));
+test("a project is added, corrected, stopped and started on a phone", { timeout: 120_000 }, (t) => manage(t, 400));
+
 test("an older factory is said to be older, and its board still works", async (t) => {
   const { page } = await setup(t, { older: true });
   await page.locator("header").getByText("proj-1", { exact: true }).waitFor();
   await page.getByRole("heading", { name: /^Waits for your approval/ }).waitFor();
   await page.getByRole("link", { name: "All projects" }).click();
   await page.getByText("This factory is older and can't list or add projects. Update the factory.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Add project" }).count(), 0);
   await assertUsable(page, "an older factory");
 });

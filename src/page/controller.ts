@@ -1,6 +1,6 @@
 // External store and polling controller for the web board. Runs without React or a browser DOM.
 
-import type { Action, Press } from "../actions.ts";
+import type { TicketAction as Action, Press as AnyPress } from "../actions.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, Review, Talk } from "../reads.ts";
 import { type CheckpointsRead, checkpointReads } from "./checkpoint-reads.ts";
@@ -24,6 +24,8 @@ import {
 } from "./presses.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemOf } from "./view.ts";
+
+type Press = AnyPress<Action>;
 
 export type Connection =
   | { readonly state: "loading" }
@@ -119,8 +121,13 @@ export interface BoardController {
   setNumbersOpen(open: boolean): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
-  /** The list of all projects was refused. The board has the same login and the same session, so it ends here, too. */
-  refusedElsewhere(problem: "signed_out" | "login_refused"): void;
+  /** Reads the board anew, because something else has changed what it says. */
+  refresh(): void;
+  /**
+   * A read about all projects was refused: their list, or a receipt that names its project. The board has the same login
+   * and the same session, so it ends here, too, and comes back only once that read succeeds.
+   */
+  refusedElsewhere(problem: "signed_out" | "login_refused", query: ReadQuery): void;
 }
 
 const BOARD_EVERY_MS = 5_000;
@@ -311,7 +318,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     clearBoardPoll();
     stopReceipts();
     if (query.kind === "queue") refused = { kind: "queue", askNow: false };
-    else refused = query.kind === "projects" ? query : BOARD;
+    else {
+      const elsewhere = query.kind === "projects" || (query.kind === "receipt" && query.projectId !== undefined);
+      refused = elsewhere ? query : BOARD;
+    }
     connection = { state: "failed", problem: "login_refused" };
     syncEffects();
     boardTimer = clock.setTimeout(pollBoard, BOARD_EVERY_MS);
@@ -635,8 +645,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       presses = answered(presses, commandId, "ok" in answer ? { state: "unknown" } : answer, clock.now());
       if ("code" in answer && answer.code === "signed_out") return reset("signed_out");
       notify();
-      if (cancelBoard) boardPending = true;
-      else pollBoard();
+      pollBoardSoon();
       if (action.kind === "start" && queueActive) pollQueue(false);
     });
   }
@@ -654,6 +663,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       });
       receipts.set(commandId, cancel);
     }
+  }
+
+  /** The answer under way can be from before a change. */
+  function pollBoardSoon() {
+    if (cancelBoard) boardPending = true;
+    else pollBoard();
   }
 
   function pollBoard() {
@@ -852,10 +867,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       now = clock.now();
       notify();
     },
-    refusedElsewhere(problem) {
+    refresh: pollBoardSoon,
+    refusedElsewhere(problem, query) {
       if (!started || connection.state === "signed_out") return;
       if (problem === "signed_out") reset("signed_out");
-      else if (!refused) refuse({ kind: "projects" });
+      else if (!refused) refuse(query);
     },
   };
 }

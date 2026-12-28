@@ -923,7 +923,7 @@ test("a refusal of the list of projects ends the board, and either can be left b
   t.after(() => controller.stop());
   controller.start();
   await flush();
-  controller.refusedElsewhere("login_refused");
+  controller.refusedElsewhere("login_refused", { kind: "projects" });
   checkRefusal(controller);
   for (const projects of [refused, { ok: false, problem: "no_answer" }] as const) {
     source.update({ projects });
@@ -933,7 +933,15 @@ test("a refusal of the list of projects ends the board, and either can be left b
   source.update({ projects: { state: "listed", rows: [] } });
   await clock.tick(5_000);
   assert.equal(controller.getSnapshot().connection.state, "shown", "the refused read itself was answered");
-  controller.refusedElsewhere("signed_out");
+  const receipt = { kind: "receipt", commandId: "press-1", projectId: "proj-2" } as const;
+  source.update({ receipts: { "press-1": refused } });
+  controller.refusedElsewhere("login_refused", receipt);
+  await clock.tick(5_000);
+  checkRefusal(controller);
+  source.update({ receipts: { "press-1": { state: "unknown" } } });
+  await clock.tick(5_000);
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+  controller.refusedElsewhere("signed_out", { kind: "projects" });
   assert.deepEqual(controller.getSnapshot().connection, { state: "signed_out", ended: true });
 });
 

@@ -9,7 +9,7 @@ import {
   statusSentence,
   stoppedNext,
 } from "@acharapakha/factory-client/words";
-import type { Action } from "../actions.ts";
+import type { TicketAction as Action } from "../actions.ts";
 import type { ApprovalDetail, Board, OpenApproval, OpenQuestion } from "../reads.ts";
 import { sayingOf } from "./checkpoints.ts";
 import { isId } from "./ids.ts";
