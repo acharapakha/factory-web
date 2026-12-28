@@ -479,6 +479,31 @@ test("board rows hold their position from the start question through every answe
   }
 });
 
+// Why: the place for answers fits about one. The newest, or one that changes later, must not stay below its edge.
+test("the answer that is new or changed is in sight after several starts", async (t) => {
+  const { page, url, button, detached } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${url}&many&lost&w=${width}#board`);
+    const seen = (index: number) =>
+      page.waitForFunction((i) => {
+        const box = document.querySelector(".startAnswers")?.getBoundingClientRect();
+        const answer = document.querySelectorAll(".startAnswers .results > div")[i]?.getBoundingClientRect();
+        return box && answer && answer.top >= box.top - 1 && answer.bottom <= box.bottom + 1;
+      }, index);
+    for (const i of [0, 1, 2, 3]) {
+      await button(`Start task${i}`).click();
+      await button("Confirm start").click();
+      await detached();
+      await page.locator(".results").getByText("Outcome unknown").nth(i).waitFor();
+      await seen(i);
+    }
+    await change(page, "receipt");
+    await page.locator(".results").getByText("Started.").waitFor();
+    await seen(0);
+  }
+});
+
 // Why: even if the secondary chunk fails, the board already knows the outcome of every press.
 test("blocked Results still tells each start and updates a lost answer on receipt", async (t) => {
   const { page, url, button, detached } = await setup(t);

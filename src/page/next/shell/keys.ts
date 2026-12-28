@@ -11,6 +11,12 @@ export function available(node: HTMLElement) {
   );
 }
 
+/** The page a link opens. A sidebar link may carry choices, such as a range, and still means its page. */
+export function pageName(link: HTMLElement) {
+  const address = link.getAttribute("href")?.slice(1);
+  return link.closest("aside") ? address?.split("?")[0] : address;
+}
+
 function shown(root: ParentNode, selector: string) {
   return [...root.querySelectorAll<HTMLElement>(selector)].filter(available);
 }
@@ -30,7 +36,7 @@ export function here() {
   let scope: Scope = "page";
   if (!ticket?.matches(".peek")) {
     for (const a of shown(document, "main a.link[href^='#'],aside a[href^='#']"))
-      put(`go-${a.getAttribute("href")?.slice(1)}` as Command, a);
+      put(`go-${pageName(a)}` as Command, a);
   }
   for (const button of shown(root, "[data-command]")) put(button.dataset.command as Command, button);
   if (ticket) {
@@ -99,22 +105,25 @@ export function operate(command: Command, node: HTMLElement) {
 
 export function listen() {
   let prefix: Prefix | undefined;
+  // Not on focus: a page that has just opened takes it, perhaps between G and its letter.
   const reset = () => {
     prefix = undefined;
   };
-  // If a field disappears in the middle of a word, wait for a gap in typing.
+  // If a field with unsent words disappears in the middle of a word, its letters mean nothing until a gap in typing.
   let last: Element | undefined;
   let until = 0;
   function pointer() {
     last = undefined;
+    reset();
   }
   function guard(event: KeyboardEvent) {
-    // Escape leaves a field on purpose.
-    if (event.key === "Escape") last = undefined;
-    if (event.ctrlKey || event.metaKey || event.altKey || event.key === "Escape") return;
+    // These leave a field on purpose.
+    if (event.key === "Escape" || event.key === "Tab") last = undefined;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const now = performance.now();
-    const field = document.activeElement?.closest(editor);
-    if (last && !last.isConnected && !field && now < until) {
+    const field = document.activeElement?.closest("textarea");
+    if (last && !last.isConnected && !document.activeElement?.closest(editor) && now < until) {
+      if (event.key.length > 1) return;
       event.preventDefault();
       event.stopPropagation();
       reset();
@@ -145,12 +154,10 @@ export function listen() {
   window.addEventListener("keydown", guard, true);
   window.addEventListener("keydown", handle);
   window.addEventListener("popstate", reset);
-  window.addEventListener("focusin", reset);
   return () => {
     window.removeEventListener("pointerdown", pointer, true);
     window.removeEventListener("keydown", guard, true);
     window.removeEventListener("keydown", handle);
     window.removeEventListener("popstate", reset);
-    window.removeEventListener("focusin", reset);
   };
 }

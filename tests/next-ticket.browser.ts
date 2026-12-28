@@ -185,9 +185,11 @@ test("approval requires verified whole evidence and keeps file paths out of hist
   assert.equal(await reason.inputValue(), "");
   await reason.fill("Keep both columns.");
   await update(page, "old");
-  await page.locator(".dock button").first().waitFor({ state: "detached" });
+  // An old board takes away every way to decide, but not the field with the words.
+  await page.locator(".modal .primary").waitFor({ state: "detached" });
+  assert.equal(await page.locator("[data-key],.dock .red,.dock .primary").count(), 0);
   await update(page, "fresh");
-  await page.locator('[data-key="s"]').click();
+  await page.locator(".modal .primary:enabled").waitFor();
   assert.equal(await reason.inputValue(), "Keep both columns.");
   await update(page, "replace");
   await page.getByText("+drop table invoices;").waitFor();
