@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createDrafts, type DraftTarget } from "../src/page/drafts.ts";
+import { createDrafts, type Drafts, type DraftTarget } from "../src/page/drafts.ts";
 
 const sendBack = {
   projectId: "project-1",
@@ -81,22 +81,42 @@ test("empty text and discarding remove just their own draft", () => {
   assert.equal(drafts.get(instruct), "words for instruct");
 });
 
-test("confirmation clears only the words that were sent", () => {
+test("confirmation clears only the draft that its press sent", () => {
   const drafts = filled();
-  drafts.confirmed(instruct, "words for instruct ");
+  drafts.sent("press-1", instruct);
+  drafts.confirmed("press-2");
   assert.equal(drafts.get(instruct), "words for instruct");
-  drafts.confirmed({ ...instruct, revision: "2" }, "words for instruct");
-  assert.equal(drafts.get(instruct), "words for instruct");
-  drafts.confirmed(instruct, "words for instruct");
+  drafts.confirmed("press-1");
   assert.equal(drafts.get(instruct), undefined);
   assert.equal(drafts.get(sendBack), "words for send_back");
+});
+
+// Why: equal words don't make a later draft the one that was sent.
+test("a late confirmation keeps a draft that was written again", () => {
+  const remove: readonly ((drafts: Drafts) => void)[] = [
+    (drafts) => drafts.discard(instruct),
+    (drafts) => drafts.put(instruct, ""),
+    (drafts) => drafts.clear(),
+  ];
+  for (const gone of remove) {
+    const drafts = createDrafts();
+    drafts.put(instruct, "Run the checks");
+    drafts.sent("press-1", instruct);
+    gone(drafts);
+    drafts.put(instruct, "Run the checks");
+    // The same press sent once more still stands for the first draft.
+    drafts.sent("press-1", instruct);
+    drafts.confirmed("press-1");
+    assert.equal(drafts.get(instruct), "Run the checks", String(gone));
+  }
 });
 
 test("an edit made while waiting survives a late confirmation", () => {
   const drafts = createDrafts();
   drafts.put(sendBack, "sent");
+  drafts.sent("press-1", sendBack);
   drafts.put(sendBack, "sent, and more");
-  drafts.confirmed(sendBack, "sent");
+  drafts.confirmed("press-1");
   assert.equal(drafts.get(sendBack), "sent, and more");
 });
 
@@ -137,19 +157,21 @@ test("delivery follows moved words without clearing edits or independent copies"
   const other = { ...instruct, itemId: "other" };
   drafts.put(other, "once");
   drafts.put(instruct, "once");
+  drafts.sent("press-1", instruct);
   drafts.move(instruct, next);
   drafts.move(next, last);
   assert.equal(drafts.get(last), "once");
   assert.equal(drafts.get(next), undefined);
   drafts.put(instruct, "second");
-  drafts.confirmed(instruct, "once");
+  drafts.confirmed("press-1");
   assert.equal(drafts.get(last), undefined);
   assert.equal(drafts.get(other), "once");
   assert.equal(drafts.get(instruct), "second");
   drafts.move(instruct, other);
   assert.equal(drafts.get(instruct), "second");
+  drafts.sent("press-2", instruct);
   drafts.move(instruct, next);
   drafts.put(next, "edited");
-  drafts.confirmed(instruct, "second");
+  drafts.confirmed("press-2");
   assert.equal(drafts.get(next), "edited");
 });
