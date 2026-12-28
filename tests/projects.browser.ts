@@ -93,7 +93,10 @@ async function assertUsable(page: Page, what: string) {
 /** The place stays with whoever works without a mouse. */
 const assertFocused = async (on: Locator, what: string) => {
   await on.waitFor();
-  assert.ok(await on.evaluate((element) => element === document.activeElement), what);
+  // The page moves the place just after it has drawn what is new.
+  const ends = Date.now() + 2_000;
+  while (!(await on.evaluate((element) => element === document.activeElement)))
+    assert.ok(Date.now() < ends, `not the place of the focus: ${what}`);
 };
 const picture = async (page: Page, name: string) => {
   const folder = process.env.BOARD_PICTURES;
@@ -209,11 +212,15 @@ test("the board of a stopped project starts no ticket, and a refused list ends t
   await page.getByRole("link", { name: "All projects" }).click();
   await card("shop").getByText("Stopped", { exact: true }).waitFor();
   await page.getByRole("link", { name: "Back to the board" }).click();
-  await page.getByText("The owner has stopped the project. It starts no tickets.").waitFor();
+  // The card in the list has the same sentence.
+  await page.locator(".queue").getByText("The owner has stopped the project. It starts no tickets.").waitFor();
   assert.equal(await starts.count(), 0);
   await picture(page, "stopped-1280");
   await page.route("**/data/projects", (route) => route.fulfill({ status: 502, json: { problem: "login_refused" } }));
-  await page.getByRole("link", { name: "All projects" }).click();
+  // A read under way can end the board first, and its link with it.
+  await page.evaluate(() => {
+    location.hash = "#/projects";
+  });
   await page.getByRole("alert").waitFor();
   assert.equal(await page.getByRole("heading", { name: "Projects" }).count(), 0);
 });
