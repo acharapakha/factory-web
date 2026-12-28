@@ -105,6 +105,7 @@ export function operate(command: Command, node: HTMLElement) {
 
 export function listen() {
   let prefix: Prefix | undefined;
+  // Not on focus: a page that has just opened takes it, perhaps between G and its letter.
   const reset = () => {
     prefix = undefined;
   };
@@ -113,6 +114,7 @@ export function listen() {
   let until = 0;
   function pointer() {
     last = undefined;
+    reset();
   }
   function guard(event: KeyboardEvent) {
     // These leave a field on purpose.
@@ -152,12 +154,10 @@ export function listen() {
   window.addEventListener("keydown", guard, true);
   window.addEventListener("keydown", handle);
   window.addEventListener("popstate", reset);
-  window.addEventListener("focusin", reset);
   return () => {
     window.removeEventListener("pointerdown", pointer, true);
     window.removeEventListener("keydown", guard, true);
     window.removeEventListener("keydown", handle);
     window.removeEventListener("popstate", reset);
-    window.removeEventListener("focusin", reset);
   };
 }
