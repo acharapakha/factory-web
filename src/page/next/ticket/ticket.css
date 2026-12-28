@@ -88,12 +88,6 @@
   gap: 16px;
   align-items: start;
 }
-/* A refused instruction can be long. It must leave room for the ticket. */
-.dock .warning bdi {
-  flex: 1 0 100%;
-  max-height: 6em;
-  overflow: auto;
-}
 @media (min-width: 1001px) {
   .full .ticketgrid {
     grid-template-columns: 1.45fr 1fr;
@@ -256,6 +250,27 @@
   overflow: hidden;
   font-family: ui-monospace, monospace;
 }
+.ticket .patch h3 {
+  padding: 6px 9px;
+  background: var(--soft);
+}
+/* Spaces can be all that tells two names apart. */
+.ticket .patch h3 b {
+  white-space: break-spaces;
+}
+.patch section + section {
+  border-top: 1px solid var(--border);
+}
+.patch .lines > div {
+  display: grid;
+  grid-template-columns: var(--digits) var(--digits) minmax(0, 1fr);
+  column-gap: 1ch;
+}
+.patch .number {
+  text-align: end;
+  color: var(--muted);
+  user-select: none;
+}
 .patch [data-sign="+"] {
   background: light-dark(#e4f7ed, #1c4138);
   color: light-dark(#116744, #75e0b3);
@@ -268,7 +283,7 @@
   background: var(--soft);
   color: var(--muted);
 }
-.patch [data-file]:focus {
+.ticket .patch [data-file]:focus {
   background: var(--selection);
 }
 .ticket [data-sign="!"] {
@@ -355,7 +370,8 @@
   font-size: var(--text-sm);
   line-height: var(--line-sm);
 }
-.ticket .review .lines > div {
+.ticket .review .lines > div,
+.ticket .review .patch :is(.code, h3 b) {
   unicode-bidi: plaintext;
 }
 .ticket .button[aria-current] {

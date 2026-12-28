@@ -106,7 +106,7 @@ function Attempts({ cards, base, data }: { cards: readonly Card[]; base: ListRou
   );
 }
 
-export default function Overview({
+export function Overview({
   board,
   controller,
   data,

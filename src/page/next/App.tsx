@@ -7,6 +7,7 @@ import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
 import { boardRoute, closeTicket, inboxRoute, overview, useNavigation } from "./navigation.ts";
+import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { listen } from "./shell/keys.ts";
 import { options, Scope } from "./shell/Scope.tsx";
@@ -17,7 +18,6 @@ import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
-const Overview = lazy(() => import("./overview/Overview.tsx"));
 const Analytics = lazy(() => import("./analytics/Analytics.tsx"));
 const Agents = lazy(() => import("./agents/Agents.tsx"));
 const BoardPage = lazy(() => import("./board/Board.tsx"));
@@ -296,11 +296,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             ) : (
               !global &&
               board &&
-              data && (
-                <Suspense fallback={<p role="status">Opening decisions…</p>}>
-                  <Overview key={title} {...{ data, inbox, state, controller, board }} base={page} />
-                </Suspense>
-              )
+              data && <Overview key={title} {...{ data, inbox, state, controller, board }} base={page} />
             )}
           </main>
         </div>
