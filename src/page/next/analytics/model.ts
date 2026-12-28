@@ -141,7 +141,9 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
           value: speed,
           rows: [...(now.values.median?.rows ?? []), ...(before.values.median?.rows ?? [])],
         };
-  const columns = intervalsOf(options.current, options.step).map(({ from, until }) => {
+  const columns = intervalsOf(options.current, options.step).map(({ from, until }, i) => {
+    // The last 24 hours move with every answer, so only the place of a bar in them stays.
+    const key = options.rolling ? i : from;
     const matches = rows.filter((r) => r.at >= from && r.at < until);
     const hourly = options.step === "hour" || options.step === "six";
     const tick = hourly ? stamp(from) : day.format(from);
@@ -152,9 +154,9 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
         : tick;
     const groups = ENDS.map((end) => {
       const rows = matches.filter((r) => r.end === end);
-      return { id: `${end}-${from}`, label: `${label} · ${end}`, value: String(rows.length), rows };
+      return { id: `${end}-${key}`, label: `${label} · ${end}`, value: String(rows.length), rows };
     });
-    return { tick, groups, id: `bin-${from}`, label, value: String(matches.length), rows: matches };
+    return { tick, groups, id: `bin-${key}`, label, value: String(matches.length), rows: matches };
   });
   const buckets = stats.buckets.map(({ fromMs, untilMs, deliveries }, i) => {
     const ids = new Set(deliveries.map((d) => d.itemId));

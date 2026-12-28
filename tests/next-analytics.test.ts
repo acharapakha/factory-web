@@ -84,8 +84,9 @@ test("reason codes and UTC interval starts identify the same attempts after refr
     assert.equal(next.drills.has(`${prefix}-5`), false);
   }
   const hourly = read({}, false, { range: "1" });
-  assert.equal(hourly.columns[0]?.id, `bin-${now + 1 - day}`);
-  assert.equal(hourly.columns[1]?.groups[0]?.id, `delivered-${now + 1 - day + 3600000}`);
+  // Every answer moves the last 24 hours. An open list and the focus must stay with their bar.
+  const moved = read({ asOf: "2030-01-15T12:00:30Z" }, false, { range: "1" });
+  assert.deepEqual([...moved.drills.keys()], [...hourly.drills.keys()]);
 });
 
 test("slower medians are orange and faster medians are green", () => {

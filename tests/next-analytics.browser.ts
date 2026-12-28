@@ -246,6 +246,31 @@ test("analytics refreshes an open reason, preserves cost and token bounds and co
   assert.deepEqual(await ids(), ["new", "item-14"]);
 });
 
+// Why: the last 24 hours begin at another moment with every answer. An open bar must not count as gone.
+test("the last 24 hours keep the open list and the focused bar when a new answer arrives", async (t) => {
+  const { base, page, data, ids, detached, reads } = await setup(t, 1280);
+  await page.goto(`${base}#analytics?range=1&interval=hour`);
+  const bar = page.locator(".bars > button").last();
+  await bar.focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await ids(), ["item-0", "item-14"]);
+  data.asOf = "2030-01-15T12:01:00Z";
+  const before = reads.length;
+  await page.clock.fastForward(30_000);
+  await page.getByRole("heading", { name: /11:01 – 12:01/ }).waitFor();
+  assert.equal(reads.length, before + 1);
+  assert.deepEqual(await ids(), ["item-0", "item-14"]);
+  await page.keyboard.press("Escape");
+  await detached();
+  data.asOf = "2030-01-15T12:02:00Z";
+  await page.clock.fastForward(30_000);
+  await page
+    .getByText(/11:02 – 12:02/)
+    .first()
+    .waitFor();
+  assert.equal(await bar.evaluate((node) => node === document.activeElement), true);
+});
+
 test("Overview shows Partial for an undated delivery and an expired bar says it is gone", async (t) => {
   const { base, page, board, data, ids } = await setup(t, 1280);
   const undated = board.items[1];
