@@ -53,13 +53,20 @@ test("the preview has an independent entry and stays within the first load budge
   ];
   assert.ok(names.some((name) => name.endsWith(".woff2")));
   // Budget even a direct visit to the board. The other views and the ticket's tabs wait until they are opened.
-  assert.ok(names.some((name) => name.startsWith(`next${sep}Board-`) && name.endsWith(".js")));
-  // Shared chunks used only by lazy views can also wait. Fail if the entry or any
-  // first-load chunk starts importing one of them directly.
-  const later = "(Agents|Factory|Ticket|Changes|Metrics|live|facts|Results|Commands)-";
-  assert.doesNotMatch(html, new RegExp(`/next/(Board-|${later})`));
-  const deferred = new RegExp(`^next/${later}.*[.](css|js)$`);
-  const eager = new RegExp(String.raw`(?:from|import)\s*["'](?:[.]/|/next/)${later}`);
+  const scripts = names.filter((name) => name.endsWith(".js") && name !== boot);
+  const first = new Set(
+    scripts.filter((name) => html.includes(name.replaceAll(sep, "/")) || name.startsWith(`next${sep}Board-`)),
+  );
+  assert.equal(first.size, 2);
+  // What these two import at once comes with them, also when other views share it.
+  for (const name of first)
+    for (const [, file = ""] of readFileSync(join(dir, name), "utf8").matchAll(
+      /(?:from|import)\s*["']\.\/([^"']+)["']/g,
+    ))
+      first.add(join("next", file));
+  assert.ok(first.size > 2);
+  assert.ok(![...first].some((name) => /(Commands|Results)-/.test(name)));
+  assert.doesNotMatch(html, /\/next\/(Agents|Board|Commands|Factory|Ticket|Changes|Metrics)-/);
   let all = 0;
   let zipped = 0;
   let raw = 0;
@@ -70,8 +77,8 @@ test("the preview has an independent entry and stays within the first load budge
     all += bytes.length;
     const size = gzipSync(bytes).length;
     zipped += size;
-    if (deferred.test(name.replaceAll(sep, "/"))) continue;
-    if (name.endsWith(".js")) assert.doesNotMatch(bytes.toString(), eager, name);
+    if (scripts.includes(name) && !first.has(name)) continue;
+    if (/(Agents|Commands|Factory|Ticket|Changes|Metrics)-[^/\\]*\.css$/.test(name)) continue;
     raw += bytes.length;
     compressed += size;
   }
