@@ -22,6 +22,8 @@ interface Known {
   readonly read?: true;
   /** The board was read after the answer, so it shows what came of it. */
   readonly onBoard?: true;
+  /** For a confirmed stop: the revision of its item on the first board that still showed the run at work. */
+  readonly itemRevision?: string;
 }
 export type Presses = Readonly<Record<string, Known>>;
 
@@ -54,9 +56,18 @@ export const isOpen = ({ outcome }: Pick<Known, "outcome">): boolean =>
  */
 export const isStarted = ({ action, outcome, onBoard }: Pick<Known, "action" | "outcome" | "onBoard">): boolean =>
   (action.kind === "start" || action.kind === "stop") && outcome !== "sending" && outcome.state === "done" && !onBoard;
-/** A stop is confirmed when the run was told. While it prepares it can take minutes until it has ended. */
-const stillStopping = ({ action }: Known, board: Board): boolean =>
-  action.kind === "stop" && runsOf(board, true).running.some(({ runId }) => runId === action.runId);
+/**
+ * A stop is confirmed when the run was told. While it prepares it can take minutes until it has ended. A run that is at
+ * work at another revision of its item was stopped and resumed in between.
+ */
+function onBoardNow(known: Known, board: Board): Known {
+  const { action, itemRevision } = known;
+  if (action.kind !== "stop" || !runsOf(board, true).running.some(({ runId }) => runId === action.runId))
+    return { ...known, onBoard: true };
+  const revision = board.items.find(({ status }) => status.itemId === action.itemId)?.status.revision;
+  if (revision === undefined || revision === itemRevision) return known;
+  return itemRevision === undefined ? { ...known, itemRevision: revision } : { ...known, onBoard: true };
+}
 /** A board that is asked for now shows what came of these, but for a stop whose run is still at work. */
 export const startsToRead = (presses: Presses): readonly string[] =>
   Object.values(presses).flatMap((each) => (isStarted(each) ? [each.commandId] : []));
@@ -64,7 +75,7 @@ export const boardRead = (presses: Presses, commandIds: readonly string[], board
   Object.fromEntries(
     Object.entries(presses).map(([key, each]) => [
       key,
-      commandIds.includes(each.commandId) && !stillStopping(each, board) ? { ...each, onBoard: true } : each,
+      commandIds.includes(each.commandId) ? onBoardNow(each, board) : each,
     ]),
   );
 
@@ -92,7 +103,15 @@ export function answered(presses: Presses, commandId: string, answer: Outcome, n
   const [key, known] = Object.entries(presses).find(([, each]) => each.commandId === commandId) ?? [];
   if (key === undefined || !known || !isOpen(known)) return presses;
   const settles = answer.state === "done" || (answer.state === "refused" && (answer.receipt || !known.doubt));
-  if (settles) return { ...presses, [key]: { ...known, outcome: answer } };
+  if (settles)
+    return {
+      ...presses,
+      [key]: {
+        ...known,
+        outcome: answer,
+        ...(known.action.kind === "stop" && { acceptedAt: known.acceptedAt ?? now }),
+      },
+    };
   if (answer.state === "accepted")
     return { ...presses, [key]: { ...known, outcome: answer, acceptedAt: known.acceptedAt ?? now } };
   // What the factory has said that it has, it has.
@@ -103,10 +122,12 @@ export function answered(presses: Presses, commandId: string, answer: Outcome, n
 /** After this the factory should long have carried out what it has. */
 const LONG_MS = 5 * 60_000;
 /** Whether the owner may stop waiting for it. What that means then has to stand beside the button. */
-export const mayStop = ({ outcome, acceptedAt }: Pick<Known, "outcome" | "acceptedAt">, now: number): boolean =>
-  outcome !== "sending" &&
-  (outcome.state === "unknown" ||
-    (outcome.state === "accepted" && acceptedAt !== undefined && now - acceptedAt >= LONG_MS));
+export const mayStop = (known: Pick<Known, "action" | "outcome" | "acceptedAt" | "onBoard">, now: number): boolean => {
+  const { action, outcome, acceptedAt } = known;
+  if (outcome === "sending") return false;
+  const held = outcome.state === "accepted" || (action.kind === "stop" && isStarted(known));
+  return outcome.state === "unknown" || (held && acceptedAt !== undefined && now - acceptedAt >= LONG_MS);
+};
 
 /** The presses whose receipt has to be read. */
 export const unsettled = (presses: Presses): readonly string[] =>
