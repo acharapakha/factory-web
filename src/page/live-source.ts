@@ -1,7 +1,7 @@
 // The browser's live transport: talks only to the board's own server, using the session cookie and origin key.
 import type { Outcome, Press } from "../actions.ts";
 import { isId } from "./ids.ts";
-import type { FactorySource, ReadQuery, ReadResult, SignInResult } from "./source.ts";
+import type { ChangeHint, FactorySource, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 
 /** Kept for this origin alone, so no other port gets it. The cookie opens nothing without it. */
 const KEY = "board-key";
@@ -20,6 +20,8 @@ function pathFor(query: ReadQuery) {
       return isId(query.commandId) ? `/data/receipts/${query.commandId}` : undefined;
     case "review":
       return isId(query.itemId) ? `/data/reviews/${query.itemId}` : undefined;
+    case "checkpoints":
+      return isId(query.itemId) ? `/data/checkpoints/${query.itemId}` : undefined;
     case "activity":
       return isId(query.runId) ? `/data/activity/${query.runId}` : undefined;
     case "projects":
@@ -127,5 +129,14 @@ export function liveSource(): FactorySource {
     return true;
   }
 
-  return { read, act, signIn, endSession, changes: () => () => {} };
+  /** A sign-out in one tab ends the session of all, so the others drop what they show, also while out of sight. */
+  function changes(onHint: (hint: ChangeHint) => void) {
+    const heard = ({ key, newValue }: StorageEvent) => {
+      if (key === KEY && newValue === null && !temporary) onHint("signed_out");
+    };
+    window.addEventListener("storage", heard);
+    return () => window.removeEventListener("storage", heard);
+  }
+
+  return { read, act, signIn, endSession, changes };
 }

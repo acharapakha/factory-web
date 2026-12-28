@@ -189,12 +189,14 @@ test("what a review said is gone as soon as the ticket is a step on, also out of
 test("tabs that ask within a second share one answer", async (t) => {
   let now = 0;
   t.mock.method(performance, "now", () => now);
-  const calls = t.mock.method(globalThis, "fetch", async () =>
-    Response.json(
+  let count = 0;
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    if (new URL(input instanceof Request ? input.url : input).pathname.endsWith("/activity")) count += 1;
+    return Response.json(
       { projectId: "proj-1", attemptId: "attempt-1", ...sampleActivity([["run", 1]]) },
       { headers: { "Cache-Control": "no-store" } },
-    ),
-  );
+    );
+  });
   const { activity } = boardReads({ baseUrl: "http://127.0.0.1:1", token: "t".repeat(43), projectId: "proj-1" }, 0);
   for (const [at, asked] of [
     [0, 1],
@@ -203,6 +205,6 @@ test("tabs that ask within a second share one answer", async (t) => {
   ] as const) {
     now = at;
     assert.equal((await activity("run-1")).turn, 1);
-    assert.equal(calls.mock.callCount(), asked, `after ${at} ms`);
+    assert.equal(count, asked, `after ${at} ms`);
   }
 });

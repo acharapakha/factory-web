@@ -149,6 +149,8 @@ test("only the page itself, opened with a one-time code, gets the project's data
     [403, await send(port, "GET", "/data/activity/run-1", { ...signedIn, "Sec-Fetch-Site": "cross-site" })],
     [404, await send(port, "GET", "/data/activity/..%2Frun-1", signedIn)],
     [401, await send(port, "GET", "/data/reviews/item-1", { ...own, Cookie })],
+    [401, await send(port, "GET", "/data/checkpoints/item-1", { ...own, Cookie })],
+    [404, await send(port, "GET", "/data/checkpoints/..%2Fitem-1", signedIn)],
     [405, await send(port, "POST", "/data/board", { ...signedIn, ...login })],
     [404, await send(port, "GET", "/v1/projects/proj-1/work", signedIn)],
     [404, await send(port, "GET", "/../package.json", signedIn)],
@@ -255,6 +257,7 @@ test("only a login or project refusal invalidates the shared board, even on an i
     [/\/spend$/, "usage/item-2"],
     [/\/spend$/, "numbers"],
     [/\/review$/, "reviews/item-2"],
+    [/\/path$/, "checkpoints/item-2"],
     [/\/activity$/, "activity/run-2"],
     [/\/tickets$/, "queue"],
   ] as const) {
@@ -303,9 +306,9 @@ test("only a login or project refusal invalidates the shared board, even on an i
 test("all tabs share one question for as long as the factory takes", { timeout: 60_000 }, async (t) => {
   const board = await setup(t);
   const { newCode } = board;
-  const asked: ServerResponse[] = [];
-  const slow = createHttpServer((_, response) => {
-    asked.push(response);
+  const asked: { readonly url: string | undefined; readonly response: ServerResponse }[] = [];
+  const slow = createHttpServer(({ url }, response) => {
+    asked.push({ url, response });
     slow.emit("asked");
   }).listen(0, "127.0.0.1");
   t.after(() => slow.close());
@@ -327,8 +330,9 @@ test("all tabs share one question for as long as the factory takes", { timeout: 
     await setTimeout(4_500);
     const second = read();
     await setTimeout(500);
-    assert.equal(asked.length, 1, path);
-    asked[0]?.writeHead(500).end();
+    // One page can need several answers of the factory, but asks for each once.
+    assert.equal(new Set(asked.map(({ url }) => url)).size, asked.length, path);
+    for (const { response } of asked) response.writeHead(500).end();
     for (const { status, body } of await Promise.all([first, second]))
       assert.deepEqual([status, JSON.parse(body)], [502, { problem: "no_answer" }]);
   }
@@ -571,8 +575,16 @@ test("the header signs out from the board and an item, keeping the address", asy
     await page.getByText("proj-1", { exact: true }).waitFor();
     const leave = page.locator("header").getByRole("button", { name: "Sign out" });
     assert.ok(await leave.isVisible());
+    // Another tab hears of it from the browser alone, because a tab out of sight asks nothing.
+    const other = await context.newPage();
+    await other.goto(`${board.address}/${hash}`);
+    await other.getByText("proj-1", { exact: true }).waitFor();
+    await other.route("**/data/**", () => {});
     await leave.click();
     await code.waitFor();
+    await other.getByLabel("One-time code").waitFor();
+    assert.equal(await other.getByText("proj-1", { exact: true }).count(), 0);
+    await other.close();
     assert.equal(page.url(), `${board.address}/${hash}`);
     assert.equal(await page.getByText("proj-1", { exact: true }).count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem("board-key")), null);
@@ -861,10 +873,13 @@ test("an item shows the exact change its approval is about, and no button once t
   assert.deepEqual(await decide.locator(".points > li").allTextContents(), warnings);
   assert.ok((await place(decide.locator(".points"))) < (await place(approve)));
   // The button names the new change and not the one from before. This answer is lost, so nothing changes yet.
+  // Else the next board can bring its receipt before the page is read here.
+  board.control.hideReceipts = true;
   board.control.lose = "SubmitApprovalDecision";
   board.control.hideReceipts = true;
   await approve.press("Enter");
   await page.getByText("It is not known whether the factory got your approval.").waitFor();
+  board.control.hideReceipts = false;
   assert.equal(board.calls.at(-1)?.body.payload.expectedDigest, now);
   board.control.hideReceipts = false;
 
@@ -1344,7 +1359,9 @@ test("the theme switch changes between Solarized dark and Paper, survives a relo
     if (
       message.type() === "error" &&
       !/status of 40[13]/.test(message.text()) &&
-      !(expecting502 && /status of 502/.test(message.text()))
+      !(expecting502 && /status of 502/.test(message.text())) &&
+      // The stand-in doesn't know this read, like an older factory.
+      !message.location().url.includes("/data/checkpoints/")
     )
       problems.push(message.text());
   });

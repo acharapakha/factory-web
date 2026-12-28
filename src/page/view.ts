@@ -11,6 +11,7 @@ import {
 } from "@acharapakha/factory-client/words";
 import type { Action } from "../actions.ts";
 import type { ApprovalDetail, Board, OpenApproval, OpenQuestion } from "../reads.ts";
+import { sayingOf } from "./checkpoints.ts";
 import { isId } from "./ids.ts";
 import { type Path, pathOf } from "./path.ts";
 
@@ -42,6 +43,8 @@ export interface Card {
   readonly at?: string;
   readonly pullRequest?: { readonly label: string; readonly url?: string };
   readonly path?: Path;
+  /** What the agent at work says it does. */
+  readonly saying?: string;
 }
 export interface ApprovalCard extends OpenApproval {
   /** Absent for an item that is not in the list. */
@@ -240,10 +243,17 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
   };
 }
 
-/** The card with the way of its ticket through its parts. */
+/** The run of the agent that is at work. */
+function runOf({ status: { status, tasks } }: Row): string | undefined {
+  if (status !== "running" || tasks.variant !== "known") return undefined;
+  return tasks.items.find(({ state }) => state === "running")?.run?.runId;
+}
+
+/** The card with the way of its ticket through its parts, and what its agent says. */
 function withPath(card: Card, row: Row, open: readonly OpenApproval[], board: Board, fresh: boolean): Card {
+  const saying = fresh && card.state === "working" ? sayingOf(board, runOf(row)) : undefined;
   const path = pathOf({ row, card, open, inboxRead: board.approvals !== null && board.allApprovals, fresh });
-  return path ? { ...card, path } : card;
+  return { ...card, ...(path && { path }), ...(saying !== undefined && { saying }) };
 }
 
 /** What nobody has called harmless comes first, and then what waits longest. */
@@ -308,15 +318,12 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   const card = withPath(cardOf(row, board, now, count, fresh ? "item" : "old"), row, open, board, fresh);
   const question = board.questions?.find((each) => each.itemId === itemId);
   const { pullRequest: pull } = row.progress;
-  const { status, stage, tasks, workTypeId } = row.status;
-  const run =
-    status === "running" && tasks.variant === "known"
-      ? tasks.items.find(({ state }) => state === "running")?.run
-      : null;
+  const { stage, workTypeId } = row.status;
+  const run = runOf(row);
   return {
     now,
     ...(question && { question }),
-    ...(run && { run: run.runId }),
+    ...(run !== undefined && { run }),
     reviewed: workTypeId === "ticket_with_review" && stage?.stageId === "ship",
     step: `${row.status.revision} ${row.status.status}`,
     card,

@@ -1,0 +1,51 @@
+// A box that keeps its newest line in sight, but never moves under somebody who reads further up.
+import { type RefObject, useLayoutEffect, useRef } from "react";
+
+/** So near to the end counts as at the end. */
+const NEAR_PX = 24;
+
+interface Follow {
+  readonly ref: RefObject<HTMLElement | null>;
+  readonly onScroll: () => void;
+}
+/** Each line needs its key in `data-line`. A new `turn` begins at its end again. */
+export function useFollow(turn: unknown, lines: unknown): Follow {
+  const ref = useRef<HTMLElement>(null);
+  const follows = useRef(true);
+  /** The lines in sight, and how far each stands below the upper edge. The first ones can leave the box. */
+  const reading = useRef<readonly { readonly line: string; readonly below: number }[]>([]);
+  function look(box: HTMLElement) {
+    const { top, bottom } = box.getBoundingClientRect();
+    reading.current = [...box.querySelectorAll<HTMLElement>("[data-line]")].flatMap((each) => {
+      const at = each.getBoundingClientRect();
+      return at.bottom > top && at.top < bottom ? [{ line: each.dataset.line ?? "", below: at.top - top }] : [];
+    });
+  }
+  function onScroll() {
+    const box = ref.current;
+    if (!box) return;
+    follows.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_PX;
+    look(box);
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new turn begins at its end
+  useLayoutEffect(() => {
+    follows.current = true;
+  }, [turn]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new line moves the end, and old ones go
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    if (follows.current) {
+      box.scrollTop = box.scrollHeight;
+      return;
+    }
+    for (const { line, below } of reading.current) {
+      const left = box.querySelector(`[data-line="${CSS.escape(line)}"]`);
+      if (!left) continue;
+      box.scrollTop += left.getBoundingClientRect().top - box.getBoundingClientRect().top - below;
+      break;
+    }
+    look(box);
+  }, [turn, lines]);
+  return { ref, onScroll };
+}

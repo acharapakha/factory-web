@@ -90,6 +90,8 @@ export interface Talk {
     readonly state: "pending" | "received" | "cancelled";
   }[];
 }
+/** Each visit of an item to a stage, with the steps that its agents told. Those texts are the agents' own. */
+export type Visits = Awaited<ReturnType<Client["getWorkPath"]>>["passes"];
 /** Whether tickets start by themselves, and how many may be open at once. The IDs are those of all that are open. */
 export type Admission = Pick<
   Awaited<ReturnType<Client["getAdmission"]>>,
@@ -108,6 +110,8 @@ export interface Board {
   readonly allApprovals: boolean;
   /** Why the project takes no tickets. The page adds it from the list of all projects, and the server never sends it. */
   readonly closed?: string;
+  /** What each agent at work said last. Those whose words can't be read are missing. */
+  readonly checkpoints?: readonly { readonly runId: string; readonly now: string }[];
   /** Absent when it can't be read. */
   readonly admission?: Admission;
   /** Absent when they can't be read. */
@@ -120,7 +124,17 @@ export interface ItemUsage {
   readonly quantitiesByUnit: readonly { readonly unit: string; readonly quantity: number }[];
 }
 /** What the agent of one run does in its present turn. The factory gives no text, file name or command with it. */
-export type Activity = Omit<Awaited<ReturnType<Client["getRunActivity"]>>, "projectId" | "attemptId">;
+export type Activity = Omit<Awaited<ReturnType<Client["getRunActivity"]>>, "projectId" | "attemptId"> & {
+  /** What the agent said in this turn. Null when it can't be read, absent outside a turn and with an older factory. */
+  readonly said?: Said | null;
+};
+type RunOutput = Awaited<ReturnType<Client["getRunOutput"]>>;
+/** The agent's own words, which prove nothing. */
+export interface Said extends Pick<RunOutput, "state" | "omitted"> {
+  readonly messages: readonly (Pick<RunOutput["messages"][number], "sequence" | "at" | "cut"> & {
+    readonly lines: readonly string[];
+  })[];
+}
 /** What a second agent said about the finished change. Every text in it is that agent's own. */
 export type Review = Awaited<ReturnType<Client["getWorkReview"]>>["review"];
 /** An estimate at list prices. */
@@ -173,9 +187,13 @@ export class ReadFailed extends Error {
 
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
-/** The board is worth more than the answer about starts, so it waits for that only a short while. */
-const ADMISSION_WITHIN_MS = 2_000;
+/** An answer waits no longer than this for what is only an addition to it. */
+const ADDITION_WITHIN_MS = 2_000;
+/** A page asks for the board every five seconds, and for the steps of its ticket as often. */
+const PATHS_KEPT_MS = 6_000;
 const ACTIVITY_KEPT_MS = 1_000;
+/** A factory that doesn't pass on the words is asked again after this time. It may have been updated. */
+const UNSAID_KEPT_MS = 60_000;
 const NUMBERS_KEPT_MS = 60_000;
 /** The factory's own list of what tickets cost ends here, too. */
 const ATTEMPTS_LIMIT = 500;
@@ -221,6 +239,25 @@ const costOf = (total: Subtotal): Cost => ({
   unpriced: total.unpricedAttempts + total.pendingAttempts + total.missingAttempts + total.legacyTurnsWithoutReports,
 });
 
+/** The answers for the actions and the words can be of two turns. Words of another one don't belong here. */
+function saidIn({ turn, state, omitted, messages }: RunOutput, present: number): Said {
+  if (turn !== present) return { state: "none", omitted: false, messages: [] };
+  return {
+    state,
+    omitted,
+    messages: messages.map(({ sequence, at, text, cut }) => ({
+      sequence,
+      at,
+      cut,
+      // Every other sign that a browser hides is written out. These two are common and turn nothing around.
+      lines: text
+        .replaceAll("\t", "  ")
+        .replaceAll("\u{fe0f}", "")
+        .split(/\r\n|\n|\r/),
+    })),
+  };
+}
+
 function shorten(text: string): string {
   const signs = [...text];
   return signs.length > TITLE_LIMIT ? `${signs.slice(0, TITLE_LIMIT).join("")}…` : text;
@@ -242,6 +279,9 @@ export function boardReads(
   const deadline = () => AbortSignal.any([active.signal, AbortSignal.timeout(WITHIN_MS)]);
   /** The mark of an approval belongs to its exact content, so an answer stays true. */
   let marks = new Map<string, Critical>();
+  type Path = Awaited<ReturnType<Client["getWorkPath"]>>;
+  /** What the last board read of the items whose agents work, so that the page of one need not ask for it again. */
+  let paths: { readonly of: ReadonlyMap<string, Promise<Path | undefined>>; readonly at: number } | undefined;
   type Check = (signal: AbortSignal) => Promise<unknown>;
   const checkProject = (signal: AbortSignal) => client.listWork({ limit: 1 }, { signal });
   let retry: Check | undefined;
@@ -278,6 +318,7 @@ export function boardReads(
       last = undefined;
       counted = undefined;
       marks.clear();
+      paths = undefined;
       const failure = new ReadFailed("login_refused");
       active.abort(failure);
       active = new AbortController();
@@ -333,8 +374,27 @@ export function boardReads(
     return { approvals: open, allApprovals: inbox.next === undefined };
   }
 
+  async function lastCheckpoints(items: Board["items"], within: AbortSignal) {
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
+    const working = items.filter(
+      ({ status: { status, tasks } }) =>
+        status === "running" && tasks.variant === "known" && tasks.items.some(({ state }) => state === "running"),
+    );
+    const asked = working.map(
+      ({ status: { itemId } }) =>
+        [itemId, read(signal, (signal) => client.getWorkPath(itemId, { signal }), "item").catch(optional)] as const,
+    );
+    // They were asked after the list, so none is older than the step of its item on that board.
+    paths = { of: new Map(asked), at: performance.now() };
+    return (await Promise.all(asked.map(([, path]) => path))).flatMap((path) => {
+      const visit = path?.passes.at(-1);
+      const last = visit?.checkpoints.at(-1);
+      return last && visit?.endedAt === null ? [{ runId: last.runId, now: last.step.now }] : [];
+    });
+  }
+
   async function admission(within: AbortSignal): Promise<Pick<Board, "admission">> {
-    const signal = AbortSignal.any([within, AbortSignal.timeout(ADMISSION_WITHIN_MS)]);
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const answer = await read(signal, (signal) => client.getAdmission({ signal }), "item").catch(optional);
     if (!answer) return {};
     const { mode, maxOpen, draining, activeItemIds } = answer;
@@ -375,13 +435,14 @@ export function boardReads(
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
       const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
-      const [open, asked, own, starts] = await Promise.all([
+      const [open, asked, own, starts, checkpoints] = await Promise.all([
         approvals(signal),
         questions(items, signal),
         steps(signal),
         admission(signal),
+        lastCheckpoints(items, signal),
       ]);
-      return { projectId, asOf, items, older: next !== undefined, ...open, ...asked, ...own, ...starts };
+      return { projectId, asOf, items, older: next !== undefined, ...open, ...asked, ...own, ...starts, checkpoints };
     } catch (error) {
       return failed(error);
     }
@@ -513,6 +574,18 @@ export function boardReads(
     }
   }
 
+  async function checkpoints(itemId: string): Promise<Visits> {
+    try {
+      const shared =
+        !retry && paths && performance.now() - paths.at <= PATHS_KEPT_MS ? paths.of.get(itemId) : undefined;
+      const known = await shared;
+      if (known) return known.passes;
+      return (await read(deadline(), (signal) => client.getWorkPath(itemId, { signal }), "item")).passes;
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
   async function askNumbers(): Promise<Numbers> {
     const asOf = new Date().toISOString();
     const signal = deadline();
@@ -574,14 +647,28 @@ export function boardReads(
   }
 
   const watched = new Map<string, { readonly answer: Promise<Activity>; readonly at: number; over: boolean }>();
+  let unsaidAt: number | undefined;
+  let passesOn = false;
+  async function outputOf(runId: string, within: AbortSignal): Promise<RunOutput | undefined> {
+    if (unsaidAt !== undefined && performance.now() - unsaidAt < UNSAID_KEPT_MS) return undefined;
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
+    if (!passesOn) {
+      const { operations } = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item");
+      passesOn = operations.includes("GetRunOutput");
+      unsaidAt = passesOn ? undefined : performance.now();
+      if (!passesOn) return undefined;
+    }
+    return read(signal, (signal) => client.getRunOutput(runId, { signal }), "item");
+  }
   async function askActivity(runId: string): Promise<Activity> {
+    const signal = deadline();
     try {
-      const {
-        projectId: _,
-        attemptId: __,
-        ...activity
-      } = await read(deadline(), (signal) => client.getRunActivity(runId, { signal }), "item");
-      return activity;
+      const [{ projectId: _, attemptId: __, ...activity }, output] = await Promise.all([
+        read(signal, (signal) => client.getRunActivity(runId, { signal }), "item"),
+        outputOf(runId, signal).catch((error: unknown) => optional(error) ?? null),
+      ]);
+      if (activity.turn === null || output === undefined) return activity;
+      return { ...activity, said: output && saidIn(output, activity.turn) };
     } catch (error) {
       return failed(error);
     }
@@ -595,6 +682,10 @@ export function boardReads(
     const asked = { answer: askActivity(runId), at: performance.now(), over: false };
     const end = () => {
       asked.over = true;
+      // It can hold private words, so it goes also when nobody asks any more.
+      setTimeout(() => {
+        if (watched.get(runId) === asked) watched.delete(runId);
+      }, ACTIVITY_KEPT_MS).unref();
     };
     asked.answer.then(end, end);
     watched.set(runId, asked);
@@ -624,6 +715,7 @@ export function boardReads(
       last = undefined;
     },
     review,
+    checkpoints,
     activity,
     numbers,
     queue: (askNow: boolean) =>
