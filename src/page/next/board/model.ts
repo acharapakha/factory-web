@@ -32,7 +32,7 @@ export function startWarning(row: LaneRow, board: Board, queue: BoardSnapshot["q
   if (!answer?.list.tickets.some((t) => t.key === row.key && t.state === "started")) return;
   return row.card?.at && Date.parse(answer.at) < Date.parse(row.card.at)
     ? "The queue was read before this attempt failed. Sync first."
-    : "Started elsewhere";
+    : "In progress in the tracker";
 }
 
 function queueAllows(board: Board, queue: BoardSnapshot["queue"], coverage: Lanes["coverage"]) {

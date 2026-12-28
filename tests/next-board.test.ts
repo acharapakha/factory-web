@@ -66,7 +66,7 @@ test("only an eligible failed or cancelled attempt may restart", () => {
   assert.equal(start(failed, q), undefined);
   const row = lanesOf(failed, q, BASE_NOW, true).rows[0];
   assert.ok(row);
-  assert.equal(startWarning(row, failed, q), "Started elsewhere");
+  assert.equal(startWarning(row, failed, q), "In progress in the tracker");
   q.queue.answer.at = new Date(BASE_NOW - 6 * 60_000).toISOString();
   assert.match(startWarning(row, failed, q) ?? "", /Sync first/);
   assert.equal(start(failed, q), undefined);

@@ -35,6 +35,7 @@ const source=scenarioSource({now,initial:{board,queue:q,projects:{state:"listed"
  checkpoints:{active:[visit("first","implement","one",[]),visit("second","implement","two",[])]}},
  act:async p=>{
    presses.push(p);
+   if(params.has("late"))await new Promise(done=>{window.answer=done});
    if(params.has("lost"))return p.action.ticket==="failed"?{state:"refused",code:"access_denied"}:{state:"unknown"};
    return {state:"done",itemId:"next-attempt"};
  }
@@ -306,7 +307,7 @@ test("a failed row and its peek wait for sync and a ready cancellation can resta
   const { page, button, url, detached } = await setup(t);
   await page.goto(`${url}&restart#board`);
   await page.getByText(/before this attempt failed. Sync first/).waitFor();
-  assert.equal(await page.getByText("Started elsewhere").count(), 0);
+  assert.equal(await page.getByText("In progress in the tracker").count(), 0);
   assert.equal(await button("Start again failed").count(), 0);
   await page.locator('a.face[href*="peek=last"]').click();
   await page.locator(".peek h1").waitFor();
@@ -399,4 +400,30 @@ test("Overview and back drops ended starts and keeps an open one", async (t) => 
   await button("Start again failed").waitFor();
   assert.equal(await results.locator(":scope > div").count(), 1);
   assert.equal(await results.getByText(/Refused/).count(), 0);
+});
+
+// Why: a refusal that arrives behind a full ticket would look like a start that went through.
+test("a start refused behind a full ticket is still told on the board", async (t) => {
+  const { page, button, url, detached } = await setup(t);
+  await page.goto(`${url}&lost&late#board`);
+  await button("Start again failed").click();
+  await button("Confirm start").click();
+  await detached();
+  await page.getByText("Review a change").first().click();
+  await button("Open ticket page").click();
+  await page.locator(".projectBoard").waitFor({ state: "hidden" });
+  await page.evaluate(() => (window as unknown as { answer(): void }).answer());
+  await page
+    .locator(".projectBoard .results")
+    .getByText(/Refused/)
+    .waitFor({ state: "attached" });
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("heading", { name: "Overview" }).waitFor();
+  await page.evaluate(() => {
+    location.hash = "#board";
+  });
+  await page
+    .locator(".projectBoard .results")
+    .getByText(/Refused/)
+    .waitFor();
 });

@@ -46,12 +46,17 @@ export function Results({
   useEffect(() => {
     if (!onBoard && ended) controller.outcomesShown(ended.split(" "));
   }, [onBoard, controller, ended]);
+  const result = useRef<HTMLDivElement>(null);
+  // A full ticket hides the board but keeps it. What ended behind it hasn't been seen.
+  const seen = useRef("");
+  useEffect(() => {
+    if (result.current?.offsetWidth) seen.current = ended;
+  });
   // A peek changes the selected item while the board stays mounted.
   const leaveBoard = useEffectEvent(() => {
-    if (onBoard && ended) controller.outcomesShown(ended.split(" "));
+    if (onBoard && seen.current) controller.outcomesShown(seen.current.split(" "));
   });
   useEffect(() => () => leaveBoard(), []);
-  const result = useRef<HTMLDivElement>(null);
   const changes = own.map(([, p]) => p.commandId + (p.outcome === "sending" ? "sending" : p.outcome.state)).join();
   useLayoutEffect(() => {
     // The owner can press at the end of a long change. The answer has to come into sight.
