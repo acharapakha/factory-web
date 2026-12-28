@@ -171,6 +171,8 @@ export class ReadFailed extends Error {
 
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
+/** The board is worth more than the answer about starts, so it waits for that only a short while. */
+const ADMISSION_WITHIN_MS = 2_000;
 const ACTIVITY_KEPT_MS = 1_000;
 const NUMBERS_KEPT_MS = 60_000;
 /** The factory's own list of what tickets cost ends here, too. */
@@ -329,7 +331,8 @@ export function boardReads(
     return { approvals: open, allApprovals: inbox.next === undefined };
   }
 
-  async function admission(signal: AbortSignal): Promise<Pick<Board, "admission">> {
+  async function admission(within: AbortSignal): Promise<Pick<Board, "admission">> {
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADMISSION_WITHIN_MS)]);
     const answer = await read(signal, (signal) => client.getAdmission({ signal }), "item").catch(optional);
     if (!answer) return {};
     const { mode, maxOpen, draining, activeItemIds } = answer;

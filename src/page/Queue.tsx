@@ -10,11 +10,11 @@ import {
   evaluateQueue,
   inProgressText,
   isAnswerOld,
-  isOpen,
   nextStart,
   orderText,
   type QueueCard,
   type QueueView,
+  queueBeside,
   trackerName,
 } from "./queue-view.ts";
 import { age } from "./view.ts";
@@ -183,11 +183,10 @@ function Lists({ view, board, tracker, now }: ListProps) {
   if (shown.size === 0) return null;
   return (
     <>
-      {!current ? (
-        <p className="problem">Whether one of these can be started now is unknown, so none has a button.</p>
-      ) : (
-        next.says !== undefined && <p>{next.says}</p>
-      )}
+      {/* It stays on the page, so that a screen reader says why the buttons came or went. */}
+      <p role="status" className={current ? "starts" : "starts problem"}>
+        {current ? next.says : "Whether one of these can be started now is unknown, so none has a button."}
+      </p>
       {startedIssues.length > 0 && (
         <Fold title="Started tickets that need attention" count={`${startedIssues.length}${more}`}>
           <ul className="waitList">
@@ -209,7 +208,7 @@ function Lists({ view, board, tracker, now }: ListProps) {
                 tracker={tracker}
                 now={now}
                 shown={shown}
-                startable={current && next.possible && !isOpen(board, card.key)}
+                startable={current && next.possible}
               />
             ))}
           </ul>
@@ -296,7 +295,7 @@ export function Queue({
   const tracker = trackerName(source);
   const early = refreshFrom !== undefined && Date.parse(refreshFrom) > now;
   const old = isAnswerOld(answer?.at, now);
-  const view = evaluateQueue(queue, { boardFresh: fresh, readAt, failed, now });
+  const view = evaluateQueue(queueBeside(queue, board), { boardFresh: fresh, readAt, failed, now });
   const progress = inProgressText(view);
   const more = view?.complete === false ? " or more" : "";
   return (

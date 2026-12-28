@@ -628,9 +628,14 @@ async function pressed(t: TestContext, options: Partial<Parameters<typeof scenar
   const presses: Press[] = [];
   let answer = Promise.withResolvers<Outcome>();
   const clock = fakeClock();
+  let held: Promise<void> | undefined;
   const initial = { board: sampleBoard(), approvals: { "appr-2": sampleApprovalDetail() }, ...options };
   const source = scenarioSource({
     initial,
+    intercept: async (query) => {
+      if (query.kind === "board") await held;
+      return undefined;
+    },
     act: (press) => {
       presses.push(press);
       return answer.promise;
@@ -645,6 +650,10 @@ async function pressed(t: TestContext, options: Partial<Parameters<typeof scenar
     source,
     controller,
     presses,
+    /** The boards that are asked for from now on come after this. */
+    hold(until: Promise<void> | undefined) {
+      held = until;
+    },
     only: () => {
       const [entry, ...others] = Object.entries(controller.getSnapshot().sent);
       assert.ok(entry && others.length === 0);
@@ -685,6 +694,34 @@ test("one press is one command, and only a lost answer is asked about with the s
   await settle({ state: "done" });
   press();
   assert.notEqual(presses[2]?.commandId, presses[0]?.commandId);
+});
+
+// Why: the board that is shown can be from before the start. It still calls the ticket ready, so a second press is close.
+test("after a start that worked its ticket gets no other one until the board was read again", async (t) => {
+  const old = Promise.withResolvers<void>();
+  const { controller, presses, only, settle, show, clock, hold } = await pressed(t);
+  const press = () => controller.act({ kind: "start", ticket: "EX-31" }, "EX-31");
+  press();
+  // This board is asked for before the answer, so it says nothing about the start.
+  hold(old.promise);
+  await clock.tick(5_000);
+  await settle({ state: "done", itemId: "item-31" });
+  controller.outcomesShown([only().commandId]);
+  controller.setItemId("item-1");
+  press();
+  hold(undefined);
+  old.resolve();
+  // The next one is asked for at once, and it doesn't come yet.
+  const next = Promise.withResolvers<void>();
+  hold(next.promise);
+  await flush();
+  press();
+  assert.equal(presses.length, 1);
+  next.resolve();
+  hold(undefined);
+  await show();
+  press();
+  assert.equal(presses.length, 2);
 });
 
 // Why: the first try can have arrived. A refusal of the second one, or of the login, says nothing about it.

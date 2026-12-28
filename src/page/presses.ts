@@ -17,6 +17,8 @@ interface Known {
   readonly acceptedAt?: number;
   /** The page of its item or ticket has shown how it ended. */
   readonly read?: true;
+  /** The board was read after the answer, so it shows what came of it. */
+  readonly onBoard?: true;
 }
 export type Presses = Readonly<Record<string, Known>>;
 
@@ -41,6 +43,20 @@ export function actionKey(action: Action): string {
 /** Nobody can say yet whether the factory carries it out. Until then no other press with its key is made. */
 export const isOpen = ({ outcome }: Pick<Known, "outcome">): boolean =>
   outcome === "sending" || outcome.state === "accepted" || outcome.state === "unknown";
+
+/** The factory took this start, and the board that is shown can be from before it. The ticket needs no other one. */
+export const isStarted = ({ action, outcome, onBoard }: Pick<Known, "action" | "outcome" | "onBoard">): boolean =>
+  action.kind === "start" && outcome !== "sending" && outcome.state === "done" && !onBoard;
+/** A board that is asked for now shows what came of these. */
+export const startsToRead = (presses: Presses): readonly string[] =>
+  Object.values(presses).flatMap((each) => (isStarted(each) ? [each.commandId] : []));
+export const boardRead = (presses: Presses, commandIds: readonly string[]): Presses =>
+  Object.fromEntries(
+    Object.entries(presses).map(([key, each]) => [
+      key,
+      commandIds.includes(each.commandId) ? { ...each, onBoard: true } : each,
+    ]),
+  );
 
 export const begun = (presses: Presses, { commandId, action }: Press, about: string): Presses => ({
   ...presses,
@@ -85,9 +101,9 @@ export const markRead = (presses: Presses, commandIds: readonly string[]): Press
       !isOpen(each) && commandIds.includes(each.commandId) ? { ...each, read: true } : each,
     ]),
   );
-/** What is open, or ended while its page was not there to show it, still has to be told. */
+/** What is open, or ended while its page was not there to show it, still has to be told. A start also holds its button. */
 export const withoutRead = (presses: Presses): Presses =>
-  Object.fromEntries(Object.entries(presses).filter(([, each]) => !each.read));
+  Object.fromEntries(Object.entries(presses).filter(([, each]) => !each.read || isStarted(each)));
 export const without = (presses: Presses, key: string): Presses =>
   Object.fromEntries(Object.entries(presses).filter(([each]) => each !== key));
 
