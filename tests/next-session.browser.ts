@@ -356,7 +356,7 @@ test("a decision and an instruction reach the factory from the page, with every 
   assert.equal(await there.getAttribute("href"), "https://example.org/o/r/pull/7");
   await approve.click();
   const question = page.getByRole("dialog", { name: "Approve & push?" });
-  assert.deepEqual(await warned("dialog").allTextContents(), warnings);
+  assert.deepEqual(await warned("dialog.modal").allTextContents(), warnings);
   assert.equal(calls.length, 0);
   await question.getByRole("button", { name: "Approve & push" }).click();
   await page.getByText(/^Approved\./).waitFor();
