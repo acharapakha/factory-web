@@ -11,6 +11,7 @@ import { App } from "./App.tsx";
 const source = liveSource();
 const controller = createBoardController(source);
 const projects = createProjectsStore(source, controller);
+// The rail shows the project list. App opens the tracker queue for the pages that need it.
 controller.setQueueOpen(false);
 function visibility() {
   controller.setVisible(!document.hidden);

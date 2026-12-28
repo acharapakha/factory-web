@@ -2,11 +2,12 @@ import { projectLook } from "@acharapakha/factory-client/words";
 import { useId, useState } from "react";
 import type { ProjectList } from "../../../projects.ts";
 import { canOpen } from "../../project-words.ts";
-import { hashOf } from "../../routes.ts";
-import { boardRoute, inboxRoute } from "../navigation.ts";
+import { hashOf, type Page } from "../../routes.ts";
+import { boardRoute } from "../navigation.ts";
 import { Icon } from "../ui/Icon.tsx";
 
-export function options(list: ProjectList | undefined, inbox: boolean, board: boolean) {
+export function options(list: ProjectList | undefined, page: Page) {
+  const hash = ["inbox", "agents", "board"].includes(page) ? `#${page}` : "";
   const rows =
     list?.state === "listed"
       ? list.rows.flatMap((row) =>
@@ -21,7 +22,7 @@ export function options(list: ProjectList | undefined, inbox: boolean, board: bo
     id,
     name,
     board: `/?ui=next&project=${encodeURIComponent(id)}${hashOf(boardRoute)}`,
-    href: `/?ui=next&project=${encodeURIComponent(id)}${inbox ? hashOf(inboxRoute) : board ? hashOf(boardRoute) : ""}`,
+    href: `/?ui=next&project=${encodeURIComponent(id)}${hash}`,
   }));
 }
 export type Options = ReturnType<typeof options>;

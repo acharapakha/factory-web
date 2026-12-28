@@ -148,10 +148,10 @@ export function Overview({
       {!inbox && (
         <>
           <div className="pulse">
-            <span>
+            <a className="link" href="#agents">
               <Icon name="agents" />
               {agents === "?" ? "Agent count unknown" : `${agents} ${agents === "1" ? "agent" : "agents"}`}
-            </span>
+            </a>
           </div>
           <Section title="In progress" count={data.active}>
             <a className="link" href={hashOf(boardRoute)}>

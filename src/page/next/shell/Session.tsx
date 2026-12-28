@@ -1,58 +1,9 @@
 import { useState } from "react";
 import type { BoardController } from "../../controller.ts";
 import { PROBLEMS } from "../../parts.tsx";
-import { Notice, Tabs } from "../ui/controls.tsx";
+import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import mark from "../ui/mark.svg";
-
-export function Settings() {
-  const root = document.documentElement;
-  const [choice, choose] = useState(root.dataset.choice);
-  const [temporary, setTemporary] = useState(false);
-  function setTheme(value: string) {
-    choose(value);
-    root.dataset.choice = value;
-    document.dispatchEvent(new Event("appearance"));
-    try {
-      localStorage.setItem("next-theme", value);
-      setTemporary(false);
-    } catch {
-      setTemporary(true);
-    }
-  }
-  const appearance = (
-    <div className="row wrap">
-      <span className="grow">Theme</span>
-      <div className="switch">
-        {["System", "Light", "Dark"].map((name) => (
-          <button
-            type="button"
-            key={name}
-            aria-pressed={choice === name.toLowerCase()}
-            onClick={() => setTheme(name.toLowerCase())}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-      {temporary && <Notice>Theme applies until you reload. Browser storage is unavailable.</Notice>}
-    </div>
-  );
-  return (
-    <Tabs
-      label="Settings"
-      panels={{
-        Appearance: appearance,
-        "Keyboard shortcuts": (
-          <div className="stack">
-            <p>Use J and K to move between tickets and Enter to open one.</p>
-            <p>Escape closes a menu or dialog.</p>
-          </div>
-        ),
-      }}
-    />
-  );
-}
 
 export function SignIn({ controller, ended }: { controller: BoardController; ended: boolean }) {
   const [sending, setSending] = useState(false);

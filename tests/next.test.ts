@@ -104,6 +104,8 @@ test("only complete, fresh answers can clear the inbox", () => {
   assert.equal(summary({ ...board, older: true }, BASE_NOW, true).total, "1+");
 });
 
+const covered = { ...board, admission: { mode: "manual" as const, activeItemIds: [], maxOpen: 4, draining: false } };
+
 // Why: an assignment can be omitted and a delivery can lack a recorded time.
 test("agent counts use running assignments, deliveries use known dates, gaps stay visible", () => {
   const active = itemRow("work", "work", "Work", "running", { phase: "in_turn", stageId: "implement" });
@@ -115,31 +117,29 @@ test("agent counts use running assignments, deliveries use known dates, gaps sta
   });
   const delivered = itemRow("done", "done", "Delivered", "closed");
   const yesterday = itemRow("past", "past", "Delivered earlier", "delivered", { minutesAgo: 1441 });
-  const data = summary({ ...board, items: [active, delivered, yesterday] }, BASE_NOW, true);
+  const data = summary({ ...covered, items: [active, delivered, yesterday] }, BASE_NOW, true);
   assert.equal(data.agents, "2");
+  assert.equal(summary({ ...board, items: [active] }, BASE_NOW, true).agents, "2+", "no complete list of open tickets");
   assert.deepEqual(
     data.today.map((c) => c.itemId),
     ["done"],
   );
   tasks.omitted = 1;
   delete delivered.status.lastTransitionAt;
-  const partial = summary({ ...board, items: [active, delivered] }, BASE_NOW, true);
+  const partial = summary({ ...covered, items: [active, delivered] }, BASE_NOW, true);
   assert.equal(partial.agents, "2+");
   assert.equal(partial.deliveries, "?");
-  assert.equal(summary({ ...board, items: [active] }, BASE_NOW, false).work[0]?.path?.fresh, false);
+  assert.equal(summary({ ...covered, items: [active] }, BASE_NOW, false).work[0]?.path?.fresh, false);
 });
 
-// Why: booting and suspended agents are known to be off even when the ticket state is uncertain.
-test("only active phases count and only missing or unrecognised runs leave a gap", () => {
+// Why: a run occupies a place even while its workspace is being prepared.
+test("preparing counts as work and unrecognised states leave a gap", () => {
   const item = itemRow("work", "TICKET-12", "Work", "running", { phase: "in_turn", stageId: "implement" });
   const tasks = item.status.tasks;
   assert.ok(tasks.variant === "known" && tasks.items[0]?.run);
   const task = tasks.items[0];
-  const agents = () => summary({ ...board, items: [item], approvals: [] }, BASE_NOW, true).agents;
+  const agents = () => summary({ ...covered, items: [item], approvals: [] }, BASE_NOW, true).agents;
   for (const phase of [
-    "requested",
-    "provisioning",
-    "suspended",
     "failed",
     "awaiting_approval",
     "awaiting_input",
@@ -148,16 +148,17 @@ test("only active phases count and only missing or unrecognised runs leave a gap
     "cancelled",
     "superseded",
     "completed",
-    "admitting",
   ]) {
     tasks.items[0].run.phase = phase;
     assert.equal(agents(), "0", phase);
   }
-  for (const phase of ["in_turn", "idle", "attached", "recovering"]) {
+  for (const phase of ["requested", "admitting", "provisioning", "in_turn", "idle", "attached", "recovering"]) {
     tasks.items[0].run.phase = phase;
     assert.equal(agents(), "1", phase);
+    const data = summary({ ...covered, items: [item], approvals: [] }, BASE_NOW, true);
+    assert.equal(data.preparing.has("work"), ["requested", "admitting", "provisioning"].includes(phase));
   }
-  for (const phase of ["unknown", "new_phase"]) {
+  for (const phase of ["suspended", "unknown", "new_phase"]) {
     tasks.items[0].run.phase = phase;
     assert.equal(agents(), "?", phase);
   }
@@ -168,13 +169,13 @@ test("only active phases count and only missing or unrecognised runs leave a gap
 // Why: a newer factory can name states that this page doesn't know, and they may hide an agent or a decision.
 test("a state without a meaning here leaves the counts open, also beside a question", () => {
   const strange = itemRow("work", "TICKET-12", "Work", "new_state");
-  const data = summary({ ...board, items: [strange], approvals: [], questions: [question] }, BASE_NOW, true);
+  const data = summary({ ...covered, items: [strange], approvals: [], questions: [question] }, BASE_NOW, true);
   assert.deepEqual([data.agents, data.total, data.active, data.needs.length], ["?", "1+", "?", 1]);
   const item = itemRow("work", "TICKET-12", "Work", "running", { phase: "in_turn", stageId: "implement" });
   const tasks = item.status.tasks;
   assert.ok(tasks.variant === "known" && tasks.items[0]);
   tasks.items[0].state = "new_state";
-  assert.equal(summary({ ...board, items: [item], approvals: [] }, BASE_NOW, true).agents, "?");
+  assert.equal(summary({ ...covered, items: [item], approvals: [] }, BASE_NOW, true).agents, "?");
 });
 
 // Why: a lingering question must not turn a finished attempt into work for the owner.

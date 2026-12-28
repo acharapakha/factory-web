@@ -3,7 +3,7 @@
 import { isMerged } from "@acharapakha/factory-client/words";
 import type { Board } from "../reads.ts";
 import { openElsewhere } from "./queue-view.ts";
-import { OVER, waiting } from "./view.ts";
+import { OVER, untold, waiting } from "./view.ts";
 
 type Row = Board["items"][number];
 
@@ -48,7 +48,8 @@ export interface Runs {
 }
 
 /** The phase is kept beside the count: preparing a workspace is not yet a turn. */
-const WORKING = ["in_turn", "idle", "recovering", "requested", "admitting", "provisioning", "attached"];
+export const PREPARING = ["requested", "admitting", "provisioning"];
+const WORKING = ["in_turn", "idle", "recovering", ...PREPARING, "attached"];
 const ASKING = ["awaiting_input", "awaiting_approval", "stopped"];
 const FINISHED = ["done", "failed", "cancelled"];
 /** In these an item waits before or between its runs. */
@@ -121,6 +122,32 @@ function rests({ status: { itemId, status, stage, tasks }, progress }: Row, boar
   );
 }
 
+// A second task can be unknown even when the first one explains the ticket.
+const INACTIVE = [
+  ...FINISHED,
+  "pending",
+  "ready",
+  "waiting_capacity",
+  "waiting_lease",
+  "waiting_answer",
+  "waiting_approval",
+  "waiting_human_step",
+  "waiting_linked_item",
+  "waiting_quota",
+  "waiting_credential",
+];
+const PHASES = [...WORKING, ...ASKING, "stopping", "completed", "suspended", "failed", "cancelled", "superseded"];
+
+function knownTasks({ status, tasks }: Row["status"]) {
+  return (
+    status !== "running" ||
+    (tasks.variant === "known" &&
+      tasks.items.every(({ state, run }) =>
+        state === "running" ? run && PHASES.includes(run.phase) : INACTIVE.includes(state),
+      ))
+  );
+}
+
 export function runsOf(board: Board, fresh: boolean): Runs {
   const runs = runRows(board.items);
   const automated: AutomatedWait[] = [];
@@ -156,10 +183,11 @@ export function runsOf(board: Board, fresh: boolean): Runs {
   const unlisted = open.flatMap(({ status: { itemId, tasks } }) =>
     tasks.variant !== "known" || tasks.omitted > 0 ? [itemId] : [],
   );
+  const asOf = Date.parse(board.asOf);
   const complete =
     fresh &&
     openElsewhere(board) === 0 &&
     unlisted.length === 0 &&
-    open.every(({ status }) => status.status !== "unknown");
+    open.every((row) => row.status.status !== "unknown" && !untold(row, asOf) && knownTasks(row.status));
   return { ...runs, automated, held, fresh, complete, unlisted };
 }

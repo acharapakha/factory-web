@@ -46,7 +46,13 @@ export function Dialog({
     node?.showModal();
     return () => {
       node?.close();
-      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+      if (opener instanceof HTMLElement && opener.isConnected && !opener.matches(":disabled"))
+        opener.focus({ preventScroll: true });
+      // A list may take the focus back to its row first.
+      else
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) document.querySelector<HTMLElement>("header h1")?.focus();
+        });
     };
   }, []);
   return (

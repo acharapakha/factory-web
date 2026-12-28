@@ -105,7 +105,7 @@ export function TicketCard({ base, data, state, list, card, ticket, title, badge
               (!board && data.fresh && data.working.has(card.itemId) ? (
                 <>
                   <Icon name="agents" size={15} />
-                  {looks[card.state].word}
+                  {data.preparing.has(card.itemId) ? "Preparing" : looks[card.state].word}
                 </>
               ) : null))}
           <span className="grow" />
