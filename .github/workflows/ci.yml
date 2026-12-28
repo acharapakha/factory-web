@@ -7,9 +7,9 @@ name: ci
 #   public-text  (nothing private in the text, and the tests of CI's own scripts)
 #                                          all of them ── ci-ok (the one required check)
 #
-# In the merge queue, a change is compared with the commit that the queue put it on. The queue and main don't repeat what
-# is already proven for the same files: scripts/already-tested.py says when that is so. Once a week everything runs in
-# any case.
+# The board's jobs run only when its files changed: on a pull request, in the merge queue, and on main. The queue and main
+# don't repeat tests that ran for the same files before: scripts/already-tested.py says when that is so. Once a week
+# everything runs in any case.
 on:
   pull_request:
   push:
@@ -50,33 +50,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Two commits: HEAD^1 is what a pull request goes into, and what main had before a merge.
-          fetch-depth: 2
+          # Two commits: HEAD^1 is what the pull request goes into.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
       - id: select
         env:
           EVENT: ${{ github.event_name }}
-          # What the change goes into.
-          BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }}
+          # What the change goes into: HEAD^1 for a pull request, else what the queue put it on, or what main had before.
+          BASE: ${{ github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}
           # Only already-tested.py asks GitHub.
           GITHUB_TOKEN: ${{ (github.event_name == 'push' || github.event_name == 'merge_group') && github.token || '' }}
         run: |
+          # -z: without it, Git quotes a name with special characters, and no pattern below finds it.
+          case "$EVENT" in
+            pull_request) git diff --name-only --no-renames -z "$BASE" HEAD > "$RUNNER_TEMP/changed" ;;
+            # If GitHub doesn't give the commit, everything counts as changed.
+            merge_group | push)
+              git fetch --quiet --depth=1 origin "$BASE" && git diff --name-only --no-renames -z "$BASE" HEAD > "$RUNNER_TEMP/changed" ||
+                rm -f "$RUNNER_TEMP/changed" ;;
+          esac
           count=1
-          if [ "$EVENT" = merge_group ]; then git fetch --quiet --depth=1 origin "$BASE"; fi
-          if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ] || [ "$EVENT" = push ]; then
+          if [ -f "$RUNNER_TEMP/changed" ]; then
             # Files that the board and its tests are not made of. Everything else starts them, new folders too.
-            neither='.*\.md$|\.editorconfig$|\.git(ignore|attributes)$|\.github/(CODEOWNERS|dependabot\.yml|workflows/release\.yml)$|scripts/(test_)?already.tested\.py$'
-            # -z: without it, Git quotes a name with special characters, and the pattern doesn't find it.
-            git diff --name-only --no-renames -z "$BASE" HEAD > "$RUNNER_TEMP/changed"
+            neither='.*\.md$|LICENSE$|\.editorconfig$|\.git(ignore|attributes)$|\.github/(CODEOWNERS|dependabot\.yml|workflows/release\.yml)$|scripts/(public-text(\.test)?\.ts|(test_)?already.tested\.py)$'
             # grep ends with 1 when nothing is left, and with 2 when it failed. That must not skip the group.
             count=$(grep -czvE "^($neither)" "$RUNNER_TEMP/changed") || [ $? -eq 1 ]
           fi
-          if [ "$EVENT" = merge_group ] || [ "$EVENT" = push ]; then
-            # What gets to main is proven as a whole. So the board needs a proof without a change, too.
-            BASE=$(git rev-parse "$BASE")
-            export BASE
-            if [ "$count" -gt 0 ]; then scripts/already-tested.py board; else scripts/already-tested.py --unchanged board; fi
-          elif [ "$count" -gt 0 ]; then echo "board=true" | tee -a "$GITHUB_OUTPUT"
-          else echo "board=false" | tee -a "$GITHUB_OUTPUT"; fi
+          if [ "$count" -eq 0 ]; then echo "board=false" | tee -a "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = merge_group ] || [ "$EVENT" = push ]; then scripts/already-tested.py board
+          else echo "board=true" | tee -a "$GITHUB_OUTPUT"; fi
 
   install:
     runs-on: ubuntu-latest
