@@ -65,8 +65,12 @@ function DecisionRow({
         </span>
         <span className="sub">
           <b className={color}>{n.kind}</b>
-          <span>·</span>
-          {n.reason}
+          {n.reason && (
+            <>
+              <span>·</span>
+              {n.reason}
+            </>
+          )}
         </span>
       </span>
       {data.fresh && n.at && (
