@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { caughtUp, decisionKey, nextNeed, summary } from "../src/page/next/overview/summary.ts";
 import { destinations } from "../src/page/next/shell/tickets.ts";
@@ -341,4 +342,24 @@ test("a direction row is decided by the revision of its item", () => {
     data.needs.map((n) => [n.kind, n.decides]),
     [["Direction", chosen]],
   );
+});
+
+// Why: the moving stripes show that work goes on, and must stand still for a person who asked for less motion.
+test("the current step moves only for a person who has not asked for less motion", () => {
+  const css = readFileSync(new URL("../src/page/next/overview/work.css", import.meta.url), "utf8");
+  const calm = /@media \(prefers-reduced-motion: no-preference\) \{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g;
+  const moving = (css.match(calm) ?? []).join("\n");
+  const name = /\.progress \.current::before \{[^{}]*\banimation:\s*([\w-]+)/.exec(moving)?.[1];
+  assert.ok(name, "the current step has an animation");
+  assert.match(css, new RegExp(`@keyframes ${name} \\{\\s*to \\{\\s*transform: translateX\\(`));
+  assert.doesNotMatch(css.replace(calm, ""), /\banimation(-[a-z]+)?\s*:/);
+});
+
+// Why: the stripes are drawn on ::before, so a rule for the part itself would lie hidden under them.
+test("a silent worker's current step has its own stripes, which stand still", () => {
+  const css = readFileSync(new URL("../src/page/next/agents/agents.css", import.meta.url), "utf8");
+  const rule = /\.worker\.silent \.progress \.current::before \{([^{}]*)\}/.exec(css)?.[1];
+  assert.ok(rule, "the rule for the silent worker targets the stripes");
+  assert.match(rule, /\bbackground:[^;]*var\(--wait\)/);
+  assert.match(rule, /\banimation: none;/);
 });
