@@ -20,7 +20,7 @@ runs:
       shell: bash
       env:
         NODE_VERSION: ${{ steps.node.outputs.node-version }}
-        MANIFESTS: ${{ hashFiles('pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml') }}
+        MANIFESTS: ${{ hashFiles('pnpm-lock.yaml', 'package.json') }}
       run: echo "key=node-modules-${RUNNER_OS}-${RUNNER_ARCH}-node${NODE_VERSION}-pnpm$(pnpm --version)-${MANIFESTS}" >> "$GITHUB_OUTPUT"
     - if: inputs.mode == 'install'
       id: cache

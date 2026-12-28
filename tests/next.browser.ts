@@ -44,7 +44,7 @@ async function usable(page: Page) {
 }
 
 // Why: navigating to another project replaces the document and closing a nested dialog must restore its opener.
-test("preview keeps project and appearance across documents and returns focus through nested navigation", {
+test("the board keeps project and appearance across documents and returns focus through nested navigation", {
   timeout: 120_000,
 }, async (t) => {
   const address = await scenarioPage(t, SOURCE);
@@ -60,13 +60,21 @@ test("preview keeps project and appearance across documents and returns focus th
     });
     const page = await context.newPage();
     const errors: string[] = [];
+    // The scenario answers sign-in, project and item reads itself.
+    page.on("request", (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path === "/login" || path.startsWith("/data/")) errors.push(path);
+    });
     page.on("pageerror", (error) => errors.push(error.message));
     const button = (name: string) => page.getByRole("button", { name, exact: true });
-    await page.goto(`${address}/?ui=next&enter`);
+    await page.goto(`${address}/?enter`);
     await page.getByLabel("One-time code").waitFor();
     assert.equal(await page.locator("input:focus").count(), 1);
     assert.equal(await page.locator("aside,.projects,.choices,.card,.need,dialog").count(), 0);
     assert.equal(await page.title(), "Factory");
+    await page.getByLabel("One-time code").fill("AAAA-AAAA");
+    await button("Sign in").click();
+    await page.getByRole("alert").filter({ hasText: "Check the code and try again." }).waitFor();
     await page.getByLabel("One-time code").fill("ABCD-EFGH");
     await button("Sign in").click();
     await page.getByText("Critical approval", { exact: true }).waitFor();
@@ -138,14 +146,14 @@ test("preview keeps project and appearance across documents and returns focus th
 });
 
 // Why: a stale empty list and a refused login must undo different parts of a previously visible board.
-test("preview leaves old and incomplete answers uncertain and clears every view on login refusal", {
+test("the board leaves old and incomplete answers uncertain and clears every view on login refusal", {
   timeout: 90_000,
 }, async (t) => {
   const address = await scenarioPage(t, SOURCE);
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(`${address}/?ui=next`);
+  await page.goto(`${address}/`);
   const card = page.locator(".card").first();
   await card.focus();
   await page.getByRole("tooltip").filter({ hasText: "Write · Now" }).waitFor();

@@ -36,18 +36,17 @@ test("the built board names the licences of the packages in it", () => {
   assert.ok(readdirSync(join(DIST, "licenses")).length > 0);
 });
 
-// Why: a font or a chunk loaded after sign-in can put the preview over budget.
-test("the preview has an independent entry and stays within the first load budget", (t) => {
+// Why: a font or a chunk loaded after sign-in can put the page over budget.
+test("the board has one entry and stays within the first load budget", (t) => {
   const dir = join(DIST, "page");
-  const html = readFileSync(join(dir, "next.html"), "utf8");
+  const html = readFileSync(join(dir, "index.html"), "utf8");
   const boot = "next-theme.js";
   assert.match(html, /src="\/next-theme\.js"/);
   assert.match(html, /href="\/next\/[^"]+\.css"/);
   assert.match(html, /src="\/next\/[^"]+\.js"/);
-  assert.doesNotMatch(html, /\/assets\/|["']\/theme\.|astryx/i);
-  assert.doesNotMatch(readFileSync(join(dir, "index.html"), "utf8"), /\/next[/-]/);
+  assert.deepEqual(readdirSync(dir).sort(), ["index.html", "inter-license.md", "licenses.md", "next", boot].sort());
   const names = [
-    "next.html",
+    "index.html",
     boot,
     ...readdirSync(join(dir, "next"), { recursive: true, encoding: "utf8" }).map((n) => join("next", n)),
   ];
@@ -82,7 +81,7 @@ test("the preview has an independent entry and stays within the first load budge
     raw += bytes.length;
     compressed += size;
   }
-  t.diagnostic(`All preview files: ${all} bytes raw, ${zipped} bytes gzip`);
+  t.diagnostic(`All page files: ${all} bytes raw, ${zipped} bytes gzip`);
   t.diagnostic(`First load including board and font: ${raw} bytes raw, ${compressed} bytes gzip`);
   assert.ok(raw <= 550000);
   assert.ok(compressed <= 175000);

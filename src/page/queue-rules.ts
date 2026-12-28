@@ -39,11 +39,6 @@ export interface QueueView {
   readonly startedIssues: readonly QueueCard[];
 }
 
-export function inProgressText(view: QueueView | undefined): string {
-  if (!view) return "unknown";
-  return view.complete ? String(view.inProgress || "none") : `${view.inProgress} or more`;
-}
-
 /** The factory asks the tracker again after ten minutes. An answer that is older than this was not renewed. */
 export const QUEUE_OLD_MS = 12 * 60_000;
 

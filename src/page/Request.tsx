@@ -2,7 +2,6 @@ import { fileCountPoint, warningsIn } from "@acharapakha/factory-client/words";
 import { memo } from "react";
 import type { ApprovalDetail } from "../reads.ts";
 import type { DiffLine } from "./diff.ts";
-import { CriticalWord } from "./parts.tsx";
 
 /**
  * A line of the factory that quotes a text of several lines. Each of these begins a new one here, after the written-out
@@ -65,7 +64,7 @@ export const NO_CHANGE = {
   differs: "What the factory sent is not the change that this approval is about, so nothing of it is shown.",
 } as const;
 
-export const Request = memo(({ detail, compact }: { readonly detail: ApprovalDetail; compact?: boolean }) => {
+export const Request = memo(({ detail }: { readonly detail: ApprovalDetail }) => {
   const { title, would, untrusted, critical, steps, evidence } = detail;
   const warns = warningsIn(would, critical.state === "critical");
   const consequences = (
@@ -77,16 +76,12 @@ export const Request = memo(({ detail, compact }: { readonly detail: ApprovalDet
   return (
     <>
       <h3>{title}</h3>
-      {compact ? (
-        critical.state === "critical" && (
-          <ul>
-            {[...new Set(critical.hits.map((hit) => hit.reason))].map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        )
-      ) : (
-        <CriticalWord critical={critical} />
+      {critical.state === "critical" && (
+        <ul>
+          {[...new Set(critical.hits.map((hit) => hit.reason))].map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
       )}
       {critical.state === "critical" && (
         <ul className="subjects" aria-label="What makes it critical">
@@ -101,17 +96,10 @@ export const Request = memo(({ detail, compact }: { readonly detail: ApprovalDet
         </ul>
       )}
       <OpenPoints detail={detail} />
-      {compact ? (
-        <details>
-          <summary>What approval would do</summary>
-          {consequences}
-        </details>
-      ) : (
-        <>
-          <h4>Approving would</h4>
-          {consequences}
-        </>
-      )}
+      <details>
+        <summary>What approval would do</summary>
+        {consequences}
+      </details>
       <details>
         <summary>Steps and evidence</summary>
         <Lines

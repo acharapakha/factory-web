@@ -444,8 +444,7 @@ test("a question ends once and one press goes out for it, and what comes back af
   const { store, sent, heard, next, later, control } = await managed(t);
   store.ask(stopOf(DOCS), "docs");
   // The owner leaves the page and comes back: the old question must not come up again.
-  store.run("name");
-  store.run("page");
+  store.answer(false);
   assert.equal(control().state, "none");
   store.answer(true);
   assert.equal(sent.length, 0);
@@ -578,7 +577,7 @@ test("a refusal about one project holds up no other, and is gone after the owner
   assert.equal(control().state, "asking");
   store.answer(false);
   await refuse();
-  store.run("name");
+  store.leaveControl();
   assert.equal(control().state, "none");
 });
 

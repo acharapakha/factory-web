@@ -43,10 +43,7 @@ export interface BoardServer {
 }
 
 export function pagePath(path: string) {
-  if (path === "/next.html") return "";
-  if (path !== "/" && !path.startsWith("/?")) return path;
-  // The earlier page serves only its own browser tests, until both go.
-  return new URLSearchParams(path.slice(2)).get("ui") === "classic" ? "/" : "/next.html";
+  return path.startsWith("/?") ? "/" : path;
 }
 
 const ACTIONS = "/data/actions";
@@ -62,7 +59,7 @@ const HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 export function pageHeaders(page: string, type: string) {
-  const policy = HEADERS["Content-Security-Policy"] + (page === "/next.html" ? "; font-src 'self'" : "");
+  const policy = HEADERS["Content-Security-Policy"] + (page === "/" ? "; font-src 'self'" : "");
   return { ...HEADERS, "Content-Security-Policy": policy, "Content-Type": type };
 }
 

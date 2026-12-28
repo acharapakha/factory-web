@@ -4,10 +4,6 @@
   let choice;
   try {
     choice = localStorage.getItem("next-theme");
-    if (!choice) {
-      const old = localStorage.getItem("board-theme");
-      choice = old === "paper" ? "light" : old === "solarized-dark" ? "dark" : "system";
-    }
   } catch {}
   root.dataset.choice = choice === "light" || choice === "dark" ? choice : "system";
 

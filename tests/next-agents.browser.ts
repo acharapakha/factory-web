@@ -102,7 +102,7 @@ async function setup(t: TestContext) {
 // Why: rows must open the right tab, leave private text there and use the ticket's exact presses.
 test("Agents opens Live, quotes the checkpoint and confirms the displayed revision", async (t) => {
   const { address, page, presses, dialog, closed } = await setup(t);
-  await page.goto(`${address}/?ui=next#overview`);
+  await page.goto(`${address}/#overview`);
   await page.getByRole("link", { name: "4 agents" }).waitFor();
   await page
     .locator(".card")
@@ -193,7 +193,7 @@ test("Agents opens Live, quotes the checkpoint and confirms the displayed revisi
 // Why: the row can move, change or disappear while the owner is deciding.
 test("Agents keeps the question modal and checks the original row and revision", async (t) => {
   const { address, page, presses, closed, update } = await setup(t);
-  await page.goto(`${address}/?ui=next&case=changing#agents`);
+  await page.goto(`${address}/?case=changing#agents`);
   const workers = page.locator(".worker");
   await workers.first().getByText("Silent · 40s since signal").waitFor();
   const writer = workers.filter({ hasText: "Keep export fast" });
@@ -240,7 +240,7 @@ test("Agents keeps the question modal and checks the original row and revision",
 // Why: the last activity can describe preparation long after the board shows work.
 test("Agents uses the newer board phase when activity cannot be renewed", async (t) => {
   const { address, page, update } = await setup(t);
-  await page.goto(`${address}/?ui=next#agents`);
+  await page.goto(`${address}/#agents`);
   const worker = page.locator(".worker").filter({ hasText: "Move notifications" });
   await worker.getByText(/workspace is being prepared/).waitFor();
   await update("working");
@@ -257,7 +257,7 @@ test("Agents bounds activity reads and stops when hidden, stale or left", async 
     await page.waitForTimeout(1200);
     assert.deepEqual(await calls(), before);
   };
-  await page.goto(`${address}/?ui=next&case=ten#agents`);
+  await page.goto(`${address}/?case=ten#agents`);
   await page.waitForFunction(() => new Set((window as unknown as Scenario).calls).size === 10);
   await page.getByText("Silent · 55s since signal").waitFor();
   await page.getByText("Silent · 40s since signal").waitFor();
@@ -276,7 +276,7 @@ test("Agents bounds activity reads and stops when hidden, stale or left", async 
   await page.getByRole("link", { name: "Overview" }).click();
   await page.getByRole("heading", { name: "Overview" }).waitFor();
   await quiet();
-  await page.goto(`${address}/?ui=next&case=old#agents`);
+  await page.goto(`${address}/?case=old#agents`);
   await page.getByText(/Showing an old answer/).waitFor();
   await page.getByRole("button", { name: "Resume" }).waitFor();
   assert.ok(await page.getByRole("button", { name: "Resume" }).isDisabled());
@@ -284,7 +284,7 @@ test("Agents bounds activity reads and stops when hidden, stale or left", async 
   await page.getByText("New starts unknown").waitFor();
   assert.equal(await page.locator(".silent").count(), 0);
   assert.deepEqual(await calls(), []);
-  await page.goto(`${address}/?ui=next&case=projects-old#agents`);
+  await page.goto(`${address}/?case=projects-old#agents`);
   await page.getByText("Project list unavailable").waitFor();
   await page.getByText("10 / 12 tickets open").waitFor();
   await page.getByText("New starts unknown").waitFor();

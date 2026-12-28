@@ -85,7 +85,7 @@ async function setup(t: TestContext) {
   t.after(() => assert.deepEqual(errors, []));
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const detached = () => page.locator("dialog").waitFor({ state: "detached" });
-  return { page, button, detached, url: `${address}/?ui=next` };
+  return { page, button, detached, url: `${address}/` };
 }
 
 // Why: an eager chunk or tracker read charges every visit to Overview for the whole board.
@@ -172,7 +172,7 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
 test("the list keeps fifty rows at a time", async (t) => {
   const { page, button, url } = await setup(t);
   await page.setViewportSize({ width: 400, height: 820 });
-  await page.goto(`${url}&many#board?list=1`);
+  await page.goto(`${url}?many#board?list=1`);
   await button("Show next 50").waitFor();
   assert.equal(await page.locator(".ticketrow").count(), 50);
   await button("Show next 50").click();
@@ -226,7 +226,7 @@ test("a start needs confirmation against a current queue and available capacity"
 // Why: a missing response permits only the same press, and the receipt identifies the new attempt.
 test("a lost board start remains one press until the receipt links to the attempt", async (t) => {
   const { page, button, url, detached } = await setup(t);
-  await page.goto(`${url}&lost#board`);
+  await page.goto(`${url}?lost#board`);
   await button("Start TICKET-12").click();
   await button("Confirm start").click();
   await detached();
@@ -252,7 +252,7 @@ test("a lost board start remains one press until the receipt links to the attemp
 // Why: a ticket beyond the first fifty is searchable and its filters survive Back and reload.
 test("both layouts search the whole loaded board and remember each filter", async (t) => {
   const { page, button, url } = await setup(t);
-  await page.goto(`${url}&many#board`);
+  await page.goto(`${url}?many#board`);
   const search = page.getByRole("searchbox");
   await button("Show next 50").waitFor();
   await page.keyboard.press("/");
@@ -279,7 +279,7 @@ test("both layouts search the whole loaded board and remember each filter", asyn
 // Why: a refreshed list can push the focused row onto page two while the address still names page one.
 test("a pager press without focus can return to the page already in the address", async (t) => {
   const { page, button, url } = await setup(t);
-  await page.goto(`${url}&many#board`);
+  await page.goto(`${url}?many#board`);
   await button("Start task49").focus();
   await change(page, "more");
   await button("Previous 50").evaluate((el) => (el as HTMLButtonElement).click());
@@ -308,7 +308,7 @@ test("a changed title, key or group withdraws confirmation even when the row can
 // Why: a tracker can still show the factory's own attempt, or offer a cancelled ticket again.
 test("a failed row and its peek wait for sync and a ready cancellation can restart", async (t) => {
   const { page, button, url, detached } = await setup(t);
-  await page.goto(`${url}&restart#board`);
+  await page.goto(`${url}?restart#board`);
   await page.getByText(/before this attempt failed. Sync first/).waitFor();
   assert.equal(await page.getByText("In progress in the tracker").count(), 0);
   assert.equal(await button("Start again failed").count(), 0);
@@ -346,6 +346,11 @@ test("lane counts distinguish missing information from an empty lane", async (t)
   assert.equal(await lane("In progress").locator(".count").innerText(), "0");
   await inbox.click();
   await page.locator(".need").getByText("Critical approval").waitFor();
+  await page
+    .locator(".need")
+    .getByText(/Decide in the terminal/)
+    .waitFor();
+  assert.equal(await page.locator("a.need").count(), 0);
 });
 
 // Why: an empty middle lane must not strand the keyboard on either side.
@@ -385,7 +390,7 @@ test("typing after Back preserves the unfiltered board", async (t) => {
 // Why: leaving the board clears a refusal but the factory may still have the unanswered press.
 test("Overview and back drops ended starts and keeps an open one", async (t) => {
   const { page, button, url, detached } = await setup(t);
-  await page.goto(`${url}&lost#board`);
+  await page.goto(`${url}?lost#board`);
   for (const name of ["Start again failed", "Start TICKET-12"]) {
     await button(name).click();
     await button("Confirm start").click();
@@ -408,7 +413,7 @@ test("Overview and back drops ended starts and keeps an open one", async (t) => 
 // Why: a refusal that arrives behind a full ticket would look like a start that went through.
 test("a start refused behind a full ticket is still told on the board", async (t) => {
   const { page, button, url, detached } = await setup(t);
-  await page.goto(`${url}&lost&late#board`);
+  await page.goto(`${url}?lost&late#board`);
   await button("Start again failed").click();
   await button("Confirm start").click();
   await detached();
@@ -444,7 +449,7 @@ test("board rows hold their position from the start question through every answe
       ["refused", "Refused,"],
       ["lost", "Outcome unknown"],
     ] as const) {
-      await page.goto(`${url}&late&${mode}#board`);
+      await page.goto(`${url}?late&${mode}#board`);
       const start = button("Start TICKET-12");
       await start.waitFor();
       await page.evaluate(() => document.fonts.ready.then(() => true));
@@ -482,7 +487,7 @@ test("blocked Results still tells each start and updates a lost answer on receip
     blocked.push(route.request().url());
     return route.abort();
   });
-  await page.goto(`${url}&lost&late#board`);
+  await page.goto(`${url}?lost&late#board`);
   for (const name of ["Start TICKET-12", "Start again failed"]) {
     await button(name).click();
     await button("Confirm start").click();

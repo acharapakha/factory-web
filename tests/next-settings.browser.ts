@@ -83,7 +83,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const detached = () => page.locator("dialog").waitFor({ state: "detached" });
   const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  return { page, base: `${address}/?ui=next`, data, answers, presses, receipts, button, detached, fits };
+  return { page, base: `${address}/`, data, answers, presses, receipts, button, detached, fits };
 }
 
 // Why: a missing chunk must leave a way out, even on a phone where a full ticket hides the list.
@@ -119,7 +119,7 @@ test("a failed page or ticket load keeps navigation and never repeats a press", 
     assert.equal(refused.length, new Set(refused).size);
     assert.equal(presses.length, ticket ? 1 : 0);
     await page.unroute(pattern);
-    await button("Reload").click();
+    await Promise.all([page.waitForRequest((request) => request.isNavigationRequest()), button("Reload").click()]);
     if (ticket) await page.locator(".ticket h1").waitFor();
     else {
       await page.getByText("New starts open").waitFor();
@@ -199,7 +199,7 @@ test("first run keeps the draft, corrects a refusal, retries a lost reply and op
   await detached();
   await button("View request").click();
   await open.click();
-  await page.waitForURL(`${base.replace("?ui=next", "")}?project=docs`);
+  await page.waitForURL(`${base}?project=docs`);
   await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
 });
 
@@ -320,7 +320,7 @@ test("settings load on demand and system follows the named project, including an
   assert.ok(!loaded.some((url) => url.endsWith("/data/queue")));
   await page.getByRole("link", { name: "System", exact: true }).click();
   await page.getByRole("link", { name: "View details for Docs" }).click();
-  await page.waitForURL(`${base.replace("?ui=next", "")}?project=docs#system`);
+  await page.waitForURL(`${base}?project=docs#system`);
   await page.getByText(/New starts closed · Draining/).waitFor();
   await fits();
   data.list = { state: "older", projectIds: ["shop", "docs"] };
