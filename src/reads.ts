@@ -114,6 +114,7 @@ export type Admission = Pick<
 >;
 type StepDetails = Awaited<ReturnType<Client["getHumanStepDetails"]>>;
 export type Step = Pick<StepDetails["view"], "stepId" | "state" | "instructions"> & Pick<StepDetails, "revision">;
+export type Research = Awaited<ReturnType<Client["getResearchResult"]>>["result"];
 export interface Board {
   /** The operations offered to this caller in this project. Missing if the check failed. */
   readonly operations?: readonly string[];
@@ -500,7 +501,14 @@ export function boardReads(
     const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
     if (reply?.projectId !== projectId) return {};
-    const used = ["StopWork", "ListHumanSteps", "GetHumanStepDetails", "HumanReport"];
+    const used = [
+      "StopWork",
+      "ListHumanSteps",
+      "GetHumanStepDetails",
+      "HumanReport",
+      "GetResearchResult",
+      "SubmitDirection",
+    ];
     return { operations: reply.operations.filter((op) => used.includes(op)) };
   }
 
@@ -513,6 +521,14 @@ export function boardReads(
     const { stepId, state, instructions } = view;
     if (view.projectId !== projectId || stepId !== id) throw new ReadFailed("no_answer");
     return { stepId, state, revision, ...(instructions && { instructions }) };
+  }
+
+  async function research(id: string): Promise<Research> {
+    const reply = await read(deadline(), (signal) => client.getResearchResult(id, { signal }), "item").catch(failed);
+    const { result } = reply;
+    const record = result.variant === "brief" ? result.brief : result.variant === "report" ? result.report : reply;
+    if ([reply, record].some((r) => r.projectId !== projectId || r.itemId !== id)) throw new ReadFailed("no_answer");
+    return result;
   }
 
   async function ask(): Promise<Board> {
@@ -810,6 +826,7 @@ export function boardReads(
     usage,
     step,
     manual: (itemId: string) => steps(deadline(), itemId),
+    research,
     talk,
     receipt,
     /** After a command the kept answer is no longer how it is now. */

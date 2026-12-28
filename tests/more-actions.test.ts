@@ -8,6 +8,7 @@ import instructions from "@acharapakha/factory-client/examples/human-desk/Instru
 import capabilities from "@acharapakha/factory-client/examples/projects/ProjectCapabilities/available.json" with {
   type: "json",
 };
+import brief from "@acharapakha/factory-client/examples/work/ResearchBrief/brief.json" with { type: "json" };
 import work from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import { boardActions, pressIn } from "../src/actions.ts";
 import { outcomeText } from "../src/page/action-words.ts";
@@ -16,22 +17,42 @@ import { summary } from "../src/page/next/overview/summary.ts";
 import { actionKey, answered, begun, boardRead, busyFor, shown, startsToRead } from "../src/page/presses.ts";
 import { boardReads } from "../src/reads.ts";
 import { commandsApi } from "./commands-api.ts";
-import { BASE_NOW, sampleBoard } from "./examples.ts";
+import { BASE_NOW, DIGEST_A, itemRow, sampleBoard } from "./examples.ts";
 
 const login = { projectId: "proj-1", token: "synthetic" };
 const stop = { kind: "stop", itemId: "item-1", runId: "run-1" } as const;
 const report = { kind: "report", stepId: "hs-1", revision: "2", outcome: "unsure" } as const;
-const operations = ["StopWork", "ListHumanSteps", "GetHumanStepDetails", "HumanReport"];
+const direction = {
+  kind: "direction",
+  itemId: "item-1",
+  revision: "7",
+  traversalId: "visit",
+  digest: DIGEST_A,
+  choice: "2",
+} as const;
+const operations = [
+  "StopWork",
+  "ListHumanSteps",
+  "GetHumanStepDetails",
+  "HumanReport",
+  "GetResearchResult",
+  "SubmitDirection",
+];
 
-// Why: the server must reject a wider target, extra report text and a report without its exact version.
-test("only a single run and a closed outcome are presses", () => {
-  for (const a of [stop, report]) assert.ok(pressIn({ commandId: "id", ...a }));
+// Why: the server must reject a wider target, extra report text and decisions without their exact version.
+test("only a single run, a closed outcome and a sealed choice are presses", () => {
+  for (const a of [stop, report, direction]) assert.ok(pressIn({ commandId: "id", ...a }));
   for (const a of [
     { ...stop, runId: undefined },
     { ...stop, revision: "2" },
     { ...report, outcome: "yes" },
     { ...report, text: "hello" },
     { ...report, revision: undefined },
+    { ...direction, choice: "7" },
+    { ...direction, choice: 1 },
+    { ...direction, digest: "bad" },
+    { ...direction, traversalId: "" },
+    { ...direction, revision: undefined },
   ])
     assert.equal(pressIn({ commandId: "id", ...a }), undefined);
 });
@@ -45,6 +66,8 @@ test("project capabilities guard the commands even on a direct post", async (t) 
     [report, "HumanReport"],
     [report, "GetHumanStepDetails"],
     [report, "ListHumanSteps"],
+    [direction, "GetResearchResult"],
+    [direction, "SubmitDirection"],
   ] as const) {
     api.control.operations = operations.filter((op) => op !== missing);
     assert.deepEqual(await act({ commandId: action.kind, action }), { state: "refused", code: "unsupported" });
@@ -60,6 +83,7 @@ test("the released client sends exactly the displayed targets and the original c
   for (const [action, path, revision, payload] of [
     [stop, "work/item-1/commands/stop", undefined, { runId: "run-1" }],
     [report, "human-steps/hs-1/reports", "2", { commandId: "report", outcome: "unsure" }],
+    [direction, "items/item-1/direction", "7", { traversalId: "visit", resultDigest: DIGEST_A, choice: "2" }],
   ] as const) {
     const press = { commandId: action.kind, action };
     assert.deepEqual(await act(press), { state: "done" });
@@ -76,7 +100,8 @@ test("one open answer per decision and no blind retry on a different board", () 
   assert.notEqual(actionKey(stop), actionKey({ ...stop, runId: "other" }));
   assert.notEqual(actionKey(report), actionKey({ ...report, stepId: "other" }));
   assert.equal(actionKey(report), actionKey({ ...report, outcome: "done" }));
-  for (const action of [stop, report]) {
+  assert.equal(actionKey(direction), actionKey({ ...direction, choice: "decline" }));
+  for (const action of [stop, report, direction]) {
     const sent = begun({}, { commandId: "id", action }, "item");
     const lost = answered(sent, "id", { state: "unknown" }, BASE_NOW);
     assert.equal(shown(lost, { board: sampleBoard() }, BASE_NOW, () => undefined)[actionKey(action)]?.again, false);
@@ -94,14 +119,22 @@ test("a stop stays pending and a recorded report names only the owner's answer",
     );
 });
 
-// Why: full instructions belong only to their project and to the opened step.
-test("a step keeps all instructions and refuses mismatched identities", async (t) => {
+// Why: full instructions and untrusted research belong only to their project and to the opened record.
+test("detail reads preserve all instructions and brief fields and refuse mismatched identities", async (t) => {
   t.mock.method(console, "error", () => {});
   const view = { ...details.value.view, state: "with_human", instructions: instructions.value };
+  const result = {
+    variant: "brief",
+    brief: brief.value,
+    resultDigest: DIGEST_A,
+    expectedRevision: "7",
+    labels: { untrusted: true, sensitive: false, uSources: ["run-1"], sSources: [] },
+  };
   const answers: Record<string, object> = {
     work: { ...work.value, items: [] },
     capabilities: { ...capabilities.value, operations },
     details: { view, revision: "2" },
+    research: { projectId: "proj-1", itemId: "item-1", result },
   };
   t.mock.method(globalThis, "fetch", async (input: Request | string | URL) => {
     const url = new URL(input instanceof Request ? input.url : input);
@@ -118,9 +151,13 @@ test("a step keeps all instructions and refuses mismatched identities", async (t
     revision: "2",
     instructions: instructions.value,
   });
+  assert.deepEqual(await reads.research("item-1"), result);
   await assert.rejects(reads.step("another"));
+  await assert.rejects(reads.research("another"));
   answers.details = { view: { ...view, projectId: "other" }, revision: "2" };
   await assert.rejects(reads.step("hs-1"));
+  result.brief = { ...brief.value, itemId: "other" };
+  await assert.rejects(reads.research("item-1"));
 });
 
 // Why: one manual step can block several tickets. Only the factory knows which ones.
@@ -138,20 +175,24 @@ test("a ticket asks for its own open steps and keeps incomplete coverage", async
   assert.equal(answer.steps, undefined);
 });
 
-// Why: the Inbox should send the owner to the terminal when any required operation is missing.
-test("Inbox distinguishes reading a manual step from answering it", () => {
+// Why: the Inbox should name the decision and send the owner to the terminal when any required operation is missing.
+test("Inbox distinguishes reading a brief or step from answering it", () => {
+  const study = itemRow("study", "TICKET-12", "Compare readers", "running", { stageId: "brief", phase: "completed" });
   const board = {
     ...sampleBoard({ approvals: [] }),
+    items: [study],
     steps: [{ stepId: "step", goal: "Connect account", createdAt: new Date(BASE_NOW).toISOString(), waitingCount: 1 }],
   };
-  const need = (omit?: string) =>
-    summary({ ...board, operations: operations.filter((op) => op !== omit) }, BASE_NOW, true).needs.find(
-      (n) => n.kind === "Manual step",
-    );
-  assert.equal(need()?.step, "step");
-  assert.doesNotMatch(need()?.reason ?? "", /terminal/);
-  for (const omit of ["ListHumanSteps", "GetHumanStepDetails", "HumanReport"])
-    assert.match(need(omit)?.reason ?? "", /terminal/);
+  const needs = (omit?: string) =>
+    summary({ ...board, operations: operations.filter((op) => op !== omit) }, BASE_NOW, true).needs;
+  const ready = needs();
+  assert.ok(ready.some((n) => n.kind === "Direction"));
+  assert.ok(ready.some((n) => n.step === "step"));
+  for (const need of ready) assert.doesNotMatch(need.reason, /terminal/);
+  for (const omit of ["ListHumanSteps", "GetHumanStepDetails", "HumanReport", "GetResearchResult", "SubmitDirection"]) {
+    const kind = omit.includes("Human") ? "Manual step" : "Direction";
+    assert.match(needs(omit).find((n) => n.kind === kind)?.reason ?? "", /terminal/);
+  }
 });
 
 // Why: the page may offer a press only from what this very project said.
@@ -202,6 +243,7 @@ test("the page reads each detail at its own address", async (t) => {
     return Response.json({});
   });
   const source = liveSource();
-  for (const kind of ["manual", "step"] as const) await source.read({ kind, id: "one" }, new AbortController().signal);
-  assert.deepEqual(asked, ["/data/manual/one proj-1", "/data/steps/one proj-1"]);
+  for (const kind of ["manual", "step", "research"] as const)
+    await source.read({ kind, id: "one" }, new AbortController().signal);
+  assert.deepEqual(asked, ["/data/manual/one proj-1", "/data/steps/one proj-1", "/data/research/one proj-1"]);
 });

@@ -109,6 +109,16 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
         };
       }
       default:
+        if (row.record.direction)
+          return {
+            ...common,
+            title: row.record.title || row.record.ticket,
+            kind: "Direction",
+            reason:
+              board.operations?.includes("GetResearchResult") && board.operations.includes("SubmitDirection")
+                ? "Read the brief and choose a direction."
+                : "Choose a direction in the terminal.",
+          };
         return {
           ...common,
           title: row.record.title || row.record.ticket,

@@ -4,7 +4,12 @@ import type { ReadValues } from "../../source.ts";
 
 // The panel is keyed by its record. Renew it with each board and retire the confirmation on failure.
 // Keep the text in place during the read so a refresh doesn't move the owner's place.
-export function useDetail<K extends "step" | "manual">(controller: BoardController, kind: K, id: string, asOf: string) {
+export function useDetail<K extends "step" | "manual" | "research">(
+  controller: BoardController,
+  kind: K,
+  id: string,
+  asOf: string,
+) {
   const [answer, set] = useState<{ at: string; value: ReadValues[K] | null }>();
   useEffect(
     () =>
