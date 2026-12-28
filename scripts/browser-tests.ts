@@ -16,6 +16,20 @@ export const LONG: Readonly<Record<string, readonly string[]>> = {
     "the page shows what waits for the owner, and says so when it no longer knows",
     "the theme switch changes between Solarized dark and Paper, survives a reload without flashing, and keeps 4.5:1 contrast",
   ],
+  projects: [
+    "a project is added, corrected, stopped and started on a phone",
+    "a project is added, corrected, stopped and started by keyboard",
+    "the board shows one project with its name, and another one only as a page of its own",
+    "the list of projects fits a phone and says when it is old",
+  ],
+  agent: [
+    "the agent's words are plain text that waits for its reader",
+    "the breakdown of a card opens by mouse, keyboard and finger",
+    "an item says what it used, once per step, and a failed read changes nothing else",
+    "all tabs share one question for as long as the factory takes",
+    "a ticket shows the steps its agent told, and its card the present one",
+    "the queue shows what is ready, and what every other ticket waits for",
+  ],
 };
 export const PARTS: readonly string[] = [...Object.keys(LONG), "rest"];
 
