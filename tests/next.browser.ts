@@ -62,7 +62,6 @@ test("preview keeps project and appearance across documents and returns focus th
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const button = (name: string) => page.getByRole("button", { name, exact: true });
-    const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
     await page.goto(`${address}/?ui=next&enter`);
     await page.getByLabel("One-time code").waitFor();
     assert.equal(await page.locator("input:focus").count(), 1);
@@ -86,20 +85,12 @@ test("preview keeps project and appearance across documents and returns focus th
       await page.setViewportSize({ width, height: 900 });
     }
     if (phone) await button("Open navigation").click();
-    await button("Settings").click();
-    await page.getByRole("tab", { name: "Appearance" }).focus();
-    await page.keyboard.press("ArrowRight");
-    assert.equal(await focused(), "Keyboard shortcuts");
-    await page.keyboard.press("Home");
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.locator("dialog").waitFor({ state: "detached" });
     await button("Light").click();
-    await page.keyboard.press("Escape");
-    await page.locator("dialog.modal").waitFor({ state: "detached" });
-    assert.equal(await focused(), "Settings");
-    if (phone) {
-      await page.keyboard.press("Escape");
-      await page.locator("dialog.mobile").waitFor({ state: "detached" });
-      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Open navigation");
-    }
+    assert.equal(new URL(page.url()).hash, "#settings");
+    await page.goBack();
+    await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
     await page.getByRole("link", { name: /View inbox/ }).click();
     await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
     await page.locator("h1:focus").waitFor();
@@ -186,9 +177,10 @@ test("preview leaves old and incomplete answers uncertain and clears every view 
   await card.waitFor();
   await page.locator(".need").first().waitFor();
   await page.locator("aside .projects a").first().waitFor();
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("dialog", { name: "Settings" }).waitFor();
-  assert.equal(await page.title(), "Overview · Factory");
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Add project", exact: true }).click();
+  await page.getByRole("dialog", { name: "Add a project" }).waitFor();
+  assert.equal(await page.title(), "Settings · Factory");
   await change(page, "refused");
   await page.getByText(/no longer accepts/).waitFor();
   assert.equal(await page.locator("aside,.projects,.choices,.card,.need,dialog").count(), 0);

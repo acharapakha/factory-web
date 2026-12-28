@@ -13,7 +13,8 @@ function current() {
   const list = route.kind === "page" ? route : routeOf(history.state?.list ?? "");
   const page = list.kind === "page" ? list : overview;
   const full = route.kind === "ticket";
-  const missing = route.kind === "missing" || (!full && !["overview", "inbox"].includes(page.page));
+  const missing =
+    route.kind === "missing" || (!full && !["overview", "inbox", "settings", "system"].includes(page.page));
   const target = missing ? undefined : full ? route.ticket : page.peek;
   return {
     page,

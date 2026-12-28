@@ -52,14 +52,26 @@ test("the preview has an independent entry and stays within the first load budge
     ...readdirSync(join(dir, "next"), { recursive: true, encoding: "utf8" }).map((n) => join("next", n)),
   ];
   assert.ok(names.some((name) => name.endsWith(".woff2")));
+  // Vite lists the entry, static dependencies and styles in HTML. Still count every font,
+  // image and other asset. A separate browser check guards against opening lazy views on startup.
+  const entry = names.find((file) => file.startsWith("next/") && file.endsWith(".js") && html.includes(file));
+  assert.ok(entry);
+  assert.match(readFileSync(join(dir, entry), "utf8"), /import\(.{1,3}Factory-/);
+  let all = 0;
+  let zipped = 0;
   let raw = 0;
   let compressed = 0;
   for (const name of names) {
     const bytes = readFileSync(join(dir, name));
     if (!name.endsWith(".woff2")) assert.doesNotMatch(bytes.toString(), /astryx|scenarioSource|__scenario/i, name);
+    all += bytes.length;
+    const size = gzipSync(bytes).length;
+    zipped += size;
+    if (/\.(css|js)$/.test(name) && !html.includes(name)) continue;
     raw += bytes.length;
-    compressed += gzipSync(bytes).length;
+    compressed += size;
   }
+  t.diagnostic(`All preview files: ${all} bytes raw, ${zipped} bytes gzip`);
   t.diagnostic(`Preview including font: ${raw} bytes raw, ${compressed} bytes gzip`);
   assert.ok(raw <= 550000);
   assert.ok(compressed <= 175000);
