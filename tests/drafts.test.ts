@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createDrafts, type DraftTarget } from "../src/page/drafts.ts";
+
+const sendBack = {
+  projectId: "project-1",
+  kind: "send_back",
+  approvalId: "approval-1",
+  digest: "sha256:1",
+} as const satisfies DraftTarget;
+const reject = { ...sendBack, kind: "reject" } as const satisfies DraftTarget;
+const instruct = {
+  projectId: "project-1",
+  kind: "instruct",
+  itemId: "item-1",
+  runId: "run-1",
+  revision: "1",
+} as const satisfies DraftTarget;
+const all: readonly DraftTarget[] = [sendBack, reject, instruct];
+
+const filled = () => {
+  const drafts = createDrafts();
+  for (const target of all) drafts.put(target, `words for ${target.kind}`);
+  return drafts;
+};
+
+test("a draft comes back on reopening the same target, and each kind has its own", () => {
+  const drafts = filled();
+  for (const target of all) assert.equal(drafts.get({ ...target }), `words for ${target.kind}`);
+});
+
+// Why: words for an earlier change or writer must never stand in another one's form.
+test("another change or writer inherits no words, and the first one keeps its own", () => {
+  const drafts = filled();
+  const others: readonly DraftTarget[] = [
+    ...[sendBack, reject].flatMap((target) => [
+      { ...target, projectId: "project-2" },
+      { ...target, approvalId: "approval-2" },
+      { ...target, digest: "sha256:2" },
+    ]),
+    { ...instruct, projectId: "project-2" },
+    { ...instruct, itemId: "item-2" },
+    { ...instruct, runId: "run-2" },
+    { ...instruct, revision: "2" },
+  ];
+  for (const other of others) assert.equal(drafts.get(other), undefined, JSON.stringify(other));
+  for (const target of all) assert.equal(drafts.get(target), `words for ${target.kind}`);
+});
+
+test("parts of a target that hold separators don't run into each other", () => {
+  const drafts = createDrafts();
+  drafts.put({ ...instruct, itemId: 'a b","c', runId: "d" }, "one");
+  assert.equal(drafts.get({ ...instruct, itemId: "a", runId: 'b","c d' }), undefined);
+  assert.equal(drafts.get({ ...instruct, itemId: "a b", runId: "c d" }), undefined);
+});
+
+test("the target that was present when typing began stays, also when its object changes", () => {
+  const drafts = createDrafts();
+  const target = { ...instruct, revision: "1" as string };
+  drafts.put(target, "words");
+  target.revision = "2";
+  assert.equal(drafts.get(target), undefined);
+  assert.equal(drafts.get(instruct), "words");
+});
+
+test("spaces and line ends survive", () => {
+  const drafts = createDrafts();
+  for (const text of ["  two\r\nlines \n\n", " ", "\n"]) {
+    drafts.put(instruct, text);
+    assert.equal(drafts.get(instruct), text);
+  }
+});
+
+test("empty text and discarding remove just their own draft", () => {
+  const drafts = filled();
+  drafts.put(sendBack, "");
+  assert.equal(drafts.get(sendBack), undefined);
+  assert.equal(drafts.get(reject), "words for reject");
+  drafts.discard(reject);
+  assert.equal(drafts.get(reject), undefined);
+  assert.equal(drafts.get(instruct), "words for instruct");
+});
+
+test("confirmation clears only the words that were sent", () => {
+  const drafts = filled();
+  drafts.confirmed(instruct, "words for instruct ");
+  assert.equal(drafts.get(instruct), "words for instruct");
+  drafts.confirmed({ ...instruct, revision: "2" }, "words for instruct");
+  assert.equal(drafts.get(instruct), "words for instruct");
+  drafts.confirmed(instruct, "words for instruct");
+  assert.equal(drafts.get(instruct), undefined);
+  assert.equal(drafts.get(sendBack), "words for send_back");
+});
+
+test("an edit made while waiting survives a late confirmation", () => {
+  const drafts = createDrafts();
+  drafts.put(sendBack, "sent");
+  drafts.put(sendBack, "sent, and more");
+  drafts.confirmed(sendBack, "sent");
+  assert.equal(drafts.get(sendBack), "sent, and more");
+});
+
+test("clearing forgets every draft", () => {
+  const drafts = filled();
+  drafts.clear();
+  for (const target of all) assert.equal(drafts.get(target), undefined);
+});
+
+test("two stores share no text", () => {
+  const first = filled();
+  const second = createDrafts();
+  for (const target of all) assert.equal(second.get(target), undefined);
+  second.put(sendBack, "other words");
+  second.clear();
+  assert.equal(first.get(sendBack), "words for send_back");
+});
