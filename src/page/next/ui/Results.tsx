@@ -5,6 +5,7 @@ import { againLabel, outcomeText } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { isOpen, mayStop } from "../../presses.ts";
 import { pageOf } from "../navigation.ts";
+import { decisionKey } from "../overview/summary.ts";
 
 export function Results({
   controller,
@@ -15,6 +16,7 @@ export function Results({
   fresh,
   allowStart,
   requests,
+  onward,
 }: {
   controller: BoardController;
   state: BoardSnapshot;
@@ -28,6 +30,8 @@ export function Results({
     shown: number;
     link: (request: number, file: "decide") => string;
   };
+  /** Where the owner goes after a decision: the address of the next row, or that none is left. */
+  onward?: (decided: string, taken: ReadonlySet<string>) => { href: string } | "caught_up" | undefined;
 }) {
   function requestLink(action: TicketAction) {
     if (!requests || !("approvalId" in action)) return null;
@@ -42,6 +46,13 @@ export function Results({
   const own = Object.entries(sent).filter(([, p]) =>
     onBoard ? p.action.kind === "start" && !p.read : p.about === itemId || p.about === ticket,
   );
+  const decisionTaken = ({ action, outcome }: (typeof own)[number][1]) =>
+    outcome !== "sending" && outcome.state === "done" ? decisionKey(action) : undefined;
+  // One way on is enough. It goes from the last decision of this page.
+  const last = own.findLast(([, p]) => decisionTaken(p));
+  const decided = last && decisionTaken(last[1]);
+  const taken = new Set(Object.values(sent).flatMap((p) => decisionTaken(p) ?? []));
+  const way = decided ? onward?.(decided, taken) : undefined;
   const ended = own.flatMap(([, p]) => (isOpen(p) ? [] : [p.commandId])).join(" ");
   useEffect(() => {
     if (!onBoard && ended) controller.outcomesShown(ended.split(" "));
@@ -111,6 +122,12 @@ export function Results({
                 {againLabel(p.action)}
               </button>
             )}
+            {key === last?.[0] && typeof way === "object" && (
+              <a className="button" href={way.href}>
+                Next decision
+              </a>
+            )}
+            {key === last?.[0] && way === "caught_up" && <span className="green">✓ All caught up</span>}
             {mayStop(p, now) && (
               <button type="button" onClick={() => controller.stopWaiting(key)}>
                 Stop waiting for it

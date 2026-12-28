@@ -335,6 +335,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             <Suspense fallback={<p role="status">Opening ticket…</p>}>
               <Ticket
                 rows={data.rows}
+                inbox={data}
                 key={JSON.stringify([current, itemId])}
                 {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
               />

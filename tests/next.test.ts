@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summary } from "../src/page/next/overview/summary.ts";
+import { caughtUp, decisionKey, nextNeed, summary } from "../src/page/next/overview/summary.ts";
 import { destinations } from "../src/page/next/shell/tickets.ts";
 import { pagePath } from "../src/server.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
@@ -267,4 +267,78 @@ test("commands distinguish attempts and keep queue results in this project", () 
   assert.notEqual(links[0]?.label, links[1]?.label);
   assert.match(links[2]?.hash ?? "", /^#board\?list=1&q=/);
   assert.equal(destinations({ ...board, projectId: "other" }, queue).length, 2);
+});
+
+const waits = (approvalId: string, itemId: string | undefined, hour: number) => {
+  const { itemId: _, ...approval } = openApproval({
+    approvalId,
+    critical: { state: "not_critical" },
+    createdAt: `2029-01-01T1${hour}:00:00Z`,
+  });
+  return itemId === undefined ? approval : { ...approval, itemId };
+};
+const inboxOf = (approvals: ReturnType<typeof waits>[], fresh = true) =>
+  summary({ ...covered, items: [], approvals, questions: [], steps: [] }, BASE_NOW, fresh);
+const keyOf = (data: ReturnType<typeof inboxOf>, item: string) => {
+  const key = data.needs.find((n) => n.item === item)?.decides;
+  assert.ok(key);
+  return key;
+};
+
+// Why: the owner goes on down the inbox from the decided row, and no row above it gets lost.
+test("the next decision follows the decided row and starts again after the last", () => {
+  const data = inboxOf([waits("a", "one", 0), waits("b", "two", 1), waits("c", "three", 2)]);
+  assert.equal(nextNeed(data, keyOf(data, "two"))?.item, "three");
+  assert.equal(nextNeed(data, keyOf(data, "three"))?.item, "one");
+  const taken = new Set([keyOf(data, "three"), keyOf(data, "one")]);
+  assert.equal(nextNeed(data, keyOf(data, "one"), taken)?.item, "two", "an old board still has decided rows");
+});
+
+// Why: the next board no longer has the decided row, but its place in the list still counts.
+test("the next decision keeps the place of a row that left the board", () => {
+  const before = inboxOf([waits("a", "one", 0), waits("b", "two", 1), waits("c", "three", 2)]);
+  const now = inboxOf([waits("a", "one", 0), waits("c", "three", 2), waits("d", "new", 3)]);
+  const decided = keyOf(before, "two");
+  assert.equal(nextNeed(now, decided, undefined, before.needs)?.item, "three");
+  assert.equal(nextNeed(inboxOf([waits("d", "new", 3)]), decided, undefined, before.needs)?.item, "new");
+});
+
+// Why: a row without a ticket can't be opened, and it still waits for the owner.
+test("rows without a ticket are skipped and still count as waiting", () => {
+  const data = inboxOf([waits("a", "one", 0), waits("b", undefined, 1), waits("c", "three", 2)]);
+  assert.equal(nextNeed(data, keyOf(data, "one"))?.item, "three");
+  const rest = inboxOf([waits("b", undefined, 1)]);
+  assert.equal(nextNeed(rest, "decided"), undefined);
+  assert.equal(caughtUp(rest, new Set()), false);
+});
+
+// Why: "All caught up" says that nobody is needed, so only a whole and fresh answer may say it.
+test("there is no next decision when none is left or the answer is old", () => {
+  const last = inboxOf([waits("a", "one", 0)]);
+  const decided = keyOf(last, "one");
+  assert.equal(nextNeed(last, decided), undefined);
+  assert.equal(caughtUp(last, new Set([decided])), true);
+  const old = inboxOf([waits("a", "one", 0), waits("b", "two", 1)], false);
+  assert.equal(nextNeed(old, keyOf(old, "one")), undefined);
+  assert.equal(caughtUp(inboxOf([], false), new Set()), false);
+  const partial = summary({ ...covered, items: [], approvals: [], allApprovals: false }, BASE_NOW, true);
+  assert.equal(caughtUp(partial, new Set()), false);
+});
+
+// Why: a chosen direction answers one brief, so only the row of that revision may be passed over.
+test("a direction row is decided by the revision of its item", () => {
+  const item = itemRow("study", "TICKET-12", "Study", "running", { stageId: "brief", phase: "completed" });
+  const data = summary({ ...covered, items: [item], approvals: [] }, BASE_NOW, true);
+  const chosen = decisionKey({
+    kind: "direction",
+    itemId: "study",
+    revision: "1",
+    traversalId: "visit",
+    digest: "sha256:brief",
+    choice: "1",
+  });
+  assert.deepEqual(
+    data.needs.map((n) => [n.kind, n.decides]),
+    [["Direction", chosen]],
+  );
 });
