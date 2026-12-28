@@ -484,7 +484,7 @@ test("the answer that is new or changed is in sight after several starts", async
   const { page, url, button, detached } = await setup(t);
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${url}&many&lost&w=${width}#board`);
+    await page.goto(`${url}?many&lost&w=${width}#board`);
     const seen = (index: number) =>
       page.waitForFunction((i) => {
         const box = document.querySelector(".startAnswers")?.getBoundingClientRect();
