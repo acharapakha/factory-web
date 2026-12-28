@@ -19,7 +19,7 @@ const source=scenarioSource({now,initial:{
 const message=(sequence,...lines)=>({sequence,lines,cut:sequence===5,at:new Date(now-60000+sequence*1000).toISOString()});
 let messages=Array.from({length:48},(_,i)=>message(i+1,i===4?"<b>plain text</b>"+"x".repeat(300):"Line "+(i+1)+(i%10===0?" sample":"")));
 function show(said,turn=1){
- const activity=sampleActivity([["read_file",2,3]],{runId:"run-item-1",startedAt:new Date(now-60000).toISOString(),asOf:at,turn,said});
+ const activity=sampleActivity([["read_file",2,3],["checkpoint",4,5]],{runId:"run-item-1",startedAt:new Date(now-60000).toISOString(),asOf:at,turn,said});
  source.update({activity:{"run-item-1":activity}},false);
 }
 const text=()=>show({state:"text",messages,omitted:true});
@@ -247,8 +247,8 @@ test("the newest line stays in sight while a short output grows", async (t) => {
   }
 });
 
-// Why: both tabs hold the agent's own words. They must stay text, and be readable in either appearance.
-test("Activity quotes the agent's step, and Live passes accessibility checks in both appearances", async (t) => {
+// Why: both tabs hold the agent's own words. They must stay text, readable in either appearance, and still while read.
+test("Activity quotes the agent's step, and Live keeps its reader's place when the message above leaves", async (t) => {
   const address = await scenarioPage(t, SOURCE);
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
@@ -274,8 +274,28 @@ test("Activity quotes the agent's step, and Live passes accessibility checks in 
       await page.getByText("Expected next · “Measure again”").waitFor();
       await accessible();
       await page.getByRole("tab", { name: "Live" }).click();
-      await page.getByRole("region", { name: "Agent output" }).getByText("Line 48").waitFor();
+      const box = page.getByRole("region", { name: "Agent output" });
+      await box.getByText("Line 48").waitFor();
       await accessible();
+      // Only the quotation marks tell what it says from what it does.
+      assert.match(await box.innerText(), /“<b>plain text<\/b>x+”/);
+      assert.equal(await box.locator("[data-action]").filter({ hasText: "Told its step" }).count(), 1);
+      assert.doesNotMatch(await box.locator("[data-action] bdi").first().innerText(), /[“”]/);
+      // A screen reader isn't read every new line.
+      assert.equal(await page.locator(".console [aria-live], .console [role=log]").count(), 0);
+      // With the end of a leaving message still in sight, the one below it is the one that is read.
+      const next = await box.evaluate((el) => {
+        const [first, second] = el.querySelectorAll<HTMLElement>("[data-line]");
+        el.scrollTop += (first?.getBoundingClientRect().bottom ?? 0) - el.getBoundingClientRect().top - 12;
+        return second?.dataset.line;
+      });
+      await page.getByRole("button", { name: /Jump to latest/ }).waitFor();
+      const line = box.locator(`[data-line="${next}"]`);
+      const below = () => line.evaluate((el) => el.getBoundingClientRect().top);
+      const top = await below();
+      await page.evaluate("more()");
+      await box.locator('[data-line="1"]').waitFor({ state: "detached" });
+      assert.ok(Math.abs((await below()) - top) < 2, `${top} became ${await below()}`);
       await context.close();
     }
 });
