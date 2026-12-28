@@ -74,7 +74,12 @@ function Output({ live }: { live: Answer }) {
   const { hits, pieces } = found;
   const { ref, onScroll } = useFollow(turn, lines, held);
   useKeyboard(ref);
-  const placed = useRef(false);
+  /** Where the page stood when the newest line was last put in sight. */
+  const placed = useRef<number>(undefined);
+  /** The owner chose a hit that isn't shown yet. A hit that changes by itself moves nothing. */
+  const chose = useRef(false);
+  /** Where this page left the box. Any other place is the reader's doing. */
+  const left = useRef(0);
   /** Known at once, while `paused` waits for the next drawing. */
   const follows = useRef(true);
   // Lines that go can leave nothing to scroll, and then no scroll event comes.
@@ -90,10 +95,11 @@ function Output({ live }: { live: Answer }) {
     const size = new ResizeObserver(() => {
       if (!follows.current) return;
       box.scrollTop = box.scrollHeight;
-      // Once, on opening: a short window can have the newest line below its edge.
-      if (!placed.current && box.clientHeight) {
-        placed.current = true;
+      // A short window can have the newest line below its edge. A reader who scrolled the page keeps their place.
+      const page = box.closest(".reading");
+      if (page && box.clientHeight && (placed.current ?? page.scrollTop) === page.scrollTop) {
         box.parentElement?.scrollIntoView({ block: "nearest" });
+        placed.current = page.scrollTop;
       }
     });
     size.observe(box);
@@ -101,10 +107,16 @@ function Output({ live }: { live: Answer }) {
   }, [ref]);
   function settle(held: boolean) {
     const there = onScroll();
+    left.current = ref.current?.scrollTop ?? 0;
     end(there);
     follows.current = there && !held;
     if (follows.current) pause(undefined);
     else pause((before) => before ?? advance(lines));
+  }
+  function scrolled() {
+    const stays = held && ref.current?.scrollTop === left.current;
+    hold(stays);
+    settle(stays);
   }
   function latest() {
     const box = ref.current;
@@ -117,7 +129,10 @@ function Output({ live }: { live: Answer }) {
   function move(by: 1 | -1) {
     const next = moveHit(found, current, by);
     if (next === current) showHit();
-    else select({ turn, query, found, current: next });
+    else {
+      chose.current = true;
+      select({ turn, query, found, current: next });
+    }
   }
   function showHit() {
     // At once: until the page knows that the reader left the end, the size observer brings them back to it.
@@ -128,8 +143,9 @@ function Output({ live }: { live: Answer }) {
   // Move only the output, never the ticket around it. A refresh with the same hit leaves the reader in place.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a query can change without moving the start of the hit
   useLayoutEffect(() => {
-    showHit();
-  }, [turn, current, query, ref]);
+    if (chose.current) showHit();
+    chose.current = false;
+  }, [current, query]);
   const running = !live.old && live.activity.freshness === "running";
   return (
     <div className="console">
@@ -148,7 +164,10 @@ function Output({ live }: { live: Answer }) {
           spellCheck={false}
           className="grow"
           value={query}
-          onChange={(e) => search(e.target.value)}
+          onChange={(e) => {
+            chose.current = true;
+            search(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") {
@@ -156,6 +175,7 @@ function Output({ live }: { live: Answer }) {
               move(e.shiftKey ? -1 : 1);
             } else if (e.key === "Escape") {
               e.preventDefault();
+              chose.current = true;
               search("");
               ref.current?.focus({ preventScroll: true });
             }
@@ -189,7 +209,7 @@ function Output({ live }: { live: Answer }) {
         aria-label="Agent output"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scrolling
         tabIndex={0}
-        onScroll={() => settle(held)}
+        onScroll={scrolled}
       >
         <ol>
           {lines.map(({ key, at, cut, state }) => (

@@ -25,11 +25,12 @@ text();
 window.text=text;
 window.more=()=>{
  const n=messages.at(-1).sequence+1;
- messages=[...messages.slice(1),message(n,"Line "+n+" sample","and another")];
+ messages=[...messages.slice(messages.length<48?0:1),message(n,"Line "+n+" sample","and another")];
  text();
 };
 window.change=state=>{
  if(state==="earlier")show({state:"none",messages:[],omitted:false,earlierTurn:1},2);
+ else if(state==="long")show({state:"text",messages:Array.from({length:30},(_,i)=>message(i+1,"A reply "+(i+1)+" of the turn")),omitted:false},2);
  else if(state==="new")show({state:"text",messages:[message(1,"New turn")],omitted:false},2);
  else show(state==="missing"?null:{state,omitted:false,messages:[]});
 };
@@ -156,6 +157,90 @@ test("Live follows output, keeps a search hit and counts lines until the reader 
     await panel.getByText("1 of 1").waitFor();
     assert.equal(await search.inputValue(), "tur");
     assert.ok(await search.evaluate((el) => el === document.activeElement));
+    await page.close();
+  }
+});
+
+// Why: a search left in its field must not take its owner away from what they read when hits come and go by themselves.
+test("only the owner's own search moves Live, and scrolling to the end follows again", async (t) => {
+  const address = await scenarioPage(t, SOURCE);
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  for (const width of [1280, 400]) {
+    const page = await browser.newPage({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(6000);
+    await page.goto(`${address}/#ticket/item-1/1`);
+    const panel = page.locator(".ticket").getByRole("tabpanel");
+    const box = panel.getByRole("region", { name: "Agent output" });
+    const search = panel.getByRole("searchbox", { name: "Search output" });
+    const jump = panel.getByRole("button", { name: /Jump to latest/ });
+    const end = () => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2);
+    const more = async (times: number, last: number) => {
+      await page.evaluate(`for(let i=0;i<${times};i++)more()`);
+      await box.getByText(new RegExp(`Line ${last} sample`)).waitFor();
+    };
+    // The chosen hit leaves the window after its reader went to the end.
+    await search.fill("sample");
+    await panel.getByText("5 of 5").waitFor();
+    await search.press("Enter");
+    await panel.getByText("1 of 5").waitFor();
+    await jump.click();
+    await more(5, 53);
+    assert.ok(await end());
+    assert.equal(await jump.count(), 0);
+    // A first hit arrives while its owner reads further up.
+    await search.fill("Line 54");
+    await panel.getByText("No hits").waitFor();
+    await box.evaluate((el) => {
+      el.scrollTop = 300;
+    });
+    await jump.waitFor();
+    const line = box.locator('[data-line="20"]');
+    const top = await line.evaluate((el) => el.getBoundingClientRect().top);
+    await more(1, 54);
+    await panel.getByText("1 of 1").waitFor();
+    assert.ok(Math.abs((await line.evaluate((el) => el.getBoundingClientRect().top)) - top) < 2);
+    // Back at the end by hand, a chosen hit no longer holds the box.
+    await search.press("Enter");
+    await more(12, 66);
+    assert.ok(!(await end()));
+    await box.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await jump.waitFor({ state: "hidden" });
+    await more(1, 67);
+    assert.ok(await end());
+    // A new turn begins at its end, also with words left in the search.
+    await search.fill("reply 1 ");
+    await page.evaluate('change("long")');
+    await box.getByText("reply 30 ").waitFor();
+    assert.ok(await end());
+    await page.close();
+  }
+});
+
+// Why: on a short window the box grows under the instruction field while the first lines arrive.
+test("the newest line stays in sight while a short output grows", async (t) => {
+  const address = await scenarioPage(t, SOURCE.replace("length:48", "length:2"));
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  for (const size of [
+    { width: 1280, height: 680 },
+    { width: 390, height: 664 },
+  ]) {
+    const page = await browser.newPage({ viewport: size, reducedMotion: "reduce" });
+    page.setDefaultTimeout(6000);
+    await page.goto(`${address}/#ticket/item-1/1`);
+    const box = page.getByRole("region", { name: "Agent output" });
+    await box.getByText("Line 2").waitFor();
+    await page.evaluate("for(let i=0;i<20;i++)more()");
+    await box.getByText(/Line 22 sample/).waitFor();
+    assert.ok(
+      await box.evaluate(
+        (el) =>
+          el.getBoundingClientRect().bottom <= (document.querySelector(".dock")?.getBoundingClientRect().top ?? 0),
+      ),
+    );
     await page.close();
   }
 });
