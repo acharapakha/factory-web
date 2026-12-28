@@ -3,6 +3,7 @@
 import type { Action, Press } from "../actions.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, Review, Talk } from "../reads.ts";
+import { type CheckpointsRead, checkpointReads } from "./checkpoint-reads.ts";
 import { isId } from "./ids.ts";
 import {
   actionKey,
@@ -81,6 +82,8 @@ export interface BoardSnapshot {
   readonly sent: Readonly<Record<string, Sent>>;
   /** What the last review of the open item said. Absent until it is read. */
   readonly review: Review | undefined;
+  /** The steps that the agents of the open item told. */
+  readonly checkpoints: CheckpointsRead;
   readonly live: Live;
   /** `closed` while another page is open. */
   readonly numbers: Counted;
@@ -189,6 +192,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let reviewState: Review | undefined;
   let cancelReview: Cancel | undefined;
 
+  const checkpoints = checkpointReads({
+    clock,
+    read: (itemId, receive) => read({ kind: "checkpoints", itemId }, receive),
+    changed: () => notify(),
+  });
+
   let liveState: Live = { state: "none" };
   let liveRun: string | undefined;
   let liveOver = false;
@@ -224,6 +233,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     told,
     sent: {},
     review: reviewState,
+    checkpoints: checkpoints.state(),
     live: liveState,
     numbers: countedState,
     queue: queueState,
@@ -242,6 +252,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       told,
       sent: sentNow(),
       review: reviewState,
+      checkpoints: checkpoints.state(),
       live: liveState,
       numbers: countedState,
       queue: queueState,
@@ -539,6 +550,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       }
     }
 
+    checkpoints.follow({ itemId: validItem, step, ...(itemView?.run !== undefined && { run: itemView.run }) });
+
     if (itemView?.run !== liveRun) {
       liveRun = itemView?.run;
       liveOver = false;
@@ -808,6 +821,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     setVisible(nextVisible) {
       visible = nextVisible;
       now = clock.now();
+      checkpoints.setVisible(visible);
       if (!visible) {
         stopLive();
         stopNumbers();

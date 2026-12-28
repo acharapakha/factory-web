@@ -3,6 +3,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Board } from "../reads.ts";
 import { ActsProvider, CardActions, Outcomes } from "./Actions.tsx";
+import { Saying } from "./Checkpoints.tsx";
 import type { Asked, BoardController, BoardSnapshot, QueueState, Told, Used } from "./controller.ts";
 import { ItemPage } from "./ItemPage.tsx";
 import { isId } from "./ids.ts";
@@ -59,6 +60,7 @@ function ItemCard({ card, ended, acts, now }: ItemCardProps) {
       {acts && <CardActions card={card} />}
       <Outcomes about={card.itemId} />
       {acts !== undefined && <Outcomes about={card.ticket} />}
+      {card.saying !== undefined && <Saying text={card.saying} />}
       {card.path && <PathBar path={card.path} now={now} />}
     </li>
   );
@@ -328,6 +330,7 @@ interface ShownProps {
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
   readonly review: BoardSnapshot["review"];
+  readonly checkpoints: BoardSnapshot["checkpoints"];
   readonly live: BoardSnapshot["live"];
   readonly numbers: BoardSnapshot["numbers"];
   readonly queue: QueueState;
@@ -359,6 +362,7 @@ function Shown({
   told,
   showWhole,
   review,
+  checkpoints,
   live,
   numbers,
   queue,
@@ -424,6 +428,7 @@ function Shown({
             told={told}
             showWhole={showWhole}
             review={review}
+            checkpoints={checkpoints}
             live={live}
             fresh={fresh}
             now={now}
@@ -442,10 +447,8 @@ const Alone = ({ children }: { readonly children: ReactNode }) => (
 );
 
 export function App({ controller }: { readonly controller: BoardController }) {
-  const { connection, now, itemId, approvals, usage, review, live, numbers, told, sent, queue } = useSyncExternalStore(
-    controller.subscribe,
-    controller.getSnapshot,
-  );
+  const { connection, now, itemId, approvals, usage, review, checkpoints, live, numbers, told, sent, queue } =
+    useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   useEffect(() => {
     if (connection.state !== "shown") document.title = "Factory board";
   }, [connection.state]);
@@ -485,6 +488,7 @@ export function App({ controller }: { readonly controller: BoardController }) {
             approvals={approvals}
             usage={usage}
             review={review}
+            checkpoints={checkpoints}
             live={live}
             numbers={numbers}
             queue={queue}

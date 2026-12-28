@@ -2,7 +2,17 @@
 
 import type { Outcome, Press } from "../actions.ts";
 import type { TicketQueue } from "../queue-read.ts";
-import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, ReadProblem, Review, Talk } from "../reads.ts";
+import type {
+  Activity,
+  ApprovalDetail,
+  Board,
+  ItemUsage,
+  Numbers,
+  ReadProblem,
+  Review,
+  Talk,
+  Visits,
+} from "../reads.ts";
 
 /** `offline`: the board's own server does not answer. */
 export type Problem = ReadProblem | "offline";
@@ -15,6 +25,7 @@ export type ReadQuery =
   | { readonly kind: "talk"; readonly itemId: string }
   | { readonly kind: "receipt"; readonly commandId: string }
   | { readonly kind: "review"; readonly itemId: string }
+  | { readonly kind: "checkpoints"; readonly itemId: string }
   | { readonly kind: "activity"; readonly runId: string }
   | { readonly kind: "numbers" }
   | { readonly kind: "queue"; readonly askNow: boolean };
@@ -26,6 +37,7 @@ export interface ReadValues {
   readonly talk: Talk;
   readonly receipt: Outcome;
   readonly review: Review;
+  readonly checkpoints: Visits;
   readonly activity: Activity;
   readonly numbers: Numbers;
   readonly queue: TicketQueue;

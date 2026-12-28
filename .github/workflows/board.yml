@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: acharapakha/factory
-          ref: 98632d24835dda5c4c1e3215c965efa0316d70a7e34e46c16b165634cf95e0a8
+          ref: 75b73cccb2de4ee1bcd4c78f6542e8f3aa5579a9ff8e87cd237faafd11f56b04
           path: engine
           persist-credentials: false
       - run: pnpm install --frozen-lockfile --filter "@acharapakha/factory-api..."

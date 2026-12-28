@@ -20,6 +20,8 @@ function pathFor(query: ReadQuery) {
       return isId(query.commandId) ? `/data/receipts/${query.commandId}` : undefined;
     case "review":
       return isId(query.itemId) ? `/data/reviews/${query.itemId}` : undefined;
+    case "checkpoints":
+      return isId(query.itemId) ? `/data/checkpoints/${query.itemId}` : undefined;
     case "activity":
       return isId(query.runId) ? `/data/activity/${query.runId}` : undefined;
     case "numbers":

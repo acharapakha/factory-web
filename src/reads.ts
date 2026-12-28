@@ -90,6 +90,8 @@ export interface Talk {
     readonly state: "pending" | "received" | "cancelled";
   }[];
 }
+/** Each visit of an item to a stage, with the steps that its agents told. Those texts are the agents' own. */
+export type Visits = Awaited<ReturnType<Client["getWorkPath"]>>["passes"];
 /** Whether tickets start by themselves, and how many may be open at once. The IDs are those of all that are open. */
 export type Admission = Pick<
   Awaited<ReturnType<Client["getAdmission"]>>,
@@ -106,6 +108,8 @@ export interface Board {
   readonly approvals: readonly OpenApproval[] | null;
   /** Whether the inbox was read to its end. */
   readonly allApprovals: boolean;
+  /** What each agent at work said last. Those whose words can't be read are missing. */
+  readonly checkpoints?: readonly { readonly runId: string; readonly now: string }[];
   /** Absent when it can't be read. */
   readonly admission?: Admission;
   /** Absent when they can't be read. */
@@ -171,8 +175,8 @@ export class ReadFailed extends Error {
 
 const TITLE_LIMIT = 300;
 const WITHIN_MS = 10_000;
-/** The board is worth more than the answer about starts, so it waits for that only a short while. */
-const ADMISSION_WITHIN_MS = 2_000;
+/** The board waits no longer than this for what is only an addition to it. */
+const ADDITION_WITHIN_MS = 2_000;
 const ACTIVITY_KEPT_MS = 1_000;
 const NUMBERS_KEPT_MS = 60_000;
 /** The factory's own list of what tickets cost ends here, too. */
@@ -331,8 +335,26 @@ export function boardReads(
     return { approvals: open, allApprovals: inbox.next === undefined };
   }
 
+  async function lastCheckpoints(items: Board["items"], within: AbortSignal) {
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
+    const working = items.filter(
+      ({ status: { status, tasks } }) =>
+        status === "running" && tasks.variant === "known" && tasks.items.some(({ state }) => state === "running"),
+    );
+    const paths = await Promise.all(
+      working.map(({ status: { itemId } }) =>
+        read(signal, (signal) => client.getWorkPath(itemId, { signal }), "item").catch(optional),
+      ),
+    );
+    return paths.flatMap((path) => {
+      const visit = path?.passes.at(-1);
+      const last = visit?.checkpoints.at(-1);
+      return last && visit?.endedAt === null ? [{ runId: last.runId, now: last.step.now }] : [];
+    });
+  }
+
   async function admission(within: AbortSignal): Promise<Pick<Board, "admission">> {
-    const signal = AbortSignal.any([within, AbortSignal.timeout(ADMISSION_WITHIN_MS)]);
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const answer = await read(signal, (signal) => client.getAdmission({ signal }), "item").catch(optional);
     if (!answer) return {};
     const { mode, maxOpen, draining, activeItemIds } = answer;
@@ -373,13 +395,14 @@ export function boardReads(
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
       const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
-      const [open, asked, own, starts] = await Promise.all([
+      const [open, asked, own, starts, checkpoints] = await Promise.all([
         approvals(signal),
         questions(items, signal),
         steps(signal),
         admission(signal),
+        lastCheckpoints(items, signal),
       ]);
-      return { projectId, asOf, items, older: next !== undefined, ...open, ...asked, ...own, ...starts };
+      return { projectId, asOf, items, older: next !== undefined, ...open, ...asked, ...own, ...starts, checkpoints };
     } catch (error) {
       return failed(error);
     }
@@ -511,6 +534,14 @@ export function boardReads(
     }
   }
 
+  async function checkpoints(itemId: string): Promise<Visits> {
+    try {
+      return (await read(deadline(), (signal) => client.getWorkPath(itemId, { signal }), "item")).passes;
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
   async function askNumbers(): Promise<Numbers> {
     const asOf = new Date().toISOString();
     const signal = deadline();
@@ -622,6 +653,7 @@ export function boardReads(
       last = undefined;
     },
     review,
+    checkpoints,
     activity,
     numbers,
     queue: (askNow: boolean) =>

@@ -10,6 +10,7 @@ export type {
   Numbers,
   OpenApproval,
   Review,
+  Visits,
 } from "../reads.ts";
 export { type Clock, createBoardController, type TimerHandle } from "./controller.ts";
 export { scenarioSource } from "./scenario-source.ts";
