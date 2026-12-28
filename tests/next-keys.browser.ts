@@ -614,6 +614,8 @@ test("keys work at once after a choice in the palette", async (t) => {
   await dismiss(page);
   await choose("Overview");
   await page.locator("a.need").first().waitFor();
+  // The page takes the focus in the frame after it opens. A key within that frame is faster than any hand.
+  await page.locator("header h1:focus").waitFor();
   await press("j");
   assert.ok(await page.evaluate(() => document.activeElement?.matches("main a")));
   // Help also contains the word, and must not stand before the page.
