@@ -19,17 +19,28 @@ interface Props extends Controls {
   file: File | undefined;
   link: (request: number, file: File) => string;
   dock: HTMLElement | null;
+  /** Says that a reason is being written, so its question must stay on the page. */
+  hold: (writing: boolean) => void;
 }
 
 type Answer = "approve" | "reject" | "send_back";
 type Question = { answer: Answer; approvalId: string; digest: string };
 
-function Decision({ detail, state, controller, itemId, fresh }: { detail: ApprovalDetail | undefined } & Controls) {
+function Decision({
+  detail,
+  state,
+  controller,
+  itemId,
+  fresh,
+  hold,
+}: { detail: ApprovalDetail | undefined } & Controls & Pick<Props, "hold">) {
   const [question, ask] = useState<Question>();
   const answer = question?.answer;
   const target = question ?? (detail && { approvalId: detail.approvalId, digest: detail.scopeDigest });
   const current = detail && target?.approvalId === detail.approvalId && target.digest === detail.scopeDigest;
   const returns = current ? detail.returns : undefined;
+  const writing = !!answer && answer !== "approve";
+  const possible = current && (answer !== "send_back" || returns?.state === "possible");
   function set(answer?: Answer) {
     ask(answer && target ? { ...target, answer } : undefined);
   }
@@ -49,14 +60,14 @@ function Decision({ detail, state, controller, itemId, fresh }: { detail: Approv
     if (answer) field.current?.focus({ preventScroll: true });
   }, [answer, field]);
   useLayoutEffect(() => {
-    if (
-      !fresh ||
-      (!current && answer === "approve") ||
-      (current && answer === "send_back" && returns?.state !== "possible")
-    )
-      ask(undefined);
-  }, [fresh, answer, current, returns]);
-  if (!target || !fresh || (!current && (!answer || answer === "approve"))) return null;
+    if (!current && answer === "approve") ask(undefined);
+  }, [answer, current]);
+  // A field with words is never taken from under the owner. Only its button goes.
+  useLayoutEffect(() => {
+    hold(writing);
+    return () => hold(false);
+  }, [hold, writing]);
+  if (!target || (!current && !writing)) return null;
   const { approvalId, digest } = target;
   const approve = { kind: "approve", approvalId, digest } as const;
   const key = actionKey(approve);
@@ -116,10 +127,12 @@ function Decision({ detail, state, controller, itemId, fresh }: { detail: Approv
               </>
             ) : (
               <Notice>
-                The request changed. Your reason stays with the earlier request. Close and review the new request before
-                reusing it.
+                {fresh
+                  ? "The request changed or can’t be checked right now. Your reason stays with it. Close and review the present request, if there is one, before reusing it."
+                  : "The board is out of date. Your reason stays here. You can answer when the board is up to date again."}
               </Notice>
             )}
+            {current && !possible && <Notice>This request can’t be sent back now. Your reason stays here.</Notice>}
             {answer === "approve" ? (
               <p>The factory checks this request again before shipping. Approval can take effect immediately.</p>
             ) : (
@@ -141,7 +154,7 @@ function Decision({ detail, state, controller, itemId, fresh }: { detail: Approv
               </>
             )}
             <div className="row wrap">
-              {current && (
+              {possible && (
                 <button
                   className={answer === "reject" ? "red" : "primary"}
                   type="button"

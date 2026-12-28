@@ -88,6 +88,12 @@
   gap: 16px;
   align-items: start;
 }
+/* A refused instruction can be long. It must leave room for the ticket. */
+.dock .warning bdi {
+  flex: 1 0 100%;
+  max-height: 6em;
+  overflow: auto;
+}
 @media (min-width: 1001px) {
   .full .ticketgrid {
     grid-template-columns: 1.45fr 1fr;
@@ -296,7 +302,7 @@
     padding-inline: 10px;
   }
   .ticket .dock .wrap button {
-    flex: 1;
+    flex: 1 0 auto;
   }
   .ticket .lines {
     font-size: var(--text-xs);
@@ -383,4 +389,7 @@
   border-color: var(--purple);
   color: var(--purple);
   background: var(--soft);
+}
+.ticket .words {
+  white-space: pre-wrap;
 }

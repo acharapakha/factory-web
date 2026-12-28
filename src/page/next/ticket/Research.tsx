@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
-import type { Board, Research as Result } from "../../../reads.ts";
+import type { Board, Lines, Research as Result } from "../../../reads.ts";
 import { actionKey, busyFor } from "../../presses.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { useDetail } from "../ui/detail.ts";
@@ -9,24 +9,17 @@ import type { Controls } from "./Dock.tsx";
 type Direction = Extract<TicketAction, { kind: "direction" }>;
 type Props = Controls & { board: Board; status: Board["items"][number]["status"] };
 type Brief = Extract<Result, { variant: "brief" }>;
+const Words = ({ lines }: { lines: Lines }) => <bdi className="words">“{lines.join("\n")}”</bdi>;
 const terminal = "Choose a direction in the terminal.";
 
-function Choose({
-  brief,
-  resultDigest,
-  revision,
-  controller,
-  itemId,
-  fresh,
-  state,
-}: Controls & Pick<Brief, "brief" | "resultDigest"> & { revision: string }) {
+function Choose({ brief, revision, controller, itemId, fresh, state }: Controls & { brief: Brief; revision: string }) {
   const [selected, select] = useState<number>();
   const [asked, ask] = useState<Direction["choice"]>();
   const action: Direction = {
     kind: "direction",
     itemId,
     revision,
-    digest: resultDigest,
+    digest: brief.resultDigest,
     traversalId: brief.traversalId,
     choice: asked ?? "decline",
   };
@@ -34,7 +27,7 @@ function Choose({
   const disabled = !fresh || busyFor(state.sent, itemId)(action);
   const recorded =
     last?.action.kind === "direction" &&
-    last.action.digest === resultDigest &&
+    last.action.digest === brief.resultDigest &&
     last.action.revision === revision &&
     last.outcome !== "sending" &&
     last.outcome.state === "done";
@@ -42,7 +35,7 @@ function Choose({
   const title = decline ? "Decline research" : "Start report";
   return (
     <>
-      {brief.body.directions.map((text, index) => (
+      {brief.directions.map((text, index) => (
         <button
           className="direction"
           type="button"
@@ -53,7 +46,7 @@ function Choose({
           onClick={() => select(index)}
         >
           <strong>{index + 1}</strong>
-          <bdi>“{text}”</bdi>
+          <Words lines={text} />
         </button>
       ))}
       {!recorded && (
@@ -81,7 +74,7 @@ function Choose({
             ) : (
               <>
                 <strong>Direction {asked}</strong>
-                <bdi>“{brief.body.directions[Number(asked) - 1]}”</bdi>
+                <Words lines={brief.directions[Number(asked) - 1] ?? []} />
                 <p>The agent will research this option.</p>
               </>
             )}
@@ -106,24 +99,24 @@ function Choose({
 }
 
 function ResultPanel(props: Props) {
-  const { board, controller, itemId, status, fresh } = props;
-  const { detail, current } = useDetail(controller, "research", itemId, board.asOf);
+  const { board, controller, itemId, status, state } = props;
+  const detail = useDetail(controller, "research", itemId, board.asOf);
   if (detail === undefined) return <p role="status">Reading research…</p>;
   if (!detail || detail.variant === "unavailable")
     return <Notice>Research unavailable. Check the result in the terminal.</Notice>;
   if (detail.variant === "none") return <p>No research result yet. Check the terminal if a direction is due.</p>;
   if (detail.variant === "report") {
-    const { findings, recommendations, unverified, followUps, references } = detail.report.body;
+    const { findings, recommendations, unverified, followUps, references } = detail;
     return (
       <section className="stack surface pad">
         <h2>Research report · From the agent</h2>
-        <bdi>“{findings}”</bdi>
+        <Words lines={findings} />
         <strong>Recommendations</strong>
-        <bdi>“{recommendations}”</bdi>
+        <Words lines={recommendations} />
         <strong>Unverified</strong>
-        <bdi>“{unverified}”</bdi>
+        <Words lines={unverified} />
         <strong>Follow-ups</strong>
-        <bdi>“{followUps}”</bdi>
+        <Words lines={followUps} />
         <strong>References</strong>
         {references.map((r) => (
           <bdi key={r.path + r.line}>
@@ -133,41 +126,51 @@ function ResultPanel(props: Props) {
       </section>
     );
   }
-  const { brief, expectedRevision: revision, resultDigest } = detail;
+  const { expectedRevision: revision, resultDigest, traversalId } = detail;
+  const last = state.sent[`direction ${itemId}`];
   const ready =
     revision !== undefined &&
     revision === status.revision &&
     status.status === "running" &&
     status.stage?.stageId === "brief";
+  // The brief stays the last result until the report is there.
+  const over =
+    status.stage?.stageId !== "brief" ||
+    (last?.action.kind === "direction" &&
+      last.action.digest === resultDigest &&
+      last.outcome !== "sending" &&
+      last.outcome.state === "done");
   return (
     <section className="surface pad stack">
       <h2>Research brief · From the agent</h2>
-      <bdi>“{brief.body.summary}”</bdi>
-      {brief.body.questions.map((q) => (
-        <bdi key={q}>“{q}”</bdi>
+      <Words lines={detail.summary} />
+      <strong>Questions</strong>
+      {detail.questions.map((q) => (
+        <Words key={q.join()} lines={q} />
       ))}
       <strong>Directions</strong>
       {ready && board.operations?.includes("SubmitDirection") ? (
         <Choose
           {...props}
-          key={JSON.stringify([revision, resultDigest, brief.traversalId])}
-          fresh={fresh && current}
-          {...{ brief, revision, resultDigest }}
+          key={JSON.stringify([revision, resultDigest, traversalId])}
+          {...{ brief: detail, revision }}
         />
       ) : (
         <>
           <ol>
-            {brief.body.directions.map((text, i) => (
+            {detail.directions.map((text, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: numbered as supplied
               <li key={i}>
-                <bdi>“{text}”</bdi>
+                <Words lines={text} />
               </li>
             ))}
           </ol>
           <p>
-            {!board.operations?.includes("SubmitDirection")
-              ? terminal
-              : "No matching request for a direction. Check the ticket in the terminal."}
+            {over
+              ? "No direction is due now."
+              : !board.operations?.includes("SubmitDirection")
+                ? terminal
+                : "No matching request for a direction. Check the ticket in the terminal."}
           </p>
         </>
       )}

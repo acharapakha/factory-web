@@ -2,6 +2,7 @@
 // again. Pure, so that every way through it can be tested without a browser.
 import type { TicketAction as Action, Press as AnyPress, Outcome } from "../actions.ts";
 import type { ApprovalDetail, Board, OpenApproval } from "../reads.ts";
+import { runsOf } from "./runs.ts";
 import { isFresh, obstacle, waiting } from "./view.ts";
 
 type Press = AnyPress<Action>;
@@ -49,26 +50,36 @@ export const isOpen = ({ outcome }: Pick<Known, "outcome">): boolean =>
   outcome === "sending" || outcome.state === "accepted" || outcome.state === "unknown";
 
 /**
- * The factory took this start or stop, and the board that is shown can be from before it. No other one is needed. The
- * next board tells how the run is, and a resumed run can be stopped again.
+ * The factory took this start or stop, and the board that is shown doesn't show yet what came of it. No other one is
+ * needed.
  */
 export const isStarted = ({ action, outcome, onBoard }: Pick<Known, "action" | "outcome" | "onBoard">): boolean =>
   (action.kind === "start" || action.kind === "stop") && outcome !== "sending" && outcome.state === "done" && !onBoard;
-/** A board that is asked for now shows what came of these. */
+/** A stop is confirmed when the run was told. While it prepares it can take minutes until it has ended. */
+const stillStopping = ({ action }: Known, board: Board): boolean =>
+  action.kind === "stop" && runsOf(board, true).running.some(({ runId }) => runId === action.runId);
+/** A board that is asked for now shows what came of these, but for a stop whose run is still at work. */
 export const startsToRead = (presses: Presses): readonly string[] =>
   Object.values(presses).flatMap((each) => (isStarted(each) ? [each.commandId] : []));
-export const boardRead = (presses: Presses, commandIds: readonly string[]): Presses =>
+export const boardRead = (presses: Presses, commandIds: readonly string[], board: Board): Presses =>
   Object.fromEntries(
     Object.entries(presses).map(([key, each]) => [
       key,
-      commandIds.includes(each.commandId) ? { ...each, onBoard: true } : each,
+      commandIds.includes(each.commandId) && !stillStopping(each, board) ? { ...each, onBoard: true } : each,
     ]),
   );
 
 export const begun = (presses: Presses, { commandId, action }: Press, about: string): Presses => ({
-  ...presses,
+  ...(action.kind === "resume" ? withoutStops(presses, action.itemId) : presses),
   [actionKey(action)]: { about, action, commandId, outcome: "sending", doubt: false },
 });
+/** A resumed run is at work again. Its ended stop is over, so it can be stopped once more. */
+const withoutStops = (presses: Presses, itemId: string): Presses =>
+  Object.fromEntries(
+    Object.entries(presses).filter(
+      ([, each]) => each.action.kind !== "stop" || each.action.itemId !== itemId || isOpen(each),
+    ),
+  );
 export const repeated = (presses: Presses, key: string): Presses => {
   const known = presses[key];
   return known ? { ...presses, [key]: { ...known, outcome: "sending", doubt: true } } : presses;

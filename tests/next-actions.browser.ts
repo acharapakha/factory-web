@@ -14,20 +14,27 @@ const study=itemRow("study","TICKET-12","Compare readers","running",{stageId:"br
 study.status.workTypeId="research";
 const board={...sampleBoard({asOf,approvals:[]}),items:[work,study],operations:["StopWork","ListHumanSteps","GetHumanStepDetails","HumanReport","GetResearchResult","SubmitDirection"],steps:[{stepId:"step",goal:"Connect account",createdAt:asOf,waitingCount:1}]};
 const step={state:"with_human",stepId:"step",revision:"9",instructions:{goal:"Connect account",environment:{kind:"both"},whyHuman:"Needs an owner",removal:"Once only",actions:[{variant:"command",text:"check  account"}],success:["Connected"],failureModes:[],reportBack:"Report the result",missing:[],agentReason:"<b>Try again</b>"}};
-const research={variant:"brief",expectedRevision:"1",resultDigest:DIGEST_A,brief:{traversalId:"visit",body:{summary:"I recommend the second option",questions:["How fast?"],directions:["Trace reads","Check logs"]}}};
+const research={variant:"brief",expectedRevision:"1",resultDigest:DIGEST_A,traversalId:"visit",summary:["I recommend the second option","","- it is cheaper"],questions:[["How fast?"]],directions:[["Trace reads"],["Check logs"]]};
 window.presses=[];
 const source=scenarioSource({now,initial:{board,steps:{step},research:{study:research},projects:{state:"older",projectIds:["proj-1"]}},
- act:async p=>{window.presses.push(p.action);return {state:p.action.kind==="stop"?"accepted":"done"}}});
+ act:async p=>{window.presses.push(p.action);return {state:p.action.kind==="stop"?window.answer??"accepted":"done"}}});
 window.change=what=>{
+ if(what==="confirm") window.answer="done";
  if(what==="old") board.operations=board.operations.filter(op=>!["StopWork","SubmitDirection","HumanReport"].includes(op));
  if(what==="replacement")work.status.tasks.items[0].run.runId="replacement";
  if(what==="manual")work.status.tasks.items=[{assignmentId:"task",state:"waiting_human_step"}];
+ if(what==="slow") window.slow=1500;
+ if(what==="reported") board.steps=[];
  if(what==="revision") step.revision="10";
+ if(what==="recorded") delete research.expectedRevision;
+ if(what==="onward") study.status.stage.stageId="report";
  if(what==="digest") research.resultDigest=DIGEST_B;
  if(what==="stopped") {work.status.tasks.items[0].run.phase="stopped";work.progress.waitsFor={kind:"resume"};}
  source.update(structuredClone({manual:{job:{steps:board.steps}},board:{...board,asOf:new Date().toISOString()},steps:{step},research:{study:research}}));
 };
-export const liveSource=()=>source;
+// A real read takes a while. An answer at once would hide what the page does meanwhile.
+const read=async(query,signal)=>{const answer=await source.read(query,signal);if(["step","research"].includes(query.kind))await new Promise(done=>setTimeout(done,window.slow??0));return answer;};
+export const liveSource=()=>({...source,read});
 `;
 interface Scenario {
   presses: object[];
@@ -91,6 +98,17 @@ test("Agents confirms one stop, waits for the factory and keeps Resume", async (
     await page.locator(".ticket").getByRole("button", { name: "Resume" }).waitFor();
     await page.locator(".ticket").getByRole("button", { name: "Close peek" }).click();
     await page.goto(`${page.url().split("#")[0]}&again#agents`);
+    await change("confirm");
+    await button("Stop agent").click();
+    await confirm("Stop agent").click();
+    await page
+      .locator(".results")
+      .getByText(/confirmed/)
+      .waitFor();
+    await change("still at work");
+    await page.locator(".worker").getByText("Stopping…").waitFor();
+    assert.equal(await button("Stop agent").count(), 0);
+    await page.goto(`${page.url().split("#")[0]}&more#agents`);
     await button("Stop agent").click();
     await change("replacement");
     await page.locator("dialog.modal").waitFor({ state: "detached" });
@@ -117,7 +135,13 @@ test("Inbox reports only the manual step revision that was read", async (t) => {
     await change("revision");
     await page.getByText(/Revision 10/).waitFor();
     assert.deepEqual(await presses(), []);
-    await button("Unsure").click();
+    // Why: a renewal must not take the focus or swallow the press.
+    await change("slow");
+    await button("Unsure").focus();
+    await change("renewed");
+    await page.waitForTimeout(300);
+    assert.equal(await button("Unsure").evaluate((e) => e === document.activeElement), true);
+    await page.keyboard.press("Enter");
     await fits();
     await confirm("Report unsure").click();
     await page
@@ -125,6 +149,17 @@ test("Inbox reports only the manual step revision that was read", async (t) => {
       .first()
       .waitFor();
     assert.deepEqual(await presses(), [expected]);
+    await change("reported");
+    await page.getByText(/no longer waits/).waitFor();
+    assert.equal(
+      await page
+        .locator("dialog.modal")
+        .getByText(/terminal/)
+        .count(),
+      0,
+    );
+    await open(width, "inbox");
+    await page.getByRole("button", { name: /Connect account/ }).click();
     await change("old");
     await page
       .getByText(/report.*terminal/i)
@@ -142,6 +177,18 @@ test("Inbox reports only the manual step revision that was read", async (t) => {
       .getByText(/Reported.*failed/i)
       .waitFor();
     assert.deepEqual(await presses(), [{ ...expected, revision: "9", outcome: "failed" }]);
+    await change("reported");
+    await page
+      .locator(".ticket")
+      .getByText(/No step waits/)
+      .waitFor();
+    assert.equal(
+      await page
+        .locator(".ticket")
+        .getByText(/terminal/)
+        .count(),
+      0,
+    );
   }
 });
 
@@ -167,7 +214,15 @@ test("a ticket shows the recommendation and resets a selection on a new digest",
     await change("digest");
     await page.locator("dialog.modal").waitFor({ state: "detached" });
     assert.deepEqual(await presses(), []);
-    await page.getByRole("button", { name: /Check logs/ }).click();
+    const option = page.getByRole("button", { name: /Check logs/ });
+    await change("slow");
+    await option.focus();
+    await change("renewed");
+    await page.waitForTimeout(300);
+    assert.equal(await option.evaluate((e) => e === document.activeElement), true);
+    await page.keyboard.press("Enter");
+    // The lines of the agent's text stay lines.
+    assert.match(await page.locator(".ticket .words").first().innerText(), /option\n\n- it is cheaper/);
     await fits();
     await button("Start report").click();
     await confirm("Start report").click();
@@ -176,6 +231,20 @@ test("a ticket shows the recommendation and resets a selection on a new digest",
       .getByText(/Direction 2/)
       .waitFor();
     assert.deepEqual(await presses(), [{ ...expected, digest: DIGEST_B }]);
+    for (const next of ["recorded", "onward"]) {
+      await change(next);
+      await page.locator(".ticket").getByText("No direction is due now.").waitFor();
+      assert.equal(
+        await page
+          .locator(".ticket")
+          .getByText(/terminal/)
+          .count(),
+        0,
+      );
+    }
+    await open(width, "inbox");
+    await row.click();
+    await button("Decline research").waitFor();
     await change("old");
     await page
       .locator(".ticket")

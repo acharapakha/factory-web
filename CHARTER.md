@@ -24,7 +24,7 @@ Each ticket button sends one press with what to do, to what, in which state it w
 
 Stopping an agent, reporting a manual step and choosing or declining a research direction also ask once more. The page offers each only when the project names the operations it needs. Otherwise it points to the terminal. The server checks again before sending. If the answer is lost the page follows the receipt.
 
-A stop names only the run shown on the ticket or in Agents. While it stops the ticket stays open. The factory confirms when the run has stopped and the owner can resume it. A manual step in Inbox or on a waiting ticket shows the instructions and revision read together. A report names that revision and says only done, failed or unsure. It proves no result of a check. A direction names the traversal, digest and item revision of the brief on the ticket. The owner reads the agent’s words and all numbered options before confirming a choice. A changed revision or brief calls for a new decision.
+A stop names only the run shown on the ticket or in Agents. The ticket stays open. The page says that the run is stopping until a board shows that it is no longer at work. Then the owner can resume it. A manual step in Inbox or on a waiting ticket shows the instructions and revision read together. A report names that revision and says only done, failed or unsure. It proves no result of a check. A direction names the traversal, digest and item revision of the brief on the ticket. The owner reads the agent’s words and all numbered options before confirming a choice. A changed revision or brief calls for a new decision.
 
 A file's name never gets into an address: links to files hold numbers.
 

@@ -29,6 +29,11 @@ export interface Drafts {
   discard(target: DraftTarget): void;
   /** The factory has `sentText`. A draft that was edited since stays. */
   confirmed(target: DraftTarget, sentText: string): void;
+  /** The factory refused `sentText`. Keeps it if no draft of the item holds it any more. */
+  refused(target: DraftTarget, sentText: string): void;
+  /** The refused texts of the target's item that only this store still has. */
+  lost(target: Pick<DraftTarget, "projectId" | "itemId">): readonly string[];
+  forget(target: Pick<DraftTarget, "projectId" | "itemId">, text: string): void;
   clear(): void;
 }
 
@@ -44,6 +49,9 @@ export function draftKey(target: DraftTarget): string {
 
 export function createDrafts(): Drafts {
   const texts = new Map<string, { target: DraftTarget; text: string; origins?: Set<string> }>();
+  const lost = new Map<string, string[]>();
+  const about = ({ projectId, itemId }: Pick<DraftTarget, "projectId" | "itemId">) =>
+    JSON.stringify([projectId, itemId]);
   return {
     get: (target) => texts.get(draftKey(target))?.text,
     earlier(target, eligible) {
@@ -82,8 +90,22 @@ export function createDrafts(): Drafts {
         if (draft.text === sentText && (at === key || draft.origins?.has(key))) texts.delete(at);
       }
     },
+    refused(target, sentText) {
+      const key = about(target);
+      if (Array.from(texts.values()).some((draft) => draft.text === sentText && about(draft.target) === key)) return;
+      lost.set(key, [...(lost.get(key) ?? []).filter((text) => text !== sentText), sentText]);
+    },
+    lost: (target) => lost.get(about(target)) ?? [],
+    forget(target, text) {
+      const key = about(target);
+      lost.set(
+        key,
+        (lost.get(key) ?? []).filter((each) => each !== text),
+      );
+    },
     clear() {
       texts.clear();
+      lost.clear();
     },
   };
 }
