@@ -3,6 +3,7 @@
 Read `README.md` first, then `CHARTER.md`. A change to the charter is a change of a boundary and needs the owner's review.
 
 - This repository is public. Name no private document, path or login in code, commits or branch names.
+- That goes for the keys of real tickets too, also in tests and examples. Where one is needed, use the invented `TICKET-12`.
 - The page takes only types from the server, which holds the factory's login.
 - Everything the page can change is a kind of `Action` in `src/actions.ts`. Nothing else of the server sends a command.
 - Never edit what comes in `@acharapakha/factory-client`. A missing word or operation is a change in the engine.
