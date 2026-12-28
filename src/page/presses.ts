@@ -39,6 +39,7 @@ export interface Sent extends Known {
  */
 export function actionKey(action: Action): string {
   if ("approvalId" in action) return `decide ${action.approvalId} ${action.digest}`;
+  if (action.kind === "stop") return `stop ${action.itemId} ${action.runId}`;
   return `${action.kind} ${"itemId" in action ? action.itemId : action.ticket}`;
 }
 
@@ -46,9 +47,12 @@ export function actionKey(action: Action): string {
 export const isOpen = ({ outcome }: Pick<Known, "outcome">): boolean =>
   outcome === "sending" || outcome.state === "accepted" || outcome.state === "unknown";
 
-/** The factory took this start, and the board that is shown can be from before it. The ticket needs no other one. */
+/**
+ * The factory took this start or stop, and the board that is shown can be from before it. No other one is needed. The
+ * next board tells how the run is, and a resumed run can be stopped again.
+ */
 export const isStarted = ({ action, outcome, onBoard }: Pick<Known, "action" | "outcome" | "onBoard">): boolean =>
-  action.kind === "start" && outcome !== "sending" && outcome.state === "done" && !onBoard;
+  (action.kind === "start" || action.kind === "stop") && outcome !== "sending" && outcome.state === "done" && !onBoard;
 /** A board that is asked for now shows what came of these. */
 export const startsToRead = (presses: Presses): readonly string[] =>
   Object.values(presses).flatMap((each) => (isStarted(each) ? [each.commandId] : []));
@@ -115,7 +119,7 @@ interface Seen {
   readonly detailOf: (approval: OpenApproval) => ApprovalDetail | undefined;
 }
 /** A decision may be sent again only where its button may stand now, for the same content. */
-function requestNow(action: Extract<Action, { readonly digest: string }>, seen: Seen): RequestNow | "decidable" {
+function requestNow(action: Extract<Action, { readonly approvalId: string }>, seen: Seen): RequestNow | "decidable" {
   const { board, fresh, detailOf } = seen;
   if (!fresh) return "unknown";
   const approval = waiting(board).find(({ approvalId }) => approvalId === action.approvalId);
@@ -136,6 +140,8 @@ export function shown(
   return Object.fromEntries(
     Object.entries(presses).map(([key, known]): [string, Sent] => {
       if (known.outcome === "sending" || known.outcome.state !== "unknown") return [key, { ...known, again: false }];
+      // It belongs to one run, which this place doesn't look for. Only a receipt can settle it here.
+      if (known.action.kind === "stop") return [key, { ...known, again: false }];
       if (known.action.kind === "start" && seen.board.closed !== undefined) return [key, { ...known, again: false }];
       const request = "approvalId" in known.action ? requestNow(known.action, seen) : "decidable";
       return [key, request === "decidable" ? { ...known, again: true } : { ...known, again: false, request }];

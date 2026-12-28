@@ -7,11 +7,12 @@ import { stageName } from "../../path.ts";
 import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
-import { type AutomatedWait, type HeldItem, PREPARING, type RunRow } from "../../runs.ts";
+import { type AutomatedWait, type HeldItem, PREPARING, type RunRow, WORKING } from "../../runs.ts";
 import { type Card, itemOf, looks } from "../../view.ts";
 import type { Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
 import { type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
+import { StopAgent } from "../ticket/Stop.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
@@ -153,7 +154,12 @@ function Worker({
       >
         {activityText(live, fresh)}
       </div>
-      <RunButtons ask={ask} {...props} {...{ itemId, card, fresh, runId }} />
+      <div className="row wrap">
+        {board.operations?.includes("StopWork") && WORKING.includes(current) && (
+          <StopAgent {...props} {...{ itemId, run, fresh }} />
+        )}
+        <RunButtons ask={ask} {...props} {...{ itemId, card, fresh, runId }} />
+      </div>
       {card.path && (
         <span aria-hidden="true" className="progress">
           {card.path.parts.map((p) => (
@@ -211,11 +217,14 @@ export default function Agents(props: Props) {
   const [question, ask] = useState<Question>();
   const live = useActivity(props);
   const { rows: workers, stale } = agentsOf(runs, live);
+  const stopping = runs.other.filter((run) => run.phase === "stopping" && run.taskState === "running");
   const { admission } = board;
   const policyKnown =
     fresh && !!snapshot.list && !isOld(snapshot, state.now) && !snapshot.awaitingList.includes(board.projectId);
   const results = Object.fromEntries(
-    Object.entries(state.sent).filter(([, p]) => p.action.kind === "cancel" || p.action.kind === "resume"),
+    Object.entries(state.sent).filter(
+      ([, p]) => p.action.kind === "stop" || p.action.kind === "cancel" || p.action.kind === "resume",
+    ),
   );
   const groups = [
     ["Automated waits", "automated"],
@@ -265,6 +274,14 @@ export default function Agents(props: Props) {
       {!runs.complete && fresh && (
         <Notice>The list may be incomplete. Some open tickets or assignments are unknown.</Notice>
       )}
+      {!!workers.length && !board.operations?.includes("StopWork") && (
+        <Notice>To stop an agent, use the terminal.</Notice>
+      )}
+      {stopping.map((run) => (
+        <a className="link" key={run.runId} href={peek(run.itemId)}>
+          Stopping · {run.ticket} · {run.runId}
+        </a>
+      ))}
       {workers.length ? (
         <div className="surface workers">
           {workers.map((run, index) => {
@@ -282,7 +299,7 @@ export default function Agents(props: Props) {
             );
           })}
         </div>
-      ) : (
+      ) : stopping.length ? null : (
         <div className="surface idle">
           <span className="pi">
             <Icon name="agents" size={24} />

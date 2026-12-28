@@ -184,7 +184,9 @@
   overflow: auto;
   gap: 8px;
 }
-.dock:empty {
+.runControls:empty,
+.dock:empty,
+.dock:has(> .runControls:only-child:empty) {
   display: none;
 }
 .ticket textarea {

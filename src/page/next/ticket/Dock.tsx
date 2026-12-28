@@ -8,6 +8,7 @@ import type { Card } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { useDraft } from "./Draft.tsx";
+import { TicketStops } from "./Stop.tsx";
 
 export type Controls = { controller: BoardController; state: BoardSnapshot; fresh: boolean; itemId: string };
 export type RunAction = Extract<TicketAction, { kind: "resume" | "cancel" | "start" }>;
@@ -73,7 +74,10 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
           </div>
         </div>
       )}
-      <RunButtons {...props} card={card} ask={ask} />
+      <div className="row wrap runControls">
+        <TicketStops {...props} />
+        <RunButtons {...props} card={card} ask={ask} />
+      </div>
       {asked && <RunDialog {...props} card={card} asked={asked} current={card} close={() => ask(undefined)} />}
     </>
   );

@@ -12,6 +12,7 @@ export type TicketAction =
       readonly text: string;
     }
   | { readonly kind: "start"; readonly ticket: string }
+  | { readonly kind: "stop"; readonly itemId: string; readonly runId: string }
   | { readonly kind: "resume"; readonly itemId: string; readonly revision: string; readonly runId?: string }
   | { readonly kind: "cancel"; readonly itemId: string; readonly revision: string; readonly reason?: string }
   | {
@@ -89,6 +90,7 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   reject: { approvalId: id, digest, text },
   send_back: { approvalId: id, digest, text },
   start: { ticket: id },
+  stop: { itemId: id, runId: id },
   resume: { itemId: id, revision: id, runId: maybe(id) },
   cancel: { itemId: id, revision: id, reason: maybe(text) },
   instruct: { itemId: id, runId: id, revision: id, text },
@@ -116,6 +118,7 @@ const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project">, string
   reject: "SubmitApprovalDecision",
   send_back: "SendBackApproval",
   start: "SubmitIntake",
+  stop: "StopWork",
   resume: "ResumeWork",
   cancel: "CancelWork",
   instruct: "SubmitSteer",
@@ -232,7 +235,22 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   }
 
   async function send(commandId: Receipt["commandId"], action: Exclude<Action, AddProject>): Promise<Receipt> {
+    if (action.kind === "stop") {
+      const available = await client.getProjectCapabilities(call).catch(() => undefined);
+      if (!available || available.projectId !== login.projectId) throw new Refused("not_sent");
+      if (!available.operations.includes(OPERATIONS.stop)) throw new Refused("unsupported");
+    }
     switch (action.kind) {
+      case "stop":
+        return client.stopWork(
+          action.itemId,
+          {
+            commandId,
+            schemaId: "urn:factory:work:StopWork:1",
+            payload: { runId: action.runId as Parameters<Client["stopWork"]>[1]["payload"]["runId"] },
+          },
+          call,
+        );
       case "approve":
       case "reject": {
         const { kind, approvalId } = action;

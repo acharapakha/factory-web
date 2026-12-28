@@ -72,6 +72,7 @@ export function Results({
       {own.map(([key, p]) => (
         <div className="surface pad stack" key={key}>
           {onBoard && <strong>{p.about}</strong>}
+          {p.action.kind === "stop" && <strong>Run {p.action.runId}</strong>}
           {p.outcome !== "sending" && p.outcome.state === "unknown" && (
             <strong className="orange">Outcome unknown</strong>
           )}

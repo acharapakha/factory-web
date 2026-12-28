@@ -113,6 +113,8 @@ export type Admission = Pick<
   "mode" | "maxOpen" | "draining" | "activeItemIds"
 >;
 export interface Board {
+  /** The operations offered to this caller in this project. Missing if the check failed. */
+  readonly operations?: readonly string[];
   readonly projectId: string;
   /** When the factory was asked. */
   readonly asOf: string;
@@ -486,20 +488,40 @@ export function boardReads(
     return list.nextCursor === undefined ? { steps: waiting } : { partialSteps: waiting };
   }
 
+  async function capabilities(within: AbortSignal): Promise<Pick<Board, "operations">> {
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
+    const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
+    if (reply?.projectId !== projectId) return {};
+    const used = ["StopWork"];
+    return { operations: reply.operations.filter((op) => used.includes(op)) };
+  }
+
   async function ask(): Promise<Board> {
     const asOf = new Date().toISOString();
     const signal = deadline();
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
       const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
-      const [open, asked, own, starts, checkpoints] = await Promise.all([
+      const [open, asked, own, starts, checkpoints, offered] = await Promise.all([
         approvals(signal),
         questions(items, signal),
         steps(signal),
         admission(signal),
         lastCheckpoints(items, signal),
+        capabilities(signal),
       ]);
-      return { projectId, asOf, items, older: next !== undefined, ...open, ...asked, ...own, ...starts, checkpoints };
+      return {
+        projectId,
+        asOf,
+        items,
+        older: next !== undefined,
+        ...open,
+        ...asked,
+        ...own,
+        ...starts,
+        ...offered,
+        checkpoints,
+      };
     } catch (error) {
       return failed(error);
     }
