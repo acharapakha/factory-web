@@ -13,9 +13,9 @@ export interface PlacedCard extends Point, Size {
   readonly steps?: readonly (PartState | "current")[];
 }
 
-/** An arrow between two points of the graph, with its head at `to`. */
+/** An arrow of the graph. Its path arrives level from the left at `to`, where the head is. */
 export interface Line {
-  readonly from: Point;
+  readonly path: Path2D;
   readonly to: Point;
   readonly holds: boolean;
   readonly circle: boolean;
@@ -49,6 +49,8 @@ const STRIPE = 4;
 const PADDING = 12;
 const RADIUS = 8;
 const HEAD = 8;
+/** The least height of a card with a title. */
+const TITLED = 72;
 
 /** The title in at most two lines of this width. What doesn't fit ends with "…". */
 function linesOf(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
@@ -66,22 +68,16 @@ function linesOf(ctx: CanvasRenderingContext2D, text: string, width: number): st
   return [first, `${rest.trimEnd()}…`];
 }
 
-function drawArrow(ctx: CanvasRenderingContext2D, { from, to, holds, circle }: Line, { tones }: Colors) {
+function drawArrow(ctx: CanvasRenderingContext2D, { path, to, holds, circle }: Line, { tones }: Colors) {
   const color = tones[holds || circle ? "red" : "grey"].ink;
-  const angle = Math.atan2(to.y - from.y, to.x - from.x);
-  const corner = (turn: number) =>
-    [to.x - HEAD * Math.cos(angle + turn), to.y - HEAD * Math.sin(angle + turn)] as const;
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(from.x, from.y);
-  ctx.lineTo(to.x, to.y);
-  ctx.stroke();
+  ctx.stroke(path);
   ctx.beginPath();
   ctx.moveTo(to.x, to.y);
-  ctx.lineTo(...corner(0.5));
-  ctx.lineTo(...corner(-0.5));
+  ctx.lineTo(to.x - HEAD, to.y - HEAD / 2);
+  ctx.lineTo(to.x - HEAD, to.y + HEAD / 2);
   ctx.closePath();
   ctx.fill();
 }
@@ -123,11 +119,14 @@ function drawCard(ctx: CanvasRenderingContext2D, card: PlacedCard, colors: Color
   ctx.fillStyle = tone.ink;
   ctx.fillText(word, left + room - wordWidth, y + 18);
 
-  ctx.font = `600 13px ${FONT}`;
-  ctx.fillStyle = colors.ink;
-  linesOf(ctx, card.title || "Title unknown", room).forEach((line, index) => {
-    ctx.fillText(line, left, y + 42 + index * 19);
-  });
+  // The card of a ticket that isn't loaded has no room for one.
+  if (height >= TITLED) {
+    ctx.font = `600 13px ${FONT}`;
+    ctx.fillStyle = colors.ink;
+    linesOf(ctx, card.title || "Title unknown", room).forEach((line, index) => {
+      ctx.fillText(line, left, y + 42 + index * 19);
+    });
+  }
 
   if (!steps) return;
   const gap = 2;
@@ -140,7 +139,7 @@ function drawCard(ctx: CanvasRenderingContext2D, card: PlacedCard, colors: Color
     const at = left + index * (part + gap);
     if (step === "not_reached") return;
     if (step === "done") bar(colors.purple, at, part);
-    else if (step === "expected") bar(colors.track, at, part);
+    else if (step === "expected" || step === "unknown" || step === "now") bar(colors.track, at, part);
     else if (step === "current") {
       // Half filled: under way.
       bar(colors.track, at, part);

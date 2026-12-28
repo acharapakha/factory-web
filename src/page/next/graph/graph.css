@@ -1,0 +1,66 @@
+/* The graph fills the rest of the page. */
+.workspace:not([hidden]):has(.graph) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding-bottom: 16px;
+}
+.workspace:has(.graph) > :is(header, main) {
+  width: 100%;
+}
+.workspace:has(.graph) > main,
+main > .projectBoard:has(.graph),
+.graph {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.graph {
+  gap: 8px;
+}
+.graph button {
+  min-width: var(--control);
+}
+.graphLegend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  row-gap: 2px;
+}
+.graphLegend li {
+  gap: 5px;
+}
+/* The canvas takes the colours of these marks. */
+.graphLegend i {
+  width: 14px;
+  height: 12px;
+  background: var(--light);
+  border-left: 4px solid;
+}
+.graphLegend .grey {
+  color: var(--muted);
+  --light: var(--soft);
+}
+.graphArea {
+  position: relative;
+  flex: 1;
+  min-height: 360px;
+  overflow: hidden;
+}
+/* It takes no room of its own, so the area alone decides its size. */
+.graphArea canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  /* Fingers move and zoom the graph and not the page. */
+  touch-action: none;
+}
+.graphArea canvas:active {
+  cursor: grabbing;
+}
+.graphArea p {
+  position: relative;
+  padding: 19px;
+}

@@ -97,7 +97,7 @@ test("the steps of an attempt make a bar", () => {
 
 test("an arrow is red while it holds up or is in a circle, and grey otherwise", () => {
   const line = (holds: boolean, circle: boolean): Line => ({
-    from: { x: 0, y: 0 },
+    path: {} as Path2D,
     to: { x: 100, y: 0 },
     holds,
     circle,
@@ -106,6 +106,10 @@ test("an arrow is red while it holds up or is in a circle, and grey otherwise", 
   const expected = ["red-ink", "red-ink", "grey-ink"];
   assert.deepEqual(strokes, expected);
   assert.deepEqual(fills, expected);
+});
+
+test("a low card has no title", () => {
+  assert.deepEqual(record([card({ height: 44 })]).words, ["TICKET-12", "Ready"]);
 });
 
 test("at a small scale a card shows only its key and its colour", () => {
