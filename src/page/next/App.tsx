@@ -70,9 +70,11 @@ export function App({ controller, projects }: { controller: BoardController; pro
       window.removeEventListener("keydown", move);
     };
   }, []);
+  const board = connection.state === "shown" ? connection.board : undefined;
+  const ticket = target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? target.name);
   useEffect(() => {
-    document.title = allowed ? `${target?.name ?? title} · Factory` : "Factory";
-  }, [allowed, title, target?.name]);
+    document.title = allowed ? `${ticket ?? title} · Factory` : "Factory";
+  }, [allowed, title, ticket]);
   if (connection.state === "loading")
     return (
       <main className="alone" role="status">
@@ -88,24 +90,28 @@ export function App({ controller, projects }: { controller: BoardController; pro
       </main>
     );
 
-  const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const data = board && summary(board, now, fresh, page.choices.oldest === "1");
   const choices = options(list, inbox);
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
 
+  const selected = full || missing ? undefined : page.page;
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
-        <a href={hashOf(overview)} className={inbox ? "nav" : "nav selected"} aria-current={inbox ? undefined : "page"}>
+        <a
+          href={hashOf(overview)}
+          className={selected === "overview" ? "nav selected" : "nav"}
+          aria-current={selected === "overview" ? "page" : undefined}
+        >
           <Icon name="overview" size={17} />
           Overview
         </a>
         <a
           href={hashOf(inboxRoute)}
-          className={inbox ? "nav selected" : "nav"}
-          aria-current={inbox ? "page" : undefined}
+          className={selected === "inbox" ? "nav selected" : "nav"}
+          aria-current={selected === "inbox" ? "page" : undefined}
         >
           <Icon name="inbox" size={17} />
           Inbox{data && data.total !== "0" && <span className="badge">{data.total}</span>}

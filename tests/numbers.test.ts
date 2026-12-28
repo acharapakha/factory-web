@@ -6,7 +6,7 @@ import projectSpend from "@acharapakha/factory-client/examples/usage/ProjectSpen
 import workList from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import waiting from "@acharapakha/factory-client/examples/work/WorkStatus/waiting.json" with { type: "json" };
 import { type Attempt, type Cost, createBoardController, type Numbers, scenarioSource } from "../src/page/client.ts";
-import { figuresOf, usd } from "../src/page/numbers.ts";
+import { attemptCost, figuresOf, usd } from "../src/page/numbers.ts";
 import { boardReads } from "../src/reads.ts";
 import { BASE_NOW, fakeClock, sampleBoard } from "./examples.ts";
 
@@ -316,4 +316,13 @@ test("the server takes the stage entries and the sums from the factory's answers
       ],
     ],
   );
+});
+
+// Why: an upper bound on the priced runs cannot cap the cost of the missing ones.
+test("an attempt uses the same cost bounds as the project", () => {
+  assert.equal(attemptCost(cost(null)), undefined);
+  assert.equal(attemptCost(cost("1.23")), "$1.23");
+  assert.equal(attemptCost(cost("1.23", { atMost: true })), "At most $1.23");
+  assert.equal(attemptCost(cost("1.23", { unpriced: 1 })), "At least $1.23");
+  assert.equal(attemptCost(cost("1.23", { unpriced: 1, atMost: true })), "About $1.23");
 });

@@ -13,26 +13,29 @@ function current() {
   const list = route.kind === "page" ? route : routeOf(history.state?.list ?? "");
   const page = list.kind === "page" ? list : overview;
   const full = route.kind === "ticket";
-  const target = full ? route.ticket : page.peek;
+  const missing = route.kind === "missing" || (!full && !["overview", "inbox"].includes(page.page));
+  const target = missing ? undefined : full ? route.ticket : page.peek;
   return {
     page,
     full,
     target,
-    missing: route.kind === "missing" || (!full && !["overview", "inbox"].includes(page.page)),
+    missing,
   };
 }
 
 // Back walks every tab and file. Close skips all the ticket entries to restore the list.
 // A direct address has no list entry to return to, so it keeps a depth of zero.
 export function navigate(hash: string, replace = false) {
+  if (!replace && hash === hashOf(routeOf(location.hash))) return;
   const before = current();
+  const { peek, ...list } = before.page;
   const to = routeOf(hash);
   const opens = to.kind === "ticket" || (to.kind === "page" && to.peek);
   const state = opens
     ? {
-        list: hashOf(before.page),
+        list: hashOf(list),
         depth: before.target && !history.state?.depth ? 0 : (history.state?.depth ?? 0) + (replace ? 0 : 1),
-        back: to.kind === "ticket" && (before.page.peek || history.state?.back) ? (history.state?.back ?? 0) + 1 : 0,
+        back: to.kind === "ticket" && (peek || history.state?.back) ? (history.state?.back ?? 0) + 1 : 0,
         y: history.state?.y ?? scrollY,
         origin: history.state?.origin ?? document.activeElement?.closest("a")?.getAttribute("href"),
         index: history.state?.index ?? listLinks().indexOf(document.activeElement as HTMLAnchorElement),

@@ -53,11 +53,11 @@
 .ticket .tabs button:hover {
   color: var(--purple);
 }
-.ticket kbd {
+.ticket .shortcut {
   font: inherit;
   font-size: var(--text-xs);
 }
-.dock kbd {
+.dock .shortcut {
   border: 1px solid currentColor;
   border-radius: var(--radius-sm);
   padding: 0 4px;
@@ -281,7 +281,7 @@
   .ticket .paper {
     padding-block: 12px;
   }
-  .ticket kbd {
+  .ticket .shortcut {
     display: none;
   }
   .dock {
@@ -323,7 +323,7 @@
 .instruction {
   position: relative;
 }
-.instruction kbd {
+.instruction .shortcut {
   position: absolute;
   right: 9px;
   color: var(--muted);
