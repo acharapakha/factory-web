@@ -87,7 +87,7 @@ test("the page of numbers can be read and used in both themes at both widths", {
       await main.getByText("4 of 6 delivered changes").waitFor();
       await main.getByText("est. $9.85").waitFor();
       // The board can't open every item that is counted here.
-      assert.equal(await main.getByRole("link", { name: /^EX-40/ }).count(), 1);
+      assert.equal(await main.getByRole("link", { name: /^EX-40/ }).count(), 2);
       assert.equal(await main.getByRole("link", { name: /^EX-37/ }).count(), 0);
       await page.locator(".tile").getByText("at least $3.42").waitFor();
       const today = page.locator(".column").last();
@@ -102,6 +102,7 @@ test("the page of numbers can be read and used in both themes at both widths", {
 
       for (const summary of await page.locator(".values > summary").all()) await summary.click();
       await page.getByRole("table", { name: "Estimated cost" }).getByText("$9.85").waitFor();
+      await page.getByRole("table", { name: "Time to delivery" }).getByText("3 h 0 min").first().waitFor();
       await picture(page, `${name}-tables`);
       assert.deepEqual(
         (await new AxeBuilder({ page }).analyze()).violations.map(({ id, nodes }) => [id, nodes[0]?.html]),

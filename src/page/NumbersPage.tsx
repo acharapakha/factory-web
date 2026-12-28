@@ -1,4 +1,7 @@
-// The numbers of the project: how much is delivered, how often without a return, what it costs and why attempts fail.
+// The numbers of the project: how much is delivered, how often without a return, how long it takes, what it costs and
+// why attempts fail.
+
+import { span as took } from "@acharapakha/factory-client/words";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { proportional, Table } from "@astryxdesign/core/Table";
 import { type ReactNode, useEffect, useState } from "react";
@@ -162,6 +165,69 @@ function Returns({ figures: { changes, period } }: { readonly figures: Figures }
 }
 
 const SHOWN = 12;
+const More = () => <p className="quiet">These are the {SHOWN} that were started last. The table has all of them.</p>;
+
+/** The ticket of a bar. It is a link only when the board can open its item. */
+function TicketName({
+  itemId,
+  ticket,
+  title,
+  onBoard,
+}: {
+  readonly itemId: string;
+  readonly ticket: string;
+  readonly title: string | undefined;
+  readonly onBoard: ReadonlySet<string>;
+}) {
+  const name = (
+    <>
+      <code>{ticket}</code> {title}
+    </>
+  );
+  return onBoard.has(itemId) ? <a href={itemLink(itemId)}>{name}</a> : <p>{name}</p>;
+}
+
+function Durations({
+  figures: { durations, period },
+  onBoard,
+}: {
+  readonly figures: Figures;
+  readonly onBoard: ReadonlySet<string>;
+}) {
+  const { delivered, median } = durations;
+  const highest = Math.max(1, ...delivered.map(({ minutes }) => minutes));
+  return (
+    <section>
+      <h2>How long a delivered ticket took</h2>
+      <p className="quiet">
+        {count(delivered.length, "delivered attempt")}, {period}. From the start of the attempt to its end, with the
+        time that it waited for you, for checks or for a place.
+      </p>
+      {median !== undefined && <p>The middle one took {took(median)}.</p>}
+      {delivered.length > 0 && (
+        <>
+          <ul className="bars">
+            {delivered.slice(0, SHOWN).map(({ itemId, ticket, title, minutes }) => (
+              <li key={itemId}>
+                <TicketName itemId={itemId} ticket={ticket} title={title} onBoard={onBoard} />
+                <div className="bar">
+                  <span data-mark="delivered" style={barWidth(minutes / highest)} />
+                  <span className="amount">{took(minutes)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {delivered.length > SHOWN && <More />}
+          <Values
+            name="Time to delivery"
+            rows={delivered.map(({ ticket, minutes }) => ({ Ticket: ticket, Took: took(minutes) }))}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
 function Costs({
   figures: { costs, ends, period },
   onBoard,
@@ -199,15 +265,7 @@ function Costs({
           <ul className="bars">
             {tickets.slice(0, SHOWN).map(({ itemId, ticket, title, delivering, others, total }) => (
               <li key={itemId}>
-                {onBoard.has(itemId) ? (
-                  <a href={itemLink(itemId)}>
-                    <code>{ticket}</code> {title}
-                  </a>
-                ) : (
-                  <p>
-                    <code>{ticket}</code> {title}
-                  </p>
-                )}
+                <TicketName itemId={itemId} ticket={ticket} title={title} onBoard={onBoard} />
                 <div className="bar">
                   {delivering && delivering.cents > 0 && (
                     <span data-mark="delivered" style={barWidth(delivering.cents / highest)} />
@@ -218,9 +276,7 @@ function Costs({
               </li>
             ))}
           </ul>
-          {tickets.length > SHOWN && (
-            <p className="quiet">These are the {SHOWN} that were started last. The table has all of them.</p>
-          )}
+          {tickets.length > SHOWN && <More />}
           <Values
             name="Estimated cost"
             rows={tickets.map(({ ticket, tries, delivering, others, total }) => ({
@@ -346,6 +402,7 @@ function Read({ counted, onBoard, now }: Seen & { readonly counted: Extract<Coun
           <Tiles figures={figures} />
           <Ended key={span} figures={figures} span={span} />
           <Returns figures={figures} />
+          <Durations figures={figures} onBoard={onBoard} />
           <Costs figures={figures} onBoard={onBoard} />
           <Reasons figures={figures} />
         </>

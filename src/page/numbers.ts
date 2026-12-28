@@ -32,6 +32,13 @@ export interface TicketCost {
   readonly total: Money;
   readonly tries: number;
 }
+export interface Duration {
+  readonly itemId: string;
+  readonly ticket: string;
+  readonly title?: string;
+  /** From the start of the attempt to its end. */
+  readonly minutes: number;
+}
 export interface Reason {
   readonly code: string;
   readonly text: string;
@@ -49,6 +56,8 @@ export interface Figures {
   readonly partial: boolean;
   /** Delivered changes: those that nothing sent back, those that something did, and those that can't be told. */
   readonly changes: { readonly straight: number; readonly returned: number; readonly unknown: number };
+  /** How long each delivered attempt of the period took. */
+  readonly durations: { readonly delivered: readonly Duration[]; readonly median?: number };
   /** Undefined when the costs can't be read. */
   readonly costs?: {
     readonly tickets: readonly TicketCost[];
@@ -102,15 +111,21 @@ function sum(costs: readonly Cost[]): Money | undefined {
 const boundOf = (least: boolean, most: boolean): Money["bound"] =>
   least ? (most ? "about" : "at_least") : most ? "at_most" : "exact";
 
+/** The middle value, or half of the two in the middle. Undefined without values. */
+function middleOf(values: readonly number[]): number | undefined {
+  const sorted = values.toSorted((a, b) => a - b);
+  const half = sorted.length / 2;
+  const [low, high] = [sorted[Math.ceil(half) - 1], sorted[Math.floor(half)]];
+  return low === undefined || high === undefined ? undefined : (low + high) / 2;
+}
+
 function median(all: readonly Money[]): Money | undefined {
-  if (all.length === 0) return undefined;
-  const cents = all.map((money) => money.cents).toSorted((a, b) => a - b);
-  const middle = cents.length / 2;
-  const [low = 0, high = 0] = [cents[Math.ceil(middle) - 1], cents[Math.floor(middle)]];
+  const middle = middleOf(all.map((money) => money.cents));
+  if (middle === undefined) return undefined;
   const has = (...bounds: Money["bound"][]) => all.some(({ bound }) => bounds.includes(bound));
   const bound = boundOf(has("at_least", "about"), has("at_most", "about"));
   const round = bound === "at_least" ? Math.floor : bound === "at_most" ? Math.ceil : Math.round;
-  return { cents: round((low + high) / 2), bound };
+  return { cents: round(middle), bound };
 }
 
 export function figuresOf({ attempts, older, spend }: Numbers, span: Span, now: number): Figures {
@@ -173,9 +188,23 @@ export function figuresOf({ attempts, older, spend }: Numbers, span: Span, now: 
     undated,
     partial: older && last !== undefined && Date.parse(last.startedAt) >= from,
     changes,
+    durations: durationsOf(inPeriod),
     ...(spend && { costs: costsOf(spend, inPeriod) }),
     reasons,
   };
+}
+
+function durationsOf(
+  inPeriod: readonly { readonly attempt: Attempt; readonly end: End; readonly at: number }[],
+): Figures["durations"] {
+  const delivered = inPeriod.flatMap(({ attempt: { itemId, ticket, title, startedAt }, end, at }): Duration[] => {
+    const took = at - Date.parse(startedAt);
+    // The clocks of two programs can differ, so an end can seem to be before its start.
+    if (end !== "delivered" || !(took >= 0)) return [];
+    return [{ itemId, ticket, ...(title !== undefined && { title }), minutes: Math.round(took / 60_000) }];
+  });
+  const middle = middleOf(delivered.map(({ minutes }) => minutes));
+  return { delivered, ...(middle !== undefined && { median: Math.round(middle) }) };
 }
 
 function costsOf(

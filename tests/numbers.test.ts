@@ -159,6 +159,33 @@ test("the cost of a ticket holds all its attempts, and says when a part has no p
   assert.equal(figuresOf(numbers([second]), "days", NOW).costs, undefined);
 });
 
+// Why: an owner reads from these times whether the work gets faster, so a wrong one would mislead.
+test("only a delivered attempt of the period has a time, and the middle one is told", () => {
+  const took = (ticket: string, status: string, minutes: number, end = day(15)) =>
+    attempt(ticket, status, { startedAt: new Date(Date.parse(end) - minutes * 60_000).toISOString(), movedAt: end });
+  const durations = (...attempts: Attempt[]) => figuresOf(numbers(attempts), "days", NOW).durations;
+
+  const { delivered, median } = durations(
+    took("EX-1", "delivered", 12),
+    took("EX-2", "closed", 200),
+    took("EX-3", "failed", 50),
+    took("EX-4", "delivered", 31),
+    took("EX-5", "delivered", 60, day(2)),
+    took("EX-6", "delivered", -5),
+  );
+  assert.deepEqual(
+    delivered.map(({ ticket, minutes }) => [ticket, minutes]),
+    [
+      ["EX-1", 12],
+      ["EX-2", 200],
+      ["EX-4", 31],
+    ],
+  );
+  assert.equal(median, 31);
+  assert.equal(durations(took("EX-1", "delivered", 10), took("EX-2", "delivered", 13)).median, 12);
+  assert.deepEqual(durations(took("EX-3", "failed", 50)), { delivered: [] });
+});
+
 test("reasons are counted without what they name after the colon, the most frequent first", () => {
   const failed = (endReason?: string) => attempt("EX-1", "failed", { ...(endReason !== undefined && { endReason }) });
   const { reasons } = figuresOf(
