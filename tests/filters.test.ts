@@ -123,7 +123,7 @@ test("each status keeps what the records say, together with the text, and cleare
   });
   const rows: LaneRow[] = [
     row("waits", { group: "blocked", tracker: tracker("waiting") }),
-    row("blocker", { group: "started_problem", tracker: tracker("look", true) }),
+    row("blocker", { lane: "progress", group: "started_problem", tracker: tracker("look", true) }),
     row("look", { group: "blocked", tracker: tracker("look") }),
     row("paused", { lane: "attention", group: "needs_you", state: "needs_you", record: record("paused") }),
     row("stopped", {
@@ -146,8 +146,8 @@ test("each status keeps what the records say, together with the text, and cleare
   assert.deepEqual(of("failed"), ["over"]);
   assert.deepEqual(of("cancelled"), ["cancelled"]);
   assert.deepEqual(of("unknown"), ["unknown"]);
-  assert.deepEqual(of("queue"), ["waits", "blocker", "look", "over", "cancelled", "unknown"]);
-  assert.deepEqual(of("progress"), ["busy"]);
+  assert.deepEqual(of("queue"), ["waits", "look", "over", "cancelled", "unknown"]);
+  assert.deepEqual(of("progress"), ["blocker", "busy"]);
   assert.deepEqual(of("attention"), ["paused", "stopped", "resume"]);
   assert.deepEqual(of("delivered"), ["done"]);
   assert.deepEqual(of("stopped", "resume"), ["resume"]);

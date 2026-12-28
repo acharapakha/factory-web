@@ -23,11 +23,25 @@ interface Props {
   ticket?: string;
   title?: string | undefined;
   badge?: string;
+  /** Colors the badge of a ticket without an attempt like work under way. */
+  neutral?: boolean;
   priority?: string | undefined;
   children?: ReactNode;
 }
 
-export function TicketCard({ base, data, state, list, card, ticket, title, badge, priority, children }: Props) {
+export function TicketCard({
+  base,
+  data,
+  state,
+  list,
+  card,
+  ticket,
+  title,
+  badge,
+  neutral,
+  priority,
+  children,
+}: Props) {
   const id = useId();
   // Keep the visits already seen in the peek for as long as this card stays mounted.
   const read = state?.itemId === card?.itemId ? state?.checkpoints : undefined;
@@ -50,7 +64,7 @@ export function TicketCard({ base, data, state, list, card, ticket, title, badge
       ? "red"
       : card?.state === "delivered" || label === "Ready"
         ? "green"
-        : card?.state !== "working"
+        : card?.state !== "working" && !neutral
           ? "orange"
           : stage === "Review"
             ? "purple"

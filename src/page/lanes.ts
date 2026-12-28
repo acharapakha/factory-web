@@ -8,8 +8,8 @@ export type Lane = "queue" | "progress" | "attention" | "delivered";
 
 /** The groups of each lane, in the order of their rows. */
 const GROUPS = {
-  queue: ["started_problem", "ready", "was_ready", "blocked", "failed", "cancelled", "unknown"],
-  progress: ["working", "waiting"],
+  queue: ["ready", "was_ready", "blocked", "failed", "cancelled", "unknown"],
+  progress: ["working", "waiting", "started_problem"],
   attention: ["approval", "needs_you", "stuck"],
   delivered: ["delivered"],
 } as const satisfies Record<Lane, readonly string[]>;
@@ -142,7 +142,7 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
         : "blocked";
     rows.push({
       id: `ticket:${card.key}`,
-      lane: "queue",
+      lane: group === "started_problem" ? "progress" : "queue",
       group,
       ...factsOf(card.key, card.title),
       approvals: [],
