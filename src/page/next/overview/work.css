@@ -189,10 +189,28 @@
   background: light-dark(#7257e5, #a893ff);
 }
 .progress .current {
+  position: relative;
+  overflow: hidden;
+}
+/* The stripes repeat every 7px / sin(120deg) = 8.083px across. Moving them that far leaves no jump. */
+.progress .current::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 -8.083px;
   background: repeating-linear-gradient(120deg, #7351cc 0 4px, #8b78cd 4px 7px);
 }
-[data-theme="dark"] .progress .current {
+[data-theme="dark"] .progress .current::before {
   background: repeating-linear-gradient(120deg, #836bc9 0 4px, #ac9fe5 4px 7px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progress .current::before {
+    animation: stripes 0.9s linear infinite;
+  }
+}
+@keyframes stripes {
+  to {
+    transform: translateX(8.083px);
+  }
 }
 .pulse {
   margin: 8px 0 -7px;
