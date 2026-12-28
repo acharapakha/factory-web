@@ -157,7 +157,7 @@ function ResultPanel(props: Props) {
         />
       ) : (
         <>
-          <ol>
+          <ol className="directions">
             {detail.directions.map((text, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: numbered as supplied
               <li key={i}>

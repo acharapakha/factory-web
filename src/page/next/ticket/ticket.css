@@ -393,3 +393,7 @@
 .ticket .words {
   white-space: pre-wrap;
 }
+.ticket .directions {
+  list-style: decimal;
+  padding-inline-start: 24px;
+}
