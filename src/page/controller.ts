@@ -3,17 +3,21 @@
 import type { Action, Press } from "../actions.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, Review, Talk } from "../reads.ts";
+import { type CheckpointsRead, checkpointReads } from "./checkpoint-reads.ts";
 import { isId } from "./ids.ts";
 import {
   actionKey,
   answered,
   begun,
+  boardRead,
   isOpen,
+  isStarted,
   markRead,
   type Presses,
   repeated,
   type Sent,
   shown,
+  startsToRead,
   unsettled,
   without,
   withoutRead,
@@ -78,6 +82,8 @@ export interface BoardSnapshot {
   readonly sent: Readonly<Record<string, Sent>>;
   /** What the last review of the open item said. Absent until it is read. */
   readonly review: Review | undefined;
+  /** The steps that the agents of the open item told. */
+  readonly checkpoints: CheckpointsRead;
   readonly live: Live;
   /** `closed` while another page is open. */
   readonly numbers: Counted;
@@ -186,6 +192,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let reviewState: Review | undefined;
   let cancelReview: Cancel | undefined;
 
+  const checkpoints = checkpointReads({
+    clock,
+    read: (itemId, receive) => read({ kind: "checkpoints", itemId }, receive),
+    changed: () => notify(),
+  });
+
   let liveState: Live = { state: "none" };
   let liveRun: string | undefined;
   let liveOver = false;
@@ -221,6 +233,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     told,
     sent: {},
     review: reviewState,
+    checkpoints: checkpoints.state(),
     live: liveState,
     numbers: countedState,
     queue: queueState,
@@ -239,6 +252,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       told,
       sent: sentNow(),
       review: reviewState,
+      checkpoints: checkpoints.state(),
       live: liveState,
       numbers: countedState,
       queue: queueState,
@@ -536,6 +550,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       }
     }
 
+    checkpoints.follow({ itemId: validItem, step, ...(itemView?.run !== undefined && { run: itemView.run }) });
+
     if (itemView?.run !== liveRun) {
       liveRun = itemView?.run;
       liveOver = false;
@@ -645,6 +661,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       });
       return;
     }
+    const before = startsToRead(presses);
     cancelBoard = read({ kind: "board" }, (result) => {
       cancelBoard = undefined;
       if (result.ok) {
@@ -655,6 +672,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         // A press that nobody can tell about outlives an ended session, but not its project.
         if (pressesOf !== result.value.projectId) presses = {};
         pressesOf = result.value.projectId;
+        presses = boardRead(presses, before);
         connection = { state: "shown", board: result.value };
         readReceipts();
       } else {
@@ -761,7 +779,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     act(action, about) {
       if (connection.state !== "shown") return;
       const before = presses[actionKey(action)];
-      if (before && isOpen(before)) return;
+      if (before && (isOpen(before) || isStarted(before))) return;
       const press = { commandId: newCommandId(), action };
       presses = begun(presses, press, about);
       send(press);
@@ -803,6 +821,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     setVisible(nextVisible) {
       visible = nextVisible;
       now = clock.now();
+      checkpoints.setVisible(visible);
       if (!visible) {
         stopLive();
         stopNumbers();

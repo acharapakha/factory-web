@@ -3,13 +3,14 @@ import { Button } from "@astryxdesign/core/Button";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Board } from "../reads.ts";
 import { ActsProvider, CardActions, Outcomes } from "./Actions.tsx";
+import { Saying } from "./Checkpoints.tsx";
 import type { Asked, BoardController, BoardSnapshot, QueueState, Told, Used } from "./controller.ts";
 import { ItemPage } from "./ItemPage.tsx";
 import { isId } from "./ids.ts";
 import { NumbersPage } from "./NumbersPage.tsx";
 import { CriticalWord, focusLinkTo, Heading, itemLink, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
 import { Queue } from "./Queue.tsx";
-import { ticketsToDo } from "./queue-view.ts";
+import { openElsewhere, othersText, ticketsToDo } from "./queue-view.ts";
 import { SignIn } from "./SignIn.tsx";
 import type { Problem } from "./source.ts";
 import { ThemeSwitch } from "./ThemeSwitch.tsx";
@@ -59,6 +60,7 @@ function ItemCard({ card, ended, acts, now }: ItemCardProps) {
       {acts && <CardActions card={card} />}
       <Outcomes about={card.itemId} />
       {acts !== undefined && <Outcomes about={card.ticket} />}
+      {card.saying !== undefined && <Saying text={card.saying} />}
       {card.path && <PathBar path={card.path} now={now} />}
     </li>
   );
@@ -246,24 +248,35 @@ function BoardPage({
 }) {
   const toDo = ticketsToDo(queue, { projectId: board.projectId, fresh, now: live });
   const { approvals, look, failed, underWay, unknown, ended, now } = viewOf(board, live, fresh, toDo);
+  const elsewhere = openElsewhere(board) ?? 0;
+  /** A ticket that is open without being here can be under way or need the owner, too. */
+  const none = (what: string) =>
+    elsewhere === 0
+      ? undefined
+      : `None of the tickets here ${what}, but ${elsewhere === 1 ? "one more is" : `${elsewhere} more are`} open.`;
+  const asks = board.questions ? " or has a question" : "";
   const need = approvals.length + look.length + (board.steps?.length ?? 0);
   // As long as something of it isn't read to its end, there can be more.
-  const needed = board.allApprovals && board.questions && board.steps ? String(need) : need > 0 ? `${need}+` : "?";
+  const needed =
+    board.allApprovals && board.questions && board.steps && elsewhere === 0
+      ? String(need)
+      : need > 0
+        ? `${need}+`
+        : "?";
   useEffect(() => {
     document.title = `${needed === "0" ? "" : `(${needed}) `}Factory board`;
   }, [needed]);
-  // Only the item that was started last can be open, so an empty group is empty also when older items are not here.
   return (
     <>
       <Approvals board={board} open={approvals} fresh={fresh} now={now} />
       <Others board={board} />
-      {board.items.length === 0 && !board.older ? (
+      {board.items.length === 0 && !board.older && elsewhere === 0 ? (
         <p className="quiet">No ticket of this project was started yet.</p>
       ) : (
         <>
           <Group
             title="Needs you for something else"
-            none={board.questions ? "No ticket is stuck or has a question." : "No ticket is stuck."}
+            none={none(`is stuck${asks}`) ?? `No ticket is stuck${asks}.`}
             cards={look}
             acts={fresh}
             now={now}
@@ -278,7 +291,7 @@ function BoardPage({
               now={now}
             />
           )}
-          <Group title="Under way" none="Nothing is under way." cards={underWay} now={now} />
+          <Group title="Under way" none={none("is under way") ?? "Nothing is under way."} cards={underWay} now={now} />
         </>
       )}
       {unknown.length > 0 && <Group title="State unknown" none="" cards={unknown} now={now} />}
@@ -287,8 +300,7 @@ function BoardPage({
       {board.older && (
         <section>
           <p className="quiet">
-            Here are only the {board.items.length} tickets that were started last. All older ones have ended, because
-            only one can be open at a time.
+            Here are only the {board.items.length} tickets that were started last.{othersText(board, fresh)}
           </p>
         </section>
       )}
@@ -318,6 +330,7 @@ interface ShownProps {
   readonly approvals: Readonly<Record<string, Asked>>;
   readonly usage: Used;
   readonly review: BoardSnapshot["review"];
+  readonly checkpoints: BoardSnapshot["checkpoints"];
   readonly live: BoardSnapshot["live"];
   readonly numbers: BoardSnapshot["numbers"];
   readonly queue: QueueState;
@@ -349,6 +362,7 @@ function Shown({
   told,
   showWhole,
   review,
+  checkpoints,
   live,
   numbers,
   queue,
@@ -414,6 +428,7 @@ function Shown({
             told={told}
             showWhole={showWhole}
             review={review}
+            checkpoints={checkpoints}
             live={live}
             fresh={fresh}
             now={now}
@@ -432,10 +447,8 @@ const Alone = ({ children }: { readonly children: ReactNode }) => (
 );
 
 export function App({ controller }: { readonly controller: BoardController }) {
-  const { connection, now, itemId, approvals, usage, review, live, numbers, told, sent, queue } = useSyncExternalStore(
-    controller.subscribe,
-    controller.getSnapshot,
-  );
+  const { connection, now, itemId, approvals, usage, review, checkpoints, live, numbers, told, sent, queue } =
+    useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   useEffect(() => {
     if (connection.state !== "shown") document.title = "Factory board";
   }, [connection.state]);
@@ -475,6 +488,7 @@ export function App({ controller }: { readonly controller: BoardController }) {
             approvals={approvals}
             usage={usage}
             review={review}
+            checkpoints={checkpoints}
             live={live}
             numbers={numbers}
             queue={queue}

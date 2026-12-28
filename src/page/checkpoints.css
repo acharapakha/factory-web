@@ -1,0 +1,46 @@
+.toldHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 22px;
+}
+.toldWhen {
+  color: var(--color-text-secondary);
+  font-size: var(--text-supporting-size);
+}
+.told {
+  display: grid;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+details > .told {
+  margin-block: var(--spacing-3);
+}
+.told > li {
+  padding-inline-start: var(--spacing-3);
+  border-inline-start: 4px solid var(--color-border-control);
+  max-width: var(--line-length);
+}
+.told > [data-told="now"] {
+  border-inline-start-color: var(--state-waiting-word);
+}
+[data-told="now"] .toldWord {
+  color: var(--state-waiting-word);
+}
+.toldNext {
+  margin-top: var(--spacing-2);
+  padding-inline-start: var(--spacing-3);
+  border-inline-start: 2px dashed var(--color-border-control);
+}
+.toldNext ul {
+  padding-inline-start: 1rem;
+  list-style-type: circle;
+}
+.saying {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-supporting-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

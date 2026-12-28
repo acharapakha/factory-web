@@ -149,6 +149,8 @@ test("only the page itself, opened with a one-time code, gets the project's data
     [403, await send(port, "GET", "/data/activity/run-1", { ...signedIn, "Sec-Fetch-Site": "cross-site" })],
     [404, await send(port, "GET", "/data/activity/..%2Frun-1", signedIn)],
     [401, await send(port, "GET", "/data/reviews/item-1", { ...own, Cookie })],
+    [401, await send(port, "GET", "/data/checkpoints/item-1", { ...own, Cookie })],
+    [404, await send(port, "GET", "/data/checkpoints/..%2Fitem-1", signedIn)],
     [405, await send(port, "POST", "/data/board", { ...signedIn, ...login })],
     [404, await send(port, "GET", "/v1/projects/proj-1/work", signedIn)],
     [404, await send(port, "GET", "/../package.json", signedIn)],
@@ -255,6 +257,7 @@ test("only a login or project refusal invalidates the shared board, even on an i
     [/\/spend$/, "usage/item-2"],
     [/\/spend$/, "numbers"],
     [/\/review$/, "reviews/item-2"],
+    [/\/path$/, "checkpoints/item-2"],
     [/\/activity$/, "activity/run-2"],
     [/\/tickets$/, "queue"],
   ] as const) {
@@ -869,9 +872,12 @@ test("an item shows the exact change its approval is about, and no button once t
   assert.deepEqual(await decide.locator(".points > li").allTextContents(), warnings);
   assert.ok((await place(decide.locator(".points"))) < (await place(approve)));
   // The button names the new change and not the one from before. This answer is lost, so nothing changes yet.
+  // Else the next board can bring its receipt before the page is read here.
+  board.control.hideReceipts = true;
   board.control.lose = "SubmitApprovalDecision";
   await approve.press("Enter");
   await page.getByText("It is not known whether the factory got your approval.").waitFor();
+  board.control.hideReceipts = false;
   assert.equal(board.calls.at(-1)?.body.payload.expectedDigest, now);
 
   // One of the two answers says that no decision is possible: no command. Once both agree, it is back.
@@ -1350,7 +1356,9 @@ test("the theme switch changes between Solarized dark and Paper, survives a relo
     if (
       message.type() === "error" &&
       !/status of 40[13]/.test(message.text()) &&
-      !(expecting502 && /status of 502/.test(message.text()))
+      !(expecting502 && /status of 502/.test(message.text())) &&
+      // The stand-in doesn't know this read, like an older factory.
+      !message.location().url.includes("/data/checkpoints/")
     )
       problems.push(message.text());
   });

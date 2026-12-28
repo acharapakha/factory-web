@@ -3,6 +3,8 @@ import { Button } from "@astryxdesign/core/Button";
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ApprovalDetail, Board, Change, OpenApproval, Review } from "../reads.ts";
 import { CardActions, Decision, Instruct, Outcomes } from "./Actions.tsx";
+import { Checkpoints } from "./Checkpoints.tsx";
+import type { CheckpointsRead } from "./checkpoint-reads.ts";
 import { type Asked, approvalKey, type BoardController, type Live, type Told, type Used } from "./controller.ts";
 import { type DiffLine, readDiff } from "./diff.ts";
 import { LivePanel } from "./LivePanel.tsx";
@@ -327,6 +329,7 @@ interface Props {
   readonly told: Told;
   readonly showWhole: BoardController["showWhole"];
   readonly review: Review | undefined;
+  readonly checkpoints: CheckpointsRead;
   readonly live: Live;
   readonly fresh: boolean;
   readonly now: number;
@@ -341,10 +344,11 @@ export function ItemPage({
   showWhole,
   fresh,
   review,
+  checkpoints,
   live,
   now: clockNow,
 }: Props) {
-  const { card, step, mergedAs, open, question, now } = itemOf(board, itemId, clockNow, fresh);
+  const { card, step, run, mergedAs, open, question, now } = itemOf(board, itemId, clockNow, fresh);
   const { approvals, allApprovals } = board;
   const phase = board.items.find(({ status }) => status.itemId === itemId)?.status.status;
   const name = card?.ticket ?? itemId;
@@ -428,6 +432,7 @@ export function ItemPage({
       <Outcomes about={itemId} except={open} home />
       {card && <Outcomes about={card.ticket} home />}
       {card?.path && <TicketPath path={withReview(card.path, review)} now={now} />}
+      <Checkpoints read={checkpoints} run={fresh && card?.state === "working" ? run : undefined} now={now} />
       <LivePanel live={live} />
       {["running", "paused"].includes(phase ?? "") && (
         <Instruct itemId={itemId} told={told} question={question} fresh={fresh} />
