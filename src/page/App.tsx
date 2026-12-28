@@ -7,8 +7,9 @@ import type { Asked, BoardController, BoardSnapshot, QueueState, Told, Used } fr
 import { ItemPage } from "./ItemPage.tsx";
 import { isId } from "./ids.ts";
 import { NumbersPage } from "./NumbersPage.tsx";
-import { ProjectName, ProjectsPage, useProjects } from "./ProjectsPage.tsx";
+import { ProjectName, ProjectsPage, useProject, useProjects } from "./ProjectsPage.tsx";
 import { CriticalWord, focusLinkTo, Heading, itemLink, PROBLEMS, PullRequest, Since, StateWord } from "./parts.tsx";
+import { closedText } from "./project-words.ts";
 import type { ProjectsStore } from "./projects-store.ts";
 import { Queue } from "./Queue.tsx";
 import { openElsewhere, othersText, ticketsToDo } from "./queue-view.ts";
@@ -357,7 +358,7 @@ function SignOut({ signOut }: { readonly signOut: BoardController["signOut"] }) 
 function Shown({
   projects,
   projectsOpen,
-  board,
+  board: given,
   problem,
   itemId,
   approvals,
@@ -372,6 +373,9 @@ function Shown({
   now,
   signOut,
 }: ShownProps) {
+  const row = useProject(projects, given.projectId);
+  const closed = closedText(row);
+  const board = closed === undefined ? given : { ...given, closed };
   const fresh = isFresh({ board, problem }, now);
   const open = waiting(board).length;
   // Whoever comes back to the board goes on where they left it.
@@ -380,6 +384,13 @@ function Shown({
     if (itemId === undefined && left.current !== undefined) focusLinkTo(left.current);
     left.current = itemId;
   }, [itemId]);
+  // Whoever closes the list of projects goes on at the link that opened it. The page of an item takes the focus itself.
+  const wasOpen = useRef(projectsOpen);
+  const toProjects = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (wasOpen.current && !projectsOpen && itemId === undefined) toProjects.current?.focus();
+    wasOpen.current = projectsOpen;
+  }, [projectsOpen, itemId]);
   const Name = itemId === undefined && numbers.state === "closed" && !projectsOpen ? "h1" : "p";
   return (
     <>
@@ -391,17 +402,24 @@ function Shown({
       </p>
       <header>
         <Name className="name">Factory board</Name>
-        <ProjectName projects={projects} projectId={board.projectId} />
-        <p className={fresh ? "quiet" : "problem"}>
-          As of <time dateTime={board.asOf}>{clock(board.asOf)}</time>
-        </p>
-        {!projectsOpen && <a href="#/projects">All projects</a>}
+        <ProjectName row={row} projectId={board.projectId} />
+        {/* The list of projects says itself how old it is. */}
+        {!projectsOpen && (
+          <>
+            <p className={fresh ? "quiet" : "problem"}>
+              As of <time dateTime={board.asOf}>{clock(board.asOf)}</time>
+            </p>
+            <a ref={toProjects} href="#/projects">
+              All projects
+            </a>
+          </>
+        )}
         {numbers.state === "closed" && <a href="#/numbers">Numbers</a>}
         <ThemeSwitch />
         <SignOut signOut={signOut} />
       </header>
       <main>
-        {!fresh && (
+        {!fresh && !projectsOpen && (
           <Banner
             ref={measureNotice}
             className="old"
@@ -457,10 +475,15 @@ export function App({ controller, projects }: AppProps) {
     controller.subscribe,
     controller.getSnapshot,
   );
-  const projectsOpen = useProjects(projects, connection.state === "shown" || connection.state === "failed");
+  const projectsOpen = useProjects(
+    projects,
+    connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused"),
+  );
+  // Another project may well answer, and the list says how each one stands.
+  const onlyProjects = projectsOpen && connection.state === "failed" && connection.problem !== "login_refused";
   useEffect(() => {
-    if (connection.state !== "shown") document.title = "Factory board";
-  }, [connection.state]);
+    if (connection.state !== "shown" && !onlyProjects) document.title = "Factory board";
+  }, [connection.state, onlyProjects]);
   switch (connection.state) {
     case "loading":
       return (
@@ -471,18 +494,25 @@ export function App({ controller, projects }: AppProps) {
     case "signed_out":
       return <SignIn signIn={controller.signIn} ended={connection.ended === true} />;
     case "failed":
-      // Another project may well answer, and the list says how each one stands.
-      if (projectsOpen && connection.problem !== "login_refused")
+      if (onlyProjects)
         return (
-          <main>
-            <ProjectsPage projects={projects} now={now} />
-          </main>
+          <>
+            <header>
+              <p className="name">Factory board</p>
+              <ThemeSwitch />
+              <SignOut signOut={controller.signOut} />
+            </header>
+            <main>
+              <ProjectsPage projects={projects} now={now} />
+            </main>
+          </>
         );
       return (
         <Alone>
           <Banner
+            role="alert"
             status="warning"
-            title="The state of the factory is unknown"
+            title={connection.problem === "no_project" ? "No such project" : "The state of the factory is unknown"}
             description={PROBLEMS[connection.problem]}
           />
           {connection.problem === "login_refused" ? (

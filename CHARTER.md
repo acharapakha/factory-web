@@ -8,7 +8,7 @@ A client of the factory. It shows one project at a time and sends what its owner
 
 What isn't known is said to be unknown. An answer older than a minute, or one that the last question didn't renew, is shown as old, and then nothing says that nobody is needed.
 
-The page's address names its project (`/?project=<id>`), and without a name it is the one of the settings. The project stays the same for as long as the page lives. Another one is opened by a link, so the browser ends the old page with its data, its questions and its presses before the new one begins. Every read and every press names the project. The server opens only a project that the factory lists, and keeps the answers of each apart. The name of the project stands above every view of it. The list of all projects belongs to the factory, so it has a store of its own, `src/page/projects-store.ts`.
+The page's address names its project (`/?project=<id>`), and without a name it is the one of the settings. The project stays the same for as long as the page lives. Another one is opened by a link, so the browser ends the old page with its data, its questions and its presses before the new one begins. Every read and every press names the project. The server opens only a project that the factory lists, and keeps the answers of each apart. The name of the project stands above every view of it. A session is the owner's and opens every project of the factory. The list of all projects belongs to the factory, so it has a store of its own, `src/page/projects-store.ts`.
 
 A factory that can't list its projects is said to be older, and its board works as before.
 

@@ -1,4 +1,5 @@
 // What the page of all projects says. The sentences about a state are the client's shared words.
+import { projectText } from "@acharapakha/factory-client/words";
 import type { ProjectList, ProjectRow } from "../projects.ts";
 
 type Rows = Extract<ProjectList, { readonly state: "listed" }>;
@@ -6,7 +7,7 @@ type Rows = Extract<ProjectList, { readonly state: "listed" }>;
 /** How a project or a request looks, by the colours of the board's states. */
 export const markOf = ({ state }: ProjectRow): string =>
   ({
-    ready: "done",
+    ready: "ready",
     down: "failed",
     refused: "failed",
     checking: "working",
@@ -31,3 +32,7 @@ export const HOSTS =
 /** Whether a new project is set up, so that the owner can prepare its hosts. One that only starts again can have them. */
 export const isComing = ({ state, changeOf }: ProjectRow): boolean =>
   changeOf === undefined && ["checking", "setting_up"].includes(state);
+
+/** Why the board of this project offers no start of a ticket. */
+export const closedText = (row: ProjectRow | undefined): string | undefined =>
+  row && ["paused", "archived"].includes(row.state) ? projectText(row) : undefined;

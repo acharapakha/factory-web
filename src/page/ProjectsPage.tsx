@@ -2,7 +2,7 @@
 
 import * as words from "@acharapakha/factory-client/words";
 import { Button } from "@astryxdesign/core/Button";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { ProjectList, ProjectRow } from "../projects.ts";
 import { PROBLEMS, Warning } from "./parts.tsx";
 import { canOpen, HOSTS, isComing, markOf, refusedChanges, shownRows } from "./project-words.ts";
@@ -32,10 +32,18 @@ export function useProjects(projects: ProjectsStore, signedIn: boolean): boolean
   return open;
 }
 
-/** The project that the page shows, by the ID until its name is known. */
-export function ProjectName({ projects, projectId }: { readonly projects: ProjectsStore; readonly projectId: string }) {
+/** What the list says of a project. Absent until it is read. */
+export function useProject(projects: ProjectsStore, projectId: string): ProjectRow | undefined {
   const { list } = useSyncExternalStore(projects.subscribe, projects.getSnapshot);
-  const row = list?.state === "listed" ? list.rows.find((each) => each.projectId === projectId) : undefined;
+  return list?.state === "listed" ? list.rows.find((each) => each.projectId === projectId) : undefined;
+}
+
+interface NameProps {
+  readonly row: ProjectRow | undefined;
+  readonly projectId: string;
+}
+/** The project that the page shows, by the ID until its name is known. */
+export function ProjectName({ row, projectId }: NameProps) {
   return <p>Project {row ? <strong className="projectName">{row.name}</strong> : <code>{projectId}</code>}</p>;
 }
 
@@ -65,11 +73,14 @@ function ProjectCard({ row, list, isShown }: CardProps) {
           {repository}, Linear team {linearTeam}
         </p>
       )}
-      {refusedChanges(list, row).map((change) => (
-        <Warning key={`${change.requestId} ${change.since}`}>
-          <strong>A change was refused.</strong> {words.projectText(change, list.closedBecause)}
-        </Warning>
-      ))}
+      {/* It stays, so that a screen reader says a refusal that arrives later. */}
+      <div role="status" className="outcomes">
+        {refusedChanges(list, row).map((change) => (
+          <Warning key={`${change.requestId} ${change.since}`}>
+            <strong>A change was refused.</strong> {words.projectText(change, list.closedBecause)}
+          </Warning>
+        ))}
+      </div>
       {isShown && <p className="quiet">The board shows this project.</p>}
       <div className="acts">
         {projectId !== undefined && canOpen(row) && !isShown && (
@@ -90,14 +101,19 @@ interface PageProps {
 }
 export function ProjectsPage({ projects, shown, now }: PageProps) {
   const { list, at, problem } = useSyncExternalStore(projects.subscribe, projects.getSnapshot);
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = "Projects · Factory board";
+    scrollTo(0, 0);
+    heading.current?.focus();
   }, []);
   const old = problem !== undefined || (at !== undefined && now - Date.parse(at) > OLD_MS);
   return (
     <>
-      <a href="#/">Back to the board</a>
-      <h1>Projects</h1>
+      {shown !== undefined && <a href="#/">Back to the board</a>}
+      <h1 ref={heading} tabIndex={-1}>
+        Projects
+      </h1>
       <div role="status" className="outcomes">
         {!list && <p>{problem ? PROBLEMS[problem] : "Asking the factory…"}</p>}
         {list && old && at !== undefined && (

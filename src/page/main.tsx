@@ -11,7 +11,7 @@ import { createProjectsStore } from "./projects-store.ts";
 const source = liveSource();
 const controller = createBoardController(source);
 attachBrowser(controller);
-const projects = createProjectsStore(source);
+const projects = createProjectsStore(source, controller.refusedElsewhere);
 
 const root = document.getElementById("root");
 if (root)

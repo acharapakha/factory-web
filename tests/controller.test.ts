@@ -914,3 +914,29 @@ test("an approval is read again until it is known whether it can go back", async
   await clock.tick(20_000);
   assert.equal(reads(), before + 1, "a full answer stays true");
 });
+
+// Why: the list of projects is read beside the board. A login or a session that ends there must not leave the board open.
+test("a refusal of the list of projects ends the board, and either can be left by signing out", async (t) => {
+  const source = scenarioSource({ initial: { board: sampleBoard() } });
+  const clock = fakeClock();
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  controller.refusedElsewhere("login_refused");
+  checkRefusal(controller);
+  await clock.tick(5_000);
+  assert.equal(controller.getSnapshot().connection.state, "shown", "the board's own answer brings it back");
+  controller.refusedElsewhere("signed_out");
+  assert.deepEqual(controller.getSnapshot().connection, { state: "signed_out", ended: true });
+});
+
+test("whoever sees no board can still sign out", async (t) => {
+  const source = scenarioSource({ initial: { board: { ok: false, problem: "no_project" } } });
+  const controller = createBoardController(source, fakeClock());
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  assert.equal(await controller.signOut(), true);
+  assert.equal(controller.getSnapshot().connection.state, "signed_out");
+});

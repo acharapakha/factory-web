@@ -34,6 +34,8 @@ test("another ticket can be started as long as a place is free and new starts ar
     says: "There is room for another ticket: 1 of 3 places is taken.",
   });
   assert.deepEqual(next(0, admission(0, { maxOpen: 1 })), { possible: true });
+  const closed = "Its project is stopped.";
+  assert.deepEqual(nextStart({ ...board(0, admission(0)), closed }, BASE_NOW), { possible: false, says: closed });
   // It ended and another one began while the board was read.
   assert.equal(
     next(1, admission(1, { maxOpen: 1, activeItemIds: OPEN.slice(1, 2) as unknown as Admission["activeItemIds"] }))

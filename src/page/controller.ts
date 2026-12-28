@@ -116,6 +116,8 @@ export interface BoardController {
   setNumbersOpen(open: boolean): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
+  /** The list of all projects was refused. The board has the same login and the same session, so it ends here, too. */
+  refusedElsewhere(problem: "signed_out" | "login_refused"): void;
 }
 
 const BOARD_EVERY_MS = 5_000;
@@ -282,20 +284,23 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (cancelled) return;
       if (answer.ok) receive(answer);
       else if (answer.problem === "signed_out") reset("signed_out");
-      else if (answer.problem === "login_refused" || refused) {
-        clearBoardPoll();
-        stopReceipts();
-        refused = query.kind === "queue" ? "queue" : "board";
-        connection = { state: "failed", problem: "login_refused" };
-        syncEffects();
-        boardTimer = clock.setTimeout(pollBoard, BOARD_EVERY_MS);
-        notify();
-      } else receive({ ok: false, problem: answer.problem });
+      else if (answer.problem === "login_refused" || refused) refuse(query.kind === "queue" ? "queue" : "board");
+      else receive({ ok: false, problem: answer.problem });
     });
     return () => {
       cancelled = true;
       pending.cancel();
     };
+  }
+
+  function refuse(part: "board" | "queue") {
+    clearBoardPoll();
+    stopReceipts();
+    refused = part;
+    connection = { state: "failed", problem: "login_refused" };
+    syncEffects();
+    boardTimer = clock.setTimeout(pollBoard, BOARD_EVERY_MS);
+    notify();
   }
 
   function clearBoardPoll() {
@@ -749,7 +754,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       return result;
     },
     async signOut() {
-      if ((connection.state !== "shown" && !refused) || cancelSession) return false;
+      if ((connection.state !== "shown" && connection.state !== "failed") || cancelSession) return false;
       const pending = request((signal) => source.endSession(signal), READ_WITHIN_MS);
       cancelSession = pending.cancel;
       const result = await pending.result;
@@ -828,6 +833,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     refreshClock() {
       now = clock.now();
       notify();
+    },
+    refusedElsewhere(problem) {
+      if (!started || connection.state === "signed_out") return;
+      if (problem === "signed_out") reset("signed_out");
+      else if (!refused) refuse("board");
     },
   };
 }

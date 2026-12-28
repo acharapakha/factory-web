@@ -42,6 +42,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
   const client = createClient({ baseUrl, token });
   /** Each project has its own reads, so no answer that is kept for one can be given for another. */
   const opened = new Map<string, Project>();
+  /** Before the first list it is the project of the settings. A list is then taken as it is. */
   let known: ReadonlySet<string> = new Set([login.projectId]);
   let last: { readonly answer: Promise<ProjectList>; readonly at: number; over: boolean } | undefined;
 
@@ -54,7 +55,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
         return { state: "older", projectIds: [...known] };
       }
       const { projects, closedBecause, acceptsProjects } = await client.listInstanceProjects(call);
-      known = new Set([login.projectId, ...projects.flatMap(({ projectId }) => projectId ?? [])]);
+      known = new Set(projects.flatMap(({ projectId }) => projectId ?? []));
       const closed = closedBecause ?? (acceptsProjects ? undefined : "unknown");
       return cut({
         state: "listed",

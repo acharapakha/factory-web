@@ -79,6 +79,7 @@ export function orderText(admission: Admission | undefined): string {
 export function nextStart(board: Board, now: number): { readonly possible: boolean; readonly says?: string } {
   const { admission } = board;
   const possible = hasRoom(board);
+  if (board.closed !== undefined) return { possible, says: board.closed };
   if (admission?.draining)
     return {
       possible,

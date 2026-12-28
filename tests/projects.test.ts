@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { canOpen, isComing, shownRows } from "../src/page/project-words.ts";
+import { canOpen, closedText, isComing, markOf, shownRows } from "../src/page/project-words.ts";
 import { createProjectsStore } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import { boardProjects, type ProjectRow } from "../src/projects.ts";
@@ -51,7 +51,13 @@ test("only a project that the factory names is opened, and each with reads of it
   assert.ok(first);
   assert.equal(asked.length, 0, "the project of the settings needs no list");
   assert.equal(await board.open(DOCS), undefined);
-  projects = [...projects, { name: "docs", projectId: DOCS, state: "ready" }];
+  projects = [];
+  await board.list();
+  assert.equal(await board.open(), undefined, "a list says what there is, also about the project of the settings");
+  projects = [
+    { name: "shop", projectId: SHOP, state: "ready" },
+    { name: "docs", projectId: DOCS, state: "ready" },
+  ];
   const second = await board.open(DOCS);
   assert.ok(second && second !== first);
   assert.equal(await board.open(DOCS), second);
@@ -83,6 +89,14 @@ test("a board opens once the factory serves the project, and its hosts are named
     states.filter((state) => check(row({ projectId: DOCS, state })));
   assert.deepEqual(having(canOpen), ["ready", "down", "paused", "archived"]);
   assert.deepEqual(having(isComing), ["checking", "setting_up"]);
+  assert.deepEqual(
+    having((each) => markOf(each) === "ready"),
+    ["ready"],
+  );
+  assert.deepEqual(
+    having((each) => closedText(each) !== undefined),
+    ["paused", "archived"],
+  );
   assert.equal(isComing(row({ changeOf: DOCS, state: "checking" })), false);
 });
 
@@ -90,7 +104,11 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   const list = { state: "listed", rows: [row({ projectId: DOCS })] } as const;
   const board = { ok: false, problem: "no_answer" } as const;
   const source = scenarioSource({ initial: { board, projects: list } });
-  const store = createProjectsStore(source);
+  const refusals: string[] = [];
+  const store = createProjectsStore(source, (problem) => {
+    refusals.push(problem);
+    store.run("off");
+  });
   const reread = async () => {
     store.setVisible(false);
     store.setVisible(true);
@@ -105,8 +123,16 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   assert.deepEqual([old.list, old.problem], [list, "no_answer"]);
   source.update({ projects: list });
   assert.equal((await reread()).problem, undefined);
-  source.update({ projects: { ok: false, problem: "login_refused" } });
-  assert.deepEqual(await reread(), { problem: "login_refused" });
+  // The board has the same login, so it has to hear of it.
+  for (const problem of ["login_refused", "signed_out"] as const) {
+    source.update({ projects: { ok: false, problem } });
+    assert.deepEqual(await reread(), {});
+    source.update({ projects: list });
+    store.run("page");
+    await setImmediate();
+    assert.deepEqual(store.getSnapshot().list, list);
+  }
+  assert.deepEqual(refusals, ["login_refused", "signed_out"]);
   store.run("off");
   assert.deepEqual(store.getSnapshot(), {});
 });

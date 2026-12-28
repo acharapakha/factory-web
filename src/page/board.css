@@ -36,6 +36,11 @@ body {
   --edge: var(--state-working-edge);
   --word: var(--state-working-word);
 }
+[data-state="ready"] {
+  --fill: var(--state-ready-fill);
+  --edge: var(--state-ready-edge);
+  --word: var(--state-ready-word);
+}
 [data-state="unknown"] {
   --edge: var(--color-border-control);
   --word: var(--color-text-primary);

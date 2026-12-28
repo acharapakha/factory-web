@@ -18,7 +18,11 @@ const PAGE_EVERY_MS = 5_000;
 const NAME_EVERY_MS = 60_000;
 const READ_WITHIN_MS = 35_000;
 
-export function createProjectsStore(source: Pick<FactorySource, "read">) {
+/** `refused` hears that the login or the session is no longer good. The board's controller shows that and ends the rest. */
+export function createProjectsStore(
+  source: Pick<FactorySource, "read">,
+  refused: (problem: "signed_out" | "login_refused") => void,
+) {
   let mode: Mode = "off";
   let visible = true;
   let now: ProjectsSnapshot = {};
@@ -43,9 +47,11 @@ export function createProjectsStore(source: Pick<FactorySource, "read">) {
       .catch(() => ({ ok: false, problem: "offline" }) as const);
     if (own.signal.aborted) return;
     if (answer.ok) set({ list: answer.value, at: answer.at });
-    // The board's own controller says so, and nothing of the factory stays.
-    else if (answer.problem === "login_refused" || answer.problem === "signed_out") set({ problem: "login_refused" });
-    else set({ ...now, problem: answer.problem });
+    else if (answer.problem === "login_refused" || answer.problem === "signed_out") {
+      // Nothing of the factory stays. Once its board can be read again, this starts anew.
+      set({});
+      return refused(answer.problem);
+    } else set({ ...now, problem: answer.problem });
     const soon = mode === "page" || !answer.ok;
     timer = setTimeout(poll, soon ? PAGE_EVERY_MS : NAME_EVERY_MS);
   }

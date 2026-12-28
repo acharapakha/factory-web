@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright-core";
 import { STAND_IN } from "./engine.ts";
 import { MAIN, startBoard } from "./start-board.ts";
 
@@ -90,6 +90,11 @@ async function assertUsable(page: Page, what: string) {
     if (box) assert.ok(box.height >= 44, `${what}: ${await control.evaluate(({ outerHTML }) => outerHTML)}`);
   }
 }
+/** The place stays with whoever works without a mouse. */
+const assertFocused = async (on: Locator, what: string) => {
+  await on.waitFor();
+  assert.ok(await on.evaluate((element) => element === document.activeElement), what);
+};
 const picture = async (page: Page, name: string) => {
   const folder = process.env.BOARD_PICTURES;
   if (folder) await page.screenshot({ path: join(folder, `${name}.png`), fullPage: true });
@@ -103,10 +108,23 @@ test("the board shows one project with its name, and another one only as a page 
   // An address without a project keeps the one that it got, whatever the server would open next.
   await page.waitForRequest((request) => request.headers()["x-board-project"] === SHOP);
   await page.goto(`${address}/#/items/item-1`);
-  await page.getByRole("heading", { level: 1 }).waitFor();
-  await header.getByRole("link", { name: "All projects" }).focus();
+  const item = page.getByRole("heading", { level: 1 });
+  await item.waitFor();
+  const inShop = (await item.textContent()) ?? "";
+  assert.doesNotMatch(inShop, /Correct the opening hours/);
+  await page.getByRole("link", { name: "Back to the board" }).click();
+  const all = header.getByRole("link", { name: "All projects" });
+  const title = page.getByRole("heading", { level: 1, name: "Projects" });
+  await page.evaluate(() => scrollTo(0, 400));
+  await all.focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("heading", { level: 1, name: "Projects" }).waitFor();
+  await assertFocused(title, "the list that was opened");
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await page.getByRole("link", { name: "Back to the board" }).focus();
+  await page.keyboard.press("Enter");
+  await assertFocused(all, "the link that opened the list");
+  await page.keyboard.press("Enter");
+  await title.waitFor();
   assert.equal(await card("shop").getByRole("link").count(), 0, "the project on the page needs no opening");
 
   // A chat or the terminal adds one while the page is open.
@@ -133,28 +151,71 @@ test("the board shows one project with its name, and another one only as a page 
   assert.equal(await header.getByText("shop", { exact: true }).count(), 0);
   assert.equal(page.url(), `${address}/?project=${DOCS}#/`);
   await page.goto(`${address}/?project=${DOCS}#/items/item-1`);
+  await item.filter({ hasText: "Correct the opening hours" }).waitFor();
+  assert.equal(
+    await page.getByText(inShop, { exact: true }).count(),
+    0,
+    "the item of the same ID in the other project",
+  );
   await page.getByRole("link", { name: "Back to the board" }).click();
   await page.getByRole("heading", { name: /^Waits for your approval/ }).waitFor();
   assert.ok(asked.length > 3 && asked.every((project) => project === DOCS), JSON.stringify(asked));
 
   await page.goto(`${address}/?project=another`);
-  await page.getByText("This factory has no project with the ID in the page's address.").waitFor();
+  const missing = page.getByRole("alert");
+  await missing.getByText("This factory has no project with the ID in the page's address.").waitFor();
+  assert.ok(await missing.getByText("No such project").isVisible());
   await page.getByRole("link", { name: "All projects" }).click();
+  await assertFocused(title, "the list without a board");
+  assert.equal(await page.title(), "Projects · Factory board");
+  assert.equal(await page.getByRole("link", { name: "Back to the board" }).count(), 0, "there is no board to go to");
+  assert.ok(await page.getByRole("button", { name: "Sign out" }).isVisible());
+  await assertUsable(page, "the list without a board");
   await card("shop").getByRole("link", { name: "Open shop" }).click();
   await header.getByText("shop", { exact: true }).waitFor();
 });
 
 test("the list of projects fits a phone and says when it is old", async (t) => {
-  const { page, address, card } = await setup(t, { width: 400 });
+  const { page, address, card, factory } = await setup(t, { width: 400 });
   await page.locator("header").getByText("shop", { exact: true }).waitFor();
   await page.goto(`${address}/#/projects`);
   await card("docs").waitFor();
   await assertUsable(page, "the list");
   await picture(page, "list-400");
+  const look = (name: string) =>
+    card(name)
+      .locator(".stateWord")
+      .evaluate((word) => getComputedStyle(word).color);
+  await factory({ project: { name: "docs", state: "paused" } });
+  await card("docs").getByText("Stopped", { exact: true }).waitFor();
+  assert.notEqual(await look("shop"), await look("docs"), "a ready project has a colour of its own");
+  // The board's own warning would speak of another answer than the list's.
+  await page.route("**/data/board", (route) => route.abort());
+  await page.waitForEvent("requestfailed", (request) => request.url().endsWith("/data/board"));
   await page.route("**/data/projects", (route) => route.abort());
   await page.getByText("Old answer.").waitFor();
   assert.ok(await card("docs").isVisible());
+  assert.equal(await page.getByText(/^The board stopped answering/).count(), 0);
+  assert.equal(await page.getByText("As of").count(), 0);
   await assertUsable(page, "an old list");
+});
+
+test("the board of a stopped project starts no ticket, and a refused list ends the board", async (t) => {
+  const { page, card, factory } = await setup(t);
+  await factory("all-ended");
+  const starts = page.getByRole("button", { name: /^Start/ });
+  await starts.first().waitFor();
+  await factory({ project: { name: "shop", state: "paused" } });
+  await page.getByRole("link", { name: "All projects" }).click();
+  await card("shop").getByText("Stopped", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "Back to the board" }).click();
+  await page.getByText("The owner has stopped the project. It starts no tickets.").waitFor();
+  assert.equal(await starts.count(), 0);
+  await picture(page, "stopped-1280");
+  await page.route("**/data/projects", (route) => route.fulfill({ status: 502, json: { problem: "login_refused" } }));
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.getByRole("heading", { name: "Projects" }).count(), 0);
 });
 
 test("an older factory is said to be older, and its board still works", async (t) => {

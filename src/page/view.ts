@@ -155,10 +155,11 @@ function cancelOf({ status, progress }: Row, openApprovals: number | null, missi
 /** After these an item takes no place any more. */
 export const FREE: readonly string[] = ["closed", "failed", "cancelled"];
 /** Whether the factory takes another start. Without its answer about that, only when no item is open. */
-export const hasRoom = ({ items, admission }: Board): boolean =>
-  admission
+export const hasRoom = ({ items, admission, closed }: Board): boolean =>
+  closed === undefined &&
+  (admission
     ? !admission.draining && admission.activeItemIds.length < admission.maxOpen
-    : items.every(({ status }) => FREE.includes(status.status));
+    : items.every(({ status }) => FREE.includes(status.status)));
 
 /** Whether the writer of an item asks something. Null when that can't be read. */
 const askedOn = ({ questions }: Board, itemId: string): boolean | null =>

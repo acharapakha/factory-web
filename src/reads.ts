@@ -106,6 +106,8 @@ export interface Board {
   readonly approvals: readonly OpenApproval[] | null;
   /** Whether the inbox was read to its end. */
   readonly allApprovals: boolean;
+  /** Why the project takes no tickets. The page adds it from the list of all projects, and the server never sends it. */
+  readonly closed?: string;
   /** Absent when it can't be read. */
   readonly admission?: Admission;
   /** Absent when they can't be read. */
