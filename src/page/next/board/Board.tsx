@@ -4,6 +4,7 @@ import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { RowPage } from "../../filters.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { type Lane, type LaneRow, lanesOf } from "../../lanes.ts";
+import type { Sent } from "../../presses.ts";
 import { hashOf } from "../../routes.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import type { Summary } from "../overview/summary.ts";
@@ -11,7 +12,17 @@ import { Priority, TicketCard } from "../overview/TicketCard.tsx";
 import { PageBoundary } from "../ui/Boundary.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { canStart, labels, names, priorities, resultsOf, startOf, startWarning, statuses } from "./model.ts";
+import {
+  canStart,
+  labels,
+  names,
+  priorities,
+  resultsOf,
+  startButton,
+  startOf,
+  startWarning,
+  statuses,
+} from "./model.ts";
 import { Blockers, Queue } from "./Queue.tsx";
 import "./board.css";
 
@@ -23,6 +34,21 @@ interface Props {
   base: ListRoute;
   state: BoardSnapshot;
   controller: BoardController;
+}
+
+// Keep a plain answer available even if the chunk with the full receipts fails to load.
+function startAnswer(outcome: Sent["outcome"]) {
+  if (outcome === "sending") return "Sending…";
+  switch (outcome.state) {
+    case "done":
+      return outcome.already ? "Already at work." : "Started.";
+    case "refused":
+      return "The factory refused this start.";
+    case "accepted":
+      return "Accepted. Waiting for the factory.";
+    case "unknown":
+      return "Outcome unknown. Check the ticket in the terminal before starting it again.";
+  }
 }
 
 export default function BoardPage({ board, data, base, state, controller }: Props) {
@@ -93,13 +119,14 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       </div>
     );
   }
-  const actionFor = (row: LaneRow) => startOf(row, board, state, coverage, fresh);
+  const starts = Object.values(state.sent).filter((p) => p.action.kind === "start" && !p.read);
   const found =
     asked &&
     rows.find((r) => r.id === asked.id && r.key === asked.key && r.title === asked.title && r.group === asked.group);
-  const action = found && actionFor(found);
+  const action = found && startOf(found, board, state, coverage, fresh);
   function entry(row: LaneRow) {
-    const start = actionFor(row);
+    // A busy button still takes up its space in the row.
+    const start = startButton(row, board, state, coverage, fresh);
     const startLabel = row.card ? "Start again" : "Start";
     const warning = row.group === "failed" && startWarning(row, board, state.queue);
     const label = row.approvals.some((a) => a.critical.state === "critical")
@@ -135,7 +162,14 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                 </a>
               ))}
               {start && (
-                <button type="button" data-palette="" aria-label={`${startLabel} ${row.key}`} onClick={() => ask(row)}>
+                <button
+                  type="button"
+                  key={JSON.stringify([row.title, row.group])}
+                  disabled={start.disabled}
+                  data-palette=""
+                  aria-label={`${startLabel} ${row.key}`}
+                  onClick={() => ask(row)}
+                >
                   {startLabel}
                 </button>
               )}
@@ -227,18 +261,31 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
         </Notice>
       )}
       {/* The place for the answer comes with the question. Later it would move the rows under the pointer. */}
-      {(asked || Object.values(state.sent).some((p) => p.action.kind === "start" && !p.read)) && (
-        <PageBoundary address="starts">
-          <Suspense fallback={<p role="status">Reading start results…</p>}>
-            <Results
-              onBoard
-              state={state}
-              controller={controller}
-              fresh={fresh}
-              allowStart={(key) => rows.some((row) => row.key === key && canStart(row, board, state.queue, coverage))}
-            />
-          </Suspense>
-        </PageBoundary>
+      {(asked || starts.length > 0) && (
+        <div className="startAnswers">
+          <PageBoundary
+            address="starts"
+            fallback={
+              <div className="stack" role="status">
+                {starts.map(({ about, commandId, outcome }) => (
+                  <Notice key={commandId}>
+                    Start {about} · {startAnswer(outcome)}
+                  </Notice>
+                ))}
+              </div>
+            }
+          >
+            <Suspense fallback={<p role="status">Reading start results…</p>}>
+              <Results
+                onBoard
+                state={state}
+                controller={controller}
+                fresh={fresh}
+                allowStart={(key) => rows.some((row) => row.key === key && canStart(row, board, state.queue, coverage))}
+              />
+            </Suspense>
+          </PageBoundary>
+        </div>
       )}
       {!rows.length ? (
         <div className="surface pad">

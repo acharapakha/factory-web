@@ -36,6 +36,7 @@ const source=scenarioSource({now,initial:{board,queue:q,projects:{state:"listed"
  act:async p=>{
    presses.push(p);
    if(params.has("late"))await new Promise(done=>{window.answer=done});
+   if(params.has("refused"))return {state:"refused",code:"access_denied"};
    if(params.has("lost"))return p.action.ticket==="failed"?{state:"refused",code:"access_denied"}:{state:"unknown"};
    return {state:"done",itemId:"next-attempt"};
  }
@@ -428,4 +429,88 @@ test("a start refused behind a full ticket is still told on the board", async (t
     .locator(".projectBoard .results")
     .getByText(/Refused/)
     .waitFor();
+});
+
+// Why: the place must exist before confirmation and fit even the unknown answer with both buttons.
+test("board rows hold their position from the start question through every answer", async (t) => {
+  const { page, url, button, detached } = await setup(t);
+  const rows = page.locator(".entryRow:visible");
+  const tops = () => rows.evaluateAll((items) => items.map((el) => el.getBoundingClientRect().top));
+  const results = page.locator(".projectBoard .results");
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [mode, answer] of [
+      ["done", "Started."],
+      ["refused", "Refused,"],
+      ["lost", "Outcome unknown"],
+    ] as const) {
+      await page.goto(`${url}&late&${mode}#board`);
+      const start = button("Start TICKET-12");
+      await start.waitFor();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      const before = await tops();
+      assert.ok(before.length >= 2);
+      await start.click();
+      await button("Cancel").click();
+      await detached();
+      assert.deepEqual(await tops(), before);
+      await start.click();
+      await button("Confirm start").waitFor();
+      const asking = await tops();
+      assert.ok((asking[0] ?? 0) > (before[0] ?? 0));
+      await button("Confirm start").click();
+      await detached();
+      await results.getByText(/Asking the factory to start/).waitFor();
+      assert.deepEqual(await tops(), asking);
+      await page.evaluate(() => (window as unknown as { answer(): void }).answer());
+      await results.getByText(answer).waitFor();
+      assert.deepEqual(await tops(), asking);
+      assert.ok(
+        await results.evaluate(
+          (el) => el.parentElement && el.parentElement.scrollHeight <= el.parentElement.clientHeight,
+        ),
+      );
+    }
+  }
+});
+
+// Why: even if the secondary chunk fails, the board already knows the outcome of every press.
+test("blocked Results still tells each start and updates a lost answer on receipt", async (t) => {
+  const { page, url, button, detached } = await setup(t);
+  const blocked: string[] = [];
+  await page.route("**/next/Results-*.js", (route) => {
+    blocked.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto(`${url}&lost&late#board`);
+  for (const name of ["Start TICKET-12", "Start again failed"]) {
+    await button(name).click();
+    await button("Confirm start").click();
+    await detached();
+    await page.getByText(/Start .*Sending…/).waitFor();
+    await page.evaluate(() => (window as unknown as { answer(): void }).answer());
+    await page
+      .getByText(name === "Start TICKET-12" ? /Start TICKET-12 .*Outcome unknown/ : /Start failed .*refused/)
+      .waitFor();
+  }
+  assert.ok(blocked.length);
+  await change(page, "receipt");
+  await page.getByText(/Start TICKET-12 .*Started\./).waitFor();
+  await page.getByText(/Start failed .*refused/).waitFor();
+  assert.equal((await presses(page)).length, 2);
+});
+
+// Why: the same tracker control switches to a different palette command after a failed sync.
+test("a palette entry expires when Sync changes to Retry", async (t) => {
+  const { page, url, button } = await setup(t);
+  await page.goto(`${url}#board`);
+  await button("Sync Linear").waitFor();
+  await page.keyboard.press("Control+k");
+  await page.locator(".palette input:focus").fill("Sync Linear");
+  await page.locator(".palette button:enabled").waitFor();
+  await change(page, "old");
+  await page.locator(".palette button:disabled").waitFor();
+  await page.keyboard.press("Enter");
+  await page.locator(".palette input:focus").waitFor();
+  await page.locator('[data-palette="Retry queue sync"]').waitFor();
 });

@@ -1,73 +1,110 @@
 import { useReducer, useRef } from "react";
 import type { BoardSnapshot } from "../../controller.ts";
-import type { DraftTarget } from "../../drafts.ts";
+import { type DraftTarget, draftKey } from "../../drafts.ts";
+import { isOpen } from "../../presses.ts";
 import { Notice } from "../ui/controls.tsx";
 import { words } from "../words.ts";
 
-export function useDraft({ connection }: BoardSnapshot, target: DraftTarget | undefined) {
+export function useDraft(
+  { connection, sent }: BoardSnapshot,
+  target: DraftTarget | undefined,
+  editing = target,
+  release?: () => void,
+) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [, changed] = useReducer((n) => n + 1, 0);
-  const text = (target && words.get(target)) || "";
+  const text = (editing && words.get(editing)) || "";
+  const previous = editing && target && draftKey(editing) !== draftKey(target);
   function write(value: string) {
-    if (target) words.put(target, value);
+    if (editing) words.put(editing, value);
     changed();
   }
-  const old =
-    !text &&
-    target &&
-    words.earlier(
-      target,
-      (prior) =>
-        prior.kind === "instruct" ||
-        (connection.state === "shown" &&
-          connection.board.allApprovals &&
-          !!connection.board.approvals &&
-          !connection.board.approvals.some((a) => a.approvalId === prior.approvalId && a.scopeDigest === prior.digest)),
+  function pending(prior: DraftTarget) {
+    return Object.values(sent).some(
+      ({ action, outcome }) =>
+        "text" in action &&
+        isOpen({ outcome }) &&
+        action.text === words.get(prior) &&
+        draftKey({ ...action, projectId: prior.projectId }) === draftKey(prior),
     );
-  const controls = text ? (
-    <div className="row small">
-      Draft kept until reload
-      <button
-        className="plain"
-        type="button"
-        onClick={() => {
-          write("");
-          field.current?.focus();
-        }}
-      >
-        Discard draft
-      </button>
-    </div>
-  ) : (
-    old && (
-      <Notice>
-        {old.kind === "instruct" ? "The writer or conversation changed." : "The request changed."}
-        <button
-          type="button"
-          onClick={() => {
-            const previous = words.get(old);
-            if (previous) {
-              words.discard(old);
-              write(previous);
-              field.current?.focus();
-            }
-          }}
-        >
-          Use earlier draft
-        </button>
-        <button
-          className="plain"
-          type="button"
-          onClick={() => {
-            words.discard(old);
-            changed();
-            field.current?.focus();
-          }}
-        >
-          Discard draft
-        </button>
-      </Notice>
-    )
+  }
+  const old = previous
+    ? editing
+    : target &&
+      words.earlier(
+        target,
+        (prior) =>
+          !pending(prior) &&
+          (prior.kind === "instruct" ||
+            (connection.state === "shown" &&
+              connection.board.allApprovals &&
+              !!connection.board.approvals &&
+              !connection.board.approvals.some(
+                (a) => a.approvalId === prior.approvalId && a.scopeDigest === prior.digest,
+              ))),
+      );
+  function resume() {
+    release?.();
+    changed();
+    field.current?.focus();
+  }
+  const controls = (
+    <>
+      {text && !previous && (
+        <div className="row small">
+          Draft kept until reload
+          <button
+            className="plain"
+            type="button"
+            onClick={() => {
+              write("");
+              resume();
+            }}
+          >
+            Discard draft
+          </button>
+        </div>
+      )}
+      {target && old && (
+        <Notice>
+          {old.kind === "instruct" ? "The writer or conversation changed." : "The request changed."}
+          {pending(old)
+            ? "Waiting for delivery."
+            : words.get(old) && (
+                <>
+                  {words.get(target) && "Discard the current draft first to reuse the earlier one."}
+                  <button
+                    type="button"
+                    disabled={!!words.get(target)}
+                    onClick={() => {
+                      words.move(old, target);
+                      resume();
+                    }}
+                  >
+                    Use earlier draft
+                  </button>
+                </>
+              )}
+          {previous && (
+            <button type="button" onClick={resume}>
+              Edit current draft
+            </button>
+          )}
+          {words.get(old) && (
+            <button
+              className="plain"
+              type="button"
+              onClick={() => {
+                words.discard(old);
+                resume();
+              }}
+            >
+              Discard earlier draft
+            </button>
+          )}
+        </Notice>
+      )}
+    </>
   );
-  return { text, write, controls, field };
+  return { text, write, controls, field, previous };
 }

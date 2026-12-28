@@ -291,6 +291,7 @@ export default function Factory({ projects, snapshot, state, first, total, secti
               {!system && action && (
                 <button
                   type="button"
+                  key={action.revision}
                   disabled={!!blocked || !!pending || !(canAsk(control) || control.state === "asking")}
                   aria-label={`${verb} project ${name}`}
                   data-palette=""

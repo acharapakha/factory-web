@@ -80,7 +80,8 @@ export default function Ticket(props: Props) {
   const notice = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each replacement needs attention
   useLayoutEffect(() => {
-    if (changed && !document.activeElement?.closest(".results")) notice.current?.focus({ preventScroll: true });
+    if (changed && !document.activeElement?.closest(".results,textarea,dialog.modal"))
+      notice.current?.focus({ preventScroll: true });
   }, [changed, requests]);
   useLayoutEffect(() => {
     if (document.activeElement?.matches('.ticket [role="tab"][aria-selected="false"]'))

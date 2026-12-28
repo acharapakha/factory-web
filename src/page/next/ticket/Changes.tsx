@@ -21,27 +21,48 @@ interface Props extends Controls {
   dock: HTMLElement | null;
 }
 
-function Decision({ detail, state, controller, itemId, fresh }: { detail: ApprovalDetail } & Controls) {
-  const { approvalId, scopeDigest: digest, returns, critical } = detail;
-  const [answer, set] = useState<"approve" | "reject" | "send_back">();
+type Answer = "approve" | "reject" | "send_back";
+type Question = { answer: Answer; approvalId: string; digest: string };
+
+function Decision({ detail, state, controller, itemId, fresh }: { detail: ApprovalDetail | undefined } & Controls) {
+  const [question, ask] = useState<Question>();
+  const answer = question?.answer;
+  const target = question ?? (detail && { approvalId: detail.approvalId, digest: detail.scopeDigest });
+  const current = detail && target?.approvalId === detail.approvalId && target.digest === detail.scopeDigest;
+  const returns = current ? detail.returns : undefined;
+  function set(answer?: Answer) {
+    ask(answer && target ? { ...target, answer } : undefined);
+  }
   const { text, write, controls, field } = useDraft(
     state,
-    answer && answer !== "approve" && state.connection.state === "shown"
-      ? { kind: answer, approvalId, digest, itemId, projectId: state.connection.board.projectId }
+    question && question.answer !== "approve" && state.connection.state === "shown"
+      ? {
+          kind: question.answer,
+          approvalId: question.approvalId,
+          digest: question.digest,
+          itemId,
+          projectId: state.connection.board.projectId,
+        }
       : undefined,
   );
-  const approve = { kind: "approve", approvalId, digest } as const;
-  const key = actionKey(approve);
-  const press = state.sent[key];
-  const busy = busyFor(state.sent, itemId)(approve);
   useLayoutEffect(() => {
     if (answer) field.current?.focus({ preventScroll: true });
   }, [answer, field]);
   useLayoutEffect(() => {
-    if (!fresh || (answer === "send_back" && returns?.state !== "possible")) set(undefined);
-  }, [fresh, answer, returns]);
-  if (!fresh) return null;
-  if (press?.again)
+    if (
+      !fresh ||
+      (!current && answer === "approve") ||
+      (current && answer === "send_back" && returns?.state !== "possible")
+    )
+      ask(undefined);
+  }, [fresh, answer, current, returns]);
+  if (!target || !fresh || (!current && (!answer || answer === "approve"))) return null;
+  const { approvalId, digest } = target;
+  const approve = { kind: "approve", approvalId, digest } as const;
+  const key = actionKey(approve);
+  const press = state.sent[key];
+  const busy = busyFor(state.sent, itemId)(approve);
+  if (current && press?.again)
     return (
       <button type="button" onClick={() => controller.sendAgain(key)}>
         {againLabel(press.action)}
@@ -55,39 +76,50 @@ function Decision({ detail, state, controller, itemId, fresh }: { detail: Approv
         : "Send back to the agent";
   return (
     <>
-      <div className="row wrap">
-        <button type="button" data-key="a" className="primary" disabled={busy} onClick={() => set("approve")}>
-          Approve &amp; push{" "}
-          <span className="shortcut" aria-hidden="true">
-            A
-          </span>
-        </button>
-        {returns?.state === "possible" && (
-          <button type="button" data-key="s" disabled={busy} onClick={() => set("send_back")}>
-            Send back{" "}
+      {current && (
+        <div key={key} className="row wrap">
+          <button type="button" data-key="a" className="primary" disabled={busy} onClick={() => set("approve")}>
+            Approve &amp; push{" "}
             <span className="shortcut" aria-hidden="true">
-              S
+              A
             </span>
           </button>
-        )}
-        <button
-          type="button"
-          className="red"
-          disabled={busy}
-          data-palette="Reject change"
-          onClick={() => set("reject")}
-        >
-          Reject
-        </button>
-      </div>
+          {returns?.state === "possible" && (
+            <button type="button" data-key="s" disabled={busy} onClick={() => set("send_back")}>
+              Send back{" "}
+              <span className="shortcut" aria-hidden="true">
+                S
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="red"
+            disabled={busy}
+            data-palette="Reject change"
+            onClick={() => set("reject")}
+          >
+            Reject
+          </button>
+        </div>
+      )}
       {returns?.state === "used_up" && <p>No returns left.</p>}
       {answer && (
         <Dialog title={`${title}?`} close={() => set(undefined)}>
           <div className="stack">
-            <strong>{detail.title}</strong>
-            {detail.change.state === "shown" && <code>{detail.change.commit}</code>}
-            <CriticalWord critical={critical} />
-            <OpenPoints detail={detail} />
+            {current ? (
+              <>
+                <strong>{detail.title}</strong>
+                {detail.change.state === "shown" && <code>{detail.change.commit}</code>}
+                <CriticalWord critical={detail.critical} />
+                <OpenPoints detail={detail} />
+              </>
+            ) : (
+              <Notice>
+                The request changed. Your reason stays with the earlier request. Close and review the new request before
+                reusing it.
+              </Notice>
+            )}
             {answer === "approve" ? (
               <p>The factory checks this request again before shipping. Approval can take effect immediately.</p>
             ) : (
@@ -102,24 +134,26 @@ function Decision({ detail, state, controller, itemId, fresh }: { detail: Approv
                     onChange={(e) => write(e.target.value)}
                   />
                 </label>
-                {controls}
+                {current && controls}
                 {answer === "send_back" && returns && (
                   <p>The agent reads this word for word. Returns left after this one · {returns.left}</p>
                 )}
               </>
             )}
             <div className="row wrap">
-              <button
-                className={answer === "reject" ? "red" : "primary"}
-                type="button"
-                disabled={busy || (answer !== "approve" && !text.trim())}
-                onClick={() => {
-                  controller.act(answer === "approve" ? approve : { kind: answer, approvalId, digest, text }, itemId);
-                  set(undefined);
-                }}
-              >
-                {title}
-              </button>
+              {current && (
+                <button
+                  className={answer === "reject" ? "red" : "primary"}
+                  type="button"
+                  disabled={busy || (answer !== "approve" && !text.trim())}
+                  onClick={() => {
+                    controller.act(answer === "approve" ? approve : { kind: answer, approvalId, digest, text }, itemId);
+                    set(undefined);
+                  }}
+                >
+                  {title}
+                </button>
+              )}
               <button type="button" onClick={() => set(undefined)}>
                 Keep reviewing
               </button>
@@ -141,7 +175,7 @@ const Patch = memo(function Patch({ rows }: Pick<Diff, "rows">) {
 
 function Review({ detail, approval, props }: { detail: ApprovalDetail; approval: OpenApproval; props: Props }) {
   const { change, critical, scopeDigest, approvalId } = detail;
-  const { request, file, link, controller, fresh, dock } = props;
+  const { request, file, link, controller, fresh } = props;
   const stop = obstacle(approval, detail, fresh);
   const lines = change.state === "shown" ? change.lines : undefined;
   const diff = useMemo(() => lines && readDiff(lines), [lines]);
@@ -152,7 +186,12 @@ function Review({ detail, approval, props }: { detail: ApprovalDetail; approval:
     // A replacement may finish loading after the warning took focus. The old file number belongs to the old request.
     const target = expanding.current && complete && typeof file !== "number" ? 1 : file;
     if (complete) expanding.current = false;
-    if (!target || document.activeElement?.matches(".requestChanged")) return;
+    if (
+      !target ||
+      document.activeElement?.matches(".requestChanged,textarea") ||
+      document.querySelector("dialog.modal[open]")
+    )
+      return;
     const node = target === "decide" ? decision.current : document.getElementById(`file-${target}`);
     if (!node) return;
     node.tabIndex = -1;
@@ -241,18 +280,21 @@ function Review({ detail, approval, props }: { detail: ApprovalDetail; approval:
       )}
 
       {!stop && <p>Only this exact change can be approved.</p>}
-      {dock && (!stop || stop === "old") && createPortal(<Decision {...props} detail={detail} />, dock)}
     </section>
   );
 }
 
 export default function Changes(props: Props) {
-  const { open, request, link, state } = props;
+  const { open, request, link, state, dock, fresh } = props;
   const approval = open[request - 1];
   const key = approval && approvalKey(approval.approvalId, approval.scopeDigest);
   const asked = key ? state.approvals[key] : undefined;
+  const detail =
+    approval && asked?.state === "read" && !obstacle(approval, asked.detail, fresh) ? asked.detail : undefined;
   return (
     <>
+      {/* Keep the question mounted while a replacement loads. Only the verified request can have buttons. */}
+      {dock && createPortal(<Decision {...props} detail={detail} />, dock)}
       {open.length > 1 && (
         <div className="row wrap">
           {open.map((a, i) => (

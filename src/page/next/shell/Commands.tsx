@@ -78,7 +78,21 @@ interface Result {
   icon: Glyph;
   hint?: string | undefined;
   node?: HTMLElement;
+  controlLabel?: string | undefined;
   run: () => void;
+}
+
+function labelOf(node: HTMLElement) {
+  return node.dataset.palette || node.getAttribute("aria-label");
+}
+
+/** What a control does. A button that keeps its place may act on a newer state of the ticket. */
+function meaning(node: HTMLElement) {
+  return `${labelOf(node)} ${node.dataset.action}`;
+}
+
+function valid(item: Result) {
+  return !item.node || (available(item.node) && meaning(item.node) === item.controlLabel);
 }
 
 function results(place: Place, state: BoardSnapshot) {
@@ -102,7 +116,7 @@ function results(place: Place, state: BoardSnapshot) {
     });
   }
   for (const node of root?.querySelectorAll<HTMLElement>("[data-palette]") ?? []) {
-    const label = node.dataset.palette || node.getAttribute("aria-label");
+    const label = labelOf(node);
     if (label && available(node)) all.push({ group: "Actions", label, node, icon: "right", run: () => node.click() });
   }
   all.sort((a, b) => Number(a.label === names.help) - Number(b.label === names.help));
@@ -129,7 +143,7 @@ function results(place: Place, state: BoardSnapshot) {
         run: () => navigate(hash),
       });
   }
-  return all.map((item, i) => ({ ...item, i }));
+  return all.map((item, i) => ({ ...item, i, controlLabel: item.node && meaning(item.node) }));
 }
 
 interface Props {
@@ -152,7 +166,7 @@ function Palette({ place, state, close }: Props) {
   const [expired, expire] = useState<Set<Result>>(new Set());
   useLayoutEffect(() => {
     function check() {
-      const lost = items.filter((item) => item.node && !available(item.node) && !expired.has(item));
+      const lost = items.filter((item) => !valid(item) && !expired.has(item));
       if (lost.length) expire(new Set([...expired, ...lost]));
     }
     const observer = new MutationObserver(check);
@@ -160,7 +174,7 @@ function Palette({ place, state, close }: Props) {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["disabled", "hidden", "aria-disabled"],
+      attributeFilter: ["disabled", "hidden", "aria-disabled", "aria-label", "data-palette", "data-action"],
     });
     window.addEventListener("resize", check);
     check();
@@ -180,9 +194,9 @@ function Palette({ place, state, close }: Props) {
     if (active) document.getElementById(active)?.scrollIntoView({ block: "nearest" });
   }, [active]);
   function choose(item: Result) {
-    if (expired.has(item) || (item.node && !available(item.node))) return;
+    if (expired.has(item) || !valid(item)) return;
     flushSync(close);
-    if (!item.node || available(item.node)) item.run();
+    if (valid(item)) item.run();
   }
   return (
     <div className="palette">

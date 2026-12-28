@@ -191,8 +191,15 @@ test("preview approval requires verified whole evidence and keeps file paths out
   assert.equal(await reason.inputValue(), "Keep both columns.");
   await update(page, "replace");
   await page.getByText("+drop table invoices;").waitFor();
-  await page.locator(".requestChanged:focus").waitFor();
-  assert.equal(await reason.count(), 0);
+  await page
+    .locator(".modal")
+    .getByText(/The request changed/)
+    .waitFor();
+  assert.ok(await reason.evaluate((node) => node === document.activeElement));
+  assert.equal(await reason.inputValue(), "Keep both columns.");
+  await page.keyboard.press("Escape");
+  await page.locator(".modal").waitFor({ state: "detached" });
+  await page.locator(".requestChanged").waitFor();
   assert.deepEqual(await presses(page), []);
   await page.getByRole("tab", { name: "Activity" }).click();
   await page.getByText(/Check the migration/).waitFor();
@@ -429,4 +436,19 @@ test("an open confirmation detects revision, stopped run and cancellation risk c
     assert.equal(await confirm.count(), 0);
     assert.deepEqual(await presses(page), []);
   }
+});
+
+// Why: the same label can cancel a different revision after a refresh.
+test("a palette action expires when its run changes under the same name", async (t) => {
+  const { page, open } = await setup(t);
+  await open("revision", "#ticket/item-1/0");
+  await page.getByRole("button", { name: "Cancel run", exact: true }).waitFor();
+  await page.keyboard.press("Control+k");
+  await page.locator(".palette input:focus").fill("Cancel run");
+  await page.locator(".palette button:enabled").waitFor();
+  await update(page, "revision");
+  await page.locator(".palette button:disabled").waitFor();
+  await page.keyboard.press("Enter");
+  await page.locator(".palette input:focus").waitFor();
+  assert.deepEqual(await presses(page), []);
 });

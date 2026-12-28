@@ -65,7 +65,7 @@ export function Results({
       !(onBoard && document.querySelector("dialog[open]")) &&
       !document.activeElement?.matches("textarea,input,select")
     )
-      result.current?.focus();
+      result.current?.focus({ preventScroll: !!onBoard });
   }, [changes, onBoard]);
   return (
     <div ref={result} className="results stack" tabIndex={-1} role="status">

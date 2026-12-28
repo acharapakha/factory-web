@@ -1,7 +1,11 @@
 .projectBoard .tools {
   margin-bottom: 8px;
 }
-.projectBoard .results,
+.startAnswers {
+  height: 212px;
+  overflow: auto;
+}
+.startAnswers,
 .admission {
   margin-bottom: 12px;
 }
@@ -118,6 +122,9 @@
   color: var(--purple);
   font-size: var(--text-sm);
 }
+.extras button:disabled {
+  visibility: hidden;
+}
 .priority {
   text-transform: capitalize;
 }
@@ -176,6 +183,9 @@
   }
 }
 @media (max-width: 760px) {
+  .startAnswers {
+    height: 380px;
+  }
   .hints {
     display: none;
   }

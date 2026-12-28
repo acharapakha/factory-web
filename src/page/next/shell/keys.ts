@@ -1,11 +1,13 @@
 import { type Command, type Context, type Prefix, type Scope, shortcutOf } from "../../shortcuts.ts";
 
+const editor = "input,textarea,select,[contenteditable],[role=textbox]";
+
 export function available(node: HTMLElement) {
   return (
     node.isConnected &&
     !node.matches(":disabled,[aria-disabled=true]") &&
     !node.closest("[inert],[hidden]") &&
-    node.checkVisibility({ visibilityProperty: true })
+    (node.matches("aside a.nav[href^='#']") || node.checkVisibility({ visibilityProperty: true }))
   );
 }
 
@@ -80,7 +82,7 @@ export function here() {
   const context: Context = {
     scope,
     allowed: new Set(controls.keys()),
-    ...(active?.closest("input,textarea,select,[contenteditable],[role=textbox]")
+    ...(active?.closest(editor)
       ? { target: "editor" }
       : active?.closest("button,a,summary,[role=button]")
         ? { target: "control" }
@@ -100,10 +102,28 @@ export function listen() {
   const reset = () => {
     prefix = undefined;
   };
+  // If a field disappears in the middle of a word, wait for a gap in typing.
+  let last: Element | undefined;
+  let until = 0;
+  function pointer() {
+    last = undefined;
+  }
+  function guard(event: KeyboardEvent) {
+    // Escape leaves a field on purpose.
+    if (event.key === "Escape") last = undefined;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.key === "Escape") return;
+    const now = performance.now();
+    const field = document.activeElement?.closest(editor);
+    if (last && !last.isConnected && !field && now < until) {
+      event.preventDefault();
+      event.stopPropagation();
+      reset();
+    } else last = field ?? undefined;
+    until = now + 600;
+  }
   function handle(event: KeyboardEvent) {
     if (
-      (document.activeElement?.closest("input,textarea,select,[contenteditable],[role=textbox]") &&
-        !document.activeElement.matches(".instruction textarea")) ||
+      (document.activeElement?.closest(editor) && !document.activeElement.matches(".instruction textarea")) ||
       event.isComposing ||
       event.defaultPrevented ||
       document.querySelector("dialog[open]:not(.ticket),.choices:popover-open,[role=menu]:popover-open") ||
@@ -117,12 +137,18 @@ export function listen() {
     prefix = result.prefix;
     if (result.preventDefault) event.preventDefault();
     const node = result.command && controls.get(result.command);
-    if (node && result.command) operate(result.command, node);
+    if (result.command === "dismiss" && context.target === "editor")
+      document.querySelector<HTMLElement>(".ticket h1")?.focus({ preventScroll: true });
+    else if (node && result.command) operate(result.command, node);
   }
+  window.addEventListener("pointerdown", pointer, true);
+  window.addEventListener("keydown", guard, true);
   window.addEventListener("keydown", handle);
   window.addEventListener("popstate", reset);
   window.addEventListener("focusin", reset);
   return () => {
+    window.removeEventListener("pointerdown", pointer, true);
+    window.removeEventListener("keydown", guard, true);
     window.removeEventListener("keydown", handle);
     window.removeEventListener("popstate", reset);
     window.removeEventListener("focusin", reset);

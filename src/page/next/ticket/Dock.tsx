@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
 import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
+import type { DraftTarget } from "../../drafts.ts";
 import { busyFor } from "../../presses.ts";
 import type { Card } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
@@ -24,12 +25,16 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
   const writer = told.state === "read" && told.talk.writer;
   const connection = props.state.connection;
   const instruction = writer && ({ kind: "instruct", itemId, ...writer } as const);
-  const { text, write, controls, field } = useDraft(
-    props.state,
-    instruction && connection.state === "shown" ? { ...instruction, projectId: connection.board.projectId } : undefined,
-  );
+  const target =
+    instruction && connection.state === "shown" ? { ...instruction, projectId: connection.board.projectId } : undefined;
+  // Keep the conversation that owned the field when the owner began typing.
+  const [editing, edit] = useState<DraftTarget>();
+  const { text, write, controls, field, previous } = useDraft(props.state, target, editing, () => edit(target));
   const action = instruction && { ...instruction, text };
   const busy = busyFor(sent, itemId);
+  if (editing && !target) edit(undefined);
+  // A reopened draft is already on screen before the field takes focus.
+  if (!editing && target && text && action && !busy(action)) edit(target);
   return (
     <>
       {action && (
@@ -39,7 +44,7 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
             <span className="grow row instruction">
               <textarea
                 ref={field}
-                key={JSON.stringify([action.runId, action.revision])}
+                onFocus={() => edit((current) => current ?? target)}
                 rows={1}
                 className="grow"
                 maxLength={TEXT_LIMIT}
@@ -55,8 +60,10 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
             <button
               type="button"
               data-send=""
-              disabled={!fresh || busy(action) || !text.trim()}
+              disabled={previous || !fresh || busy(action) || !text.trim()}
               onClick={(e) => {
+                if (previous) return;
+                edit(undefined);
                 e.currentTarget.focus({ preventScroll: true });
                 controller.act(action, itemId);
               }}
@@ -93,6 +100,7 @@ export function RunButtons({
               type="button"
               className="primary"
               disabled={!fresh || busy(resume)}
+              data-action={JSON.stringify(resume)}
               data-palette={`Resume · ${ticket}`}
               onClick={() => ask(resume)}
             >
@@ -115,6 +123,7 @@ export function RunButtons({
               type="button"
               className="red"
               disabled={!fresh || busy(cancel)}
+              data-action={JSON.stringify(cancel)}
               data-palette={`Cancel run · ${ticket}`}
               onClick={() => ask(cancel)}
             >
