@@ -3,8 +3,7 @@
 The board of a [factory](https://github.com/acharapakha/factory) in the browser: what waits for a decision, what is under way, what has ended, and the exact change of each approval. The owner decides there, too: approve, reject or send back a change, start, resume or cancel a ticket, and tell its agent something. The factory itself, called the engine here, lives in its own repository and works without the board.
 
 - `src/main.ts`, `server.ts`, `sessions.ts`, `reads.ts`, `actions.ts`: a small server of its own. It alone holds the factory's login, asks the engine over HTTP and opens the page only with a one-time code.
-- `src/page/`: the page, in React with Astryx. It asks only this server.
-- `src/themes.ts`, `tokens.json`: the two themes.
+- `src/page/next/` contains the React page, its styles and its local font. The controller, reads and rules it uses live in `src/page/`. The page asks only this server.
 - `scripts/build.ts`: makes the board that is installed.
 
 `CHARTER.md` says what the board promises and where its limits are.
@@ -17,7 +16,7 @@ You install the board through the engine, in a checkout of it:
 pnpm factory:board install
 ```
 
-It starts with the factory, at `http://factory.localhost:8093`. The engine's README under `deploy/local` says how to sign in and how to go back to an earlier version.
+It starts with the factory, at `http://factory.localhost:8093`. Overview opens at `/`. The board (`#board`) and inbox (`#inbox`) keep their filters in the address. Settings (`#settings`) offers System, Light and Dark. The engine's README under `deploy/local` says how to sign in and how to go back to an earlier version.
 
 ## Work on it
 
@@ -32,14 +31,16 @@ pnpm run test:build
 
 `pnpm run build` writes `dist/`: `main.js`, which needs only Node, `page/` and `factory-client.json`, which tells the engine's launcher the version of the board and of the contract it was built with. To see it in a real factory, start both `pnpm factory:up` and `pnpm factory:board` in the engine with `FACTORY_BOARD_APP=<this folder>/dist`.
 
-The browser tests drive an installed Chrome and the files in `dist/`, so build first. They get their answers from the engine's own API with made-up data, so they need a checkout of the engine with its packages installed:
+The browser tests drive an installed Chrome. Build first. The tests of the installed server and its browser sessions also need a checkout of the engine with its packages installed. Its development API gives made-up answers.
 
 ```bash
 pnpm run build
 FACTORY_ENGINE=../factory pnpm run test:browser
 ```
 
-A test that needs neither a browser nor the engine is `tests/<name>.test.ts`. One that needs a browser is `tests/<name>.browser.ts`. CI runs those in parts side by side, and `pnpm run test:browser <part>` runs one of them. A new test goes into the last part by itself. `scripts/browser-tests.ts` holds the parts.
+`pnpm test` runs `tests/*.test.ts` without Chrome or the engine. To check the installed server alone after building, run `FACTORY_ENGINE=../factory node --test tests/server.engine.ts`.
+
+CI splits the installed server and browser tests into five parts. Only `engine` needs the engine checkout. The other parts are `tickets`, `board`, `keys` and `rest`. Run one with `pnpm run test:browser <part>`. A new `tests/*.browser.ts` goes into `rest` unless `scripts/browser-tests.ts` names it in another part.
 
 ## What comes from the engine
 

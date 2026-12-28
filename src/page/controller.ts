@@ -79,7 +79,6 @@ export interface QueueState {
 export interface BoardSnapshot {
   readonly connection: Connection;
   readonly project: ProjectRow | undefined;
-  readonly projectsOpen: boolean;
   readonly now: number;
   readonly itemId: string | undefined;
   readonly approvals: Readonly<Record<string, Asked>>;
@@ -132,7 +131,6 @@ export interface BoardController {
   ): Cancel;
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
-  setProjectsOpen(open: boolean): void;
   setProjects(list: ProjectList | undefined): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
@@ -160,12 +158,6 @@ const READ_WITHIN_MS = 15_000;
 const QUEUE_WITHIN_MS = 30_000;
 /** Longer than the board's server gives the factory. */
 const ACT_WITHIN_MS = 120_000;
-
-const NUMBERS_HASH = "#/numbers";
-const ITEM_HASH = "#/items/";
-/** The item that the page's address names. */
-const itemIn = (hash: string): string | undefined =>
-  hash.startsWith(ITEM_HASH) ? hash.slice(ITEM_HASH.length).replace(/\/\d+\/(\d+|decide)$/, "") : undefined;
 
 export const approvalKey = (approvalId: string, scopeDigest: string) => `${approvalId} ${scopeDigest}`;
 
@@ -243,10 +235,9 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let cancelNumbers: Cancel | undefined;
   let numbersTimer: TimerHandle | undefined;
   let numbersOpen = false;
-  let projectsOpen = false;
   let projects: ProjectList | undefined;
 
-  let queueOpen: boolean | undefined;
+  let queueOpen = false;
   let queueActive = false;
   let queuePending = false;
   let cancelQueue: Cancel | undefined;
@@ -258,7 +249,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let snapshot: BoardSnapshot = {
     connection,
     project: undefined,
-    projectsOpen,
     now,
     itemId,
     approvals: approvalsMap,
@@ -289,7 +279,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     snapshot = {
       connection: view.connection,
       project: view.project,
-      projectsOpen,
       now,
       itemId: refused ? undefined : itemId,
       approvals: approvalsMap,
@@ -587,8 +576,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       pollNumbers();
     }
 
-    // A preview board can stay open behind a ticket.
-    const wantQueue = board !== undefined && (queueOpen ?? (itemId === undefined && !numbersOpen && !projectsOpen));
+    const wantQueue = board !== undefined && queueOpen;
     if (wantQueue && !queueActive) {
       queueActive = true;
       queueState = EMPTY_QUEUE;
@@ -939,12 +927,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       syncEffects();
       notify();
     },
-    setProjectsOpen(open) {
-      if (open === projectsOpen) return;
-      projectsOpen = open;
-      syncEffects();
-      notify();
-    },
     setProjects(list) {
       projects = list;
       notify();
@@ -981,30 +963,5 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (problem === "signed_out") reset("signed_out");
       else if (!refused) refuse(query);
     },
-  };
-}
-
-/** Connects a controller to browser hash navigation, visibility and page-show events, and starts it. */
-export function attachBrowser(controller: BoardController): () => void {
-  const syncHash = () => {
-    const projects = location.hash === "#/projects";
-    if (projects) controller.setProjectsOpen(true);
-    controller.setItemId(itemIn(location.hash));
-    controller.setNumbersOpen(location.hash === NUMBERS_HASH);
-    if (!projects) controller.setProjectsOpen(false);
-  };
-  const onVisibility = () => controller.setVisible(!document.hidden);
-  const onPageShow = () => controller.refreshClock();
-  syncHash();
-  controller.setVisible(!document.hidden);
-  controller.start();
-  addEventListener("hashchange", syncHash);
-  document.addEventListener("visibilitychange", onVisibility);
-  addEventListener("pageshow", onPageShow);
-  return () => {
-    removeEventListener("hashchange", syncHash);
-    document.removeEventListener("visibilitychange", onVisibility);
-    removeEventListener("pageshow", onPageShow);
-    controller.stop();
   };
 }

@@ -30,15 +30,14 @@ test("a step is present only while the run that told it is at work", () => {
   );
 });
 
-test("the last visit that can tell steps stands open, and an answer that never came says nothing", () => {
+test("every visit stays on the timeline, and an answer that never came says nothing", () => {
   const first = visit("v1", "implement", "run-a", [[60, "Reading"]], 50);
   const review = visit("v2", "review", "run-b", [], 40);
   const again = visit("v3", "implement", "run-c", []);
   const shown = checkpointsOf(read([first, review, again]), "run-c");
-  assert.deepEqual([shown?.earlier.map(({ key }) => key), shown?.last?.key], [["v1"], "v3"]);
-  assert.equal(checkpointsOf(read([first, review]), undefined)?.last?.key, "v1");
+  assert.deepEqual([shown?.earlier.map(({ key }) => key), shown?.last?.key], [["v1", "v2"], "v3"]);
   // Why: a visit with no words still belongs on the full timeline.
-  assert.equal(checkpointsOf(read([first, review]), undefined, true)?.last?.key, "v2");
+  assert.equal(checkpointsOf(read([first, review]), undefined)?.last?.key, "v2");
   assert.equal(checkpointsOf(read([]), undefined)?.last, undefined);
   assert.equal(checkpointsOf({ state: "none" }, RUN), undefined);
   assert.deepEqual(

@@ -25,12 +25,10 @@ export interface ProjectsSnapshot {
   /** These projects need a list asked for after the command succeeded. */
   readonly awaitingList: readonly string[];
 }
-/** `name`: only the name of the shown project is needed. `off`: nobody is signed in. */
-export type Mode = "off" | "name" | "page";
+export type Mode = "off" | "page";
 export type ProjectsStore = ReturnType<typeof createProjectsStore>;
 
 const PAGE_EVERY_MS = 5_000;
-const NAME_EVERY_MS = 60_000;
 const RECEIPT_EVERY_MS = 5_000;
 const READ_WITHIN_MS = 35_000;
 /** Longer than the board's server gives the factory. */
@@ -123,8 +121,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       return lose(answer.problem, PROJECTS);
     else set({ problem: answer.problem });
     judge();
-    const soon = mode === "page" || !answer.ok;
-    timer = setTimeout(poll, soon ? PAGE_EVERY_MS : NAME_EVERY_MS);
+    timer = setTimeout(poll, PAGE_EVERY_MS);
   }
 
   /** Whoever stops waiting for one press must not hold up the receipt of the next. */
@@ -209,9 +206,6 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       if (next === mode) return;
       mode = next;
       if (mode === "off") return clear();
-      // A question and a refusal are only for whoever sees them. They must not come up again later.
-      if (mode !== "page" && (now.control.state === "asking" || canAsk(now.control)))
-        set({ control: { state: "none" } });
       void poll();
       void readReceipt();
     },

@@ -7,7 +7,7 @@ import type { Outcome, Press } from "../src/actions.ts";
 import { againLabel, outcomeText } from "../src/page/action-words.ts";
 import { createBoardController, type ReadResult, scenarioSource } from "../src/page/client.ts";
 import { mayStop } from "../src/page/presses.ts";
-import { evaluateQueue, inProgressText, queueOf } from "../src/page/view.ts";
+import { evaluateQueue, queueOf } from "../src/page/view.ts";
 import type { ProjectRow } from "../src/projects.ts";
 import {
   BASE_NOW,
@@ -356,7 +356,7 @@ test("controller reads usage only on an open item, once per step, and clears it 
   controller.stop();
 });
 
-// Why: queue polling belongs to the board overview, slows down to 10s (2s while asking), stops when hidden or on an item, and aborts in-flight reads on manual refresh.
+// Why: queue polling belongs to the board, slows down to 10s (2s while asking), stops when hidden or on an item, and aborts in-flight reads on manual refresh.
 test("controller manages queue cadence, manual refresh cancellation, and pauses on item pages or when hidden", async () => {
   const clock = fakeClock();
   const heldQueue = Promise.withResolvers<ReadResult<"queue">>();
@@ -389,6 +389,7 @@ test("controller manages queue cadence, manual refresh cancellation, and pauses 
   });
 
   const controller = createBoardController(source, clock);
+  controller.setQueueOpen(true);
   controller.start();
   await flush();
   assert.equal(controller.getSnapshot().queue.queue?.source, "linear");
@@ -405,7 +406,8 @@ test("controller manages queue cadence, manual refresh cancellation, and pauses 
   heldQueue.resolve({ ok: true, value: sampleQueue(), at: new Date(BASE_NOW).toISOString() });
   await flush();
 
-  // Opening an item stops queue polling completely.
+  // Opening a full ticket leaves the board.
+  controller.setQueueOpen(false);
   const queueReadsBeforeItem = source.reads.filter((q) => q.kind === "queue").length;
   controller.setItemId("item-2");
   await clock.tick(30_000);
@@ -414,7 +416,7 @@ test("controller manages queue cadence, manual refresh cancellation, and pauses 
   controller.stop();
 });
 
-test("All projects cancels the queue until the overview returns", async (t) => {
+test("All projects cancels the queue until the board returns", async (t) => {
   const clock = fakeClock();
   const held = Promise.withResolvers<ReadResult<"queue">>();
   const source = scenarioSource({
@@ -424,16 +426,17 @@ test("All projects cancels the queue until the overview returns", async (t) => {
   const controller = createBoardController(source, clock);
   t.after(() => controller.stop());
   const asked = () => source.reads.filter(({ kind }) => kind === "queue").length;
+  controller.setQueueOpen(true);
   controller.start();
   await flush();
   controller.refreshQueue();
-  controller.setProjectsOpen(true);
+  controller.setQueueOpen(false);
   held.resolve({ ok: false, problem: "login_refused" });
   await flush();
   await clock.tick(20_000);
   assert.equal(controller.getSnapshot().connection.state, "shown");
   assert.equal(asked(), 2);
-  controller.setProjectsOpen(false);
+  controller.setQueueOpen(true);
   await flush();
   assert.equal(asked(), 3);
   assert.ok(controller.getSnapshot().queue.queue);
@@ -479,6 +482,7 @@ test("a fresh board cannot renew the queue after two minutes out of sight", asyn
     assert.ok(queue.queue);
     return evaluateQueue(queue.queue, { boardFresh: true, readAt: queue.readAt, failed: queue.failed, now });
   }
+  controller.setQueueOpen(true);
   controller.start();
   await flush();
   assert.equal(page()?.ready[0]?.state, "ready");
@@ -523,6 +527,7 @@ test("a late board answer cannot clear a refused queue login", async (t) => {
   });
   const controller = createBoardController(source, fakeClock());
   t.after(() => controller.stop());
+  controller.setQueueOpen(true);
   controller.start();
   await flush();
   assert.equal(controller.getSnapshot().queue.queue, queue);
@@ -535,6 +540,7 @@ test("a late board answer cannot clear a refused queue login", async (t) => {
   await flush();
   checkRefusal(controller);
   // Why: the queue isn't asked on the page of an item, and opening one made an old board look current again.
+  controller.setQueueOpen(false);
   controller.setItemId("item-1");
   const fresh = sampleBoard({ revision2: "2" });
   source.update({ board: fresh, queue: { ok: false, problem: "no_answer" } }, "board");
@@ -646,8 +652,10 @@ test("started tickets with unresolved dependencies need attention and cannot be 
 test("an incomplete or missing queue cannot give an exact zero in progress", () => {
   const { answer } = sampleQueue();
   assert.ok(answer);
-  assert.equal(inProgressText(undefined), "unknown");
-  assert.equal(inProgressText(queueOf({ ...answer.list, complete: false }, "linear", true)), "0 or more");
+  assert.equal(evaluateQueue({}, { boardFresh: true, readAt: BASE_NOW, failed: false, now: BASE_NOW }), undefined);
+  const partial = queueOf({ ...answer.list, complete: false }, "linear", true);
+  assert.equal(partial.inProgress, 0);
+  assert.equal(partial.countSuffix, "+");
 });
 
 /** A board whose presses are answered by the test, one by one. */

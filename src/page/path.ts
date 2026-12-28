@@ -45,18 +45,13 @@ const KINDS: Readonly<Record<string, readonly Stage[]>> = {
     { id: "investigate", name: "Research" },
   ],
 };
-/** How many stages a change of this kind goes through when nothing sends it back. Undefined for work that ships nothing. */
-export function stagesToShip(kind: string | undefined): number | undefined {
-  const stages = kind !== undefined && Object.hasOwn(KINDS, kind) ? KINDS[kind] : undefined;
-  return stages?.at(-1) === SHIP ? stages.length : undefined;
-}
+
 /** What a stage is called here. */
 export const stageName = (id: string): string | undefined =>
   Object.values(KINDS)
     .flat()
     .find((stage) => stage.id === id)?.name;
-/** The stages in which no agent tells its steps. */
-export const TOLD_BY_NOBODY: ReadonlySet<string> = new Set([REVIEW.id, SHIP.id]);
+
 const DIRECTION = "Your direction";
 const SHIPPING = ["Approval", "Push and pull request", "Checks", "Merge"] as const;
 
@@ -247,20 +242,19 @@ export function pathOf(facts: Facts): Path | undefined {
   return { parts, again, partial: false, fresh };
 }
 
-const WORDS: Readonly<Record<PartState, { readonly word: string; readonly old: string; readonly mark: string }>> = {
-  done: { word: "Done", old: "Done", mark: "✓" },
-  unfinished: { word: "Not finished", old: "Not finished", mark: "!" },
-  now: { word: "Now", old: "Was at work", mark: "●" },
-  needs_you: { word: "Needs you", old: "Needed you", mark: "!" },
-  stuck: { word: "Stuck", old: "Was stuck", mark: "!" },
-  ended: { word: "Ended here", old: "Ended here", mark: "✕" },
-  expected: { word: "Expected", old: "Expected", mark: "○" },
-  not_reached: { word: "Not reached", old: "Not reached", mark: "–" },
-  unknown: { word: "Unknown", old: "Unknown", mark: "?" },
+const WORDS: Readonly<Record<PartState, { readonly word: string; readonly old: string }>> = {
+  done: { word: "Done", old: "Done" },
+  unfinished: { word: "Not finished", old: "Not finished" },
+  now: { word: "Now", old: "Was at work" },
+  needs_you: { word: "Needs you", old: "Needed you" },
+  stuck: { word: "Stuck", old: "Was stuck" },
+  ended: { word: "Ended here", old: "Ended here" },
+  expected: { word: "Expected", old: "Expected" },
+  not_reached: { word: "Not reached", old: "Not reached" },
+  unknown: { word: "Unknown", old: "Unknown" },
 };
 /** The part that the ticket is in, or ended in. */
 const isHere = (state: PartState) => ["now", "needs_you", "stuck", "ended"].includes(state);
-export const markOf = (state: PartState) => WORDS[state].mark;
 /** An old answer never says how something is now. */
 export const wordOf = (state: PartState, fresh: boolean) => WORDS[state][fresh ? "word" : "old"];
 

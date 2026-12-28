@@ -102,11 +102,20 @@ test("opens no ticket for an address that is wrong", () => {
   const long = "a".repeat(129);
   const wrong = [
     // Bad IDs, also as an encoded slash, and escapes that say nothing.
-    ...["", "-a", "a%20b", "a%2Fb", "a%zz", "a%", "a%ff", long].flatMap((name) => [
-      `#ticket/${name}/0`,
-      `#/items/${name}`,
-      `#board?peek=${name}`,
-    ]),
+    ...[
+      "",
+      "-a",
+      "a%20b",
+      "a%2Fb",
+      "a%zz",
+      "a%",
+      "a%ff",
+      "x;id",
+      "\u0456tem-2",
+      "item-\uff12",
+      "item-2\u200b",
+      long,
+    ].flatMap((name) => [`#ticket/${name}/0`, `#/items/${name}`, `#board?peek=${name}`]),
     // Numbers that are not whole decimal numbers in range, and file names.
     ...["", "4", "-1", "1.0", "01", "1e0", "0x1", "a"].flatMap((tab) => [
       `#ticket/item-1/${tab}`,

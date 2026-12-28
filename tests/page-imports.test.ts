@@ -16,5 +16,5 @@ test("the page imports nothing of the server but types", () => {
         path && relative(PAGE, resolve(PAGE, dirname(name), path)).startsWith("..") ? [`${name}: ${path}`] : [],
       ),
     );
-  assert.deepEqual(outside, ["ThemeSwitch.tsx: ../../tokens.json"]);
+  assert.deepEqual(outside, []);
 });

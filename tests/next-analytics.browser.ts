@@ -57,7 +57,7 @@ async function setup(t: TestContext, width: number) {
     }
     return route.fulfill({ status: 404, json: { problem: "no_answer" } });
   });
-  const base = `${address}/?ui=next&project=proj-1`;
+  const base = `${address}/?project=proj-1`;
   const detached = () => page.locator("dialog.modal").waitFor({ state: "detached" });
   const list = page.locator("dialog a.evidence");
   const ids = async () => {

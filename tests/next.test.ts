@@ -5,11 +5,10 @@ import { destinations } from "../src/page/next/shell/tickets.ts";
 import { pagePath } from "../src/server.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
-// Why: a kept link of any age has to open the board, and the build filename must not become a second address.
+// Why: a kept link of any age has to open the board, whatever other parameters it carries.
 test("every page address opens the board", () => {
-  for (const path of ["/", "/?", "/?project=one", "/?ui=next", "/?project=one&ui=next", "/?project=a%26ui=classic"])
-    assert.equal(pagePath(path), "/next.html");
-  assert.equal(pagePath("/next.html"), "");
+  for (const path of ["/", "/?", "/?project=one", "/?extra=1&project=one", "/?project=a%26b"])
+    assert.equal(pagePath(path), "/");
   assert.equal(pagePath("/data/board"), "/data/board");
 });
 
@@ -29,7 +28,7 @@ const question = {
 };
 
 // Why: one ticket can wait for several different decisions.
-test("the preview preserves separate requests, risk and quoted questions on the same item", () => {
+test("the overview preserves separate requests, risk and quoted questions on the same item", () => {
   const questions = ["Which file?", "Which date?"].map((text, i) => ({
     ...question,
     id: `question-${i}`,
