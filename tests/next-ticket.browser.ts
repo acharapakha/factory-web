@@ -36,7 +36,7 @@ if(mode==="binary")detail.change={...change,binaryFiles:1};
 if(mode==="different")detail.change={state:"differs"};
 if(mode==="blocked")detail.decidable=false;
 if(mode==="lost")board.approvals.push(openApproval({approvalId:"second",scopeDigest:DIGEST_B}));
-if(mode==="long")detail.change.lines.push(...Array(100).fill("+more text"));
+if(["long","refused"].includes(mode))detail.change.lines.push(...Array(100).fill("+more text"));
 const cost={usd:"1.23",unpriced:mode==="exact"||mode==="upper"?0:1,atMost:mode==="upper"||mode==="mixed"};
 window.presses=[];
 const source=scenarioSource({now,initial:{board,projects:{state:"older",projectIds:["proj-1"]},
@@ -47,7 +47,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
  numbers:{asOf:at,spend:{priceListDate:"2026-01-01",tickets:[{tries:[{itemId:"other",cost:{usd:"99"}},{itemId:"item-1",cost}]}]}}},
  intercept:async q=>q.kind==="approval"&&q.whole?{ok:true,at,value:{...detail,change}}:undefined,
- act:async p=>{window.presses.push(p);return mode==="lost"?{state:"unknown"}:{state:"done"}}
+ act:async p=>{window.presses.push(p);return mode==="lost"?{state:"unknown"}:mode==="refused"?{state:"refused",code:"voided",reason:"changed"}:{state:"done"}}
 });
 window.reads=source.reads;
 window.update=kind=>{
@@ -336,6 +336,23 @@ test("a poll keeps the reading position after a click in the patch", async (t) =
 });
 
 // Why: a stale history entry and a valid target on an unavailable page must never start ticket polling.
+// Why: the buttons are enabled again after a refusal, so an answer out of sight looks as if the press was lost.
+test("the answer to a decision comes into sight from the end of a long change", async (t) => {
+  const { page, open } = await setup(t);
+  await open("refused");
+  await page.locator(".patch").getByText("+more text").last().scrollIntoViewIfNeeded();
+  const seen = (selector: string) =>
+    page.locator(selector).evaluate((node) => {
+      const { top, bottom } = node.getBoundingClientRect();
+      return bottom > 0 && top < innerHeight;
+    });
+  assert.equal(await seen(".ticket h1"), false);
+  await page.locator('[data-key="a"]').click();
+  await page.locator(".modal .primary").click();
+  await page.locator(".results > div:not(:has-text('Sending'))").waitFor();
+  assert.equal(await seen(".results > div"), true);
+});
+
 test("preview reads no ticket for an unavailable address and Back skips repeated links", async (t) => {
   const { page, address } = await setup(t);
   await page.addInitScript(() => history.replaceState({ list: "#overview?peek=item-1&tab=0" }, ""));

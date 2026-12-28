@@ -43,7 +43,8 @@ export function Results({
   const result = useRef<HTMLDivElement>(null);
   const changes = own.map(([, p]) => p.commandId + (p.outcome === "sending" ? "sending" : p.outcome.state)).join();
   useLayoutEffect(() => {
-    if (changes && !document.activeElement?.matches("textarea,input")) result.current?.focus({ preventScroll: true });
+    // The owner can press at the end of a long change. The answer has to come into sight.
+    if (changes && !document.activeElement?.matches("textarea,input")) result.current?.focus();
   }, [changes]);
   return (
     <div ref={result} className="results stack" tabIndex={-1} role="status">
