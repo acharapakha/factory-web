@@ -93,6 +93,8 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   function pager(page: RowPage, index: number) {
     if (!page.hasNext && !page.hasPrevious) return null;
     function go(n: number) {
+      // The page of a selected row would win. Not every browser moves the focus to a pressed button.
+      select(undefined);
       change({ [`batch${index}`]: n ? String(n) : "" });
       requestAnimationFrame(() => {
         const column = document.querySelectorAll<HTMLElement>(".laneBody")[index];
