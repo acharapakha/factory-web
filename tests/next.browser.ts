@@ -187,6 +187,9 @@ test("the board leaves old and incomplete answers uncertain and clears every vie
   await card.waitFor();
   await page.locator(".need").first().waitFor();
   await page.locator("aside .projects a").first().waitFor();
+  await page.locator("aside nav").getByRole("link", { name: "Board", exact: true }).click();
+  await page.locator('aside nav a[aria-current="page"]').filter({ hasText: "Board" }).waitFor();
+  assert.equal(await page.locator("aside .projects [aria-current],aside .projects .selected").count(), 0);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Add project", exact: true }).click();
   await page.getByRole("dialog", { name: "Add a project" }).waitFor();

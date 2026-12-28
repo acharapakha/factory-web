@@ -6,9 +6,10 @@ import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
-import { boardRoute, closeTicket, inboxRoute, overview, useNavigation } from "./navigation.ts";
+import { boardRoute, closeTicket, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
+import { entries } from "./shell/entries.ts";
 import { listen } from "./shell/keys.ts";
 import { options, Scope } from "./shell/Scope.tsx";
 import { SignIn, SignOut } from "./shell/Session.tsx";
@@ -110,39 +111,19 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
-        <a
-          href={hashOf(overview) + scope}
-          onClickCapture={() => keepSetup(undefined)}
-          className={selected === "overview" ? "nav selected" : "nav"}
-          aria-current={selected === "overview" ? "page" : undefined}
-        >
-          <Icon name="overview" size={17} />
-          Overview
-        </a>
-        <a
-          href={hashOf(inboxRoute) + scope}
-          className={selected === "inbox" ? "nav selected" : "nav"}
-          aria-current={selected === "inbox" ? "page" : undefined}
-        >
-          <Icon name="inbox" size={17} />
-          Inbox{!all && data && data.total !== "0" && <span className="badge">{data.total}</span>}
-        </a>
-        <a
-          href={`#agents${scope}`}
-          className={selected === "agents" ? "nav selected" : "nav"}
-          aria-current={selected === "agents" ? "page" : undefined}
-        >
-          <Icon name="agents" size={17} />
-          Agents
-        </a>
-        <a
-          href="#analytics?range=7&interval=day"
-          className={selected === "analytics" ? "nav selected" : "nav"}
-          aria-current={selected === "analytics" ? "page" : undefined}
-        >
-          <Icon name="analytics" size={17} />
-          Analytics
-        </a>
+        {entries(missing || first ? undefined : page.page, full, scope).map((e) => (
+          <a
+            key={e.page}
+            href={e.href}
+            onClickCapture={e.page === "overview" ? () => keepSetup(undefined) : undefined}
+            className={e.marked ? "nav selected" : "nav"}
+            aria-current={e.marked ? "page" : undefined}
+          >
+            <Icon name={e.page} size={17} />
+            {e.label}
+            {e.page === "inbox" && !all && data && data.total !== "0" && <span className="badge">{data.total}</span>}
+          </a>
+        ))}
       </nav>
       <div className="group">Projects</div>
       <div className="projects">
@@ -151,8 +132,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             key={p.id}
             onClick={() => open(false)}
             href={current === p.id ? hashOf(boardRoute) : p.board}
-            className={selected === "board" && current === p.id ? "nav selected" : "nav"}
-            aria-current={selected === "board" && current === p.id ? "page" : undefined}
+            className="nav"
           >
             <span className="pi">
               <Icon name="cube" />
