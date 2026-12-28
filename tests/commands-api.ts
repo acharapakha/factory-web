@@ -1,8 +1,12 @@
 // The factory's commands that the engine's development API doesn't answer yet. Everything else goes on to that one.
+
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, request, type ServerResponse } from "node:http";
 import type { TestContext } from "node:test";
+import capabilities from "@acharapakha/factory-client/examples/projects/ProjectCapabilities/available.json" with {
+  type: "json",
+};
 
 interface Body {
   readonly commandId: string;
@@ -20,6 +24,9 @@ type Decline = { readonly code: string; readonly reason?: string };
 const AT = "2030-01-01T10:00:00.000Z";
 const LABELS = { untrusted: false, sensitive: false, uSources: [], sSources: [] };
 const OPERATIONS: readonly (readonly [RegExp, string, string])[] = [
+  [/\/commands\/stop$/, "StopWork", "item"],
+  [/\/reports$/, "HumanReport", "item"],
+  [/\/direction$/, "SubmitDirection", "item"],
   [/\/intakes$/, "SubmitIntake", "item"],
   [/\/commands\/resume$/, "ResumeWork", "item"],
   [/\/commands\/cancel$/, "CancelWork", "item"],
@@ -50,6 +57,7 @@ export async function commandsApi(t: TestContext, upstream?: string) {
     asked: 0,
     writer: "run-1" as string | undefined,
     question: false,
+    operations: undefined as string[] | undefined,
     steps: [] as readonly object[],
   };
   const say = (response: ServerResponse, status: number, body: object) =>
@@ -144,6 +152,8 @@ export async function commandsApi(t: TestContext, upstream?: string) {
     };
     const itemId = /\/work\/([^/]+)\//.exec(pathname)?.[1];
     if (asked.method === "GET") {
+      if (pathname.endsWith("/capabilities") && control.operations)
+        return say(response, 200, { ...capabilities.value, operations: control.operations });
       const known = receipts.get(/\/commands\/([^/]+)$/.exec(pathname)?.[1] ?? "");
       if (known && !control.hideReceipts) return say(response, 200, known.receipt);
       const runId = control.writer && { runId: control.writer };

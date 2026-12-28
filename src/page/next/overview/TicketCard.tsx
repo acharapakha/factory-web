@@ -24,6 +24,8 @@ interface Props {
   ticket?: string;
   title?: string | undefined;
   badge?: string;
+  /** Colors the badge of a ticket without an attempt like work under way. */
+  neutral?: boolean;
   priority?: string | undefined;
   children?: ReactNode;
 }
@@ -38,6 +40,7 @@ export function TicketCard({
   ticket,
   title,
   badge,
+  neutral,
   priority,
   children,
 }: Props) {
@@ -63,7 +66,7 @@ export function TicketCard({
       ? "red"
       : card?.state === "delivered" || label === "Ready"
         ? "green"
-        : card?.state !== "working"
+        : card?.state !== "working" && !neutral
           ? "orange"
           : stage === "Review"
             ? "purple"

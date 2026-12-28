@@ -126,6 +126,10 @@ export interface BoardController {
   setNumbersOpen(open: boolean): void;
   setQueueOpen(open: boolean): void;
   /** A list shares the ticket's transport, deadline and handling of a refused login. */
+  readDetail<K extends "step" | "manual" | "research">(
+    query: { kind: K; id: string },
+    receive: (result: ReadResult<K, Problem>) => void,
+  ): Cancel;
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjectsOpen(open: boolean): void;
@@ -769,7 +773,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         // A press that nobody can tell about outlives an ended session, but not its project.
         if (pressesOf !== result.value.projectId) presses = {};
         pressesOf = result.value.projectId;
-        presses = boardRead(presses, before);
+        presses = boardRead(presses, before, result.value);
         connection = { state: "shown", board: result.value };
         itemId = itemNamed(result.value, itemId);
         readReceipts();
@@ -915,6 +919,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       pollTalk();
       notify();
     },
+    readDetail: read,
     readActivity(runId, receive) {
       return listRead({ kind: "activity", runId }, receive);
     },

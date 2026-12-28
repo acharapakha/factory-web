@@ -14,9 +14,13 @@ function board(projectId){
  const work=itemRow("same","TICKET-12","Fix "+projectId,"running",{phase:"in_turn",stageId:"implement"});
  const done=itemRow("done","TICKET-12","Shipped "+projectId,"closed");
  done.status.lastTransitionAt=at;
+ const ending=itemRow("ending","TICKET-12","Ends "+projectId,"running",{phase:"stopping",stageId:"implement"});
+ ending.status.tasks.items[0].state="running";
+ const portal=projectId==="portal"&&{steps:[{stepId:"step-1",goal:"Add the key",createdAt:at,waitingCount:1}],
+  operations:["ListHumanSteps","GetHumanStepDetails","HumanReport"]};
  return {...sampleBoard({asOf:projectId==="archive"?new Date(now-90000).toISOString():at,
  approvals:[openApproval({itemId:"same",createdAt:at,title:"Publish"})]}),
- projectId,items:[work,done],admission:{mode:"manual",activeItemIds:["same"],maxOpen:2,draining:false}};
+ projectId,items:[work,done,...(portal?[ending]:[])],...portal,admission:{mode:"manual",activeItemIds:["same"],maxOpen:2,draining:false}};
 }
 const current=new URLSearchParams(location.search).get("project")??"home";
 const source=scenarioSource({now,initial:{board:board(current),projects:{state:"listed",rows}},
@@ -53,13 +57,16 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     await main.locator("a").filter({ hasText: "Shop" }).filter({ hasText: "Unavailable" }).waitFor();
     await main.getByText("Shipped portal").waitFor();
     const totals = main.locator(".projectTotals");
-    assert.deepEqual(await totals.locator("div b").allTextContents(), ["2+", "2+", "2+"]);
+    assert.deepEqual(await totals.locator("div b").allTextContents(), ["2+", "3+", "2+"]);
     assert.deepEqual(await totals.locator("a").filter({ hasText: "Portal" }).locator("b").allTextContents(), [
       "1",
-      "1",
+      "2",
       "1",
     ]);
-    assert.equal(await main.locator(".need").count(), 2);
+    assert.equal(await main.locator(".need").count(), 3);
+    // A manual step is reported in its own project.
+    const step = main.locator(".need").filter({ hasText: "Add the key" });
+    assert.equal(await step.getAttribute("href"), "/?project=portal#inbox");
     assert.equal(await main.getByText("Fix archive").count(), 0);
     await fit();
     await main.getByRole("link", { name: /View inbox/ }).click();
@@ -73,6 +80,8 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     await page.goto(`${address}/${hashes[2]}`);
     await main.getByText("Fix portal", { exact: true }).waitFor();
     assert.equal(await main.locator("button").count(), 0);
+    await main.getByRole("heading", { name: "Stopping" }).waitFor();
+    await main.getByText("Ends portal", { exact: true }).waitFor();
     assert.equal(await main.locator('a[href="/?project=portal#agents?peek=same&tab=1"]').count(), 1);
     assert.ok(
       await page.evaluate(() =>

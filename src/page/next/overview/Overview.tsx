@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import type { BoardSnapshot } from "../../controller.ts";
+import { lazy, type ReactNode, Suspense, useState } from "react";
+import type { Board } from "../../../reads.ts";
+import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { weekOf } from "../../delivery.ts";
 import { hashOf } from "../../routes.ts";
 import { age, type Card } from "../../view.ts";
@@ -10,6 +11,7 @@ import { Icon } from "../ui/Icon.tsx";
 import type { Need, Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
+const Manual = lazy(() => import("./Manual.tsx"));
 function peek(base: ListRoute, name: string, request?: number) {
   return hashOf({
     ...base,
@@ -32,7 +34,18 @@ export function Section({ title, count, children }: { title: string; count?: str
 
 type Entry = Need & { project?: { url: string; name: string } };
 type Inbox = Pick<Summary, "now" | "fresh" | "total" | "incomplete"> & { needs: Entry[] };
-function DecisionRow({ need: n, base, data }: { need: Entry; base: ListRoute; data: Inbox }) {
+function DecisionRow({
+  need: n,
+  base,
+  data,
+  inspect,
+}: {
+  /** Only the page of the project itself can report its steps. */
+  inspect: ((id: string) => void) | undefined;
+  need: Entry;
+  base: ListRoute;
+  data: Inbox;
+}) {
   const shield = n.kind === "Critical approval" || n.kind === "Approval (risk unknown)";
   const question = n.kind === "Question";
   const color = shield ? "red" : question ? "blue" : "orange";
@@ -63,6 +76,17 @@ function DecisionRow({ need: n, base, data }: { need: Entry; base: ListRoute; da
       )}
     </>
   );
+  const step = n.step;
+  if (step && inspect)
+    return (
+      <button type="button" className="need" onClick={() => inspect(step)}>
+        {body}
+        <span className="button">
+          Inspect
+          <Icon name="right" size={13} />
+        </span>
+      </button>
+    );
   return n.item || n.project ? (
     <a
       className="need"
@@ -91,7 +115,19 @@ function Attempts({ cards, base, data }: { cards: readonly Card[]; base: ListRou
   );
 }
 
-export function Decisions({ data, base, inbox }: { data: Inbox; base: ListRoute; inbox: boolean }) {
+export function Decisions({
+  data,
+  base,
+  inbox,
+  inspect,
+  children,
+}: {
+  data: Inbox;
+  base: ListRoute;
+  inbox: boolean;
+  inspect?: (id: string) => void;
+  children?: ReactNode;
+}) {
   const { needs, total } = data;
   const scope = base.choices.all === "1" ? { all: "1" } : {};
   const partial = total === "?" || total.endsWith("+");
@@ -107,7 +143,9 @@ export function Decisions({ data, base, inbox }: { data: Inbox; base: ListRoute;
     <>
       <Section title="Needs you" count={total}>
         {inbox ? (
-          shown.some((n) => n.item) && <span className="muted small">J K move · Enter inspect</span>
+          shown.some((n) => n.item || n.step || n.project) && (
+            <span className="muted small">J K move · Enter inspect</span>
+          )
         ) : (
           <a className="link" href={hashOf({ ...inboxRoute, choices: scope })}>
             {needs.length > 3 && total !== "?" ? `View all ${total}` : "View inbox"}
@@ -115,6 +153,7 @@ export function Decisions({ data, base, inbox }: { data: Inbox; base: ListRoute;
           </a>
         )}
       </Section>
+      {children}
       {data.incomplete && (
         <Notice>Incomplete information about {data.incomplete}. More decisions may be waiting.</Notice>
       )}
@@ -142,7 +181,13 @@ export function Decisions({ data, base, inbox }: { data: Inbox; base: ListRoute;
       {shown.length ? (
         <div className="surface rows">
           {shown.map((n) => (
-            <DecisionRow key={JSON.stringify([n.project?.url, n.id])} data={data} base={base} need={n} />
+            <DecisionRow
+              key={JSON.stringify([n.project?.url, n.id])}
+              data={data}
+              base={base}
+              need={n}
+              inspect={inspect}
+            />
           ))}
         </div>
       ) : kind ? (
@@ -156,22 +201,36 @@ export function Decisions({ data, base, inbox }: { data: Inbox; base: ListRoute;
   );
 }
 
-export default function Overview({
+export function Overview({
+  board,
+  controller,
   data,
   base,
   inbox,
   state,
 }: {
+  board: Board;
+  controller: BoardController;
   state: BoardSnapshot;
   data: Summary;
   base: ListRoute;
   inbox: boolean;
 }) {
+  const [selected, inspect] = useState<string>();
   const { work, unknown, today, agents, deliveries } = data;
   const week = !inbox && data.fresh && state.connection.state === "shown" && weekOf(state.connection.board);
   return (
     <>
-      <Decisions {...{ data, base, inbox }} />
+      <Decisions {...{ data, base, inbox, inspect }}>
+        {!state.itemId && (selected || Object.values(state.sent).some((p) => p.action.kind === "report")) && (
+          <Suspense fallback={<p role="status">Opening manual step…</p>}>
+            <Manual {...{ controller, state, board, selected }} fresh={data.fresh} close={() => inspect(undefined)} />
+          </Suspense>
+        )}
+        {inbox && !board.operations?.includes("ListHumanSteps") && (
+          <Notice>Check and report manual steps in the terminal.</Notice>
+        )}
+      </Decisions>
       {!inbox && (
         <>
           <div className="pulse">

@@ -1,0 +1,16 @@
+.steps {
+  white-space: pre-wrap;
+}
+.steps.stack ol {
+  margin: 0;
+  list-style: decimal;
+  padding-inline-start: 24px;
+}
+.steps code {
+  display: block;
+  background: var(--soft);
+  border-radius: var(--radius-md);
+  padding: 8px;
+  margin-block: 4px;
+  white-space: break-spaces;
+}

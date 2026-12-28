@@ -12,6 +12,11 @@ function pathFor(query: ReadQuery) {
       return "/data/board";
     case "approval":
       return isId(query.approvalId) ? `/data/${query.whole ? "whole" : "approvals"}/${query.approvalId}` : undefined;
+    case "manual":
+    case "research":
+      return isId(query.id) ? `/data/${query.kind}/${query.id}` : undefined;
+    case "step":
+      return isId(query.id) ? `/data/steps/${query.id}` : undefined;
     case "usage":
       return isId(query.itemId) ? `/data/usage/${query.itemId}` : undefined;
     case "talk":

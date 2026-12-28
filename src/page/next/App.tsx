@@ -7,7 +7,7 @@ import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
 import { boardRoute, closeTicket, inboxRoute, overview, useNavigation } from "./navigation.ts";
-import Overview from "./overview/Overview.tsx";
+import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { listen } from "./shell/keys.ts";
 import { options, Scope } from "./shell/Scope.tsx";
@@ -303,7 +303,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 <BoardPage key={board.projectId} {...{ board, data, controller, state }} base={page} />
               </Suspense>
             ) : (
-              !global && data && <Overview key={title} data={data} inbox={inbox} base={page} state={state} />
+              !global &&
+              board &&
+              data && <Overview key={title} {...{ data, inbox, state, controller, board }} base={page} />
             )}
           </main>
         </div>

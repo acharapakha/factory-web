@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Board, TicketQueue } from "../src/page/client.ts";
 import type { QueueState } from "../src/page/controller.ts";
 import { type Lane, type LaneRow, type Lanes, lanesOf } from "../src/page/lanes.ts";
+import { startOf } from "../src/page/next/board/model.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
 type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
@@ -81,12 +82,35 @@ test("a cancelled dependency and a started ticket with a problem keep their expl
   const result = lanes(boardOf(sampleBoard().items.slice(0, 1)), answered(queue));
   assert.deepEqual(place(only(result, "EX-40")), ["queue", "blocked"]);
   const started = only(result, "EX-41");
-  assert.deepEqual(place(started), ["queue", "started_problem"]);
+  assert.deepEqual(place(started), ["progress", "started_problem"]);
   assert.equal(started.priority, "none");
   for (const row of [only(result, "EX-40"), started, only(result, "EX-1")])
     assert.match(row.tracker?.blockers[0]?.says ?? "", /Cancelled/);
   assert.equal(only(result, "EX-1").lane, "progress");
   assert.deepEqual(rowsOf(result, "EX-42"), [], "the tracker alone doesn't prove that an agent is at work");
+});
+
+test("a ticket in progress only in the tracker stands after the factory's own work", () => {
+  const dependsOn: Ticket["dependsOn"] = [{ key: "EX-9", state: "cancelled" }];
+  const queue = queueWith([ticket("TICKET-12", { state: "started", ready: false, dependsOn }), ticket("EX-50")]);
+  const board = boardOf([
+    itemRow("item-1", "EX-1", "a", "running", { stageId: "implement", phase: "in_turn" }),
+    itemRow("item-2", "EX-2", "b", "ready", { minutesAgo: 0 }),
+  ]);
+  const result = lanes(board, answered(queue));
+  const row = only(result, "TICKET-12");
+  assert.deepEqual(place(row), ["progress", "started_problem"]);
+  assert.deepEqual([row.itemId, row.card, row.state, row.history], [undefined, undefined, undefined, []]);
+  assert.deepEqual(
+    result.rows.map(({ key, lane }) => [key, lane]),
+    [
+      ["EX-50", "queue"],
+      ["EX-1", "progress"],
+      ["EX-2", "progress"],
+      ["TICKET-12", "progress"],
+    ],
+  );
+  assert.equal(startOf(row, board, { queue: answered(queue), sent: {} }, result.coverage, true), undefined);
 });
 
 test("two approvals on one item give one work card", () => {

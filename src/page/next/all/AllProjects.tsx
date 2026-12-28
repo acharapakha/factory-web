@@ -42,6 +42,14 @@ function useBoards({ controller, choices, current, state: { connection } }: Prop
   return answers;
 }
 
+type Data = ReturnType<typeof together>["known"][number]["data"];
+type Group = "running" | "stopping" | "waiting" | "automated" | "held";
+function rowsOf({ runs }: Data, group: Group) {
+  return group === "stopping"
+    ? runs.other.filter((run) => run.phase === "stopping" && run.taskState === "running")
+    : runs[group];
+}
+
 type Counts = Pick<ReturnType<typeof together>, "agents" | "total" | "deliveries">;
 function Counts({ data }: { data: Counts }) {
   return (
@@ -73,6 +81,7 @@ export default function AllProjects(props: Props) {
   for (const { id } of closed) answers.set(id, null);
   const all = together([...choices, ...closed], answers, now, old || limited, page.choices.oldest === "1");
   const { known, needs, gaps } = all;
+  const stopping = known.some(({ data }) => rowsOf(data, "stopping").length);
   const inbox = page.page === "inbox";
   const agents = page.page === "agents";
 
@@ -108,10 +117,10 @@ export default function AllProjects(props: Props) {
     );
   }
 
-  function runs(group: "running" | "waiting" | "automated" | "held", title: string) {
+  function runs(group: Group, title: string) {
     const running = group === "running";
     const rows = known.flatMap(({ data, project, board }) =>
-      data.runs[group].map((row) => {
+      rowsOf(data, group).map((row) => {
         const run = "runId" in row ? row.runId : undefined;
         const step = running && sayingOf(board, run);
         const phase =
@@ -155,7 +164,7 @@ export default function AllProjects(props: Props) {
         {rows.length ? (
           <div className="surface rows">{rows}</div>
         ) : (
-          <p>{all.agents === "0" ? "No active runs" : "Agent count unknown"}</p>
+          <p>{all.agents === "0" ? (stopping ? "No other active runs" : "No active runs") : "Agent count unknown"}</p>
         )}
       </>
     );
@@ -193,6 +202,7 @@ export default function AllProjects(props: Props) {
       {agents ? (
         <>
           {runs("running", "Running agents")}
+          {runs("stopping", "Stopping")}
           {runs("automated", "Automated waits")}
           {runs("waiting", "Waiting for someone")}
           {runs("held", "Held work")}
