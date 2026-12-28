@@ -26,7 +26,6 @@ const source=scenarioSource({now,initial:{board,queue,projects,talk:talk("1"),ap
 window.change=what=>{
  if(what==="delay")delay=true;
  if(what==="lost")answer({state:"unknown"});
- if(what==="refused")answer({state:"refused",code:"access_denied"});
  if(what==="delivered"){
    source.update({talk:talk("2")},false);
    answer({state:"done"});
@@ -118,7 +117,7 @@ test("an instruction survives navigation and clears on delivery and session loss
   await page.getByText("Use earlier draft").click();
   assert.equal(await field.inputValue(), "Read this first");
   await page.locator(".instruction textarea:focus").waitFor();
-  await page.keyboard.press("Control+Enter");
+  await page.locator("[data-send]").click();
   await page.waitForFunction(() => document.querySelector("textarea")?.value === "");
   await field.fill("Private");
   await change("out");
@@ -292,7 +291,7 @@ test("typing across a writer change stays in the same field until explicit reuse
     await press("Control+Enter");
     assert.deepEqual(await presses(), []);
     await page.getByText("Use earlier draft").click();
-    await press("Control+Enter");
+    await page.locator("[data-send]").click();
     await page.getByText(/Recorded/).waitFor();
     assert.partialDeepStrictEqual(await presses(), [
       {
@@ -464,62 +463,47 @@ test("a reason keeps its field when the board is old, the inbox fails or the req
   assert.deepEqual(await presses(), []);
 });
 
-// Why: the owner who sends by key goes on typing, before and after the factory has answered.
-test("words typed after Ctrl+Enter become the next instruction", async (t) => {
-  const { page, open, change, press, presses } = await setup(t);
+// Why: the text of a lost press stays as a draft. Sent once more, it can count twice, so the owner has to know.
+test("a draft says so when the factory may already have it", async (t) => {
+  const { page, open, change, presses } = await setup(t);
+  await open("overview?peek=item-1");
+  const field = page.locator(".instruction textarea");
+  const doubt = page.getByText(/may already have the text/);
+  await change("delay");
+  await field.fill("Do it once");
+  await page.locator("[data-send]").click();
+  await change("lost");
+  await page.getByText("Outcome unknown").waitFor();
+  assert.equal(await doubt.count(), 0);
+  await page.getByText("Stop waiting for it").click();
+  await doubt.waitFor();
+  // Reopened, and offered to another conversation.
+  await page.getByLabel("Close peek").click();
+  await page.locator(".peek").waitFor({ state: "detached" });
+  await change("run");
+  await page.locator(".cards a").first().click();
+  await page.getByText("Use earlier draft").waitFor();
+  assert.ok(await doubt.isVisible());
+  await page.getByText("Use earlier draft").click();
+  assert.equal(await field.inputValue(), "Do it once");
+  assert.ok(await doubt.isVisible());
+  await field.fill("Something else");
+  await doubt.waitFor({ state: "detached" });
+  assert.equal((await presses()).length, 1);
+});
+
+// Why: many forms send with these keys. Here they must neither send nor turn the next words into commands.
+test("Ctrl+Enter sends nothing and leaves the owner in the field", async (t) => {
+  const { page, open, press, presses } = await setup(t);
   await open("ticket/item-1/0");
   const field = page.locator(".instruction textarea");
   const url = page.url();
-  for (const slow of [false, true]) {
-    if (slow) {
-      await page.reload();
-      await change("delay");
-    }
-    await field.fill("First");
-    await press("Control+Enter");
-    if (slow) await page.getByText(/Sending your instruction/).waitFor();
-    else await page.getByText(/Recorded/).waitFor();
-    await page.keyboard.type("use this");
-    if (slow) {
-      await change("delivered");
-      await page.getByText(/Recorded/).waitFor();
-    }
-    await page.keyboard.type(" as well");
-    assert.equal(await field.inputValue(), "use this as well");
-    assert.equal(page.url(), url);
-    assert.equal(await page.locator(".modal").count(), 0);
-    assert.equal((await presses()).length, 1);
-  }
-});
-
-// Why: a refused text was never sent, so both texts have to be there still. Nothing may be cut from the wrong end.
-test("a sent instruction stays in the field until the factory has it", async (t) => {
-  const { page, open, change, press, presses } = await setup(t);
-  await open("overview?peek=item-1");
-  const field = page.locator(".instruction textarea");
-  await change("delay");
-  await field.fill("A long first one");
-  await press("Control+Enter");
-  await page.getByText(/Sending your instruction/).waitFor();
-  await page.keyboard.type("use this too");
-  await change("refused");
-  await page.getByText(/Refused/).waitFor();
-  assert.equal(await field.inputValue(), "A long first one\nuse this too");
-  await page.getByLabel("Close peek").click();
-  await page.locator(".peek").waitFor({ state: "detached" });
-  await page.locator(".cards a").first().click();
-  assert.equal(await field.inputValue(), "A long first one\nuse this too");
-  // Delivered while the owner corrects a word in the middle of the next one.
-  await field.fill("Second");
-  await press("Control+Enter");
-  await page.getByText(/Sending your instruction/).waitFor();
-  await page.keyboard.type("use ths");
-  await press("ArrowLeft");
-  await change("delivered");
-  await page.getByText(/Recorded/).waitFor();
-  await page.keyboard.type("i");
-  assert.equal(await field.inputValue(), "use this");
-  assert.equal((await presses()).length, 2);
+  await field.fill("First ");
+  for (const keys of ["Control+Enter", "Meta+Enter"]) await press(keys);
+  await page.keyboard.type("use this");
+  assert.equal(await field.inputValue(), "First use this");
+  assert.equal(page.url(), url);
+  assert.deepEqual(await presses(), []);
 });
 
 // Why: Escape closes the reason on purpose. The next key is meant for the ticket.

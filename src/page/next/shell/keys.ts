@@ -52,7 +52,6 @@ export function here() {
     one("approve", '[data-key="a"]');
     one("send-back", '[data-key="s"]');
     put("dismiss", controls.get("back"));
-    if (active?.matches(".instruction textarea")) one("submit", ".composer button[data-send]");
   } else {
     one("filter-board", ".projectBoard input[type=search]");
     const columns = shown(document, ".lane").filter((col) => col.querySelector(".entryRow"));
