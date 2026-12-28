@@ -1,8 +1,10 @@
 // What became of each press of a button. The only place that decides whether one is settled, and whether it may be sent
 // again. Pure, so that every way through it can be tested without a browser.
-import type { Action, Outcome, Press } from "../actions.ts";
+import type { TicketAction as Action, Press as AnyPress, Outcome } from "../actions.ts";
 import type { ApprovalDetail, Board, OpenApproval } from "../reads.ts";
 import { isFresh, obstacle, waiting } from "./view.ts";
+
+type Press = AnyPress<Action>;
 
 /** One press and what is known of it. */
 interface Known {
@@ -134,6 +136,7 @@ export function shown(
   return Object.fromEntries(
     Object.entries(presses).map(([key, known]): [string, Sent] => {
       if (known.outcome === "sending" || known.outcome.state !== "unknown") return [key, { ...known, again: false }];
+      if (known.action.kind === "start" && seen.board.closed !== undefined) return [key, { ...known, again: false }];
       const request = "approvalId" in known.action ? requestNow(known.action, seen) : "decidable";
       return [key, request === "decidable" ? { ...known, again: true } : { ...known, again: false, request }];
     }),

@@ -36,7 +36,8 @@ export function checkpointsOf(read: CheckpointsRead, run: string | undefined): C
       steps: checkpoints,
     }));
   const last = visits.at(-1);
-  const now = run !== undefined && !read.old && last?.endedAt === null && last.steps.at(-1)?.runId === run;
+  const now =
+    run !== undefined && !read.over && !read.old && last?.endedAt === null && last.steps.at(-1)?.runId === run;
   return { earlier: visits.slice(0, -1), ...(last && { last }), now, old: read.old };
 }
 

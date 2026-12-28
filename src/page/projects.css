@@ -1,0 +1,30 @@
+.projectName {
+  color: var(--strong);
+}
+.projects {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 32rem), 1fr));
+  gap: var(--spacing-4);
+}
+.project {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  padding: var(--spacing-card);
+  background: var(--color-background-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-container);
+}
+.project > .acts {
+  margin-top: auto;
+}
+.project > .acts:empty {
+  display: none;
+}
+main form:has(.outcomes) {
+  max-width: 560px;
+}
+.project:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-outline-color);
+  outline-offset: var(--focus-outline-offset);
+}

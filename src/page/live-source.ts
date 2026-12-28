@@ -24,6 +24,8 @@ function pathFor(query: ReadQuery) {
       return isId(query.itemId) ? `/data/checkpoints/${query.itemId}` : undefined;
     case "activity":
       return isId(query.runId) ? `/data/activity/${query.runId}` : undefined;
+    case "projects":
+      return "/data/projects";
     case "numbers":
       return "/data/numbers";
     case "queue":
@@ -31,8 +33,16 @@ function pathFor(query: ReadQuery) {
   }
 }
 
-/** Reads from the board's own server. */
+/**
+ * Reads from the board's own server. The page's address names its project, for as long as the page lives: another project
+ * is another page, so nothing of this one can get there. Without a name it is the one that the server gives first, also
+ * when its settings change later.
+ */
 export function liveSource(): FactorySource {
+  let shown = new URLSearchParams(location.search).get("project");
+  /** For what isn't an ID the server has to say that there is no such project, too. */
+  const about = (projectId = shown): Record<string, string> =>
+    projectId === null ? {} : { "X-Board-Project": isId(projectId) ? projectId : "-" };
   let lastKey = "";
   let temporary = false;
   function sessionKey() {
@@ -49,19 +59,22 @@ export function liveSource(): FactorySource {
   async function read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>> {
     const path = pathFor(query);
     if (!path) return { ok: false, problem: "no_answer" };
-    const response = await fetch(path, { headers: { "X-Board-Key": sessionKey() }, signal });
+    const headers = { "X-Board-Key": sessionKey(), ...about(query.kind === "receipt" ? query.projectId : undefined) };
+    const response = await fetch(path, { headers, signal });
     if (response.status === 401) return { ok: false, problem: "signed_out" };
-    if (response.ok) return { ok: true, value: await response.json(), at: new Date().toISOString() };
-    if ((await response.json()).problem === "login_refused") {
-      return { ok: false, problem: "login_refused" };
+    if (response.ok) {
+      const value = await response.json();
+      if (query.kind === "board") shown ??= value.projectId;
+      return { ok: true, value, at: new Date().toISOString() };
     }
-    return { ok: false, problem: "no_answer" };
+    const { problem } = await response.json();
+    return { ok: false, problem: problem === "login_refused" || problem === "no_project" ? problem : "no_answer" };
   }
 
   async function act({ commandId, action }: Press, signal: AbortSignal): Promise<Outcome> {
     const response = await fetch("/data/actions", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Key": sessionKey() },
+      headers: { "Content-Type": "application/json", "X-Board-Key": sessionKey(), ...about() },
       body: JSON.stringify({ commandId, ...action }),
       signal,
     });

@@ -3,7 +3,7 @@ import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { createContext, type ReactNode, useContext, useEffect, useId, useState } from "react";
-import type { Action } from "../actions.ts";
+import type { TicketAction as Action } from "../actions.ts";
 import type { ApprovalDetail, OpenApproval, OpenQuestion } from "../reads.ts";
 import { againLabel, outcomeText } from "./action-words.ts";
 import type { BoardController, Told } from "./controller.ts";

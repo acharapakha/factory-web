@@ -5,7 +5,8 @@ import type { ReadResult } from "./source.ts";
 
 /** The last answer stays when no new one comes, and is then `old`. Without any, the page says nothing. */
 export type CheckpointsRead =
-  { readonly state: "none" } | { readonly state: "read"; readonly visits: Visits; readonly old: boolean };
+  | { readonly state: "none" }
+  | { readonly state: "read"; readonly visits: Visits; readonly old: boolean; readonly over?: true };
 
 const EVERY_MS = 5_000;
 /** An older factory never answers. */
@@ -21,6 +22,7 @@ export function checkpointReads({ clock, read, changed }: Around) {
   let itemId: string | undefined;
   let step: string | undefined;
   let run: string | undefined;
+  let over = false;
   let visible = true;
   let cancel: (() => void) | undefined;
   let timer: TimerHandle | undefined;
@@ -38,17 +40,23 @@ export function checkpointReads({ clock, read, changed }: Around) {
       cancel = undefined;
       if (answer.ok) state = { state: "read", visits: answer.value, old: false };
       else if (state.state === "read") state = { ...state, old: true };
-      if (!answer.ok || run !== undefined) timer = clock.setTimeout(ask, answer.ok ? EVERY_MS : AFTER_FAILURE_MS);
+      if (!over && (!answer.ok || run !== undefined))
+        timer = clock.setTimeout(ask, answer.ok ? EVERY_MS : AFTER_FAILURE_MS);
       changed();
     });
   }
   return {
-    state: () => state,
+    state: (): CheckpointsRead => (over && state.state === "read" ? { ...state, over: true } : state),
     /** `step` is another one each time the ticket goes a step on. */
-    follow(next: { readonly itemId?: string | undefined; readonly step?: string | undefined; readonly run?: string }) {
-      if (next.itemId === itemId && next.step === step && next.run === run) return;
+    follow(next: {
+      readonly itemId?: string | undefined;
+      readonly step?: string | undefined;
+      readonly run: string | undefined;
+      readonly over: boolean;
+    }) {
+      if (next.itemId === itemId && next.step === step && next.run === run && next.over === over) return;
       if (next.itemId !== itemId) state = { state: "none" };
-      ({ itemId, step, run } = next);
+      ({ itemId, step, run, over } = next);
       ask();
     },
     setVisible(now: boolean) {

@@ -1,8 +1,3 @@
-.queue [data-state="ready"] {
-  --fill: var(--state-ready-fill);
-  --edge: var(--state-ready-edge);
-  --word: var(--state-ready-word);
-}
 .queue [data-state="look"] {
   --fill: var(--state-needs-you-fill);
   --edge: var(--state-needs-you-edge);

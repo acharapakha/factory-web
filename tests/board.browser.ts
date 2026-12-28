@@ -481,7 +481,7 @@ test("the stale notice leaves keyboard focus and file destinations in view", asy
 // Why: the server may have restarted with new page assets.
 test("Load the page again requests a new document", async (t) => {
   const { board, page } = await opened(t);
-  await page.route("**/data/board", (route) => route.abort());
+  await page.route("**/data/**", (route) => route.abort());
   await page.goto(board.address);
   await Promise.all([
     page.waitForRequest((request) => request.isNavigationRequest(), { timeout: 5_000 }),
@@ -739,8 +739,9 @@ test("an item shows the exact change its approval is about, and no button once t
   await page.goto(board.address);
   await page.getByLabel("One-time code").fill(board.newCode());
   await page.keyboard.press("Enter");
-  // By keyboard alone, past the numbers, the theme switch and sign-out to the first card and into it.
+  // By keyboard alone, past the projects, the numbers, the theme switch and sign-out to the first card and into it.
   await page.getByRole("link", { name: "EX-2 Drop the old audit columns" }).waitFor();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
@@ -875,10 +876,12 @@ test("an item shows the exact change its approval is about, and no button once t
   // Else the next board can bring its receipt before the page is read here.
   board.control.hideReceipts = true;
   board.control.lose = "SubmitApprovalDecision";
+  board.control.hideReceipts = true;
   await approve.press("Enter");
   await page.getByText("It is not known whether the factory got your approval.").waitFor();
   board.control.hideReceipts = false;
   assert.equal(board.calls.at(-1)?.body.payload.expectedDigest, now);
+  board.control.hideReceipts = false;
 
   // One of the two answers says that no decision is possible: no command. Once both agree, it is back.
   await page.route("**/data/approvals/appr-2", async (route) => {

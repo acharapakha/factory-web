@@ -8,6 +8,7 @@ import { againLabel, outcomeText } from "../src/page/action-words.ts";
 import { createBoardController, type ReadResult, scenarioSource } from "../src/page/client.ts";
 import { mayStop } from "../src/page/presses.ts";
 import { evaluateQueue, inProgressText, queueOf } from "../src/page/view.ts";
+import type { ProjectRow } from "../src/projects.ts";
 import {
   BASE_NOW,
   DIGEST_A,
@@ -412,6 +413,31 @@ test("controller manages queue cadence, manual refresh cancellation, and pauses 
   controller.stop();
 });
 
+test("All projects cancels the queue until the overview returns", async (t) => {
+  const clock = fakeClock();
+  const held = Promise.withResolvers<ReadResult<"queue">>();
+  const source = scenarioSource({
+    initial: { board: sampleBoard(), queue: sampleQueue() },
+    intercept: async (query) => (query.kind === "queue" && query.askNow ? held.promise : undefined),
+  });
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  const asked = () => source.reads.filter(({ kind }) => kind === "queue").length;
+  controller.start();
+  await flush();
+  controller.refreshQueue();
+  controller.setProjectsOpen(true);
+  held.resolve({ ok: false, problem: "login_refused" });
+  await flush();
+  await clock.tick(20_000);
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+  assert.equal(asked(), 2);
+  controller.setProjectsOpen(false);
+  await flush();
+  assert.equal(asked(), 3);
+  assert.ok(controller.getSnapshot().queue.queue);
+});
+
 // Why: production bundles must omit scenario selection, invented answers and test credentials.
 test("production page bundle omits scenarioSource", async () => {
   const built = await build({
@@ -696,6 +722,37 @@ test("one press is one command, and only a lost answer is asked about with the s
   assert.notEqual(presses[2]?.commandId, presses[0]?.commandId);
 });
 
+test("a stopped project checks a lost start by receipt and sends no repeat", async (t) => {
+  const { controller, presses, only, settle, show } = await pressed(t);
+  const ticket = "ticket";
+  controller.act({ kind: "start", ticket }, ticket);
+  await settle(LOST);
+  const { key, commandId, again } = only();
+  assert.equal(again, true);
+  const project = { projectId: sampleBoard().projectId, name: "shop", state: "paused" } as ProjectRow;
+  controller.setProjects({ state: "listed", rows: [project] });
+  const offered = only().again;
+  controller.sendAgain(key);
+  assert.deepEqual([presses.length, offered], [1, false]);
+  await show({ receipts: { [commandId]: { state: "done" } } });
+  assert.deepEqual(only().outcome, { state: "done" });
+});
+
+test("a late ticket answer cannot end a new session and the receipt still settles the press", async (t) => {
+  const { controller, source, only, settle, show } = await pressed(t);
+  controller.act(CANCEL, "item-1");
+  const { commandId } = only();
+  source.signOut("next");
+  assert.deepEqual(await controller.signIn("next"), { ok: true });
+  await flush();
+  await settle({ state: "refused", code: "signed_out" });
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+  assert.deepEqual(only().outcome, LOST);
+  assert.ok(source.reads.some((query) => query.kind === "receipt" && query.commandId === commandId));
+  await show({ receipts: { [commandId]: { state: "done" } } });
+  assert.deepEqual(only().outcome, { state: "done" });
+});
+
 // Why: the board that is shown can be from before the start. It still calls the ticket ready, so a second press is close.
 test("after a start that worked its ticket gets no other one until the board was read again", async (t) => {
   const old = Promise.withResolvers<void>();
@@ -913,4 +970,44 @@ test("an approval is read again until it is known whether it can go back", async
   assert.ok(asked?.state === "read" && asked.detail.returns);
   await clock.tick(20_000);
   assert.equal(reads(), before + 1, "a full answer stays true");
+});
+
+// Why: the list of projects is read beside the board. A login or a session that ends there must not leave the board open.
+test("a refusal of the list of projects ends the board, and either can be left by signing out", async (t) => {
+  const source = scenarioSource({ initial: { board: sampleBoard(), projects: refused } });
+  const clock = fakeClock();
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  controller.refusedElsewhere("login_refused", { kind: "projects" });
+  checkRefusal(controller);
+  for (const projects of [refused, { ok: false, problem: "no_answer" }] as const) {
+    source.update({ projects });
+    await clock.tick(5_000);
+    checkRefusal(controller);
+  }
+  source.update({ projects: { state: "listed", rows: [] } });
+  await clock.tick(5_000);
+  assert.equal(controller.getSnapshot().connection.state, "shown", "the refused read itself was answered");
+  const receipt = { kind: "receipt", commandId: "press-1", projectId: "proj-2" } as const;
+  source.update({ receipts: { "press-1": refused } });
+  controller.refusedElsewhere("login_refused", receipt);
+  await clock.tick(5_000);
+  checkRefusal(controller);
+  source.update({ receipts: { "press-1": { state: "unknown" } } });
+  await clock.tick(5_000);
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+  controller.refusedElsewhere("signed_out", { kind: "projects" });
+  assert.deepEqual(controller.getSnapshot().connection, { state: "signed_out", ended: true });
+});
+
+test("whoever sees no board can still sign out", async (t) => {
+  const source = scenarioSource({ initial: { board: { ok: false, problem: "no_project" } } });
+  const controller = createBoardController(source, fakeClock());
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  assert.equal(await controller.signOut(), true);
+  assert.equal(controller.getSnapshot().connection.state, "signed_out");
 });

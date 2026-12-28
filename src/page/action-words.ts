@@ -1,6 +1,6 @@
 // What the page says about something the owner pressed. Pure, so that the words can be tested without a browser.
 import { reasonText } from "@acharapakha/factory-client/words";
-import type { Action } from "../actions.ts";
+import type { TicketAction as Action } from "../actions.ts";
 import { mayStop, type RequestNow, type Sent } from "./presses.ts";
 
 type Told = Pick<Sent, "action" | "outcome" | "again" | "request" | "acceptedAt">;
@@ -40,6 +40,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   rate_limited: "The factory gets too many requests at the moment. Try again in a minute.",
   unroutable: "This project takes no work at the moment. Is it stopped?",
   IDEMPOTENCY_CONFLICT: "This press was already used for something else. Press the button again.",
+  not_sent: "The board got no usable answer from the factory, so it sent nothing. Try again in a minute.",
   signed_out: "Your session has ended. Sign in again.",
 };
 
@@ -97,6 +98,8 @@ function stateText(told: Told, now: number): string {
       return `Refused, so nothing was done. ${why}`;
     }
     case "unknown":
+      if (action.kind === "start" && !again)
+        return `It is not known whether the factory got ${what}. This page goes on asking.`;
       return again
         ? `It is not known whether the factory got ${what}. This page goes on asking. Sent again, it counts only once.`
         : `It is not known whether the factory got ${what}. ${REQUEST[request ?? "unknown"]}`;

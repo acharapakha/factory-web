@@ -5,7 +5,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { type Action, boardActions, type Press, pressIn } from "../src/actions.ts";
+import { type TicketAction as Action, boardActions, type Press, pressIn } from "../src/actions.ts";
 import { outcomeText } from "../src/page/action-words.ts";
 import type { Sent } from "../src/page/presses.ts";
 import { serveBoard } from "../src/server.ts";
@@ -188,30 +188,35 @@ test("only the board's own signed-in page can send a press", async (t) => {
   const known = sessions(folder);
   const entry = known.enter(known.newCode());
   assert.ok(entry.ok);
-  const presses: Press[] = [];
+  const presses: (readonly [string | undefined, Press])[] = [];
   const nothing = async () => ({});
+  const reads = {
+    board: nothing,
+    approval: nothing,
+    whole: nothing,
+    usage: nothing,
+    talk: nothing,
+    receipt: nothing,
+    numbers: nothing,
+    review: nothing,
+    checkpoints: nothing,
+    activity: nothing,
+    queue: nothing,
+    forget: () => {},
+  };
   const port = await freePort();
   const stop = await serveBoard({
     port: Number(port),
     files: new Map(),
     sessions: known,
-    reads: {
-      board: nothing,
-      approval: nothing,
-      whole: nothing,
-      usage: nothing,
-      talk: nothing,
-      receipt: nothing,
-      numbers: nothing,
-      review: nothing,
-      checkpoints: nothing,
-      activity: nothing,
-      queue: nothing,
-      forget: () => {},
-    },
-    act: async (press) => {
-      presses.push(press);
-      return { state: "done" };
+    projects: {
+      list: nothing,
+      act: async (press, projectId) => {
+        if (projectId === "gone") return undefined;
+        presses.push([projectId, press]);
+        return { state: "done" };
+      },
+      open: async (projectId) => (projectId === "gone" ? undefined : { reads }),
     },
   });
   t.after(stop);
@@ -263,5 +268,12 @@ test("only the board's own signed-in page can send a press", async (t) => {
   unfinished.destroy();
   assert.deepEqual(presses, []);
   assert.equal(await send({}), 200);
-  assert.deepEqual(presses, [{ commandId: "press-1", action: { kind: "start", ticket: "EX-31" } }]);
+  // The press goes to the project that the page names, and to no other when that one is gone.
+  assert.equal(await send({ "X-Board-Project": "proj-2" }), 200);
+  assert.equal(await send({ "X-Board-Project": "gone" }), 404);
+  const press = { commandId: "press-1", action: { kind: "start", ticket: "EX-31" } };
+  assert.deepEqual(presses, [
+    [undefined, press],
+    ["proj-2", press],
+  ]);
 });

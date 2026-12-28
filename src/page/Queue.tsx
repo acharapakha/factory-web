@@ -1,10 +1,11 @@
 import "./queue.css";
 import { failureText } from "@acharapakha/factory-client/words";
 import { Button } from "@astryxdesign/core/Button";
-import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import type { Board } from "../reads.ts";
 import { Act, Outcomes } from "./Actions.tsx";
 import type { QueueState } from "./controller.ts";
+import { useKeptPlace } from "./kept-place.ts";
 import {
   type Blocker,
   evaluateQueue,
@@ -234,29 +235,6 @@ function Lists({ view, board, tracker, now }: ListProps) {
   );
 }
 
-/**
- * A new answer can move or remove the card that somebody is on. The browser then forgets the place, so this goes to
- * the same ticket's card, or to the heading when it has none any more.
- */
-function useKeptPlace(heading: RefObject<HTMLElement | null>) {
-  const place = useRef<string>(undefined);
-  useLayoutEffect(() => {
-    if (place.current === undefined || document.activeElement !== document.body) return;
-    document.getElementById(place.current)?.focus();
-    if (document.activeElement === document.body) heading.current?.focus();
-  });
-  return {
-    onFocus: ({ target }: { readonly target: Element }) => {
-      place.current = target.closest(".card")?.id;
-    },
-    // An element that is taken off the page is not left by anyone.
-    onBlur: ({ target }: { readonly target: Element }) =>
-      queueMicrotask(() => {
-        if (target.isConnected && document.activeElement === document.body) place.current = undefined;
-      }),
-  };
-}
-
 interface Props {
   readonly board: Board;
   readonly queue: QueueState;
@@ -274,7 +252,7 @@ export function Queue({
   now,
 }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const place = useKeptPlace(heading);
+  const place = useKeptPlace(".card", heading);
   // The board's server can be started anew for another project while this page is open.
   const queue = last?.projectId === board.projectId ? last : undefined;
   const unread = "The board can't read the queue at the moment.";

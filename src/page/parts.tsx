@@ -9,6 +9,7 @@ export const PROBLEMS: Readonly<Record<Problem, string>> = {
     "The board doesn't answer. The terminal in which pnpm factory:up runs says why. If it doesn't run, start it.",
   no_answer:
     "The factory doesn't answer. The terminal in which pnpm factory:up runs says why. If it doesn't run, start it.",
+  no_project: "This factory has no project with the ID in the page's address. Open one from the list of all projects.",
   login_refused:
     "The factory no longer accepts the board's login. Stop pnpm factory:up and start it again: that gives it a new one.",
 };
