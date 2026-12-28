@@ -54,10 +54,14 @@ function repository(files: Readonly<Record<string, string>>) {
   // A Git before 2.54 does not read hooks from the config: run the same command from a hook file.
   const [major = 0, minor = 0] = (git("version").stdout.match(/\d+/g) ?? []).map(Number);
   if (major < 2 || (major === 2 && minor < 54)) {
+    // They lie beside the installed tools: a sandbox can forbid running a file in the temporary folder.
+    const hooks = mkdtempSync(join(REPO, "node_modules", ".hooks-"));
+    after(() => rmSync(hooks, { recursive: true, force: true }));
+    git("config", "core.hooksPath", hooks);
     for (const event of ["pre-commit", "pre-push"]) {
       const command = git("config", `hook.repo-${event}.command`).stdout.trim();
-      write(`.git/hooks/${event}`, `#!/bin/sh\n${command} "$@"\n`);
-      chmodSync(join(dir, ".git/hooks", event), 0o755);
+      writeFileSync(join(hooks, event), `#!/bin/sh\n${command} "$@"\n`);
+      chmodSync(join(hooks, event), 0o755);
     }
   }
   return { dir, git, write, run };
