@@ -1,10 +1,20 @@
-import { type ReactNode, useId, useState } from "react";
-import { itemLink } from "../../parts.tsx";
+import { type ReactNode, useId } from "react";
 import { wordOf } from "../../path.ts";
+import { hashOf } from "../../routes.ts";
 import { age, type Card, looks } from "../../view.ts";
+import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { Notice, Tooltip } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import type { Need, Summary } from "./summary.ts";
+
+function peek(base: ListRoute, name: string, request?: number) {
+  return hashOf({
+    ...base,
+    peek: request
+      ? { name, tab: 2, ...(request > 1 && { place: { request, file: "decide" as const } }) }
+      : { name, tab: 0 },
+  });
+}
 
 function Section({ title, count, children }: { title: string; count?: string; children?: ReactNode }) {
   return (
@@ -17,7 +27,7 @@ function Section({ title, count, children }: { title: string; count?: string; ch
   );
 }
 
-function DecisionRow({ need: n, base, data }: { need: Need; base: string; data: Summary }) {
+function DecisionRow({ need: n, base, data }: { need: Need; base: ListRoute; data: Summary }) {
   const shield = n.kind === "Critical approval" || n.kind === "Approval (risk unknown)";
   const question = n.kind === "Question";
   const color = shield ? "red" : question ? "blue" : "orange";
@@ -48,7 +58,7 @@ function DecisionRow({ need: n, base, data }: { need: Need; base: string; data: 
     </>
   );
   return n.item ? (
-    <a className="need" href={base + itemLink(n.item)}>
+    <a className="need" href={peek(base, n.item, n.request)}>
       {body}
       <span className="button">
         {shield || n.kind === "Approval" ? "Review diff" : "Inspect"}
@@ -60,7 +70,7 @@ function DecisionRow({ need: n, base, data }: { need: Need; base: string; data: 
   );
 }
 
-function TicketCard({ card: c, base, data }: { card: Card; base: string; data: Summary }) {
+function TicketCard({ card: c, base, data }: { card: Card; base: ListRoute; data: Summary }) {
   const id = useId();
   const path = c.path;
   const stage = path?.parts.find((p) => p.state === "now")?.name;
@@ -76,7 +86,7 @@ function TicketCard({ card: c, base, data }: { card: Card; base: string; data: S
   const note = c.saying ? `Agent · “${c.saying}”` : (c.note ?? c.says);
   const agent = data.fresh && data.working.has(c.itemId);
   return (
-    <a className="card surface" href={base + itemLink(c.itemId)} aria-describedby={id}>
+    <a className="card surface" href={peek(base, c.itemId)} aria-describedby={id}>
       <span className="row">
         <span className="pi">
           <Icon name="cube" size={15} />
@@ -123,11 +133,11 @@ function TicketCard({ card: c, base, data }: { card: Card; base: string; data: S
   );
 }
 
-function Attempts({ cards, base, data }: { cards: readonly Card[]; base: string; data: Summary }) {
+function Attempts({ cards, base, data }: { cards: readonly Card[]; base: ListRoute; data: Summary }) {
   return (
     <div className="surface rows">
       {cards.map((c) => (
-        <a key={c.itemId} className="ticketrow" href={base + itemLink(c.itemId)}>
+        <a key={c.itemId} className="ticketrow" href={peek(base, c.itemId)}>
           <span className="pi">
             <Icon name="cube" size={15} />
           </span>
@@ -148,22 +158,23 @@ function Attempts({ cards, base, data }: { cards: readonly Card[]; base: string;
   );
 }
 
-export function Overview({ data, base, inbox }: { data: Summary; base: string; inbox: boolean }) {
+export function Overview({ data, base, inbox }: { data: Summary; base: ListRoute; inbox: boolean }) {
   const { needs, total, work, unknown, today, agents, deliveries } = data;
-  const [kind, filter] = useState("");
-  const [oldest, sort] = useState(false);
+  const kind = base.choices.kind ?? "";
+  const oldest = base.choices.oldest === "1";
+  function filter(kind: string, byAge = oldest) {
+    navigate(hashOf({ ...inboxRoute, choices: { ...(kind && { kind }), ...(byAge && { oldest: "1" }) } }));
+  }
   const kinds = [...new Set(needs.map((n) => n.kind))];
   const showFilters = needs.length > 5 || needs.some((n) => n.at && data.now - Date.parse(n.at) >= 3600000);
   const shown = inbox ? needs.filter((n) => !kind || n.kind === kind) : needs.slice(0, 3);
-  if (inbox && oldest)
-    shown.sort((a, b) => (a.at && b.at ? Date.parse(a.at) - Date.parse(b.at) : Number(!!b.at) - Number(!!a.at)));
   return (
     <>
       <Section title="Needs you" count={total}>
         {inbox ? (
           shown.some((n) => n.item) && <span className="muted small">J K move · Enter inspect</span>
         ) : (
-          <a className="link" href="#/inbox">
+          <a className="link" href={hashOf(inboxRoute)}>
             {needs.length > 3 && total !== "?" ? `View all ${total}` : "View inbox"}
             <Icon name="arrow" size={14} />
           </a>
@@ -183,7 +194,7 @@ export function Overview({ data, base, inbox }: { data: Summary; base: string; i
               </option>
             ))}
           </select>
-          <button type="button" onClick={() => sort(!oldest)}>
+          <button type="button" onClick={() => filter(kind, !oldest)}>
             {oldest ? "Critical first" : "Oldest first"}
           </button>
         </div>

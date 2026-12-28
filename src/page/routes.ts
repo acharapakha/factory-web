@@ -120,6 +120,7 @@ export function routeOf(hash: string): Route {
     }
     if (third !== undefined) return MISSING;
     if (second === "") return pageRoute("board", params);
+    if (second === "inbox") return pageRoute("inbox", params);
     if (second === "numbers") return pageRoute("analytics", params);
     return second === "projects" ? pageRoute("settings", params, "projects") : MISSING;
   }

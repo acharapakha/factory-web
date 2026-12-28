@@ -218,3 +218,17 @@ test("an old board doesn't go on ageing, and a time that can't be right gives no
   );
   assert.equal(found.rows[2]?.since, undefined);
 });
+
+// Why: the owner has to know that answering will still leave the work stopped.
+test("every question and request carries the underlying warning without an extra decision", () => {
+  const paused = itemRow("item-1", "TICKET-12", "Move the files", "paused");
+  const approval = openApproval({ itemId: "item-1" });
+  for (const items of [[paused], [atWork]]) {
+    const { rows } = read(quiet({ items, approvals: [approval], questions: [question("one"), question("two")] }));
+    assert.equal(rows.length, 3);
+    for (const row of rows) {
+      if (items[0] === paused) assert.match(row.warning ?? "", /paused/);
+      else assert.equal(row.warning, undefined);
+    }
+  }
+});

@@ -37,6 +37,8 @@ test("the last visit that can tell steps stands open, and an answer that never c
   const shown = checkpointsOf(read([first, review, again]), "run-c");
   assert.deepEqual([shown?.earlier.map(({ key }) => key), shown?.last?.key], [["v1"], "v3"]);
   assert.equal(checkpointsOf(read([first, review]), undefined)?.last?.key, "v1");
+  // Why: a visit with no words still belongs on the full timeline.
+  assert.equal(checkpointsOf(read([first, review]), undefined, true)?.last?.key, "v2");
   assert.equal(checkpointsOf(read([]), undefined)?.last, undefined);
   assert.equal(checkpointsOf({ state: "none" }, RUN), undefined);
   assert.deepEqual(

@@ -142,3 +142,11 @@ export function shown(
     }),
   );
 }
+
+export function busyFor(sent: Readonly<Record<string, Sent>>, about: string): (action: Action) => boolean {
+  const sending = Object.values(sent).some((each) => each.about === about && each.outcome === "sending");
+  return (action) => {
+    const own = sent[actionKey(action)];
+    return sending || (own !== undefined && (isOpen(own) || isStarted(own)));
+  };
+}

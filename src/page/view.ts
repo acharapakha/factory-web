@@ -266,6 +266,12 @@ const FRESH_MS = 60_000;
 export const isFresh = ({ board, problem }: { readonly board: Board; readonly problem?: unknown }, now: number) =>
   problem === undefined && now - Date.parse(board.asOf) < FRESH_MS;
 
+/** Work that would still be stuck or stopped if its questions and requests were out of the way. */
+export function stoppedReason(row: Row, board: Board, now: number): string | undefined {
+  const card = cardOf(row, { ...board, questions: [] }, now, 0, "list");
+  return card.state === "stuck" || card.way === "resume" ? card.says : undefined;
+}
+
 export type Obstacle = "old" | "no_decision" | "unread" | "left_out" | "binary";
 /** Why a request can't be decided on the page now. Undefined when all of its change stands there and it waits. */
 export function obstacle(

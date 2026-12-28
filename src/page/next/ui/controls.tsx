@@ -72,6 +72,19 @@ export function Dialog({
   );
 }
 
+export function moveTab(e: React.KeyboardEvent<HTMLButtonElement>, i: number, length: number) {
+  const target = new Map([
+    ["ArrowRight", i + 1],
+    ["ArrowLeft", i - 1],
+    ["Home", 0],
+    ["End", length - 1],
+  ]).get(e.key);
+  if (target === undefined) return;
+  e.preventDefault();
+  const index = (target + length) % length;
+  e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.click();
+}
+
 export function Tabs({ label, panels }: { label: string; panels: Record<string, ReactNode> }) {
   const names = Object.keys(panels);
   const [active, setActive] = useState(0);
@@ -89,19 +102,12 @@ export function Tabs({ label, panels }: { label: string; panels: Record<string, 
             aria-controls={`${id}panel${i}`}
             tabIndex={active === i ? 0 : -1}
             className="plain"
-            onClick={() => setActive(i)}
+            onClick={(e) => {
+              e.currentTarget.focus();
+              setActive(i);
+            }}
             onKeyDown={(e) => {
-              const target = new Map([
-                ["ArrowRight", i + 1],
-                ["ArrowLeft", i - 1],
-                ["Home", 0],
-                ["End", names.length - 1],
-              ]).get(e.key);
-              if (target === undefined) return;
-              e.preventDefault();
-              const index = (target + names.length) % names.length;
-              setActive(index);
-              document.getElementById(id + index)?.focus();
+              moveTab(e, i, names.length);
             }}
           >
             {name}

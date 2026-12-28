@@ -68,6 +68,10 @@ test("the preview preserves separate requests, risk and quoted questions on the 
     data.needs.map((n) => n.kind),
     ["Critical approval", "Approval (risk unknown)", "Approval", "Question", "Question", "Manual step"],
   );
+  assert.deepEqual(
+    data.needs.slice(0, 3).map((n) => n.request),
+    [3, 2, 1],
+  );
   assert.match(data.needs[0]?.reason ?? "", /A revert does not bring the data back/);
   assert.match(data.needs[1]?.reason ?? "", /unknown/);
   assert.match(data.needs[1]?.reason ?? "", /Apply this migration/);
@@ -175,7 +179,7 @@ test("ended items have no questions and only today's failed attempts have their 
 });
 
 // Why: the writer's question can take precedence over a pause or an expired wait in the shared sentence.
-test("a question leaves a separate stop or stuck warning, including alongside an approval", () => {
+test("a question carries a stop or stuck warning, including alongside an approval", () => {
   const row = itemRow("work", "TICKET-12", "Work", "running", { stageId: "implement", phase: "in_turn" });
   const data = { ...board, items: [row], approvals: [], questions: [question] };
   assert.deepEqual(
@@ -190,21 +194,21 @@ test("a question leaves a separate stop or stuck warning, including alongside an
   const paused = itemRow("work", "TICKET-12", "Work", "paused");
   assert.deepEqual(
     summary({ ...data, items: [paused] }, BASE_NOW, true).needs.map((n) => n.kind),
-    ["Stopped", "Question"],
+    ["Question"],
   );
   assert.deepEqual(
     summary({ ...data, items: [paused], approvals: [openApproval({ itemId: "work" })] }, BASE_NOW, true).needs.map(
       (n) => n.kind,
     ),
-    ["Critical approval", "Stopped", "Question"],
+    ["Critical approval", "Question"],
   );
   row.progress.waitsFor = { kind: "checks" };
   row.reason.ciWaitUntil = board.asOf;
   for (const approvals of [[], [openApproval({ itemId: "work" })]]) {
     const { needs } = summary({ ...data, approvals }, BASE_NOW, true);
-    assert.equal(needs.length, 2);
-    assert.match(needs[0]?.reason ?? "", /time to wait/);
-    assert.equal(needs[1]?.kind, "Question");
+    assert.equal(needs.length, approvals.length + 1);
+    for (const need of needs) assert.match(need.reason, /time to wait/);
+    assert.equal(needs.at(-1)?.kind, "Question");
   }
 });
 
@@ -218,12 +222,12 @@ test("partial lists retain ages and stable keys while the count stays open", () 
   assert.equal(result.total, "2+");
   assert.match(result.incomplete, /questions, manual steps/);
   assert.deepEqual(
-    result.needs.map((n) => [n.id, n.at]),
+    result.needs.map((n) => [n.kind, n.at]),
     [
-      ["question/work/first", question.openedAt],
-      ["step/manual", step.createdAt],
+      ["Manual step", step.createdAt],
+      ["Question", question.openedAt],
     ],
   );
   const changed = summary({ ...data, partialQuestions: [{ ...question, id: "other" }, question] }, BASE_NOW, true);
-  assert.equal(changed.needs[1]?.id, result.needs[0]?.id);
+  assert.equal(changed.needs[1]?.id, result.needs[1]?.id);
 });

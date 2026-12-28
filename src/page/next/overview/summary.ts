@@ -1,9 +1,11 @@
 import type { Board } from "../../../reads.ts";
+import { decisionsOf } from "../../decisions.ts";
 import { openElsewhere } from "../../queue-view.ts";
-import { type ApprovalCard, itemOf, OVER, sameDay, viewOf } from "../../view.ts";
+import { type ApprovalCard, sameDay, viewOf } from "../../view.ts";
 
 export interface Need {
   id: string;
+  request?: number;
   kind: string;
   title: string;
   ticket?: string | undefined;
@@ -12,11 +14,17 @@ export interface Need {
   at?: string | undefined;
 }
 
-function request({ approvalId, itemId, card, title, createdAt, critical, decidable }: ApprovalCard): Need {
+function request(
+  id: string,
+  request: number,
+  at: string | undefined,
+  { itemId, card, title, critical, decidable }: ApprovalCard,
+): Need {
   const criticalText =
     critical.state === "critical" ? [...new Set(critical.hits.map((hit) => hit.reason))].join(" ") : "";
   return {
-    id: `approval/${approvalId}`,
+    id,
+    request,
     item: itemId,
     ticket: card?.ticket,
     title: card?.title || title,
@@ -26,16 +34,15 @@ function request({ approvalId, itemId, card, title, createdAt, critical, decidab
         : critical.state === "unknown"
           ? "Approval (risk unknown)"
           : "Approval",
-    at: createdAt,
+    at,
     reason: [
       card?.title && title !== card.title && `${title} ·`,
-      card?.state === "stuck" && card.says,
       critical.state === "unknown"
         ? "Whether this change is critical is unknown."
         : critical.state === "critical"
           ? `Owner only. ${criticalText}`
           : "If no program approves in this project, only you can approve.",
-      !itemId ? "Decide in the terminal." : !decidable ? "The board can’t take this decision." : "",
+      !itemId ? "Decide in the terminal." : !decidable ? "The board can’t take this decision. Check the terminal." : "",
     ]
       .filter(Boolean)
       .join(" "),
@@ -70,68 +77,53 @@ const atWork: { [P in Phase as string extends P ? never : P]: boolean | undefine
   unknown: undefined,
 };
 
-export function summary(board: Board, clock: number, fresh: boolean) {
-  const questions = board.questions ?? board.partialQuestions ?? [];
-  const steps = board.steps ?? board.partialSteps ?? [];
-  // Show questions separately. Otherwise the writer's words can replace the reason work stopped.
-  const view = viewOf(questions.length ? { ...board, questions: [] } : board, clock, fresh);
+export function summary(board: Board, clock: number, fresh: boolean, oldest = false) {
+  const view = viewOf(board, clock, fresh);
+  const { rows, total, counts } = decisionsOf(board, clock, fresh, oldest ? "oldest" : "critical", view);
   const missing = openElsewhere(board);
   const limited = missing === undefined ? board.older : missing > 0;
-  const asked = new Set(questions.map((q) => q.itemId));
+  const asked = new Set(rows.map((row) => row.itemId));
   const work = view.underWay.filter((c) => !asked.has(c.itemId));
   const unknown = view.unknown.filter((c) => !asked.has(c.itemId));
-  const incomplete = [
-    (!board.approvals || !board.allApprovals) && "approvals",
-    !board.questions && "questions",
-    !board.steps && "manual steps",
-    limited && "open tickets",
-    unknown.length > 0 && "ticket states",
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const needs = view.approvals.map(request);
-  // An approval takes the item's place in the list. A simultaneous question still needs its stop warning.
-  const withApproval = new Set(view.approvals.map((a) => a.itemId));
-  const attention = [...view.look];
-  for (const id of asked) {
-    if (!withApproval.has(id)) continue;
-    const { card } = itemOf({ ...board, questions: [], approvals: [] }, id, clock, fresh);
-    if (card?.way === "resume") attention.push(card);
-  }
-  const open = new Map<string, Board["items"][number]["ticket"]>();
-  for (const { status, ticket } of board.items) if (!OVER.includes(status.status)) open.set(status.itemId, ticket);
-  for (const card of attention) {
-    if (asked.has(card.itemId) && card.state === "needs_you" && card.way !== "resume") continue;
-    needs.push({
-      id: `item/${card.itemId}`,
-      item: card.itemId,
-      ticket: card.ticket,
-      title: card.title || card.ticket,
-      kind: card.way === "resume" ? "Stopped" : "Needs attention",
-      reason: card.says,
-    });
-  }
-  for (const q of questions) {
-    const ticket = open.get(q.itemId);
-    if (!ticket) continue;
-    needs.push({
-      id: `question/${q.itemId}/${q.id}`,
-      item: q.itemId,
-      ticket: ticket.key,
-      title: ticket.title || "Agent question",
-      kind: "Question",
-      at: q.openedAt,
-      reason: `Agent asks “${q.text}” · Answer in the terminal`,
-    });
-  }
-  for (const step of steps)
-    needs.push({
-      id: `step/${step.stepId}`,
-      title: step.goal,
-      kind: "Manual step",
-      at: step.createdAt,
-      reason: "Report this step in the terminal.",
-    });
+  const incomplete = fresh
+    ? [
+        !counts.approval.complete && "approvals",
+        !counts.question.complete && "questions",
+        !counts.step.complete && "manual steps",
+        !counts.attention.complete && "open tickets",
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : "";
+  const needs = rows.map((row): Need => {
+    const { id, itemId: item, ticket, since: at, warning } = row;
+    const common = { id, item, ticket, at };
+    switch (row.kind) {
+      case "approval": {
+        const index = board.approvals
+          ?.filter((a) => a.itemId === item)
+          .findIndex((a) => a.approvalId === row.record.approvalId && a.scopeDigest === row.record.scopeDigest);
+        const need = request(id, (index ?? 0) + 1, at, row.record);
+        return warning ? { ...need, reason: `${warning} ${need.reason}` } : need;
+      }
+      case "question":
+        return {
+          ...common,
+          kind: "Question",
+          title: board.items.find((r) => r.status.itemId === item)?.ticket.title || "Agent question",
+          reason: [warning, `Agent asks “${row.record.text}” · Answer in the terminal`].filter(Boolean).join(" "),
+        };
+      case "step":
+        return { ...common, title: row.record.goal, kind: "Manual step", reason: "Report this step in the terminal." };
+      default:
+        return {
+          ...common,
+          title: row.record.title || row.record.ticket,
+          kind: row.record.way === "resume" ? "Stopped" : "Needs attention",
+          reason: row.record.says,
+        };
+    }
+  });
 
   const runs = new Set<string>();
   const working = new Set<string>();
@@ -162,6 +154,7 @@ export function summary(board: Board, clock: number, fresh: boolean) {
   const partial = limited || unknown.length > 0;
   return {
     needs,
+    rows,
     incomplete,
     now: view.now,
     fresh,
@@ -171,7 +164,7 @@ export function summary(board: Board, clock: number, fresh: boolean) {
     unknown,
     today,
     agents: fresh ? count(runs.size, uncertain) : "?",
-    total: fresh ? count(needs.length, !!incomplete) : "?",
+    total: fresh ? count(total.known, !total.complete) : "?",
     active: fresh ? count(work.length, partial) : "?",
     deliveries: count(today.length, !fresh || partial || board.older || delivered.some((c) => !c.at)),
   };

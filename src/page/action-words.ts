@@ -105,3 +105,13 @@ function stateText(told: Told, now: number): string {
         : `It is not known whether the factory got ${what}. ${REQUEST[request ?? "unknown"]}`;
   }
 }
+
+export const RISK =
+  "The factory can't find the workflow of this work, so it can't stop it. It may still run and publish changes. End it only if you accept that.";
+
+export const TEXT_LIMIT = 16_000;
+export const HEARD = {
+  pending: "Not read yet",
+  received: "The agent has read it",
+  cancelled: "The agent never read it",
+};

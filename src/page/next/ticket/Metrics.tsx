@@ -1,0 +1,57 @@
+import { usageLines } from "@acharapakha/factory-client/words";
+import { useEffect } from "react";
+import type { BoardController, BoardSnapshot } from "../../controller.ts";
+import { lasted } from "../../live.ts";
+import { type Card, clock } from "../../view.ts";
+
+export default function Metrics({
+  controller,
+  card,
+  state: { itemId, usage, numbers },
+}: {
+  controller: BoardController;
+  card: Card;
+  state: BoardSnapshot;
+}) {
+  useEffect(() => {
+    controller.setNumbersOpen(true);
+    return () => controller.setNumbersOpen(false);
+  }, [controller]);
+  const spend = numbers.state === "read" ? numbers.numbers.spend : null;
+  const cost = spend?.tickets.flatMap((ticket) => ticket.tries).find((t) => t.itemId === itemId)?.cost;
+  return (
+    <section className="surface pad stack">
+      <h2>This attempt</h2>
+      {card.at && (
+        <div>
+          Start to {["failed", "delivered", "cancelled"].includes(card.state) ? "end" : "last step"} ·{" "}
+          {lasted(Date.parse(card.at) - Date.parse(card.startedAt))}
+        </div>
+      )}
+      {usage.state === "read" ? (
+        <>
+          {usageLines(usage.usage).map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+          <p>Usage read at {clock(usage.at)}</p>
+        </>
+      ) : (
+        <p>{usage.state === "loading" ? "Reading usage…" : "Usage unavailable. Reload to try again."}</p>
+      )}
+      <strong>Estimated cost</strong>
+      {cost?.usd != null ? (
+        <div>
+          {cost.atMost ? "At most " : ""}${cost.usd} at list prices on {spend?.priceListDate}
+          {cost.unpriced > 0 && <p className="orange">Partial estimate · {cost.unpriced} unpriced</p>}
+        </div>
+      ) : (
+        <p>{numbers.state === "loading" ? "Reading prices…" : "Cost unknown"}</p>
+      )}
+      {numbers.state === "read" && (
+        <p>
+          {numbers.failed && "Out of date · "}Prices read at {clock(numbers.numbers.asOf)}
+        </p>
+      )}
+    </section>
+  );
+}

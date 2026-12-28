@@ -22,7 +22,7 @@ window.change = mode=>{
  const approvals=Array.from({length:20},(_,i)=>openApproval({approvalId:"request-"+i,critical:i?{state:"not_critical"}:openApproval().critical}));
  if(mode==="empty")source.update({board:{...board,items:[],approvals:[]}});
  if(mode==="full")source.update({board});
- if(mode==="many")source.update({board:{...board,approvals}});
+ if(mode==="many")source.update({board:{...board,approvals},approvals:Object.fromEntries(approvals.map(a=>[a.approvalId,sampleApprovalDetail(a)]))});
  if(mode==="stale")source.update({board:{...board,items:[],approvals:[],asOf:new Date(now-120000).toISOString()}});
  if(mode==="partial")source.update({board:{...board,items:[],approvals:null,allApprovals:false}});
  if(mode==="refused")source.update({board:{ok:false,problem:"login_refused"}});
@@ -107,7 +107,7 @@ test("preview keeps project and appearance across documents and returns focus th
     await button("Project · Project 1").click();
     await page.getByLabel("Find project").fill("Project 8");
     await page.locator(".choices").getByRole("link", { name: "Project 8", exact: true }).click();
-    await page.waitForURL(`${address}/?ui=next&project=proj-8#/inbox`);
+    await page.waitForURL(`${address}/?ui=next&project=proj-8#inbox`);
     await button("Project · Project 8").waitFor();
     assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
     await usable(page);
@@ -132,10 +132,13 @@ test("preview keeps project and appearance across documents and returns focus th
         .evaluate((node) => node === document.activeElement),
       true,
     );
-    assert.equal(await page.locator("a.need:focus").getAttribute("href"), "/?project=proj-8#/items/item-2");
+    assert.equal(
+      await page.locator("a.need:focus").getAttribute("href"),
+      "#inbox?peek=item-2&tab=2&request=2&file=decide&kind=Approval",
+    );
     await page.keyboard.press("Enter");
     await page.getByText("+drop table audit_old;").waitFor();
-    assert.equal(new URL(page.url()).search, "?project=proj-8");
+    assert.equal(new URL(page.url()).search, "?ui=next&project=proj-8");
     assert.deepEqual(errors, []);
     await context.close();
   }

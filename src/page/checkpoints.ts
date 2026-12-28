@@ -23,11 +23,15 @@ export interface CheckpointsView {
 }
 
 /** Nothing unless the factory gave an answer. `run` is the run at work, as far as anyone knows it now. */
-export function checkpointsOf(read: CheckpointsRead, run: string | undefined): CheckpointsView | undefined {
+export function checkpointsOf(
+  read: CheckpointsRead,
+  run: string | undefined,
+  allVisits = false,
+): CheckpointsView | undefined {
   if (read.state === "none") return undefined;
   const visits = read.visits
     // A review and the shipping tell no steps. Any other stage without one is worth a word.
-    .filter(({ stageId, checkpoints }) => checkpoints.length > 0 || !TOLD_BY_NOBODY.has(stageId ?? ""))
+    .filter(({ stageId, checkpoints }) => allVisits || checkpoints.length > 0 || !TOLD_BY_NOBODY.has(stageId ?? ""))
     .map(({ traversalId, stageId, startedAt, endedAt, checkpoints }) => ({
       key: traversalId,
       name: stageId === null ? "Unknown part" : (stageName(stageId) ?? `Step “${stageId}”`),
