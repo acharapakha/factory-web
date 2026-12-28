@@ -354,3 +354,12 @@ test("the current step moves only for a person who has not asked for less motion
   assert.match(css, new RegExp(`@keyframes ${name} \\{\\s*to \\{\\s*transform: translateX\\(`));
   assert.doesNotMatch(css.replace(calm, ""), /\banimation(-[a-z]+)?\s*:/);
 });
+
+// Why: the stripes are drawn on ::before, so a rule for the part itself would lie hidden under them.
+test("a silent worker's current step has its own stripes, which stand still", () => {
+  const css = readFileSync(new URL("../src/page/next/agents/agents.css", import.meta.url), "utf8");
+  const rule = /\.worker\.silent \.progress \.current::before \{([^{}]*)\}/.exec(css)?.[1];
+  assert.ok(rule, "the rule for the silent worker targets the stripes");
+  assert.match(rule, /\bbackground:[^;]*var\(--wait\)/);
+  assert.match(rule, /\banimation: none;/);
+});

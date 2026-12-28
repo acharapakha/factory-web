@@ -29,8 +29,9 @@
 .worker.silent {
   background: light-dark(#fffaf0, #322c26);
 }
-.worker.silent .progress .current {
+.worker.silent .progress .current::before {
   background: repeating-linear-gradient(120deg, var(--wait) 0 4px, light-dark(#bc6d13, #e69a36) 4px 8px);
+  animation: none;
 }
 .worker + .worker {
   border-top: 1px solid var(--faint);
