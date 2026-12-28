@@ -42,7 +42,9 @@ export function TicketCard({ base, data, state, list, card, ticket, title, badge
   const steps = path?.parts
     .map(({ part, word, visits }) => `${part.name} · ${word}${visitText(visits, path.read)}`)
     .join("\n");
-  const label = badge ?? (card && (stage && card.state === "working" ? stage : looks[card.state].word));
+  const label =
+    badge ??
+    (card && (stage && (card.state === "working" || card.state === "waiting") ? stage : looks[card.state].word));
   const color =
     card?.state === "failed" || label === "Critical approval"
       ? "red"

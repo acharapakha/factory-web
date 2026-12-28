@@ -27,8 +27,12 @@ export function trackerOf(board: Board, { queue }: BoardSnapshot["queue"]) {
   return queue?.projectId === board.projectId ? queue : undefined;
 }
 
-export function startedElsewhere(board: Board, queue: BoardSnapshot["queue"], key: string) {
-  return trackerOf(board, queue)?.answer?.list.tickets.some((t) => t.key === key && t.state === "started");
+export function startWarning(row: LaneRow, board: Board, queue: BoardSnapshot["queue"]) {
+  const answer = trackerOf(board, queue)?.answer;
+  if (!answer?.list.tickets.some((t) => t.key === row.key && t.state === "started")) return;
+  return row.card?.at && Date.parse(answer.at) < Date.parse(row.card.at)
+    ? "The queue was read before this attempt failed. Sync first."
+    : "Started elsewhere";
 }
 
 function queueAllows(board: Board, queue: BoardSnapshot["queue"], coverage: Lanes["coverage"]) {
@@ -41,7 +45,7 @@ export function canStart(row: LaneRow, board: Board, queue: BoardSnapshot["queue
     hasRoom(board) &&
     queueAllows(board, queue, coverage) &&
     (!row.tracker || row.tracker.state === "ready") &&
-    !startedElsewhere(board, queue, row.key)
+    !startWarning(row, board, queue)
   );
 }
 
@@ -52,13 +56,8 @@ export function startOf(
   coverage: Lanes["coverage"],
   fresh: boolean,
 ) {
-  if (
-    !fresh ||
-    (row.group !== "ready" && row.group !== "failed") ||
-    !isId(row.key) ||
-    !canStart(row, board, queue, coverage)
-  )
-    return;
+  const restart = row.group === "failed" || (row.group === "cancelled" && row.tracker?.state === "ready");
+  if (!fresh || (row.group !== "ready" && !restart) || !isId(row.key) || !canStart(row, board, queue, coverage)) return;
   const action = row.group === "ready" ? ({ kind: "start", ticket: row.key } as const) : row.card?.start;
   return action && !busyFor(sent, row.key)(action) ? action : undefined;
 }

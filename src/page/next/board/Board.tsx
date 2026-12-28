@@ -5,13 +5,13 @@ import type { RowPage } from "../../filters.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { type Lane, type LaneRow, lanesOf } from "../../lanes.ts";
 import { hashOf } from "../../routes.ts";
-import { type ListRoute, navigate } from "../navigation.ts";
+import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import type { Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
-import { canStart, labels, names, priorities, resultsOf, startedElsewhere, startOf, statuses } from "./model.ts";
+import { canStart, labels, names, priorities, resultsOf, startOf, startWarning, statuses } from "./model.ts";
 import { Blockers, Queue } from "./Queue.tsx";
 import "./board.css";
 
@@ -26,9 +26,9 @@ interface Props {
 
 function move(key: string) {
   if (!["j", "k", "h", "l"].includes(key)) return;
-  const visible = (selector: string) =>
-    [...document.querySelectorAll<HTMLElement>(selector)].filter((el) => el.offsetWidth);
-  const columns = visible(".lane,.projectBoard .rows");
+  const columns = [...document.querySelectorAll<HTMLElement>(".lane,.projectBoard .rows")].filter(
+    (el) => el.offsetWidth && el.querySelector(".entryRow"),
+  );
   const current = document.activeElement?.closest<HTMLElement>(".lane,.rows");
   const index = current ? columns.indexOf(current) : 0;
   const list = (i: number) => [...(columns[i]?.querySelectorAll<HTMLElement>(".entryRow") ?? [])];
@@ -46,6 +46,8 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
 
   const all = lanesOf(board, state.queue, state.now, fresh);
   const { rows, coverage } = all;
+  const unknown = rows.some((r) => r.group === "unknown");
+  const unplaced = data.needs.some(({ item }) => !item || !rows.some((r) => r.itemId === item));
   const [selected, select] = useState<string>();
   const { pages, query, priority, status, filtered } = resultsOf(all, choices, selected);
   const lane =
@@ -74,7 +76,10 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       } else if (!e.shiftKey) move(e.key.toLowerCase());
     }
     // Back and Forward choose their own page, even if a different row still has focus.
-    const reset = () => select(undefined);
+    const reset = () => {
+      select(undefined);
+      typing.current = false;
+    };
     window.addEventListener("popstate", reset);
     window.addEventListener("keydown", shortcut);
     return () => {
@@ -125,9 +130,12 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const action = found && actionFor(found);
   function entry(row: LaneRow) {
     const start = actionFor(row);
-    const label =
-      row.group === "approval" && row.approvals.some((a) => a.critical.state === "critical")
-        ? "Critical approval"
+    const startLabel = row.card ? "Start again" : "Start";
+    const warning = row.group === "failed" && startWarning(row, board, state.queue);
+    const label = row.approvals.some((a) => a.critical.state === "critical")
+      ? "Critical approval"
+      : row.approvals.some((a) => a.critical.state === "unknown")
+        ? "Approval (risk unknown)"
         : row.group === "working"
           ? undefined
           : labels[row.group];
@@ -141,9 +149,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           priority={list ? row.priority : undefined}
           {...(label && { badge: label })}
         >
-          {row.group === "failed" && startedElsewhere(board, state.queue, row.key) && (
-            <span className="small blockers">Started elsewhere</span>
-          )}
+          {warning && <span className="small blockers">{warning}</span>}
           <Blockers row={row} rows={rows} base={base} />
           {(start || row.tracker?.url || (!list && row.priority) || row.history.length > 0) && (
             <div className="row wrap extras">
@@ -159,12 +165,8 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                 </a>
               ))}
               {start && (
-                <button
-                  type="button"
-                  aria-label={`Start ${row.key}${row.card ? " again" : ""}`}
-                  onClick={() => ask(row)}
-                >
-                  {row.card ? "Start again" : "Start"}
+                <button type="button" aria-label={`${startLabel} ${row.key}`} onClick={() => ask(row)}>
+                  {startLabel}
                 </button>
               )}
             </div>
@@ -173,7 +175,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       </div>
     );
   }
-  return (
+  const content = (
     <div className="projectBoard" {...place} onFocusCapture={(e) => select(e.target.closest(".entryRow")?.id)}>
       <div className="row wrap tools" ref={top} tabIndex={-1}>
         <input
@@ -242,6 +244,14 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       {data.incomplete && (
         <Notice>Incomplete information about {data.incomplete}. More decisions may be waiting.</Notice>
       )}
+      {unplaced && (
+        <Notice>
+          Some decisions have no ticket on this board.{" "}
+          <a className="link" href={hashOf(inboxRoute)}>
+            Open Inbox
+          </a>
+        </Notice>
+      )}
       <Results
         onBoard
         state={state}
@@ -252,7 +262,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       {!rows.length ? (
         <div className="surface pad">
           <h2>
-            {coverage.queue?.current && coverage.queue.complete && !board.older
+            {coverage.queue?.current && coverage.queue.complete && !board.older && !unplaced
               ? "No tickets on the board"
               : "No tickets loaded"}
           </h2>
@@ -292,7 +302,8 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
               const partial =
                 !fresh ||
                 coverage.work.older ||
-                (l === "attention" && !!data.incomplete) ||
+                ((l === "progress" || l === "delivered") && unknown) ||
+                (l === "attention" && (!!data.incomplete || unplaced)) ||
                 (l === "queue" && (!coverage.queue?.current || !coverage.queue?.complete));
               return (
                 <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
@@ -328,6 +339,11 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           </div>
         </>
       )}
+    </div>
+  );
+  return (
+    <>
+      {content}
       {help && (
         <Dialog title="Board shortcuts" close={() => showHelp(false)}>
           <p>
@@ -341,7 +357,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           <div className="stack">
             <strong>{asked.title}</strong>
             <p>
-              {asked.card
+              {asked.group === "failed"
                 ? "The earlier attempt failed. This starts a new attempt."
                 : "The factory will read this ticket and start work."}
             </p>
@@ -367,6 +383,6 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   );
 }

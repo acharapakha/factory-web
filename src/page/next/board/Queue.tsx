@@ -75,12 +75,12 @@ export function Queue({
       {old && (
         <Notice>
           {failure
-            ? `${name} unreachable at ${clock(failure.at)}. ${failureText(failure.reason)}`
+            ? `${name} gave no usable answer at ${clock(failure.at)}. ${failureText(failure.reason)}`
             : queue.failed
               ? "Queue unavailable."
               : "Queue out of date."}{" "}
           {answer ? `Last successful sync ${clock(answer.at)} (${age(answer.at, now)}).` : "No previous answer."} You
-          can inspect work. Queue starts are paused.
+          can't start work here until the queue is read again.
         </Notice>
       )}
       {coverage.queue?.complete === false && <Notice>{name} returned only part of the list.</Notice>}

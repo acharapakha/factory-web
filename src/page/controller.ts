@@ -883,6 +883,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     setQueueOpen(open) {
       if (queueOpen === open) return;
       queueOpen = open;
+      if (!open) presses = withoutRead(presses);
       syncEffects();
       notify();
     },

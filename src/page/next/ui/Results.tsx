@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { TicketAction } from "../../../actions.ts";
 import type { OpenApproval } from "../../../reads.ts";
 import { againLabel, outcomeText } from "../../action-words.ts";
@@ -40,12 +40,17 @@ export function Results({
     ) : null;
   }
   const own = Object.entries(sent).filter(([, p]) =>
-    onBoard ? p.action.kind === "start" : p.about === itemId || p.about === ticket,
+    onBoard ? p.action.kind === "start" && !p.read : p.about === itemId || p.about === ticket,
   );
   const ended = own.flatMap(([, p]) => (isOpen(p) ? [] : [p.commandId])).join(" ");
   useEffect(() => {
     if (!onBoard && ended) controller.outcomesShown(ended.split(" "));
   }, [onBoard, controller, ended]);
+  // A peek changes the selected item while the board stays mounted.
+  const leaveBoard = useEffectEvent(() => {
+    if (onBoard && ended) controller.outcomesShown(ended.split(" "));
+  });
+  useEffect(() => () => leaveBoard(), []);
   const result = useRef<HTMLDivElement>(null);
   const changes = own.map(([, p]) => p.commandId + (p.outcome === "sending" ? "sending" : p.outcome.state)).join();
   useLayoutEffect(() => {
