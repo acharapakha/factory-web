@@ -57,7 +57,7 @@ function markedBinary(file: string): boolean {
 function check(): string[] {
   const files = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
   return files.flatMap((file) => {
-    if (!lstatSync(file).isFile()) return [];
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return [];
     const bytes = readFileSync(file);
     if (bytes.includes(0)) {
       return markedBinary(file) ? [] : [`${file}: binary: has a NUL byte but .gitattributes does not mark it binary`];

@@ -110,7 +110,10 @@ test("the CLI fails on an unmarked file with a NUL byte and skips one marked bin
 test("the CLI passes a clean tree", () => {
   withRepo((dir) => {
     writeFileSync(join(dir, "clean.md"), "RFC 9457 \u00a73.1.3, ACH-51\n");
-    git(dir, "add", "clean.md");
+    // A deletion on disk must not prevent checking the remaining files before staging.
+    writeFileSync(join(dir, "removed.md"), "gone");
+    git(dir, "add", "clean.md", "removed.md");
+    rmSync(join(dir, "removed.md"));
     const run = check(dir);
     assert.equal(run.status, 0, run.stdout);
   });

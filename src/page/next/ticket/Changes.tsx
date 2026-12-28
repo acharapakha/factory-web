@@ -272,7 +272,7 @@ function Review({ detail, approval, props }: { detail: ApprovalDetail; approval:
           }
         </Notice>
       )}
-      <Request detail={detail} compact />
+      <Request detail={detail} />
       {change.state === "shown" && diff ? (
         <>
           {diff.files.length !== 1 && (

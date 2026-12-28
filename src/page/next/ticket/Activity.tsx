@@ -44,7 +44,6 @@ export function Visits({ state, item }: Props) {
   const told = checkpointsOf(
     state.checkpoints,
     item.card?.path?.fresh && item.card.state === "working" ? item.run : undefined,
-    true,
   );
   if (!told?.last)
     return item.card?.saying ? (

@@ -52,7 +52,7 @@ async function setup(t: TestContext) {
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(5000);
-  const open = (hash: string) => page.goto(`${address}/?ui=next#${hash}`);
+  const open = (hash: string) => page.goto(`${address}/#${hash}`);
   const press = (key: string) => page.keyboard.press(key);
   const change = (what: string) =>
     page.evaluate((value) => (window as unknown as { change(v: string): void }).change(value), what);

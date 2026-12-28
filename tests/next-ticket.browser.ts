@@ -80,7 +80,7 @@ async function setup(t: TestContext) {
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   const open = async (mode: string, hash = "#overview?peek=item-2&tab=2") => {
-    await page.goto(`${address}/?ui=next&case=${mode}${hash}`);
+    await page.goto(`${address}/?case=${mode}${hash}`);
     await page.locator(".ticket h1").waitFor();
   };
   return { page, open, address };
@@ -93,11 +93,11 @@ const presses = (page: Page) =>
   );
 
 // Why: the list, document and keyboard position must survive an inspection, even after expanding it.
-test("preview ticket routes keep the list, focus and live text on both screens", async (t) => {
+test("ticket routes keep the list, focus and live text on both screens", async (t) => {
   const { page, address } = await setup(t);
   for (const width of [400, 1280]) {
     await page.setViewportSize({ width, height: 620 });
-    await page.goto(`${address}/?ui=next#overview`);
+    await page.goto(`${address}/#overview`);
     const card = page.locator(".card").first();
     await card.focus();
     const y = await page.evaluate(() => scrollY);
@@ -133,9 +133,9 @@ test("preview ticket routes keep the list, focus and live text on both screens",
 });
 
 // Why: two questions can have the same ticket address. Close should return to the one that was opened.
-test("preview restores the second question in a filtered inbox after reload", async (t) => {
+test("the board restores the second question in a filtered inbox after reload", async (t) => {
   const { page, address } = await setup(t);
-  await page.goto(`${address}/?ui=next&case=questions#inbox?kind=Question`);
+  await page.goto(`${address}/?case=questions#inbox?kind=Question`);
   const row = page.locator("a.need").nth(1);
   assert.match(await row.innerText(), /paused/i);
   await row.click();
@@ -149,7 +149,7 @@ test("preview restores the second question in a filtered inbox after reload", as
 });
 
 // Why: even a plausible preview, stale draft or replacement digest is insufficient for a decision.
-test("preview approval requires verified whole evidence and keeps file paths out of history", async (t) => {
+test("approval requires verified whole evidence and keeps file paths out of history", async (t) => {
   const { page, open } = await setup(t);
   for (const [mode, reason] of [
     ["different", "not the change"],
@@ -209,7 +209,7 @@ test("preview approval requires verified whole evidence and keeps file paths out
 });
 
 // Why: a lost answer cannot become a second command or a choice of two other answers.
-test("preview repeats the same decision until its receipt takes focus", async (t) => {
+test("the board repeats the same decision until its receipt takes focus", async (t) => {
   const { page, open } = await setup(t);
   await open("lost");
   await page.locator('[data-key="a"]').click();
@@ -255,7 +255,7 @@ test("preview repeats the same decision until its receipt takes focus", async (t
 });
 
 // Why: every command must name the reviewed item, agent or revision, including when started from a card.
-test("preview sends the owner’s reason and confirms irreversible work", async (t) => {
+test("the board sends the owner’s reason and confirms irreversible work", async (t) => {
   const { page, open } = await setup(t);
   const reason = { approvalId: "appr-2", digest: DIGEST_A, text: "Check this." };
   for (const [id, action] of [
@@ -296,7 +296,7 @@ test("preview sends the owner’s reason and confirms irreversible work", async 
 });
 
 // Why: the price of some runs cannot cap the whole attempt, and a fallback date isn't a measured end.
-test("preview distinguishes every cost bound and omits unmeasured intervals", async (t) => {
+test("the board distinguishes every cost bound and omits unmeasured intervals", async (t) => {
   const { page, open } = await setup(t);
   for (const [mode, price] of [
     ["exact", "$1.23"],
@@ -316,7 +316,7 @@ test("preview distinguishes every cost bound and omits unmeasured intervals", as
 });
 
 // Why: the shortcut hints are visible at desktop size and must not change the names of controls.
-test("open preview tickets pass accessibility checks in both sizes", async (t) => {
+test("open tickets pass accessibility checks in both sizes", async (t) => {
   const { page, open } = await setup(t);
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 840 });
@@ -394,10 +394,10 @@ test("the answer to a decision comes into sight from the end of a long change", 
   assert.equal(await seen(".results > div"), true);
 });
 
-test("preview reads no ticket for an unavailable address and Back skips repeated links", async (t) => {
+test("the board reads no ticket for an unavailable address and Back skips repeated links", async (t) => {
   const { page, address } = await setup(t);
   await page.addInitScript(() => history.replaceState({ list: "#overview?peek=item-1&tab=0" }, ""));
-  for (const path of ["?ui=next#missing?peek=item-1&tab=0", "?ui=next&case=invalid#ticket/item-1/9"]) {
+  for (const path of ["#missing?peek=item-1&tab=0", "?case=invalid#ticket/item-1/9"]) {
     await page.goto(`${address}/${path}`);
     await page.getByText("Page unavailable").waitFor();
     assert.equal(await page.locator(".ticket").count(), 0);

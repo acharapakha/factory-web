@@ -112,7 +112,6 @@ test("the queue survives a peek and a visit is never invented", async () => {
   const clock = fakeClock();
   const source = scenarioSource({ initial: { board: sampleBoard(), queue } });
   const controller = createBoardController(source, clock);
-  controller.setQueueOpen(false);
   controller.start();
   await clock.tick(1);
   const reads = () => source.reads.filter((r) => r.kind === "queue").length;
