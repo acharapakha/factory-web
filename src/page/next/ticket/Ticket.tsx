@@ -55,7 +55,9 @@ export default function Ticket(props: Props) {
   if (card || (state.checkpoints.state === "read" && state.checkpoints.visits.length)) tabs.push(0);
   if (state.live.state === "unreadable" || (state.live.state === "read" && state.live.activity.turn !== null))
     tabs.push(1);
-  if (open.length) tabs.push(2);
+  // A reason being written keeps its place when the request goes or the inbox can't be read.
+  const [writing, hold] = useState(false);
+  if (open.length || writing) tabs.push(2);
   if (card && (card.at || (state.usage.state === "read" && state.usage.usage.quantitiesByUnit.length))) tabs.push(3);
   const tab = tabs.includes(target.tab) ? target.tab : tabs[0];
   const request = target.place?.request ?? 1;
@@ -266,7 +268,7 @@ export default function Ticket(props: Props) {
                         ) : tab === 1 ? (
                           <Live live={state.live} />
                         ) : tab === 2 ? (
-                          <Changes {...props} {...{ request, open, link, dock }} file={target.place?.file} />
+                          <Changes {...props} {...{ request, open, link, dock, hold }} file={target.place?.file} />
                         ) : (
                           card && (
                             <Metrics
