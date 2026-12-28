@@ -72,3 +72,24 @@ test("the files whose content is not in the change are named", () => {
   ]);
   assert.deepEqual(binary, ["logo.png", "b.ico"]);
 });
+
+test("each file counts its added and removed lines, with both parts of one file together", () => {
+  const { counts } = readDiff([
+    begins("x"),
+    "--- a/x",
+    "+++ b/x",
+    "@@ -1 +1,2 @@",
+    "-old",
+    "+new",
+    "!+hidden\\t",
+    begins("y"),
+    "deleted file mode 100644",
+    begins("x"),
+    "@@ -0,0 +1 @@",
+    "+more",
+  ]);
+  assert.deepEqual(counts, [
+    { added: 3, removed: 1 },
+    { added: 0, removed: 0 },
+  ]);
+});
