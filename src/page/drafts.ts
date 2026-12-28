@@ -27,14 +27,18 @@ export interface Drafts {
   /** Transfer only into an empty field. Keep the origin for a late receipt. */
   move(from: DraftTarget, to: DraftTarget): void;
   discard(target: DraftTarget): void;
-  /** The factory has `sentText`. A draft that was edited since stays. */
+  /**
+   * The factory has `sentText`. That part of a draft goes, and what was typed on a line after it stays. A draft that was
+   * edited since stays whole.
+   */
   confirmed(target: DraftTarget, sentText: string): void;
-  /** The factory refused `sentText`. Keeps it if no draft of the item holds it any more. */
-  refused(target: DraftTarget, sentText: string): void;
-  /** The refused texts of the target's item that only this store still has. */
-  lost(target: Pick<DraftTarget, "projectId" | "itemId">): readonly string[];
-  forget(target: Pick<DraftTarget, "projectId" | "itemId">, text: string): void;
   clear(): void;
+}
+
+/** What of a draft isn't sent yet. Undefined when the draft doesn't hold the sent text any more. */
+export function unsentPart(draft: string, sentText: string): string | undefined {
+  if (draft === sentText) return "";
+  return draft.startsWith(`${sentText}\n`) ? draft.slice(sentText.length + 1) : undefined;
 }
 
 /** Not `actionKey`: the answers to a request have their own words, and so has each state of a writer. */
@@ -49,9 +53,6 @@ export function draftKey(target: DraftTarget): string {
 
 export function createDrafts(): Drafts {
   const texts = new Map<string, { target: DraftTarget; text: string; origins?: Set<string> }>();
-  const lost = new Map<string, string[]>();
-  const about = ({ projectId, itemId }: Pick<DraftTarget, "projectId" | "itemId">) =>
-    JSON.stringify([projectId, itemId]);
   return {
     get: (target) => texts.get(draftKey(target))?.text,
     earlier(target, eligible) {
@@ -87,25 +88,13 @@ export function createDrafts(): Drafts {
     confirmed(target, sentText) {
       const key = draftKey(target);
       for (const [at, draft] of texts) {
-        if (draft.text === sentText && (at === key || draft.origins?.has(key))) texts.delete(at);
+        const rest = at === key || draft.origins?.has(key) ? unsentPart(draft.text, sentText) : undefined;
+        if (rest?.trim()) texts.set(at, { ...draft, text: rest });
+        else if (rest !== undefined) texts.delete(at);
       }
-    },
-    refused(target, sentText) {
-      const key = about(target);
-      if (Array.from(texts.values()).some((draft) => draft.text === sentText && about(draft.target) === key)) return;
-      lost.set(key, [...(lost.get(key) ?? []).filter((text) => text !== sentText), sentText]);
-    },
-    lost: (target) => lost.get(about(target)) ?? [],
-    forget(target, text) {
-      const key = about(target);
-      lost.set(
-        key,
-        (lost.get(key) ?? []).filter((each) => each !== text),
-      );
     },
     clear() {
       texts.clear();
-      lost.clear();
     },
   };
 }

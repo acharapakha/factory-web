@@ -1,6 +1,7 @@
-import { useReducer, useRef } from "react";
+import { useLayoutEffect, useReducer, useRef } from "react";
+import { TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardSnapshot } from "../../controller.ts";
-import { type DraftTarget, draftKey } from "../../drafts.ts";
+import { type DraftTarget, draftKey, unsentPart } from "../../drafts.ts";
 import { isOpen } from "../../presses.ts";
 import { Notice } from "../ui/controls.tsx";
 import { words } from "../words.ts";
@@ -15,6 +16,18 @@ export function useDraft(
   const [, changed] = useReducer((n) => n + 1, 0);
   const text = (editing && words.get(editing)) || "";
   const previous = editing && target && draftKey(editing) !== draftKey(target);
+  // Counted from the end, because a delivered text goes from the start of the field.
+  const caret = useRef([0, 0]);
+  function keepCaret({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) {
+    caret.current = [value.length - selectionStart, value.length - selectionEnd];
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every new text needs its caret
+  useLayoutEffect(() => {
+    const node = field.current;
+    if (!node?.matches(":focus")) return;
+    const [start = 0, end = 0] = caret.current.map((left) => Math.max(0, node.value.length - left));
+    if (node.selectionStart !== start || node.selectionEnd !== end) node.setSelectionRange(start, end);
+  }, [text]);
   function write(value: string) {
     if (editing) words.put(editing, value);
     changed();
@@ -24,7 +37,7 @@ export function useDraft(
       ({ action, outcome }) =>
         "text" in action &&
         isOpen({ outcome }) &&
-        action.text === words.get(prior) &&
+        unsentPart(words.get(prior) ?? "", action.text) !== undefined &&
         draftKey({ ...action, projectId: prior.projectId }) === draftKey(prior),
     );
   }
@@ -108,5 +121,11 @@ export function useDraft(
       )}
     </>
   );
-  return { text, write, controls, field, previous };
+  /** The sent text stays until the factory has it. The owner types on in the next line. */
+  function nextLine() {
+    if (text.length >= TEXT_LIMIT) return;
+    caret.current = [0, 0];
+    write(`${text}\n`);
+  }
+  return { text, write, controls, field, previous, keepCaret, nextLine };
 }
