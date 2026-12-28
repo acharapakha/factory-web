@@ -174,6 +174,8 @@ export type Activity = Omit<Awaited<ReturnType<Client["getRunActivity"]>>, "proj
 type RunOutput = Awaited<ReturnType<Client["getRunOutput"]>>;
 /** The agent's own words, which prove nothing. */
 export interface Said extends Pick<RunOutput, "state" | "omitted"> {
+  /** The output read was behind the activity. Its words are never sent. */
+  readonly earlierTurn?: number;
   readonly messages: readonly (Pick<RunOutput["messages"][number], "sequence" | "at" | "cut"> & {
     readonly lines: readonly string[];
   })[];
@@ -300,7 +302,13 @@ const linesOf = (text: string): Lines => text.replaceAll("\t", "  ").split(/\r\n
 
 /** The answers for the actions and the words can be of two turns. Words of another one don't belong here. */
 function saidIn({ turn, state, omitted, messages }: RunOutput, present: number): Said {
-  if (turn !== present) return { state: "none", omitted: false, messages: [] };
+  if (turn !== present)
+    return {
+      state: "none",
+      omitted: false,
+      messages: [],
+      ...(turn !== null && turn < present && { earlierTurn: turn }),
+    };
   return {
     state,
     omitted,
