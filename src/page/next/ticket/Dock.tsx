@@ -1,13 +1,12 @@
-import { useEffect, useLayoutEffect, useReducer, useState } from "react";
+import { useEffect, useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
 import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { DraftTarget } from "../../drafts.ts";
-import { actionKey, busyFor } from "../../presses.ts";
+import { busyFor } from "../../presses.ts";
 import type { Card } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { words } from "../words.ts";
 import { useDraft } from "./Draft.tsx";
 import { TicketStops } from "./Stop.tsx";
 
@@ -31,7 +30,6 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
     instruction && connection.state === "shown" ? { ...instruction, projectId: connection.board.projectId } : undefined;
   // Keep the conversation that owned the field when the owner began typing.
   const [editing, edit] = useState<DraftTarget>();
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const { text, write, controls, field, previous } = useDraft(props.state, target, editing, () => edit(target));
   const action = instruction && { ...instruction, text };
   const busy = busyFor(sent, itemId);
@@ -43,46 +41,8 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
   useEffect(() => {
     if (editing && !target && !text && !field.current?.matches(":focus")) edit(undefined);
   });
-  const item = connection.state === "shown" ? { projectId: connection.board.projectId, itemId } : undefined;
-  const outcome = sent[actionKey({ kind: "instruct", itemId, runId: "", revision: "", text: "" })]?.outcome;
-  const refused = typeof outcome === "object" && outcome.state === "refused";
-  // A sent text is selected so that the next words replace it. A refused one is the owner's again.
-  useLayoutEffect(() => {
-    const node = field.current;
-    if (refused && node?.matches(":focus") && node.selectionStart === 0 && node.selectionEnd === node.value.length)
-      node.setSelectionRange(node.value.length, node.value.length);
-  }, [refused, field]);
   return (
     <>
-      {item &&
-        words.lost(item).map((lost) => (
-          <Notice key={lost}>
-            Not sent, because the factory refused it: <bdi>“{lost}”</bdi>
-            <button
-              type="button"
-              disabled={!target || previous || !!text}
-              onClick={() => {
-                words.forget(item, lost);
-                edit(target);
-                write(lost);
-                field.current?.focus();
-              }}
-            >
-              Edit it again
-            </button>
-            <button
-              className="plain"
-              type="button"
-              onClick={() => {
-                words.forget(item, lost);
-                redraw();
-                document.querySelector<HTMLElement>(".ticket h1")?.focus({ preventScroll: true });
-              }}
-            >
-              Discard it
-            </button>
-          </Notice>
-        ))}
       {(action || editing) && (
         <div className="stack composer">
           {!action && (
@@ -123,12 +83,8 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
               disabled={!action || previous || !fresh || busy(action) || !text.trim()}
               onClick={(e) => {
                 if (!action || previous) return;
-                // Sent by key: the owner may type on. The next words replace the sent ones.
-                if (field.current?.matches(":focus")) field.current.select();
-                else {
-                  edit(undefined);
-                  e.currentTarget.focus({ preventScroll: true });
-                }
+                edit(undefined);
+                e.currentTarget.focus({ preventScroll: true });
                 controller.act(action, itemId);
               }}
             >
