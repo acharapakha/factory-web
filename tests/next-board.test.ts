@@ -3,9 +3,18 @@ import { test } from "node:test";
 import { type Board, createBoardController, scenarioSource } from "../src/page/client.ts";
 import { decisionsOf } from "../src/page/decisions.ts";
 import { lanesOf } from "../src/page/lanes.ts";
-import { olderNotice, partialLane, resultsOf, startOf, startWarning, waitOf } from "../src/page/next/board/model.ts";
+import {
+  layouts,
+  olderNotice,
+  partialLane,
+  resultsOf,
+  startOf,
+  startWarning,
+  waitOf,
+} from "../src/page/next/board/model.ts";
 import { visitText } from "../src/page/next/overview/visits.ts";
 import { actionKey, type Sent } from "../src/page/presses.ts";
+import { hashOf, routeOf } from "../src/page/routes.ts";
 import { BASE_NOW, fakeClock, itemRow, openApproval, sampleBoard, sampleQueue, visit } from "./examples.ts";
 
 const key = "TICKET-12";
@@ -152,6 +161,21 @@ test("board filters combine real priority, state and text before paging", () => 
   assert.equal(resultsOf(all, { priority: "none" }).pages.list.total, 0);
   assert.equal(resultsOf(all, { filter: "failed" }).pages.list.total, 1);
   assert.equal(resultsOf(all, {}).pages.list.total, 2);
+});
+
+// Why: an address that was kept or shared must open the same view of the board again.
+test("the board offers a graph, and each view keeps its address", () => {
+  const views = layouts.map(({ name, list }) => {
+    const choices: Record<string, string> = list ? { list } : {};
+    const hash = hashOf({ kind: "page", page: "board", choices });
+    assert.deepEqual(routeOf(hash), { kind: "page", page: "board", choices });
+    return [name, hash];
+  });
+  assert.deepEqual(views, [
+    ["Board", "#board"],
+    ["List", "#board?list=1"],
+    ["Graph", "#board?list=2"],
+  ]);
 });
 
 // Why: the board warns of older attempts only when some are open, or nobody can tell.

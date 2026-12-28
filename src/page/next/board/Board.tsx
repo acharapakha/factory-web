@@ -15,6 +15,7 @@ import { Icon } from "../ui/Icon.tsx";
 import {
   canStart,
   labels,
+  layouts,
   names,
   partialLane,
   priorities,
@@ -23,11 +24,13 @@ import {
   startOf,
   startWarning,
   statuses,
+  trackerOf,
   waitOf,
 } from "./model.ts";
 import { Blockers, Queue } from "./Queue.tsx";
 import "./board.css";
 
+const Graph = lazy(() => import("../graph/Graph.tsx"));
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
 const lanes = Object.keys(names) as Lane[];
 interface Props {
@@ -56,7 +59,9 @@ function startAnswer(outcome: Sent["outcome"]) {
 export default function BoardPage({ board, data, base, state, controller }: Props) {
   const { fresh } = data;
   const { choices } = base;
-  const list = choices.list === "1";
+  const layout = layouts.find((l) => l.list === choices.list) ?? layouts[0];
+  const list = layout.name === "List";
+  const graph = layout.name === "Graph";
   const older = choices.older === "1";
 
   const all = lanesOf(board, state.queue, state.now, fresh);
@@ -64,7 +69,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const unknown = rows.some((r) => r.group === "unknown");
   const unplaced = data.needs.some(({ item }) => !item || !rows.some((r) => r.itemId === item));
   const [selected, select] = useState<string>();
-  const { pages, query, priority, status, filtered } = resultsOf(all, choices, selected);
+  const { pages, matches, query, priority, status, filtered } = resultsOf(all, choices, selected);
   const lane =
     lanes.find((l) => l === choices.lane) ?? (filtered ? lanes.find((l) => pages[l].total) : undefined) ?? "queue";
   const search = useRef<HTMLInputElement>(null);
@@ -183,6 +188,8 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       </div>
     );
   }
+  const tracker = trackerOf(board, state.queue);
+  const tickets = tracker?.answer?.list.tickets;
   const content = (
     <div className="projectBoard" {...place} onFocusCapture={(e) => select(e.target.closest(".entryRow")?.id)}>
       <div className="row wrap tools" ref={top} tabIndex={-1}>
@@ -236,20 +243,23 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           {rows.length} loaded
         </span>
         <span className="grow" />
-        {pages.list.total > 0 && (
+        {!graph && pages.list.total > 0 && (
           <span className="small hints">
             J K rows{!list && lanes.filter((l) => pages[l].total).length > 1 && " · H L columns"}
           </span>
         )}
         <div className="switch">
-          <button type="button" aria-pressed={!list} onClick={() => change({ list: "" })}>
-            <Icon name="board" />
-            Board
-          </button>
-          <button type="button" aria-pressed={list} onClick={() => change({ list: "1" })}>
-            <Icon name="list" />
-            List
-          </button>
+          {layouts.map((each) => (
+            <button
+              type="button"
+              key={each.name}
+              aria-pressed={each === layout}
+              onClick={() => change({ list: each.list })}
+            >
+              <Icon name={each.icon} />
+              {each.name}
+            </button>
+          ))}
         </div>
       </div>
       <Queue {...{ board, state, coverage, fresh }} retry={controller.refreshQueue} />
@@ -309,6 +319,19 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           <h2>No matches among loaded tickets</h2>
           <p>Try a different search or clear the filters.</p>
         </div>
+      ) : graph ? (
+        <PageBoundary address="graph">
+          <Suspense fallback={<p role="status">Drawing the graph…</p>}>
+            <Graph
+              rows={all.rows}
+              shown={filtered ? matches : undefined}
+              sought={JSON.stringify([query, status, priority])}
+              {...{ tickets }}
+              answered={!!tickets || state.queue.failed || (!!tracker && !tracker.asking)}
+              open={(itemId) => navigate(hashOf({ ...base, peek: { name: itemId, tab: 0 } }))}
+            />
+          </Suspense>
+        </PageBoundary>
       ) : list ? (
         <>
           <div className="surface rows">{pages.list.rows.map(entry)}</div>

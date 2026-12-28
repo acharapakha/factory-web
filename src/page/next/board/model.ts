@@ -1,11 +1,18 @@
 import type { Board } from "../../../reads.ts";
 import type { BoardSnapshot } from "../../controller.ts";
 import type { Decision } from "../../decisions.ts";
-import { type Filter, filteredLanes } from "../../filters.ts";
+import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
 import { hasRoom } from "../../view.ts";
+
+/** The ways to see the board's tickets. `list` is what the address says of the choice. */
+export const layouts = [
+  { list: "", name: "Board", icon: "board" },
+  { list: "1", name: "List", icon: "list" },
+  { list: "2", name: "Graph", icon: "graph" },
+] as const;
 
 export const names = { queue: "Queue", progress: "In progress", attention: "Needs you", delivered: "Delivered" };
 export const labels: Record<Group, string> = {
@@ -142,5 +149,6 @@ export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>,
     },
     selected,
   );
-  return { pages, query, priority, status, filtered };
+  const matches = filterRows(rows, { query, status });
+  return { pages, matches, query, priority, status, filtered };
 }

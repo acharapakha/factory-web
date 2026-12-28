@@ -128,13 +128,21 @@ test("showing everything fits the area with the margin, centred", () => {
   assert.equal(fit({ x: 0, y: 0, width: 100, height: 1120 }, screen, 20).scale, 0.5);
 });
 
-test("showing everything stays within the scales", () => {
+test("showing everything goes below the smallest scale of a zoom, and never above 1", () => {
   const small = fit({ x: 10, y: 10, width: 100, height: 50 }, screen, 20);
   assert.equal(small.scale, 1);
   near(toScreen(small, { x: 60, y: 35 }), { x: 400, y: 300 });
   assert.equal(fit({ x: 0, y: 0, width: 0, height: 0 }, screen, 20).scale, 1);
-  const huge = fit({ x: 0, y: 0, width: 100_000, height: 100 }, screen, 20);
-  assert.equal(huge.scale, MIN_SCALE);
-  near(toScreen(huge, { x: 50_000, y: 50 }), { x: 400, y: 300 });
-  assert.equal(fit({ x: 0, y: 0, width: 100, height: 100 }, { width: 30, height: 30 }, 20).scale, MIN_SCALE);
+  const huge = fit({ x: 0, y: 0, width: 76_000, height: 100 }, screen, 20);
+  assert.equal(huge.scale, 0.01);
+  near(toScreen(huge, { x: 0, y: 50 }), { x: 20, y: 300 });
+  // A screen smaller than the margins still gives a scale that can be drawn.
+  assert.ok(fit({ x: 0, y: 0, width: 100, height: 100 }, { width: 30, height: 30 }, 20).scale > 0);
+});
+
+test("from below the smallest scale a zoom goes in, and not out or back up at once", () => {
+  const far: View = { scale: 0.05, offset: { x: 0, y: 0 } };
+  const at = { x: 400, y: 300 };
+  assert.deepEqual(zoom(far, 0.8, at), far);
+  assert.equal(zoom(far, 1.25, at).scale, 0.0625);
 });

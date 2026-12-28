@@ -31,7 +31,8 @@ export function move({ scale, offset }: View, distance: Point): View {
 
 /** Zooms so that what is under `at` stays there. */
 export function zoom(view: View, factor: number, at: Point): View {
-  const scale = within(view.scale * factor, MIN_SCALE, MAX_SCALE);
+  // `fit` may have gone below the smallest scale. From there a zoom only goes in.
+  const scale = within(view.scale * factor, Math.min(MIN_SCALE, view.scale), MAX_SCALE);
   if (scale === view.scale) return view;
   const ratio = scale / view.scale;
   return {
@@ -41,16 +42,12 @@ export function zoom(view: View, factor: number, at: Point): View {
 }
 
 /**
- * Centres the whole area at the largest scale at which it fits with the margin, never above 1.
- * An area too large for the smallest scale stays at that scale and reaches beyond the screen.
+ * Centres the whole area at the largest scale at which it fits with the margin, never above 1. A large area goes below
+ * the smallest scale of a zoom.
  */
 export function fit(area: Point & Size, screen: Size, margin: number): View {
-  const scaleFor = (room: number, length: number) => (length > 0 ? (room - 2 * margin) / length : 1);
-  const scale = within(
-    Math.min(1, scaleFor(screen.width, area.width), scaleFor(screen.height, area.height)),
-    MIN_SCALE,
-    1,
-  );
+  const scaleFor = (room: number, length: number) => (length > 0 ? Math.max(1, room - 2 * margin) / length : 1);
+  const scale = Math.min(1, scaleFor(screen.width, area.width), scaleFor(screen.height, area.height));
   return {
     scale,
     offset: {
