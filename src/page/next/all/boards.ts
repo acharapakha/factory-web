@@ -70,6 +70,9 @@ interface Project {
   name: string;
   href: string;
 }
+/** A count of one project is whole without a sign: "2+" is at least two, and "?" is unknown. */
+const isWhole = (count: string) => /^\d+$/.test(count);
+
 /** The factory has these projects but serves nothing of them yet, so what goes on in them is unknown. */
 export function unopened(list: ProjectList | undefined): Project[] {
   if (list?.state !== "listed") return [];
@@ -100,10 +103,10 @@ export function together(
   const known = projects.flatMap((p) => (p.data ? [p] : []));
   const partial = partialList || !projects.length || known.length !== projects.length;
   function sum(key: "agents" | "total" | "deliveries" | "active") {
-    const counts = known.map(({ data }) => data.coverage[key]);
+    const counts = known.map(({ data }) => data[key]);
     return count(
-      counts.reduce((n, c) => n + c.known, 0),
-      partial || counts.some((c) => !c.complete),
+      counts.reduce((n, c) => n + (Number.parseInt(c, 10) || 0), 0),
+      partial || !counts.every(isWhole),
     );
   }
   const needs = known
@@ -119,7 +122,7 @@ export function together(
     projects,
     known,
     needs,
-    gaps: partial || known.some(({ data }) => Object.values(data.coverage).some((c) => !c.complete)),
+    gaps: partial || known.some(({ data: d }) => ![d.agents, d.total, d.deliveries, d.active].every(isWhole)),
     agents: sum("agents"),
     total: sum("total"),
     deliveries: sum("deliveries"),

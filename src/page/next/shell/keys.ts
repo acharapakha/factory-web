@@ -21,14 +21,6 @@ function shown(root: ParentNode, selector: string) {
   return [...root.querySelectorAll<HTMLElement>(selector)].filter(available);
 }
 
-// The scope changes the destination, but the shortcut stays with the page.
-export function pageName(link: Element) {
-  return link
-    .getAttribute("href")
-    ?.slice(1)
-    .replace(/\?all=1$/, "");
-}
-
 // Use the controls on screen, including their native focus and Enter behaviour.
 export function here() {
   const ticket = document.querySelector<HTMLElement>(".ticket[open]");
