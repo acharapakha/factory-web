@@ -294,7 +294,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 <BoardPage key={board.projectId} {...{ board, data, controller, state }} base={page} />
               </Suspense>
             ) : (
-              !global && data && <Overview key={title} data={data} inbox={inbox} base={page} state={state} />
+              !global &&
+              board &&
+              data && <Overview key={title} {...{ data, inbox, state, controller, board }} base={page} />
             )}
           </main>
         </div>

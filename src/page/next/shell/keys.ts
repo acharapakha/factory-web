@@ -64,7 +64,7 @@ export function here() {
       ? list(columns[column])
       : document.querySelector(".projectBoard")
         ? list(document)
-        : shown(document, "main a[href*='peek=']");
+        : shown(document, "main a[href*='peek='],main button.need");
     if (rows.length) {
       scope = columns.length > 1 ? "columns" : "rows";
       const row = rows.findIndex((r) => r.contains(active));

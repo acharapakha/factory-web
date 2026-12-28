@@ -20,6 +20,8 @@ import { type Controls, Remarks, WorkDock } from "./Dock.tsx";
 import "./ticket.css";
 
 const Live = lazy(() => import("./Live.tsx"));
+const TicketSteps = lazy(async () => ({ default: (await import("../overview/Manual.tsx")).TicketSteps }));
+const Research = lazy(() => import("./Research.tsx"));
 const Changes = lazy(() => import("./Changes.tsx"));
 const Metrics = lazy(() => import("./Metrics.tsx"));
 const labels = ["Activity", "Live", "Changes", "Metrics"];
@@ -38,6 +40,8 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
+  const statusOfItem = board.items.find((row) => row.status.itemId === itemId)?.status;
+  const research = statusOfItem?.workTypeId === "research" || statusOfItem?.stage?.stageId === "brief";
   const { historical } = props;
   const record = historical && recordedEnd(historical);
   // A peek over the board must respect the same tracker answer as its row.
@@ -111,7 +115,7 @@ export default function Ticket(props: Props) {
   const status = card && (
     <div className={["stuck", "failed"].includes(card.state) ? "surface pad reason" : ""}>
       {card.says}
-      {card.next && card.way !== "workflow_missing" && <p>Next · {card.next}</p>}
+      {card.next && !card.direction && card.way !== "workflow_missing" && <p>Next · {card.next}</p>}
       {card.note && <p>{card.note}</p>}
     </div>
   );
@@ -215,6 +219,17 @@ export default function Ticket(props: Props) {
             <Notice>The inbox is incomplete. An approval may be waiting.</Notice>
           )}
           {warning && warning !== card?.says && <Notice>{warning}</Notice>}
+          {statusOfItem?.tasks.variant === "known" &&
+            statusOfItem.tasks.items.some((task) => task.state === "waiting_human_step") && (
+              <Suspense fallback={<p role="status">Reading manual steps…</p>}>
+                <TicketSteps {...props} />
+              </Suspense>
+            )}
+          {research && (
+            <Suspense fallback={<p role="status">Reading research…</p>}>
+              <Research {...props} status={statusOfItem} />
+            </Suspense>
+          )}
           {questions.map((q) => (
             <section className="surface pad stack" key={q.id}>
               <strong>Agent question · Answer in the terminal</strong>

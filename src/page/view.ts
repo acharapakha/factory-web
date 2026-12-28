@@ -34,6 +34,7 @@ export interface Card {
   readonly way?: Way;
   /** Whether its agent asks something that can be read on the item's page. */
   readonly asks?: true;
+  readonly direction?: true;
   /** What a button on this card does. Each names the state of the item that the card is about. */
   readonly resume?: Extract<Action, { readonly kind: "resume" }>;
   readonly cancel?: Extract<Action, { readonly kind: "cancel" }>;
@@ -187,7 +188,6 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     now,
   );
   let { now: says, next } = sentence;
-  // The board has no command for the writer's question or for the direction of a research. The sentence says where.
   let way: Way | undefined =
     sentence.action === "cancel"
       ? "end"
@@ -223,6 +223,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     lastAttempts(board.items).has(status.itemId) &&
     hasRoom(board);
   return {
+    ...(sentence.action === "direction" && { direction: true as const }),
     ...(asked && state === "needs_you" && { asks: true as const }),
     ...(resume && { resume }),
     ...(cancel && { cancel }),

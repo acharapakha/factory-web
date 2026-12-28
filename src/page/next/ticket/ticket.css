@@ -159,7 +159,9 @@
   overflow: auto;
   gap: 8px;
 }
-.dock:empty {
+.runControls:empty,
+.dock:empty,
+.dock:has(> .runControls:only-child:empty) {
   display: none;
 }
 .ticket textarea {
@@ -367,4 +369,22 @@
   .crumb [data-command="back"] {
     min-width: var(--touch);
   }
+}
+.ticket .direction {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 12px;
+  gap: 12px;
+}
+.ticket .direction[aria-pressed="true"] {
+  border-color: var(--purple);
+  color: var(--purple);
+  background: var(--soft);
+}
+.ticket .words {
+  white-space: pre-wrap;
+}
+.ticket .directions {
+  list-style: decimal;
+  padding-inline-start: 24px;
 }

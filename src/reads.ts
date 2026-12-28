@@ -112,7 +112,31 @@ export type Admission = Pick<
   Awaited<ReturnType<Client["getAdmission"]>>,
   "mode" | "maxOpen" | "draining" | "activeItemIds"
 >;
+type StepDetails = Awaited<ReturnType<Client["getHumanStepDetails"]>>;
+export type Step = Pick<StepDetails["view"], "stepId" | "state" | "instructions"> & Pick<StepDetails, "revision">;
+type ResearchResult = Awaited<ReturnType<Client["getResearchResult"]>>["result"];
+type Report = Extract<ResearchResult, { variant: "report" }>["report"]["body"];
+/** What an agent wrote, line by line. */
+export type Lines = readonly string[];
+export type Research =
+  | { readonly variant: "none" }
+  | { readonly variant: "unavailable" }
+  | {
+      readonly variant: "brief";
+      readonly resultDigest: string;
+      readonly traversalId: string;
+      /** Only while the factory waits for a direction. */
+      readonly expectedRevision?: string;
+      readonly summary: Lines;
+      readonly questions: readonly Lines[];
+      readonly directions: readonly Lines[];
+    }
+  | ({ readonly variant: "report"; readonly references: Report["references"] } & Readonly<
+      Record<Exclude<keyof Report, "references">, Lines>
+    >);
 export interface Board {
+  /** The operations offered to this caller in this project. Missing if the check failed. */
+  readonly operations?: readonly string[];
   readonly projectId: string;
   /** When the factory was asked. */
   readonly asOf: string;
@@ -273,6 +297,8 @@ const costOf = (total: Subtotal): Cost => ({
   atMost: total.atMost,
   unpriced: total.unpricedAttempts + total.pendingAttempts + total.missingAttempts + total.legacyTurnsWithoutReports,
 });
+
+const linesOf = (text: string): Lines => text.replaceAll("\t", "  ").split(/\r\n|\n|\r/);
 
 /** The answers for the actions and the words can be of two turns. Words of another one don't belong here. */
 function saidIn({ turn, state, omitted, messages }: RunOutput, present: number): Said {
@@ -484,14 +510,78 @@ export function boardReads(
     return answered.length > 0 ? { partialQuestions: answered.flat() } : {};
   }
 
-  async function steps(signal: AbortSignal): Promise<Pick<Board, "steps" | "partialSteps">> {
-    const list = await read(signal, (signal) => client.listHumanSteps({ state: "open" }, { signal }), "item").catch(
-      optional,
-    );
-    if (!list) return {};
+  async function steps(signal: AbortSignal, itemId?: string): Promise<Pick<Board, "steps" | "partialSteps">> {
+    const list = await read(
+      signal,
+      (signal) =>
+        client.listHumanSteps(
+          { state: "open", ...(itemId && { itemId: itemId as Board["items"][number]["status"]["itemId"] }) },
+          { signal },
+        ),
+      "item",
+    ).catch(optional);
+    if (!list || list.projectId !== projectId || list.items.some((step) => step.projectId !== projectId)) return {};
     // Before and after these a step waits for the factory.
     const waiting = list.items.filter(({ state }) => state === "with_human").map(openStep);
     return list.nextCursor === undefined ? { steps: waiting } : { partialSteps: waiting };
+  }
+
+  async function capabilities(within: AbortSignal): Promise<Pick<Board, "operations">> {
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
+    const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
+    if (reply?.projectId !== projectId) return {};
+    const used = [
+      "StopWork",
+      "ListHumanSteps",
+      "GetHumanStepDetails",
+      "HumanReport",
+      "GetResearchResult",
+      "SubmitDirection",
+    ];
+    return { operations: reply.operations.filter((op) => used.includes(op)) };
+  }
+
+  async function step(id: string): Promise<Step> {
+    const { view, revision } = await read(
+      deadline(),
+      (signal) => client.getHumanStepDetails(id, { signal }),
+      "item",
+    ).catch(failed);
+    const { stepId, state, instructions } = view;
+    if (view.projectId !== projectId || stepId !== id) throw new ReadFailed("no_answer");
+    return { stepId, state, revision, ...(instructions && { instructions }) };
+  }
+
+  async function research(id: string): Promise<Research> {
+    const reply = await read(deadline(), (signal) => client.getResearchResult(id, { signal }), "item").catch(failed);
+    const { result } = reply;
+    const record = result.variant === "brief" ? result.brief : result.variant === "report" ? result.report : reply;
+    if ([reply, record].some((r) => r.projectId !== projectId || r.itemId !== id)) throw new ReadFailed("no_answer");
+    if (result.variant === "brief") {
+      const { resultDigest, expectedRevision, brief } = result;
+      const { summary, questions, directions } = brief.body;
+      return {
+        variant: "brief",
+        resultDigest,
+        traversalId: brief.traversalId,
+        ...(expectedRevision !== undefined && { expectedRevision }),
+        summary: linesOf(summary),
+        questions: questions.map(linesOf),
+        directions: directions.map(linesOf),
+      };
+    }
+    if (result.variant === "report") {
+      const { findings, recommendations, unverified, followUps, references } = result.report.body;
+      return {
+        variant: "report",
+        findings: linesOf(findings),
+        recommendations: linesOf(recommendations),
+        unverified: linesOf(unverified),
+        followUps: linesOf(followUps),
+        references,
+      };
+    }
+    return result;
   }
 
   async function ask(): Promise<Board> {
@@ -500,14 +590,26 @@ export function boardReads(
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
       const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
-      const [open, asked, own, starts, checkpoints] = await Promise.all([
+      const [open, asked, own, starts, checkpoints, offered] = await Promise.all([
         approvals(signal),
         questions(items, signal),
         steps(signal),
         admission(signal),
         lastCheckpoints(items, signal),
+        capabilities(signal),
       ]);
-      return { projectId, asOf, items, older: next !== undefined, ...open, ...asked, ...own, ...starts, checkpoints };
+      return {
+        projectId,
+        asOf,
+        items,
+        older: next !== undefined,
+        ...open,
+        ...asked,
+        ...own,
+        ...starts,
+        ...offered,
+        checkpoints,
+      };
     } catch (error) {
       return failed(error);
     }
@@ -775,6 +877,9 @@ export function boardReads(
     approval: (id: string) => approval(id, false),
     whole: (id: string) => approval(id, true),
     usage,
+    step,
+    manual: (itemId: string) => steps(deadline(), itemId),
+    research,
     talk,
     receipt,
     /** After a command the kept answer is no longer how it is now. */
