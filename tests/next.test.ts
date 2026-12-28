@@ -409,3 +409,13 @@ test("a silent worker's current step has its own stripes, which stand still", ()
   assert.match(rule, /\bbackground:[^;]*var\(--wait\)/);
   assert.match(rule, /\banimation: none;/);
 });
+
+// Why: amber says something is wrong, and an unknown part is normal for a delivered ticket.
+test("an unfinished part of the bar is amber, an unknown part is not", () => {
+  const css = readFileSync(new URL("../src/page/next/overview/work.css", import.meta.url), "utf8");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  const bodies = (name: string) => rules.filter((r) => r[1]?.includes(name)).map((r) => r[2]);
+  assert.match(bodies(".progress .unfinished").join(), /var\(--wait\)/);
+  assert.ok(bodies(".progress .unknown").length, "the unknown part has its own rule");
+  assert.doesNotMatch(bodies(".progress .unknown").join(), /var\(--wait\)/);
+});

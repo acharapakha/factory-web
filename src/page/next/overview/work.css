@@ -228,9 +228,13 @@
   gap: 6px;
   align-items: center;
 }
-.progress .unknown,
 .progress .unfinished {
   background: var(--wait);
+}
+/* It keeps the track's grey. The outline sets it apart from an expected part. */
+.progress .unknown {
+  outline: 1px solid var(--muted);
+  outline-offset: -1px;
 }
 .progress .not_reached {
   background: transparent;
