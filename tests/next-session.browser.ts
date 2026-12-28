@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Page, type Route } from "playwright-core";
+import type { Board } from "../src/reads.ts";
 import { DOCS, SHOP, setup } from "./engine.ts";
 import { sampleBoard } from "./examples.ts";
 
@@ -295,4 +296,92 @@ test("the board shows one project with its name, and another one only as a page 
   await page.goto(`${address}?project=another`);
   await page.getByText(/no project with the ID/).waitFor();
   assert.equal(await page.locator(".ticket").count(), 0);
+});
+
+// Why: every other test writes the page's headers itself or answers in the server's place. A press without the key, or a
+// wrong address for the whole change or the conversation, would show only here.
+test("a decision and an instruction reach the factory from the page, with every warning before them", {
+  timeout: 90_000,
+}, async (t) => {
+  const { board, page, address, signIn } = await opened(t);
+  const { calls } = board;
+  const approve = page.locator('.dock [data-key="a"]');
+  // Of a long change the first part is no change that can be approved.
+  await page.goto(`${address}#ticket/item-3/2`);
+  await signIn();
+  const all = page.getByRole("button", { name: "Show all 6002 lines" });
+  await all.waitFor();
+  await page.getByText("1002 lines missing.").waitFor();
+  assert.equal(await approve.count(), 0);
+  await all.click();
+  await approve.waitFor();
+  assert.equal(await page.locator(".ticket .patch .lines > div").count(), 6002);
+
+  await board.answers("changed");
+  // The browser adds this header itself, and a forwarded question lacks it.
+  const passed = async (route: Route) =>
+    route.fetch({ headers: { ...(await route.request().allHeaders()), "sec-fetch-site": "same-origin" } });
+  let digest = "";
+  await page.route("**/data/approvals/appr-2", async (route) => {
+    const response = await passed(route);
+    const { would, ...rest } = await response.json();
+    digest = rest.scopeDigest;
+    const other = would.map((line: string) => line.replace(/^Files changed: 1$/, "Files changed: 3"));
+    await route.fulfill({ response, json: { ...rest, would: other } });
+  });
+  await page.route("**/data/board", async (route) => {
+    const response = await passed(route);
+    const { items, ...rest } = await response.json();
+    const pullRequest = { variant: "known", repository: "o/r", number: 7, url: "https://example.org/o/r/pull/7" };
+    const withPull = items.map((row: Board["items"][number]) => ({
+      ...row,
+      progress: { ...row.progress, pullRequest },
+    }));
+    await route.fulfill({ response, json: { ...rest, items: withPull } });
+  });
+  const warnings = [
+    "Checks now: not started for this commit.",
+    "Not searched for: other words of the ticket. Compare the texts above and the files yourself.",
+    "Not checked: changes to files that were hidden from the agent, changes to contract tests that nobody agreed to, and code taken over from an experiment.",
+    "No second agent checked this change. Only you and the repository's checks stand before the merge.",
+    "The request speaks of 3 changed files, and the change has 1. Don't approve it before you know why.",
+  ];
+  const warned = (place: string) =>
+    page.locator(place).locator("div", { hasText: "Know this before you decide" }).last().getByRole("listitem");
+  await page.goto(`${address}#ticket/item-2/2`);
+  await approve.waitFor();
+  assert.deepEqual(await warned(".review").allTextContents(), warnings);
+  const there = page.locator(".ticket").getByRole("link", { name: "Pull request #7" });
+  await there.waitFor();
+  assert.equal(await there.getAttribute("href"), "https://example.org/o/r/pull/7");
+  await approve.click();
+  const question = page.getByRole("dialog", { name: "Approve & push?" });
+  assert.deepEqual(await warned("dialog").allTextContents(), warnings);
+  assert.equal(calls.length, 0);
+  await question.getByRole("button", { name: "Approve & push" }).click();
+  await page.getByText(/^Approved\./).waitFor();
+  assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(calls.length, 1);
+  assert.partialDeepStrictEqual(calls[0], {
+    operation: "SubmitApprovalDecision",
+    body: { payload: { expectedDigest: digest } },
+  });
+
+  // A forwarded read must not outlive the page.
+  await page.unrouteAll({ behavior: "wait" });
+
+  // This answer is lost, so only the receipt can tell.
+  board.control.lose = "SubmitSteer";
+  board.control.hideReceipts = true;
+  await page.goto(`${address}#ticket/item-1/0`);
+  await page.getByLabel("Instruction").fill("Use the new table.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByText(/^It is not known whether the factory got your instruction/).waitFor();
+  board.control.hideReceipts = false;
+  await page.getByText(/^Recorded\./).waitFor();
+  assert.equal(calls.length, 2);
+  assert.partialDeepStrictEqual(calls[1], {
+    operation: "SubmitSteer",
+    body: { payload: { text: "Use the new table." } },
+  });
 });

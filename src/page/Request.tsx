@@ -28,7 +28,7 @@ interface Row extends DiffLine {
 }
 /** Text that others wrote. Each line is a block of its own, so the rest of a long one never looks like the next. */
 export const Lines = ({ rows, parts }: { readonly rows: readonly Row[]; readonly parts?: boolean }) => (
-  <div className={parts ? "lines prose" : "lines"}>
+  <div className="lines">
     {rows.map(({ text, sign, file, id }, index) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: the lines never change places
       <div key={index} id={id} data-sign={sign} data-file={file}>
@@ -48,7 +48,7 @@ export function OpenPoints({ detail: { would, critical, change } }: { readonly d
   return (
     <div className="warn">
       <strong>Know this before you decide</strong>
-      <ul className="points">
+      <ul>
         {points.map((point, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the points never change places
           <li key={index}>{point}</li>

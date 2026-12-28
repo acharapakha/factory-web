@@ -16,6 +16,9 @@ export function choice(part: string | undefined, all: string[]): readonly string
   if (part === undefined) return all;
   if (!PARTS.includes(part)) throw new Error(`Unknown part ${part}. The parts are: ${PARTS.join(", ")}.`);
   const named = Object.values(GROUPS).flat();
+  // Node passes over a file that isn't there.
+  const missing = named.filter((file) => !all.includes(file));
+  if (missing.length) throw new Error(`No such tests: ${missing.join(", ")}`);
   return GROUPS[part] ?? all.filter((file) => !named.includes(file));
 }
 

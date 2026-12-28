@@ -11,7 +11,7 @@ export function SaidPanel({ activity }: { readonly activity: Activity }) {
   return (
     <>
       <h3>What the agent says</h3>
-      {note && <p className="quiet">{note}</p>}
+      {note && <p>{note}</p>}
       {messages.length > 0 && (
         <section
           ref={ref}
@@ -27,7 +27,7 @@ export function SaidPanel({ activity }: { readonly activity: Activity }) {
                 {at !== undefined && <span className="liveAt">{at}</span>}
                 <div>
                   <p>{text}</p>
-                  {cut && <p className="quiet">The rest of this message is too long to show here.</p>}
+                  {cut && <p>The rest of this message is too long to show here.</p>}
                 </div>
               </li>
             ))}
