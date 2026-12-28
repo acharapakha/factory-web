@@ -24,11 +24,14 @@ export interface Drafts {
   earlier(target: DraftTarget, eligible: (old: DraftTarget) => boolean): DraftTarget | undefined;
   /** Empty text discards the draft. */
   put(target: DraftTarget, text: string): void;
-  /** Transfer only into an empty field. Keep the origin for a late receipt. */
+  /** Transfer only into an empty field. It stays the same draft. */
   move(from: DraftTarget, to: DraftTarget): void;
   discard(target: DraftTarget): void;
-  /** The factory has `sentText`. A draft that was edited since stays. */
-  confirmed(target: DraftTarget, sentText: string): void;
+  /** A press begins with the draft at `target`. Sending the same press again changes nothing. */
+  sent(commandId: string, target: DraftTarget): void;
+  /** The factory has what this press sent. A draft that was edited or written anew since stays. */
+  confirmed(commandId: string): void;
+  /** Forgets the words, not which press sent what, so a press sent again can't claim a newer draft. */
   clear(): void;
 }
 
@@ -43,7 +46,10 @@ export function draftKey(target: DraftTarget): string {
 }
 
 export function createDrafts(): Drafts {
-  const texts = new Map<string, { target: DraftTarget; text: string; origins?: Set<string> }>();
+  // A version names one draft as it stands. Every change of its words gives a new one, and none comes back.
+  const texts = new Map<string, { target: DraftTarget; text: string; version: number }>();
+  const presses = new Map<string, number | undefined>();
+  let versions = 0;
   return {
     get: (target) => texts.get(draftKey(target))?.text,
     earlier(target, eligible) {
@@ -61,26 +67,26 @@ export function createDrafts(): Drafts {
       }
     },
     put(target, text) {
-      if (text === "") texts.delete(draftKey(target));
-      else texts.set(draftKey(target), { target: { ...target }, text });
+      const key = draftKey(target);
+      if (text === "") texts.delete(key);
+      else if (texts.get(key)?.text !== text) texts.set(key, { target: { ...target }, text, version: ++versions });
     },
     move(from, to) {
       const key = draftKey(from);
       const draft = texts.get(key);
       if (!draft || texts.has(draftKey(to))) return;
-      const origins = new Set(draft.origins);
-      origins.add(key);
       texts.delete(key);
-      texts.set(draftKey(to), { target: { ...to }, text: draft.text, origins });
+      texts.set(draftKey(to), { ...draft, target: { ...to } });
     },
     discard(target) {
       texts.delete(draftKey(target));
     },
-    confirmed(target, sentText) {
-      const key = draftKey(target);
-      for (const [at, draft] of texts) {
-        if (draft.text === sentText && (at === key || draft.origins?.has(key))) texts.delete(at);
-      }
+    sent(commandId, target) {
+      if (!presses.has(commandId)) presses.set(commandId, texts.get(draftKey(target))?.version);
+    },
+    confirmed(commandId) {
+      const version = presses.get(commandId);
+      for (const [key, draft] of texts) if (draft.version === version) texts.delete(key);
     },
     clear() {
       texts.clear();

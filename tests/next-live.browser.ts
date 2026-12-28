@@ -5,60 +5,262 @@ import { chromium } from "playwright-core";
 import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
-import { scenarioSource } from "./scenario-source.ts";
-import { itemRow, sampleActivity, sampleBoard, visit } from "../../tests/examples.ts";
-
-const now = Date.now();
-const iso = (seconds) => new Date(now - seconds * 1000).toISOString();
-const item = itemRow("item-1", "TICKET-12", "Keep export fast", "running", { stageId: "implement", phase: "in_turn" });
-const words = [
-  "I start with the ticket and the export.",
-  "## Plan\\n\\n1. Read <b>export.ts</b>\\n2. Write a test for a list of 10,000 rows\\n3. Measure again",
-  "A long word: " + "x".repeat(300),
-  "<img src=x onerror=window.broken=true> [a link](https://example.com)",
-];
-const long = "The export builds the whole text in memory first. I change it to write each row at once, and keep the order of the columns.".repeat(3);
-let sequence = 0;
-let messages = [];
-const say = (text, cut = false) => {
-  sequence += 1;
-  messages = [...messages, { sequence, at: iso(Math.max(0, 60 - sequence * 3)), lines: text.split("\\n"), cut }].slice(-12);
+import {scenarioSource} from "./scenario-source.ts";
+import {itemRow, sampleActivity, sampleBoard, visit} from "../../tests/examples.ts";
+const now=Date.now();
+const at=new Date(now).toISOString();
+const item=itemRow("item-1","TICKET-12","Keep export fast","running",{stageId:"implement",phase:"in_turn"});
+const source=scenarioSource({now,initial:{
+ board:{...sampleBoard({asOf:at}),items:[item],approvals:[]},
+ projects:{state:"older",projectIds:["proj-1"]},
+ checkpoints:{"item-1":[visit("v1","implement","run-item-1",[[1,"Checking the <b>export</b>",["Measure again"]]],undefined,now)]},
+ talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}}
+}});
+const message=(sequence,...lines)=>({sequence,lines,cut:sequence===5,at:new Date(now-60000+sequence*1000).toISOString()});
+let messages=Array.from({length:48},(_,i)=>message(i+1,i===4?"<b>plain text</b>"+"x".repeat(300):"Line "+(i+1)+(i%10===0?" sample":"")));
+function show(said,turn=1){
+ const activity=sampleActivity([["read_file",2,3]],{runId:"run-item-1",startedAt:new Date(now-60000).toISOString(),asOf:at,turn,said});
+ source.update({activity:{"run-item-1":activity}},false);
+}
+const text=()=>show({state:"text",messages,omitted:true});
+text();
+window.text=text;
+window.more=()=>{
+ const n=messages.at(-1).sequence+1;
+ messages=[...messages.slice(messages.length<48?0:1),message(n,"Line "+n+" sample","and another")];
+ text();
 };
-const calls = [["checkpoint", 0, 1], ...Array.from({length: 30}, (_, i) => ["read_file", i + 1, i + 2])];
-const show = (said) =>
-  source.update({ activity: { "run-item-1": sampleActivity(calls, { runId:"run-item-1", startedAt: iso(60), asOf: iso(0), said }) } }, false);
-const source = scenarioSource({
-  initial: {
-    board: { ...sampleBoard({ asOf: iso(0), approvals: [] }), items: [item] },
-    checkpoints: { "item-1": [visit("v1", "implement", "run-item-1", [[1, "Checking the export", ["Measure again"]]], undefined, now)] },
-  },
-  now,
-});
-const shown = () => show({ state: "text", omitted: sequence > 12, messages });
-for (const text of words) say(text, text === words[2]);
-for (let n = 0; n < 8; n += 1) say(n + ": " + long);
-shown();
-window.say = () => {
-  calls.push(["search", calls.length, calls.length + 1]);
-  say(sequence + ": " + long);
-  shown();
-  return sequence;
+window.change=state=>{
+ if(state==="earlier")show({state:"none",messages:[],omitted:false,earlierTurn:1},2);
+ else if(state==="long")show({state:"text",messages:Array.from({length:30},(_,i)=>message(i+1,"A reply "+(i+1)+" of the turn")),omitted:false},2);
+ else if(state==="new")show({state:"text",messages:[message(1,"New turn")],omitted:false},2);
+ else show(state==="missing"?null:{state,omitted:false,messages:[]});
 };
-window.stop = (state) => show({ state, omitted: false, messages: [] });
-export const liveSource = () => source;
+export const liveSource=()=>source;
 `;
 
-// Why: this is text of a program that reads foreign files. It must stay text, and stay still while somebody reads it.
-test("the agent's words are plain text that waits for its reader", { timeout: 120_000 }, async (t) => {
+// Why: the current hit and reading position must survive a moving window, including above a phone's instruction field.
+test("Live follows output, keeps a search hit and counts lines until the reader returns", async (t) => {
   const address = await scenarioPage(t, SOURCE);
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
-  const errors: string[] = [];
+  for (const width of [1280, 400]) {
+    const page = await browser.newPage({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(6000);
+    await page.goto(address + (width === 400 ? "/#overview?peek=item-1&tab=1" : "/#ticket/item-1/1"));
+    const panel = page.locator(".ticket").getByRole("tabpanel");
+    await panel.getByText(/Read a file/).waitFor();
+    const search = panel.getByRole("searchbox", { name: "Search output" });
+    assert.equal(await search.count(), 1);
+    const box = panel.getByRole("region", { name: "Agent output" });
+    const end = () => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2);
+    assert.ok(await end());
+    // On opening, the newest line stands above the instruction field.
+    assert.ok(
+      await box.evaluate(
+        (el) =>
+          el.getBoundingClientRect().bottom <= (document.querySelector(".dock")?.getBoundingClientRect().top ?? 0),
+      ),
+    );
+    await page.evaluate("more()");
+    await box.getByText(/Line 49 sample/).waitFor();
+    assert.ok(await end());
+    assert.equal(await box.locator("b,a,img").count(), 0);
+    assert.match(await box.innerText(), /<b>plain text<\/b>/);
+    assert.match(await box.innerText(), /cut short/);
+    assert.match(await panel.innerText(), /missing here/);
+    assert.ok(await box.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert.ok(await page.locator(".reading").evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await search.fill("sample");
+    const current = box.locator('mark[aria-current="true"]');
+    const selected = () => current.evaluate((el) => el.closest("li")?.textContent);
+    await panel.getByText("5 of 5").waitFor();
+    await panel.getByRole("button", { name: "Next hit" }).click();
+    assert.match((await selected()) ?? "", /Line 11 /);
+    await panel.getByRole("button", { name: "Previous hit" }).click();
+    await search.press("Shift+Enter");
+    await search.press("Shift+Enter");
+    assert.match((await selected()) ?? "", /Line 31 /);
+    const offset = () =>
+      current.evaluate(
+        (el) => el.getBoundingClientRect().top - (el.closest("section")?.getBoundingClientRect().top ?? 0),
+      );
+    const top = await offset();
+    assert.ok(top > 0 && top < (await box.evaluate((el) => el.clientHeight)));
+    await page.evaluate("more()");
+    await panel.getByText("3 of 6").waitFor();
+    assert.match((await selected()) ?? "", /Line 31 /);
+    assert.ok(Math.abs((await offset()) - top) < 2);
+    assert.ok(!page.url().includes("sample"));
+    // One failed read keeps the text, the hit and its place, and says that the text is old.
+    await page.evaluate('change("missing")');
+    await panel.getByText("how it was before").waitFor();
+    await page.evaluate("text()");
+    await panel.getByText("how it was before").waitFor({ state: "hidden" });
+    await panel.getByText("3 of 6").waitFor();
+    assert.ok(Math.abs((await offset()) - top) < 2);
+    // A hit on the last screen stays in sight too.
+    await search.fill("Line 50");
+    await panel.getByText("1 of 1").waitFor();
+    const last = await offset();
+    await page.evaluate("for(let i=0;i<12;i++)more()");
+    await box.getByText(/Line 62 sample/).waitFor();
+    assert.ok(Math.abs((await offset()) - last) < 2);
+    await search.fill("");
+    await panel.getByRole("button", { name: /Jump to latest/ }).click();
+    await box.evaluate((el) => {
+      el.scrollTop = 100;
+    });
+    await panel.getByRole("button", { name: /Jump to latest/ }).waitFor();
+    await page.evaluate("change('missing')");
+    await panel.getByText("how it was before").waitFor();
+    assert.equal(await box.evaluate((el) => el.scrollTop), 100);
+    await page.evaluate("more()");
+    const jump = panel.getByRole("button", { name: /Jump to latest/ });
+    await jump.getByText(/2 new lines/).waitFor();
+    await jump.click();
+    assert.ok(await end());
+    await jump.waitFor({ state: "hidden" });
+    await page.evaluate("more()");
+    await box.getByText(/Line 64 sample/).waitFor();
+    assert.ok(await end());
+    const field = page.getByRole("textbox", { name: "Instruction", exact: true });
+    await field.fill("Check the next line");
+    await page.locator(".reading").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    assert.ok(
+      await field.evaluate(
+        (el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight,
+      ),
+    );
+    if (width === 400) {
+      await page.setViewportSize({ width, height: 360 });
+      assert.ok(await field.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight));
+      await page.setViewportSize({ width, height: 680 });
+    }
+    for (const [state, note] of [
+      ["withheld", "is withheld"],
+      ["unavailable", "couldn't be checked"],
+      ["missing", "can't be read"],
+      ["earlier", "earlier turn"],
+      ["new", "New turn"],
+    ] as const) {
+      await page.evaluate(`change("${state}")`);
+      await panel.getByText(note).waitFor();
+      assert.doesNotMatch(await box.innerText(), /sample/);
+    }
+    assert.equal(await field.inputValue(), "Check the next line");
+    // A new turn leaves the words in the search, and the focus in it.
+    await page.evaluate("text()");
+    await box.getByText(/Line 64 sample/).waitFor();
+    await search.pressSequentially("tur");
+    await page.evaluate('change("new")');
+    await panel.getByText("1 of 1").waitFor();
+    assert.equal(await search.inputValue(), "tur");
+    assert.ok(await search.evaluate((el) => el === document.activeElement));
+    await page.close();
+  }
+});
+
+// Why: a search left in its field must not take its owner away from what they read when hits come and go by themselves.
+test("only the owner's own search moves Live, and scrolling to the end follows again", async (t) => {
+  const address = await scenarioPage(t, SOURCE);
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  for (const width of [1280, 400]) {
+    const page = await browser.newPage({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(6000);
+    await page.goto(`${address}/#ticket/item-1/1`);
+    const panel = page.locator(".ticket").getByRole("tabpanel");
+    const box = panel.getByRole("region", { name: "Agent output" });
+    const search = panel.getByRole("searchbox", { name: "Search output" });
+    const jump = panel.getByRole("button", { name: /Jump to latest/ });
+    const end = () => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2);
+    const more = async (times: number, last: number) => {
+      await page.evaluate(`for(let i=0;i<${times};i++)more()`);
+      await box.getByText(new RegExp(`Line ${last} sample`)).waitFor();
+    };
+    // The chosen hit leaves the window after its reader went to the end.
+    await search.fill("sample");
+    await panel.getByText("5 of 5").waitFor();
+    await search.press("Enter");
+    await panel.getByText("1 of 5").waitFor();
+    await jump.click();
+    await more(5, 53);
+    assert.ok(await end());
+    assert.equal(await jump.count(), 0);
+    // A first hit arrives while its owner reads further up.
+    await search.fill("Line 54");
+    await panel.getByText("No hits").waitFor();
+    await box.evaluate((el) => {
+      el.scrollTop = 300;
+    });
+    await jump.waitFor();
+    const line = box.locator('[data-line="20"]');
+    const top = await line.evaluate((el) => el.getBoundingClientRect().top);
+    await more(1, 54);
+    await panel.getByText("1 of 1").waitFor();
+    assert.ok(Math.abs((await line.evaluate((el) => el.getBoundingClientRect().top)) - top) < 2);
+    // Back at the end by hand, a chosen hit no longer holds the box.
+    await search.press("Enter");
+    await more(12, 66);
+    assert.ok(!(await end()));
+    await box.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await jump.waitFor({ state: "hidden" });
+    await more(1, 67);
+    assert.ok(await end());
+    // A new turn begins at its end, also with words left in the search.
+    await search.fill("reply 1 ");
+    await page.evaluate('change("long")');
+    await box.getByText("reply 30 ").waitFor();
+    assert.ok(await end());
+    await page.close();
+  }
+});
+
+// Why: on a short window the box grows under the instruction field while the first lines arrive.
+test("the newest line stays in sight while a short output grows", async (t) => {
+  const address = await scenarioPage(t, SOURCE.replace("length:48", "length:2"));
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  for (const size of [
+    { width: 1280, height: 680 },
+    { width: 390, height: 664 },
+  ]) {
+    const page = await browser.newPage({ viewport: size, reducedMotion: "reduce" });
+    page.setDefaultTimeout(6000);
+    await page.goto(`${address}/#ticket/item-1/1`);
+    const box = page.getByRole("region", { name: "Agent output" });
+    await box.getByText("Line 2").waitFor();
+    await page.evaluate("for(let i=0;i<20;i++)more()");
+    await box.getByText(/Line 22 sample/).waitFor();
+    assert.ok(
+      await box.evaluate(
+        (el) =>
+          el.getBoundingClientRect().bottom <= (document.querySelector(".dock")?.getBoundingClientRect().top ?? 0),
+      ),
+    );
+    await page.close();
+  }
+});
+
+// Why: both tabs hold the agent's own words. They must stay text, and be readable in either appearance.
+test("Activity quotes the agent's step, and Live passes accessibility checks in both appearances", async (t) => {
+  const address = await scenarioPage(t, SOURCE);
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
   for (const colorScheme of ["dark", "light"] as const)
     for (const width of [1280, 400]) {
-      const context = await browser.newContext({ colorScheme, viewport: { width, height: 900 } });
+      const context = await browser.newContext({
+        colorScheme,
+        viewport: { width, height: 900 },
+        reducedMotion: "reduce",
+      });
       const page = await context.newPage();
-      page.on("pageerror", (error) => errors.push(error.message));
+      page.setDefaultTimeout(6000);
       const accessible = async () =>
         assert.deepEqual(
           (await new AxeBuilder({ page }).include(".ticket").analyze()).violations.map(({ id, nodes }) => [
@@ -68,100 +270,12 @@ test("the agent's words are plain text that waits for its reader", { timeout: 12
           [],
         );
       await page.goto(`${address}/#ticket/item-1/0`);
-      await page.getByText("Agent now · “Checking the export”").waitFor();
+      await page.getByText("Agent now · “Checking the <b>export</b>”").waitFor();
       await page.getByText("Expected next · “Measure again”").waitFor();
-      await page.getByRole("tab", { name: "Live" }).click();
-      const actions = page.getByRole("region", { name: "What the agent does" });
-      await actions.getByText("Told its step").waitFor();
-      await page.getByRole("heading", { name: "What the agent says" }).waitFor();
-
-      const box = page.getByRole("region", { name: "What the agent says" });
-      const lines = box.getByRole("listitem");
-      await lines.last().getByText("7: The export").waitFor();
-      const top = () => box.evaluate((el) => el.scrollTop);
-      const atEnd = () => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2);
-      const say = async () => {
-        const n = await page.evaluate<number>("say()");
-        await lines
-          .last()
-          .getByText(`${n - 1}: The export`)
-          .waitFor();
-      };
-      // Each region follows its own reader, even when both get new lines at once.
-      const following = () => actions.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2);
-      assert.ok(await following());
-      assert.ok(await atEnd());
-      await actions.focus();
-      await page.keyboard.press("Home");
-      await page.waitForTimeout(400);
-      await say();
-      assert.equal(await actions.evaluate((el) => el.scrollTop), 0);
-      assert.ok(await atEnd());
-      await page.keyboard.press("End");
-      await page.waitForTimeout(400);
       await accessible();
-      assert.ok(
-        await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
-      );
-      assert.ok(await box.evaluate((el) => el.scrollWidth <= el.clientWidth));
-
-      // Markup is shown, not followed. The first message has left the window meanwhile.
-      await box.getByText("1. Read <b>export.ts</b>").waitFor();
-      assert.equal(await box.locator("b, img, a, h2").count(), 0);
-      assert.equal(await page.evaluate("window.broken"), undefined);
-      await box.getByText("The rest of this message is too long").waitFor();
-      await page.getByText("Some of what the agent said in this turn is missing here.").waitFor();
-      assert.equal(await page.locator("section:has(.said) [aria-live], section:has(.said) [role=log]").count(), 0);
-
-      // By keyboard up to a line in the middle. It stays where it is, although old ones go and new ones come.
-      await actions.focus();
-      await page.keyboard.press("Tab");
-      assert.ok(await box.evaluate((el) => el === document.activeElement));
-      await page.keyboard.press("PageUp");
-      await page.waitForTimeout(400);
-      const read = await box.evaluate((el) => {
-        const edge = el.getBoundingClientRect().top;
-        const line = [...el.querySelectorAll<HTMLElement>("[data-line]")].find(
-          (each) => each.getBoundingClientRect().bottom > edge,
-        );
-        return { line: line?.dataset.line, below: (line?.getBoundingClientRect().top ?? 0) - edge };
-      });
-      const before = await top();
-      await say();
-      await say();
-      assert.ok(await following());
-      const below = await box.evaluate(
-        (el, line) =>
-          (el.querySelector(`[data-line="${line}"]`)?.getBoundingClientRect().top ?? Number.NaN) -
-          el.getBoundingClientRect().top,
-        read.line,
-      );
-      assert.ok(Math.abs(below - read.below) < 2, `${read.below} became ${below}`);
-      assert.notEqual(await top(), before, "older messages above have gone");
-      // With the end of a leaving message still in sight, the one below it is the one that is read.
-      const second = await box.evaluate((el) => {
-        const [first, next] = el.querySelectorAll<HTMLElement>("[data-line]");
-        el.scrollTop += (first?.getBoundingClientRect().bottom ?? 0) - el.getBoundingClientRect().top - 12;
-        return next?.dataset.line;
-      });
-      await page.waitForTimeout(100);
-      await say();
-      const moved = await box.evaluate(
-        (el, line) =>
-          (el.querySelector(`[data-line="${line}"]`)?.getBoundingClientRect().top ?? Number.NaN) -
-          el.getBoundingClientRect().top,
-        second,
-      );
-      assert.ok(Math.abs(moved - 12) < 3, `12 became ${moved}`);
-      await page.keyboard.press("End");
-      await page.waitForTimeout(400);
-      await say();
-      assert.ok(await atEnd());
-
-      await page.evaluate("stop('withheld')");
-      await page.getByText("is withheld, because it may contain a secret.").waitFor();
-      assert.equal(await box.count(), 0);
+      await page.getByRole("tab", { name: "Live" }).click();
+      await page.getByRole("region", { name: "Agent output" }).getByText("Line 48").waitFor();
+      await accessible();
       await context.close();
     }
-  assert.deepEqual(errors, []);
 });

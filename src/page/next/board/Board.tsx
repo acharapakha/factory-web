@@ -16,6 +16,7 @@ import {
   canStart,
   labels,
   names,
+  partialLane,
   priorities,
   resultsOf,
   startButton,
@@ -145,6 +146,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           title={row.title}
           priority={list ? row.priority : undefined}
           {...(label && { badge: label })}
+          neutral={row.group === "started_problem"}
         >
           {warning && <span className="small blockers">{warning}</span>}
           <Blockers row={row} rows={rows} base={base} />
@@ -327,12 +329,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           <div className="lanes">
             {lanes.map((l, index) => {
               const { rows: shown, total } = pages[l];
-              const partial =
-                !fresh ||
-                coverage.work.older ||
-                ((l === "progress" || l === "delivered") && unknown) ||
-                (l === "attention" && (!!data.incomplete || unplaced)) ||
-                (l === "queue" && (!coverage.queue?.current || !coverage.queue?.complete));
+              const partial = partialLane(l, { coverage, fresh, unknown, incomplete: !!data.incomplete, unplaced });
               return (
                 <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
                   <h2 className="row">

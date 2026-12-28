@@ -7,6 +7,7 @@ import { type ApprovalCard, sameDay, untold, viewOf } from "../../view.ts";
 export interface Need {
   id: string;
   request?: number;
+  step?: string;
   kind: string;
   title: string;
   ticket?: string | undefined;
@@ -50,7 +51,7 @@ function request(
   };
 }
 
-function count(n: number, partial: boolean) {
+export function count(n: number, partial: boolean) {
   return partial ? (n ? `${n}+` : "?") : String(n);
 }
 
@@ -94,9 +95,30 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
           title: board.items.find((r) => r.status.itemId === item)?.ticket.title || "Agent question",
           reason: [warning, `Agent asks “${row.record.text}” · Answer in the terminal`].filter(Boolean).join(" "),
         };
-      case "step":
-        return { ...common, title: row.record.goal, kind: "Manual step", reason: "Report this step in the terminal." };
+      case "step": {
+        const read = board.operations?.includes("ListHumanSteps") && board.operations.includes("GetHumanStepDetails");
+        return {
+          ...common,
+          ...(read && { step: row.record.stepId }),
+          title: row.record.goal,
+          kind: "Manual step",
+          reason:
+            read && board.operations?.includes("HumanReport")
+              ? "Read the instructions and report the result."
+              : "Report this step in the terminal.",
+        };
+      }
       default:
+        if (row.record.direction)
+          return {
+            ...common,
+            title: row.record.title || row.record.ticket,
+            kind: "Direction",
+            reason:
+              board.operations?.includes("GetResearchResult") && board.operations.includes("SubmitDirection")
+                ? "Read the brief and choose a direction."
+                : "Choose a direction in the terminal.",
+          };
         return {
           ...common,
           title: row.record.title || row.record.ticket,

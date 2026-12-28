@@ -27,7 +27,26 @@ export function options(list: ProjectList | undefined, page: Page) {
 }
 export type Options = ReturnType<typeof options>;
 
-export function Scope({ choices, current, name }: { choices: Options; current: string; name: string }) {
+export function Scope({
+  choices,
+  current,
+  name,
+  page,
+  all,
+}: {
+  choices: Options;
+  current: string;
+  name: string;
+  page: Page;
+  all: boolean;
+}) {
+  if (all) {
+    current = "*";
+    name = "All projects";
+  }
+  if ((all || choices.length > 1) && ["overview", "inbox", "agents"].includes(page)) {
+    choices = [{ id: "*", name: "All projects", href: `#${page}?all=1`, board: "" }, ...choices];
+  }
   const id = useId();
   const [query, filter] = useState("");
   const matches = choices.filter((p) => p.name.toLowerCase().includes(query.toLowerCase()));

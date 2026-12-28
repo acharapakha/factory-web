@@ -18,6 +18,7 @@ import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
+const AllProjects = lazy(() => import("./all/AllProjects.tsx"));
 const Analytics = lazy(() => import("./analytics/Analytics.tsx"));
 const Agents = lazy(() => import("./agents/Agents.tsx"));
 const BoardPage = lazy(() => import("./board/Board.tsx"));
@@ -104,11 +105,13 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const first = !missing && !settings && !system && list?.state === "listed" && (!choices.length || settingUp === page);
   const global = settings || system || first;
   const selected = full || missing || first ? undefined : page.page;
+  const all = !global && page.choices.all === "1";
+  const scope = all ? "?all=1" : "";
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
         <a
-          href={hashOf(overview)}
+          href={hashOf(overview) + scope}
           onClickCapture={() => keepSetup(undefined)}
           className={selected === "overview" ? "nav selected" : "nav"}
           aria-current={selected === "overview" ? "page" : undefined}
@@ -117,15 +120,15 @@ export function App({ controller, projects }: { controller: BoardController; pro
           Overview
         </a>
         <a
-          href={hashOf(inboxRoute)}
+          href={hashOf(inboxRoute) + scope}
           className={selected === "inbox" ? "nav selected" : "nav"}
           aria-current={selected === "inbox" ? "page" : undefined}
         >
           <Icon name="inbox" size={17} />
-          Inbox{data && data.total !== "0" && <span className="badge">{data.total}</span>}
+          Inbox{!all && data && data.total !== "0" && <span className="badge">{data.total}</span>}
         </a>
         <a
-          href="#agents"
+          href={`#agents${scope}`}
           className={selected === "agents" ? "nav selected" : "nav"}
           aria-current={selected === "agents" ? "page" : undefined}
         >
@@ -239,11 +242,13 @@ export function App({ controller, projects }: { controller: BoardController; pro
             <div className="row heading">
               {menu}
               <h1 tabIndex={-1}>{title}</h1>
-              {!global && <Scope choices={choices} name={name} current={current} />}
+              {!global && (
+                <Scope key={scope} choices={choices} name={name} current={current} page={page.page} all={all} />
+              )}
             </div>
             <span className="grow" />
             <Tools key={JSON.stringify([current, location.hash])} state={state} name={title} />
-            {!global && (
+            {!global && !all && (
               <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
                 <i className={fresh ? "health" : "health warn"} />
                 {fresh
@@ -262,7 +267,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 <Factory {...{ projects, snapshot, state, first, system }} section={page.section} total={data?.total} />
               </Suspense>
             )}
-            {!global && !fresh && (
+            {!global && !all && !fresh && (
               <Notice>
                 {connection.problem && PROBLEMS[connection.problem]}{" "}
                 {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
@@ -271,12 +276,16 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 </button>
               </Notice>
             )}
-            {!global && board?.closed && <Notice>{board.closed}</Notice>}
-            {!global && page.page === "overview" && board?.older && (
+            {!global && !all && board?.closed && <Notice>{board.closed}</Notice>}
+            {!global && !all && page.page === "overview" && board?.older && (
               <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
             )}
             {missing ? (
               <Notice>Check the address or open Overview.</Notice>
+            ) : all ? (
+              <Suspense fallback={<p role="status">Reading projects…</p>}>
+                <AllProjects {...{ controller, state, current, choices, snapshot, page }} />
+              </Suspense>
             ) : page.page === "analytics" && !global && board ? (
               <Suspense fallback={<p role="status">Opening analytics…</p>}>
                 {!full && <Analytics {...{ page, controller, state }} />}
@@ -294,7 +303,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 <BoardPage key={board.projectId} {...{ board, data, controller, state }} base={page} />
               </Suspense>
             ) : (
-              !global && data && <Overview key={title} data={data} inbox={inbox} base={page} state={state} />
+              !global &&
+              board &&
+              data && <Overview key={title} {...{ data, inbox, state, controller, board }} base={page} />
             )}
           </main>
         </div>

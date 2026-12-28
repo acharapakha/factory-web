@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Board, createBoardController, scenarioSource } from "../src/page/client.ts";
 import { lanesOf } from "../src/page/lanes.ts";
-import { resultsOf, startOf, startWarning } from "../src/page/next/board/model.ts";
+import { olderNotice, partialLane, resultsOf, startOf, startWarning } from "../src/page/next/board/model.ts";
 import { visitText } from "../src/page/next/overview/visits.ts";
 import { actionKey, type Sent } from "../src/page/presses.ts";
 import { BASE_NOW, fakeClock, itemRow, sampleBoard, sampleQueue, visit } from "./examples.ts";
@@ -151,4 +151,36 @@ test("board filters combine real priority, state and text before paging", () => 
   assert.equal(resultsOf(all, { priority: "none" }).pages.list.total, 0);
   assert.equal(resultsOf(all, { filter: "failed" }).pages.list.total, 1);
   assert.equal(resultsOf(all, {}).pages.list.total, 2);
+});
+
+// Why: the board warns of older attempts only when some are open, or nobody can tell.
+test("the notice on older attempts speaks only of open or unknown ones", () => {
+  assert.equal(olderNotice(25, 0), undefined);
+  assert.equal(olderNotice(25, 1), "1 older attempt is still open. It isn't on this board, which shows the latest 25.");
+  assert.equal(
+    olderNotice(25, 2),
+    "2 older attempts are still open. They aren't on this board, which shows the latest 25.",
+  );
+  assert.equal(
+    olderNotice(25, undefined),
+    "This board shows the latest 25 attempts. Whether older ones are still open is unknown.",
+  );
+});
+
+// Why: without the whole, current tracker list, work outside the factory may be missing from an exact number.
+test("lanes that hold tracker tickets are complete only with a current, complete list", () => {
+  const partial = (q: Parameters<typeof lanesOf>[1]) => {
+    const { coverage } = lanesOf(board, q, BASE_NOW, true);
+    const known = { coverage, fresh: true, unknown: false, incomplete: false, unplaced: false };
+    return (["queue", "progress", "attention", "delivered"] as const).map((lane) => partialLane(lane, known));
+  };
+  const incomplete = structuredClone(current);
+  incomplete.queue.answer.list.complete = false;
+
+  const { queue: _, ...missing } = current;
+
+  assert.deepEqual(partial(current), [false, false, false, false]);
+  for (const q of [missing, { ...current, readAt: BASE_NOW - 60001 }, incomplete]) {
+    assert.deepEqual(partial(q), [true, true, false, false]);
+  }
 });

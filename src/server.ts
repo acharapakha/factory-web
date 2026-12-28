@@ -18,6 +18,9 @@ export interface ServedProject {
     readonly approval: (id: string) => Promise<object>;
     readonly whole: (id: string) => Promise<object>;
     readonly usage: (itemId: string) => Promise<object>;
+    readonly manual: (id: string) => Promise<object>;
+    readonly step: (id: string) => Promise<object>;
+    readonly research: (id: string) => Promise<object>;
     readonly talk: (itemId: string) => Promise<object>;
     readonly receipt: (commandId: string) => Promise<object>;
     readonly forget: () => void;
@@ -68,11 +71,11 @@ const SESSION_BYTES = 1024;
 const ACTION_BYTES = 128 * 1024;
 /** Any program that serves another port of the same name gets the cookie. This value it never sees. */
 const KEY_HEADER = "x-board-key";
-/** The project that the page shows. Every read and every press names it, so none can reach another one. */
+/** The project of a read or a press. The totals of all projects read each board under its own name. */
 const PROJECT_HEADER = "x-board-project";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
 const ONE =
-  /^\/data\/(approvals|whole|usage|talk|receipts|reviews|checkpoints|activity)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
+  /^\/data\/(approvals|whole|usage|talk|receipts|reviews|checkpoints|activity|steps|manual|research)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 /**
@@ -105,6 +108,9 @@ async function bodyOf(request: IncomingMessage, limit: number): Promise<Record<s
 const KINDS = {
   approvals: "approval",
   whole: "whole",
+  manual: "manual",
+  steps: "step",
+  research: "research",
   talk: "talk",
   usage: "usage",
   receipts: "receipt",
