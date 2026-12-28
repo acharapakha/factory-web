@@ -100,20 +100,6 @@ test("an edit made while waiting survives a late confirmation", () => {
   assert.equal(drafts.get(sendBack), "sent, and more");
 });
 
-test("a confirmation takes the sent text and leaves the lines typed after it", () => {
-  const drafts = createDrafts();
-  for (const [draft, left] of [
-    ["First\nuse this", "use this"],
-    ["First\n", undefined],
-    ["Firstly", "Firstly"],
-    ["use this\nFirst", "use this\nFirst"],
-  ] as const) {
-    drafts.put(instruct, draft);
-    drafts.confirmed(instruct, "First");
-    assert.equal(drafts.get(instruct), left);
-  }
-});
-
 test("clearing forgets every draft", () => {
   const drafts = filled();
   drafts.clear();

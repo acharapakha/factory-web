@@ -27,18 +27,9 @@ export interface Drafts {
   /** Transfer only into an empty field. Keep the origin for a late receipt. */
   move(from: DraftTarget, to: DraftTarget): void;
   discard(target: DraftTarget): void;
-  /**
-   * The factory has `sentText`. That part of a draft goes, and what was typed on a line after it stays. A draft that was
-   * edited since stays whole.
-   */
+  /** The factory has `sentText`. A draft that was edited since stays. */
   confirmed(target: DraftTarget, sentText: string): void;
   clear(): void;
-}
-
-/** What of a draft isn't sent yet. Undefined when the draft doesn't hold the sent text any more. */
-export function unsentPart(draft: string, sentText: string): string | undefined {
-  if (draft === sentText) return "";
-  return draft.startsWith(`${sentText}\n`) ? draft.slice(sentText.length + 1) : undefined;
 }
 
 /** Not `actionKey`: the answers to a request have their own words, and so has each state of a writer. */
@@ -88,9 +79,7 @@ export function createDrafts(): Drafts {
     confirmed(target, sentText) {
       const key = draftKey(target);
       for (const [at, draft] of texts) {
-        const rest = at === key || draft.origins?.has(key) ? unsentPart(draft.text, sentText) : undefined;
-        if (rest?.trim()) texts.set(at, { ...draft, text: rest });
-        else if (rest !== undefined) texts.delete(at);
+        if (draft.text === sentText && (at === key || draft.origins?.has(key))) texts.delete(at);
       }
     },
     clear() {
