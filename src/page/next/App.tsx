@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Component, lazy, type ReactNode, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { BoardController } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
 import { isOld } from "../project-words.ts";
@@ -16,6 +16,23 @@ import mark from "./ui/mark.svg";
 
 const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
+
+// A failed import stays failed until reload. Keep the rail and the stores alive on this address.
+class PageBoundary extends Component<{ address: string; fallback: ReactNode; children: ReactNode }> {
+  state = { address: this.props.address, failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  static getDerivedStateFromProps({ address }: { address: string }, state: { address: string }) {
+    return address === state.address ? null : { address, failed: false };
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 function move(event: KeyboardEvent) {
   const key = event.key.toLowerCase();
@@ -51,12 +68,13 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const [mobile, open] = useState(false);
   const settings = page.page === "settings";
   const system = page.page === "system";
-  // A first board may arrive while the owner is still reading the setup result.
-  const [settingUp, keepSetup] = useState(false);
+  const choices = options(list, inbox);
+  // Keep the result through the first board answer, only for this visit to the page.
+  const [settingUp, keepSetup] = useState<typeof page>();
   useEffect(() => {
-    if (snapshot.adding.state === "none" || !allowed || settings || system) keepSetup(false);
-    else if (list?.state === "listed" && !list.rows.length) keepSetup(true);
-  }, [snapshot.adding.state, list, allowed, settings, system]);
+    if (snapshot.adding.state === "none" || !allowed || settings || system) keepSetup(undefined);
+    else if (!choices.length) keepSetup(page);
+  }, [snapshot.adding.state, choices.length, allowed, settings, system, page]);
   const main = useRef<HTMLElement>(null);
   const title = missing ? "Page unavailable" : settings ? "Settings" : system ? "System" : inbox ? "Inbox" : "Overview";
   useEffect(() => {
@@ -97,16 +115,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
 
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const data = board && summary(board, now, fresh, page.choices.oldest === "1");
-  const choices = options(list, inbox);
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
 
-  const first =
-    !missing &&
-    !settings &&
-    !system &&
-    list?.state === "listed" &&
-    (!choices.length || settingUp || (!board && snapshot.adding.state !== "none"));
+  const first = !missing && !settings && !system && list?.state === "listed" && (!choices.length || settingUp === page);
   const global = settings || system || first;
   const selected = full || missing || first ? undefined : page.page;
   const rail = (
@@ -185,11 +197,28 @@ export function App({ controller, projects }: { controller: BoardController; pro
       collapse(!collapsed);
       requestAnimationFrame(() =>
         document
-          .querySelector<HTMLButtonElement>(collapsed ? "aside button" : full ? ".ticket .toggle" : ".toggle")
+          .querySelector<HTMLButtonElement>(collapsed ? "aside button" : ".toggle:not([hidden] .toggle)")
           ?.focus(),
       );
     }
   }
+  const menu = <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />;
+  const unavailable = (
+    <div className="workspace">
+      <header>
+        {menu}
+        <h1 tabIndex={-1}>{ticket ?? title}</h1>
+      </header>
+      <main ref={main} tabIndex={-1}>
+        <Notice>
+          This part of the board couldn’t be loaded.
+          <button type="button" onClick={() => location.reload()}>
+            Reload
+          </button>
+        </Notice>
+      </main>
+    </div>
+  );
   return (
     <div className={collapsed ? "collapsed" : ""}>
       <button
@@ -208,60 +237,68 @@ export function App({ controller, projects }: { controller: BoardController; pro
         </div>
         {rail}
       </aside>
-      <div className="workspace" hidden={full && !!board}>
-        <header>
-          <div className="row heading">
-            <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />
-            <h1 tabIndex={-1}>{title}</h1>
-            {!global && <Scope choices={choices} name={name} current={current} />}
-          </div>
-          <span className="grow" />
-          {!global && (
-            <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
-              <i className={fresh ? "health" : "health warn"} />
-              {fresh ? "Live" : board ? "Out of date" : connection.problem === "no_project" ? "No project" : "Offline"}
-            </span>
-          )}
-        </header>
-        <main id="content" ref={main} tabIndex={-1}>
-          {global && (
-            <Suspense fallback={<p role="status">Opening projects…</p>}>
-              <Factory
-                {...{ projects, snapshot, controller, state, first, system }}
-                section={page.section}
-                total={data?.total}
-              />
-            </Suspense>
-          )}
-          {!global && !fresh && (
-            <Notice>
-              {connection.problem && PROBLEMS[connection.problem]}{" "}
-              {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
-              <button type="button" onClick={controller.refresh}>
-                Refresh
-              </button>
-            </Notice>
-          )}
-          {!global && board?.closed && <Notice>{board.closed}</Notice>}
-          {!global && !inbox && board?.older && (
-            <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
-          )}
-          {missing ? (
-            <Notice>Check the address or open Overview.</Notice>
-          ) : (
-            !global && data && <Overview key={title} data={data} inbox={inbox} base={page} />
-          )}
-        </main>
-      </div>
-      {board && data && target && itemId && (
-        <Suspense fallback={<p role="status">Opening ticket…</p>}>
-          <Ticket
-            rows={data.rows}
-            key={itemId}
-            {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle }}
-          />
-        </Suspense>
-      )}
+      <PageBoundary address={location.hash} fallback={unavailable}>
+        <div className="workspace" hidden={full && !!board}>
+          <header>
+            <div className="row heading">
+              {menu}
+              <h1 tabIndex={-1}>{title}</h1>
+              {!global && <Scope choices={choices} name={name} current={current} />}
+            </div>
+            <span className="grow" />
+            {!global && (
+              <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
+                <i className={fresh ? "health" : "health warn"} />
+                {fresh
+                  ? "Live"
+                  : board
+                    ? "Out of date"
+                    : connection.problem === "no_project"
+                      ? "No project"
+                      : "Offline"}
+              </span>
+            )}
+          </header>
+          <main id="content" ref={main} tabIndex={-1}>
+            {global && (
+              <Suspense fallback={<p role="status">Opening projects…</p>}>
+                <Factory
+                  {...{ projects, snapshot, controller, state, first, system }}
+                  section={page.section}
+                  total={data?.total}
+                />
+              </Suspense>
+            )}
+            {!global && !fresh && (
+              <Notice>
+                {connection.problem && PROBLEMS[connection.problem]}{" "}
+                {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
+                <button type="button" onClick={controller.refresh}>
+                  Refresh
+                </button>
+              </Notice>
+            )}
+            {!global && board?.closed && <Notice>{board.closed}</Notice>}
+            {!global && !inbox && board?.older && (
+              <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
+            )}
+            {missing ? (
+              <Notice>Check the address or open Overview.</Notice>
+            ) : (
+              !global && data && <Overview key={title} data={data} inbox={inbox} base={page} />
+            )}
+          </main>
+        </div>
+        {board && data && target && itemId && (
+          <Suspense fallback={<p role="status">Opening ticket…</p>}>
+            <Ticket
+              rows={data.rows}
+              key={itemId}
+              {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle }}
+            />
+          </Suspense>
+        )}
+      </PageBoundary>
       {mobile && (
         <Dialog title="Navigation" mobile close={() => open(false)}>
           {rail}
