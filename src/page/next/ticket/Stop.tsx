@@ -2,7 +2,7 @@ import { useState } from "react";
 import { isId } from "../../ids.ts";
 import { actionKey, busyFor, isStarted } from "../../presses.ts";
 import { type RunRow, runsOf, WORKING } from "../../runs.ts";
-import { Dialog } from "../ui/controls.tsx";
+import { Dialog, Notice } from "../ui/controls.tsx";
 import type { Controls } from "./Dock.tsx";
 
 export function StopAgent({
@@ -33,6 +33,7 @@ export function StopAgent({
               Stop only run <bdi>{runId}</bdi>. The ticket stays open. You can resume later, but the agent may have to
               start this step again and lose unfinished work.
             </p>
+            {!fresh && <Notice>Out of date. Wait for a fresh board.</Notice>}
             <div className="row">
               <button
                 type="button"

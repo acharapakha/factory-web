@@ -12,8 +12,9 @@ const work=itemRow("job","TICKET-12","Try the export","running",{stageId:"implem
 const board={...sampleBoard({asOf,approvals:[]}),items:[work],operations:["StopWork"]};
 window.presses=[];
 const source=scenarioSource({now,initial:{board,projects:{state:"older",projectIds:["proj-1"]}},
- act:async p=>{window.presses.push(p.action);return {state:"accepted"}}});
+ act:async p=>{window.presses.push(p.action);return {state:window.answer??"accepted"}}});
 window.change=what=>{
+ if(what==="confirm") window.answer="done";
  if(what==="old") board.operations=board.operations.filter(op=>op!=="StopWork");
  if(what==="replacement")work.status.tasks.items[0].run.runId="replacement";
  if(what==="stopped") {work.status.tasks.items[0].run.phase="stopped";work.progress.waitsFor={kind:"resume"};}
@@ -83,6 +84,17 @@ test("Agents confirms one stop, waits for the factory and keeps Resume", async (
     await page.locator(".ticket").getByRole("button", { name: "Resume" }).waitFor();
     await page.locator(".ticket").getByRole("button", { name: "Close peek" }).click();
     await page.goto(`${page.url().split("#")[0]}&again#agents`);
+    await change("confirm");
+    await button("Stop agent").click();
+    await confirm("Stop agent").click();
+    await page
+      .locator(".results")
+      .getByText(/confirmed/)
+      .waitFor();
+    await change("still at work");
+    await page.locator(".worker").getByText("Stopping…").waitFor();
+    assert.equal(await button("Stop agent").count(), 0);
+    await page.goto(`${page.url().split("#")[0]}&more#agents`);
     await button("Stop agent").click();
     await change("replacement");
     await page.locator("dialog.modal").waitFor({ state: "detached" });
