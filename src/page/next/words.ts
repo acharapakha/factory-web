@@ -14,17 +14,13 @@ export function followDrafts(controller: BoardController) {
     if (project !== id) words.clear();
     project = id;
     if (!id) return;
-    const ended = new Set<string>();
+    const done = new Set<string>();
     for (const { commandId, action, outcome } of Object.values(sent)) {
-      if ("text" in action && outcome !== "sending" && (outcome.state === "done" || outcome.state === "refused")) {
-        ended.add(commandId);
-        if (handled.has(commandId)) continue;
-        const target = { ...action, projectId: id };
-        if (outcome.state === "done") words.confirmed(target, action.text);
-        // A refused reason is still in its question. An instruction may have made room for the next one.
-        else if (action.kind === "instruct") words.refused(target, action.text);
+      if ("text" in action && outcome !== "sending" && outcome.state === "done") {
+        done.add(commandId);
+        if (!handled.has(commandId)) words.confirmed({ ...action, projectId: id }, action.text);
       }
     }
-    handled = ended;
+    handled = done;
   });
 }
