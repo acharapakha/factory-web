@@ -53,7 +53,18 @@ test("the preview has an independent entry and stays within the first load budge
   ];
   assert.ok(names.some((name) => name.endsWith(".woff2")));
   // Budget even a direct visit to the board. The other views and the ticket's tabs wait until they are opened.
-  assert.ok(names.some((name) => name.startsWith(`next${sep}Board-`) && name.endsWith(".js")));
+  const scripts = names.filter((name) => name.endsWith(".js") && name !== boot);
+  const first = new Set(
+    scripts.filter((name) => html.includes(name.replaceAll(sep, "/")) || name.startsWith(`next${sep}Board-`)),
+  );
+  assert.equal(first.size, 2);
+  // What these two import at once comes with them, also when other views share it.
+  for (const name of first)
+    for (const [, file = ""] of readFileSync(join(dir, name), "utf8").matchAll(
+      /(?:from|import)\s*["']\.\/([^"']+)["']/g,
+    ))
+      first.add(join("next", file));
+  assert.ok([...first].some((name) => name.startsWith(`next${sep}Results-`)));
   assert.doesNotMatch(html, /\/next\/(Agents|Board|Factory|Ticket|Changes|Metrics)-/);
   let all = 0;
   let zipped = 0;
@@ -65,7 +76,8 @@ test("the preview has an independent entry and stays within the first load budge
     all += bytes.length;
     const size = gzipSync(bytes).length;
     zipped += size;
-    if (/^next\/(Agents|Factory|Ticket|Changes|Metrics)-.*\.(css|js)$/.test(name.replaceAll(sep, "/"))) continue;
+    if (scripts.includes(name) && !first.has(name)) continue;
+    if (/(Agents|Factory|Ticket|Changes|Metrics)-[^/\\]*\.css$/.test(name)) continue;
     raw += bytes.length;
     compressed += size;
   }

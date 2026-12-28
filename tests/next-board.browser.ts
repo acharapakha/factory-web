@@ -123,7 +123,9 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
     assert.ok((await boardFiles()) > 0);
     assert.equal(
       await page.evaluate(() =>
-        performance.getEntriesByType("resource").some((e) => /\/next\/(Ticket|Changes|Metrics)-/.test(e.name)),
+        performance
+          .getEntriesByType("resource")
+          .some((e) => /\/next\/(Agents|Factory|Ticket|Changes|Metrics|live|facts)-/.test(e.name)),
       ),
       false,
     );
