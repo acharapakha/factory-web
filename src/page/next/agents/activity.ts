@@ -82,6 +82,7 @@ export function activityList(
         }
         if (!activity || !RUN_OVER.includes(activity.phase)) {
           watch.next = clock.setTimeout(() => {
+            watch.next = undefined;
             ready.add(id);
             pump();
           }, LIVE_EVERY_MS);
@@ -107,8 +108,12 @@ export function activityList(
       ready.delete(id);
     }
     for (const id of wanted) {
-      if (watches.has(id)) continue;
-      watches.set(id, {});
+      const watch = watches.get(id);
+      if (watch) {
+        // A terminal answer pauses reads only while it can overrule the board.
+        const last = answers.get(id);
+        if (watch.cancel || watch.next !== undefined || last?.state !== "read" || !last.old) continue;
+      } else watches.set(id, {});
       ready.add(id);
     }
     pump();

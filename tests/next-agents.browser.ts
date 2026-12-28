@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { chromium } from "playwright-core";
 import { scenarioPage } from "./scenario-page.ts";
 
@@ -9,7 +9,7 @@ import {itemRow, sampleBoard, sampleActivity, noTurn} from "../../tests/examples
 const now=Date.now();
 const at=new Date(now).toISOString();
 const mode=new URLSearchParams(location.search).get("case");
-const board=sampleBoard({asOf:mode==="old"?new Date(now-90000).toISOString():at,approvals:[]});
+let board=sampleBoard({asOf:mode==="old"?new Date(now-90000).toISOString():at,approvals:[]});
 board.items=[];
 board.checkpoints=[];
 const titles=["Keep export fast","Verify the retry limit","Restore the last selection","Move notifications into settings",
@@ -60,8 +60,19 @@ const source=scenarioSource({now,initial:{board,activity,projects:{state:"listed
     });
     active--;
   },
-  act:async p=>{window.presses.push(p);return {state:"done"}}
+  act:async p=>{window.presses.push(p);return {state:mode==="changing"?"accepted":"done"}}
 });
+window.update=kind=>{
+  board=structuredClone(board);
+  if(kind==="silent")activity["run-work2"]=sampleActivity([["search",1,5]],{runId:"run-work2",freshness:"stale"});
+  if(kind==="revision")board.items[0].status.revision="2";
+  if(kind==="held")board.items.find(row=>row.status.itemId==="stopped").status.tasks.items[0].run.phase="stopping";
+  if(kind==="working"){
+    board.items[3].status.tasks.items[0].run.phase="in_turn";
+    delete activity["run-work3"];
+  }
+  source.update({board,activity});
+};
 export const liveSource=()=>source;
 `;
 
@@ -69,10 +80,10 @@ interface Scenario {
   presses: { action: Record<string, string> }[];
   calls: string[];
   peak: number;
+  update(kind: string): void;
 }
 
-// Why: rows must open the right tab, leave private text there and use the ticket's exact presses.
-test("Agents opens Live, quotes the checkpoint and confirms the displayed revision", async (t) => {
+async function setup(t: TestContext) {
   const address = await scenarioPage(t, SOURCE);
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
@@ -83,6 +94,14 @@ test("Agents opens Live, quotes the checkpoint and confirms the displayed revisi
   const presses = () => page.evaluate(() => (window as unknown as Scenario).presses.map((p) => p.action));
   const dialog = page.getByRole("dialog");
   const closed = () => page.locator("dialog").waitFor({ state: "detached" });
+  const update = (kind: string) => page.evaluate((k) => (window as unknown as Scenario).update(k), kind);
+  t.after(() => assert.deepEqual(errors, []));
+  return { address, page, presses, dialog, closed, update };
+}
+
+// Why: rows must open the right tab, leave private text there and use the ticket's exact presses.
+test("Agents opens Live, quotes the checkpoint and confirms the displayed revision", async (t) => {
+  const { address, page, presses, dialog, closed } = await setup(t);
   await page.goto(`${address}/?ui=next#overview`);
   await page.getByRole("link", { name: "4 agents" }).waitFor();
   await page
@@ -160,16 +179,74 @@ test("Agents opens Live, quotes the checkpoint and confirms the displayed revisi
     { kind: "resume", itemId: "stopped", revision: "1", runId: "run-stopped" },
     { kind: "cancel", itemId: "stopped", revision: "1" },
   ]);
-  assert.deepEqual(errors, []);
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("link", { name: "Agents", exact: true }).click();
+  await writer.waitFor();
+  assert.equal(await main.locator(".outcome").count(), 0);
+});
+
+// Why: the row can move, change or disappear while the owner is deciding.
+test("Agents keeps the question modal and checks the original row and revision", async (t) => {
+  const { address, page, presses, closed, update } = await setup(t);
+  await page.goto(`${address}/?ui=next&case=changing#agents`);
+  const workers = page.locator(".worker");
+  await workers.first().getByText("Silent · 40s since signal").waitFor();
+  const writer = workers.filter({ hasText: "Keep export fast" });
+  const cancel = writer.getByRole("button", { name: "Cancel run" });
+  const modal = page.locator("dialog:modal");
+  const changed = async () => {
+    await modal.getByText(/Work changed or is out of date/).waitFor();
+    assert.equal(await modal.getByRole("button", { name: /Resume|Cancel run/ }).count(), 0);
+    await page.keyboard.press("Escape");
+    await closed();
+  };
+  await cancel.click();
+  await modal.getByText(/Unmerged work/).waitFor();
+  await update("silent");
+  await workers.first().getByText("Silent · 55s since signal").waitFor();
+  await modal.getByRole("button", { name: "Cancel run" }).waitFor();
+  await update("revision");
+  await changed();
+  await writer.locator("button.red:focus").waitFor();
+
+  await page.setViewportSize({ width: 400, height: 820 });
+  const resume = page
+    .locator(".wait")
+    .filter({ hasText: "Save the current filters" })
+    .getByRole("button", { name: "Resume" });
+  await resume.click();
+  await modal.getByRole("button", { name: "Resume" }).waitFor();
+  await update("held");
+  await changed();
+  await page.locator("header h1:focus").waitFor();
+  assert.deepEqual(await presses(), []);
+  await resume.click();
+  await modal.getByRole("button", { name: "Resume" }).click();
+  await closed();
+  await page.getByText(/has not carried it out yet/).waitFor();
+  assert.deepEqual(await presses(), [{ kind: "resume", itemId: "stopped", revision: "1", runId: "run-stopped" }]);
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("link", { name: "Agents", exact: true }).click();
+  await page.getByText(/has not carried it out yet/).waitFor();
+  assert.ok(await resume.isDisabled());
+});
+
+// Why: the last activity can describe preparation long after the board shows work.
+test("Agents uses the newer board phase when activity cannot be renewed", async (t) => {
+  const { address, page, update } = await setup(t);
+  await page.goto(`${address}/?ui=next#agents`);
+  const worker = page.locator(".worker").filter({ hasText: "Move notifications" });
+  await worker.getByText(/workspace is being prepared/).waitFor();
+  await update("working");
+  await worker.getByText(/Activity out of date/).waitFor();
+  assert.match(await worker.locator(".timing").innerText(), /In turn/);
 });
 
 // Why: the tenth agent needs a turn too. Hidden and old views must not keep reading.
 test("Agents bounds activity reads and stops when hidden, stale or left", async (t) => {
-  const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  page.setDefaultTimeout(5000);
+  const { address, page } = await setup(t);
   const calls = () => page.evaluate(() => (window as unknown as Scenario).calls);
   const quiet = async () => {
     const before = await calls();

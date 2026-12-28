@@ -11,7 +11,7 @@ import { type AutomatedWait, type HeldItem, PREPARING, type RunRow } from "../..
 import { type Card, itemOf, looks } from "../../view.ts";
 import type { Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
-import { Results, RunButtons } from "../ticket/Dock.tsx";
+import { Results, type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { activityList, activityText, signalAge } from "./activity.ts";
@@ -74,13 +74,28 @@ const phases = new Map(
   }),
 );
 
+type Row = RunRow | AutomatedWait | HeldItem;
+type Question = {
+  card: Card;
+  asked: RunAction;
+  runId: string | null | undefined;
+  list: "running" | "waiting" | "automated" | "held";
+};
+type Ask = (action: RunAction) => void;
+
+function runIdOf(row: Row) {
+  return "runId" in row ? row.runId : "kind" in row ? null : undefined;
+}
+
 function Worker({
+  ask,
   run,
   live,
   silent,
   card,
   props,
 }: {
+  ask: Ask;
   run: AgentRow;
   silent: boolean;
   live: Live | undefined;
@@ -94,10 +109,10 @@ function Worker({
   const info = useId();
   const { ticket, title, stage, runId, itemId, signal } = run;
   const activity = fresh && "role" in signal ? signal : undefined;
-  const over = activity && RUN_OVER.includes(activity.phase);
+  const current = activity?.state === "read" ? activity.phase : run.phase;
+  const over = RUN_OVER.includes(current);
   const measured =
     activity?.state === "read" && !over && activity.ageMs !== undefined ? signalAge(activity.ageMs) : undefined;
-  const current = activity?.phase ?? run.phase;
   const phase = PREPARING.includes(current) ? "Preparing" : (phases.get(current) ?? "Phase unknown");
   const role = activity?.role;
   const part = stage && stageName(stage);
@@ -137,7 +152,7 @@ function Worker({
       >
         {activityText(live, fresh)}
       </div>
-      <RunButtons key={card.cancel?.revision} {...props} {...{ itemId, card, fresh, runId }} />
+      <RunButtons ask={ask} {...props} {...{ itemId, card, fresh, runId }} />
       {card.path && (
         <span aria-hidden="true" className="progress">
           {card.path.parts.map((p) => (
@@ -150,7 +165,7 @@ function Worker({
 }
 
 const automated = { checks: "Checks", code_host: "Code host", run_slot: "Free place" };
-function Wait({ row, card, props }: { row: RunRow | AutomatedWait | HeldItem; card: Card; props: Props }) {
+function Wait({ row, card, props, ask }: { row: Row; ask: Ask; card: Card; props: Props }) {
   const { ticket, title, itemId } = row;
   const label =
     "kind" in row
@@ -176,13 +191,7 @@ function Wait({ row, card, props }: { row: RunRow | AutomatedWait | HeldItem; ca
           {label}
         </span>
       </a>
-      <RunButtons
-        key={card.resume?.revision ?? card.cancel?.revision}
-        {...props}
-        {...{ itemId, card }}
-        fresh={props.data.fresh}
-        runId={"runId" in row ? row.runId : null}
-      />
+      <RunButtons ask={ask} {...props} {...{ itemId, card }} fresh={props.data.fresh} runId={runIdOf(row)} />
     </div>
   );
 }
@@ -197,6 +206,8 @@ export default function Agents(props: Props) {
     snapshot,
     name,
   } = props;
+  useLayoutEffect(() => controller.dropReadOutcomes, [controller]);
+  const [question, ask] = useState<Question>();
   const live = useActivity(props);
   const { rows: workers, stale } = agentsOf(runs, live);
   const { admission } = board;
@@ -206,21 +217,34 @@ export default function Agents(props: Props) {
     Object.entries(state.sent).filter(([, p]) => p.action.kind === "cancel" || p.action.kind === "resume"),
   );
   const groups = [
-    ["Automated waits", runs.automated],
-    ["Waiting for someone", runs.waiting],
-    ["Held work", runs.held],
+    ["Automated waits", "automated"],
+    ["Waiting for someone", "waiting"],
+    ["Held work", "held"],
   ] as const;
   const cards = useMemo(() => {
     const ids = new Set([...runs.running, ...runs.automated, ...runs.waiting, ...runs.held].map((row) => row.itemId));
     return new Map([...ids].map((id) => [id, itemOf(board, id, now, fresh).card]));
   }, [board, runs, now, fresh]);
+  const current =
+    question &&
+    runs[question.list].some((row) => row.itemId === question.card.itemId && runIdOf(row) === question.runId)
+      ? cards.get(question.card.itemId)
+      : undefined;
   return (
     <div className="agents">
+      {question && (
+        <RunDialog
+          {...{ controller, state, fresh, current }}
+          card={question.card}
+          asked={question.asked}
+          close={() => ask(undefined)}
+        />
+      )}
       {!covered &&
         [...new Set(Object.values(results).map((p) => p.about))].map((itemId) => (
           <div key={itemId} className="outcome">
             <strong>{board.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? itemId}</strong>
-            <Results {...{ controller, itemId, fresh }} state={{ ...state, sent: results }} ticket={undefined} />
+            <Results {...{ controller, itemId, fresh }} state={{ ...state, sent: results }} />
           </div>
         ))}
       <div className="section">
@@ -248,6 +272,7 @@ export default function Agents(props: Props) {
               card && (
                 <Worker
                   key={run.runId}
+                  ask={(asked) => ask({ asked, card, list: "running", runId: run.runId })}
                   silent={index < stale.known}
                   {...{ run, card, props }}
                   live={live.get(run.runId)}
@@ -265,17 +290,25 @@ export default function Agents(props: Props) {
         </div>
       )}
       {groups.map(
-        ([title, rows]) =>
-          rows.length > 0 && (
+        ([title, list]) =>
+          runs[list].length > 0 && (
             <section key={title}>
               <div className="section">
                 <h2>{title}</h2>
-                <span className="count">{rows.length}</span>
+                <span className="count">{runs[list].length}</span>
               </div>
               <div className="surface rows">
-                {rows.map((row) => {
+                {runs[list].map((row) => {
                   const card = cards.get(row.itemId);
-                  return card && <Wait key={"runId" in row ? row.runId : row.itemId} {...{ row, card, props }} />;
+                  return (
+                    card && (
+                      <Wait
+                        ask={(asked) => ask({ asked, card, list, runId: runIdOf(row) })}
+                        key={"runId" in row ? row.runId : row.itemId}
+                        {...{ row, card, props }}
+                      />
+                    )
+                  );
                 })}
               </div>
             </section>

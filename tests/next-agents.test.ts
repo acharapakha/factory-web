@@ -42,7 +42,7 @@ test("a free place goes to the next run and leaving aborts the remaining reads",
 });
 
 // Why: a missing, mismatched or late answer gives no evidence of silence.
-test("activity retries at Live's pace, drops private output, ages and stops with the run", async () => {
+test("activity retries at Live's pace, drops private output, and checks a stopped run again once the answer ages", async () => {
   const clock = fakeClock();
   const runId = "run-1";
   const current = sampleActivity([["search", 1]], { said: null });
@@ -80,9 +80,18 @@ test("activity retries at Live's pace, drops private output, ages and stops with
   await clock.tick(1000);
   assert.equal(read().activity.phase, "stopped");
   assert.equal(read().old, false);
-  await clock.tick(6000);
-  assert.ok(read().old);
+  source.update({ activity: { [runId]: current } }, false);
+  await clock.tick(5999);
+  follow([runId]);
   assert.equal(asked(), 3);
+  await clock.tick(1);
+  assert.ok(read().old);
+  follow([runId]);
+  follow([runId]);
+  await clock.tick(0);
+  assert.equal(asked(), 4);
+  assert.equal(read().activity.phase, "in_turn");
+  assert.equal(read().old, false);
   follow([]);
   controller.stop();
 });

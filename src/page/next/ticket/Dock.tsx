@@ -17,17 +17,17 @@ export function Results({
   itemId,
   ticket,
   fresh,
-  open,
-  shown,
-  link,
 }: Controls & {
-  ticket: string | undefined;
-  open: readonly OpenApproval[];
-  shown: number;
-  link: (request: number, file: "decide") => string;
+  ticket?: {
+    name: string | undefined;
+    open: readonly OpenApproval[];
+    shown: number;
+    link: (request: number, file: "decide") => string;
+  };
 }) {
   function requestLink(action: TicketAction) {
-    if (!("approvalId" in action)) return null;
+    if (!ticket || !("approvalId" in action)) return null;
+    const { open, shown, link } = ticket;
     const number = open.findIndex((a) => a.approvalId === action.approvalId && a.scopeDigest === action.digest) + 1;
     return number && number !== shown ? (
       <a className="button" href={link(number, "decide")}>
@@ -35,7 +35,7 @@ export function Results({
       </a>
     ) : null;
   }
-  const own = Object.entries(sent).filter(([, p]) => p.about === itemId || p.about === ticket);
+  const own = Object.entries(sent).filter(([, p]) => p.about === itemId || p.about === ticket?.name);
   const ended = own.flatMap(([, p]) => (isOpen(p) ? [] : [p.commandId])).join(" ");
   useEffect(() => {
     if (ended) controller.outcomesShown(ended.split(" "));
@@ -77,6 +77,9 @@ export function Results({
     </div>
   );
 }
+
+export type RunAction = Extract<TicketAction, { kind: "resume" | "cancel" | "start" }>;
+
 export function WorkDock(props: Controls & { card: Card }) {
   const {
     controller,
@@ -84,6 +87,7 @@ export function WorkDock(props: Controls & { card: Card }) {
     fresh,
     itemId,
   } = props;
+  const [asked, ask] = useState<RunAction>();
   const { text, write, action, another } = useInstruction(itemId, told, sent);
   const busy = busyFor(sent, itemId);
   return (
@@ -119,27 +123,24 @@ export function WorkDock(props: Controls & { card: Card }) {
           </div>
         </div>
       )}
-      <RunButtons {...props} />
+      <RunButtons {...props} ask={ask} />
+      {asked && <RunDialog {...props} asked={asked} current={props.card} close={() => ask(undefined)} />}
     </>
   );
 }
 
 export function RunButtons({
-  controller,
+  ask,
   card,
   state: { sent },
   fresh,
   itemId,
   runId,
-}: Controls & { card: Card; runId?: string | null }) {
+}: Controls & { card: Card; runId?: string | null | undefined; ask: (action: RunAction) => void }) {
   const { ticket, cancel, start, way } = card;
   // A ticket can offer to resume one specific run. Only that run's row gets its button.
   const resume = runId === undefined || !card.resume?.runId || card.resume.runId === runId ? card.resume : undefined;
-  const [asked, ask] = useState<TicketAction>();
   const busy = busyFor(sent, itemId);
-  const current = asked?.kind === "cancel" ? cancel : asked?.kind === "resume" ? resume : start;
-  const about = asked?.kind === "start" ? ticket : itemId;
-  const title = asked?.kind === "cancel" ? "Cancel run" : asked?.kind === "resume" ? "Resume" : "Start again";
   return (
     <>
       {(resume || start || cancel) && (
@@ -166,38 +167,57 @@ export function RunButtons({
           )}
         </div>
       )}
-      {asked && (
-        <Dialog title={`${title} · ${ticket}?`} close={() => ask(undefined)}>
-          <div className="stack">
-            {asked.kind === "cancel"
-              ? "reason" in asked
-                ? RISK
-                : "This ends the attempt for good. Unmerged work won’t be used."
-              : asked.kind === "start"
-                ? "Start a new attempt on this ticket?"
-                : card.next}
-            {!fresh || JSON.stringify(current) !== JSON.stringify(asked) ? (
-              <Notice>Work changed or is out of date. Close and check the ticket.</Notice>
-            ) : (
-              <div className="row">
-                <button
-                  type="button"
-                  disabled={busyFor(sent, about)(asked)}
-                  className={asked.kind === "cancel" ? "red" : "primary"}
-                  onClick={() => {
-                    controller.act(asked, about);
-                    ask(undefined);
-                  }}
-                >
-                  {title}
-                </button>
-              </div>
-            )}
-          </div>
-        </Dialog>
-      )}
       {way === "workflow_missing" && cancel && <p>{RISK}</p>}
     </>
+  );
+}
+
+export function RunDialog({
+  controller,
+  state: { sent },
+  fresh,
+  card,
+  current,
+  asked,
+  close,
+}: Pick<Controls, "controller" | "state" | "fresh"> & {
+  card: Card;
+  current: Card | undefined;
+  asked: RunAction;
+  close: () => void;
+}) {
+  const { ticket, itemId } = card;
+  const about = asked.kind === "start" ? ticket : itemId;
+  const title = asked.kind === "cancel" ? "Cancel run" : asked.kind === "resume" ? "Resume" : "Start again";
+  return (
+    <Dialog title={`${title} · ${ticket}?`} close={close}>
+      <div className="stack">
+        {asked.kind === "cancel"
+          ? "reason" in asked
+            ? RISK
+            : "This ends the attempt for good. Unmerged work won’t be used."
+          : asked.kind === "start"
+            ? "Start a new attempt on this ticket?"
+            : card.next}
+        {!fresh || JSON.stringify(current?.[asked.kind]) !== JSON.stringify(asked) ? (
+          <Notice>Work changed or is out of date. Close and check the ticket.</Notice>
+        ) : (
+          <div className="row">
+            <button
+              type="button"
+              disabled={busyFor(sent, about)(asked)}
+              className={asked.kind === "cancel" ? "red" : "primary"}
+              onClick={() => {
+                controller.act(asked, about);
+                close();
+              }}
+            >
+              {title}
+            </button>
+          </div>
+        )}
+      </div>
+    </Dialog>
   );
 }
 

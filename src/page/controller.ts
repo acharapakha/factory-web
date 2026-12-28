@@ -119,6 +119,7 @@ export interface BoardController {
   stopWaiting(key: string): void;
   /** The page of their item or ticket shows how these presses ended. They go when the owner moves on. */
   outcomesShown(commandIds: readonly string[]): void;
+  dropReadOutcomes(): void;
   /** Reads a change to its end that was too long to show at once. */
   showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
@@ -861,6 +862,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     },
     outcomesShown(commandIds) {
       presses = markRead(presses, commandIds);
+    },
+    dropReadOutcomes() {
+      presses = withoutRead(presses);
+      notify();
     },
     showWhole(approvalId, scopeDigest) {
       const task = approvalTasks.get(approvalKey(approvalId, scopeDigest));
