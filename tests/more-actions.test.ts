@@ -13,7 +13,7 @@ import { boardActions, pressIn } from "../src/actions.ts";
 import { outcomeText } from "../src/page/action-words.ts";
 import { liveSource } from "../src/page/live-source.ts";
 import { summary } from "../src/page/next/overview/summary.ts";
-import { actionKey, answered, begun, boardRead, busyFor, shown, startsToRead } from "../src/page/presses.ts";
+import { actionKey, answered, begun, boardRead, busyFor, mayStop, shown, startsToRead } from "../src/page/presses.ts";
 import { boardReads } from "../src/reads.ts";
 import { commandsApi } from "./commands-api.ts";
 import { BASE_NOW, itemRow, sampleBoard } from "./examples.ts";
@@ -201,6 +201,23 @@ test("a confirmed stop holds its button until its run has stopped or was resumed
     );
   assert.equal(busy(resumed("item-1")), false);
   assert.equal(busy(resumed("other")), true, "another ticket's");
+
+  // Why: stopped and resumed elsewhere, between two boards of this page, it is at work in both.
+  const at = (revision: string) => ({
+    ...working,
+    items: working.items.map((row) => ({ ...row, status: { ...row.status, revision } })),
+  });
+  const again = (presses: typeof done, revision: string) => boardRead(presses, startsToRead(presses), at(revision));
+  const first = again(done, "5");
+  assert.equal(busy(first), true);
+  assert.equal(busy(again(first, "5")), true);
+  assert.equal(busy(again(first, "7")), false);
+
+  // Why: if nothing ever tells that it ended, the owner still needs a way on.
+  const held = Object.values(shown(first, { board: at("5") }, BASE_NOW, () => undefined))[0];
+  assert.ok(held);
+  assert.equal(mayStop(held, BASE_NOW + 4 * 60_000), false);
+  assert.equal(mayStop(held, BASE_NOW + 6 * 60_000), true);
 });
 
 // Why: the scenarios replace the browser's own transport, so only this sees an address that belongs to another read.
