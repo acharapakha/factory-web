@@ -481,7 +481,7 @@ test("the stale notice leaves keyboard focus and file destinations in view", asy
 // Why: the server may have restarted with new page assets.
 test("Load the page again requests a new document", async (t) => {
   const { board, page } = await opened(t);
-  await page.route("**/data/board", (route) => route.abort());
+  await page.route("**/data/**", (route) => route.abort());
   await page.goto(board.address);
   await Promise.all([
     page.waitForRequest((request) => request.isNavigationRequest(), { timeout: 5_000 }),
