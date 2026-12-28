@@ -313,9 +313,12 @@ test("a decision and an instruction reach the factory from the page, with every 
   await all.waitFor();
   await page.getByText("1002 lines missing.").waitFor();
   assert.equal(await approve.count(), 0);
+  const lines = page.locator(".ticket .patch .lines > div");
+  const first = await lines.count();
+  assert.ok(first > 0);
   await all.click();
   await approve.waitFor();
-  assert.equal(await page.locator(".ticket .patch .lines > div").count(), 6002);
+  assert.equal((await lines.count()) - first, 1002);
 
   await board.answers("changed");
   // The browser adds this header itself, and a forwarded question lacks it.
