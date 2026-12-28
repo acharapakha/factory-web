@@ -74,6 +74,12 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     const row = main.locator(".need").filter({ hasText: "Fix portal" });
     assert.equal(await row.getAttribute("href"), "/?project=portal#inbox?peek=same&tab=2");
     await fit();
+    const reached: (string | null)[] = [];
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press("j");
+      reached.push(await page.evaluate(() => document.activeElement?.getAttribute("href") ?? null));
+    }
+    assert.ok(reached.includes("/?project=portal#inbox"), "J reaches a manual step");
     await row.click();
     await page.waitForURL(`${address}/?project=portal#inbox?peek=same&tab=2`);
     await page.getByRole("dialog").getByText("Fix portal", { exact: true }).first().waitFor();
