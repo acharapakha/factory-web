@@ -5,7 +5,7 @@ import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
-import { inboxRoute, overview, useNavigation } from "./navigation.ts";
+import { boardRoute, inboxRoute, overview, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { options, Scope } from "./shell/Scope.tsx";
@@ -14,6 +14,7 @@ import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
+const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 
 function move(event: KeyboardEvent) {
@@ -32,6 +33,7 @@ function move(event: KeyboardEvent) {
     document.activeElement?.matches("input,textarea,select,[contenteditable]")
   )
     return;
+  if (document.querySelector(".projectBoard")) return;
   const rows = [...document.querySelectorAll<HTMLAnchorElement>("main a:not(.link)")];
   const at = rows.indexOf(document.activeElement as HTMLAnchorElement);
   rows[Math.max(0, Math.min(rows.length - 1, at + (key === "j" ? 1 : -1)))]?.focus();
@@ -45,12 +47,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
   const { page, full, target, missing } = useNavigation(controller);
+  const onBoard = page.page === "board";
+  useEffect(() => controller.setQueueOpen(onBoard), [controller, onBoard]);
   const inbox = page.page === "inbox";
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
   const [settings, configure] = useState(false);
   const main = useRef<HTMLElement>(null);
-  const title = missing ? "Page unavailable" : inbox ? "Inbox" : "Overview";
+  const title = missing ? "Page unavailable" : onBoard ? "Board" : inbox ? "Inbox" : "Overview";
   useEffect(() => {
     projects.run(allowed ? "page" : "off");
     if (!allowed) {
@@ -91,14 +95,18 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const data = board && summary(board, now, fresh, page.choices.oldest === "1");
-  const choices = options(list, inbox);
+  const choices = options(list, inbox, onBoard);
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
 
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
-        <a href={hashOf(overview)} className={inbox ? "nav" : "nav selected"} aria-current={inbox ? undefined : "page"}>
+        <a
+          href={hashOf(overview)}
+          className={inbox || onBoard ? "nav" : "nav selected"}
+          aria-current={inbox || onBoard ? undefined : "page"}
+        >
           <Icon name="overview" size={17} />
           Overview
         </a>
@@ -116,9 +124,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
         {choices.map((p) => (
           <a
             key={p.id}
-            href={p.href}
-            className={current === p.id ? "nav selected" : "nav"}
-            aria-current={current === p.id ? "true" : undefined}
+            onClick={() => open(false)}
+            href={current === p.id ? hashOf(boardRoute) : p.board}
+            className={onBoard && current === p.id ? "nav selected" : "nav"}
+            aria-current={onBoard && current === p.id ? "page" : undefined}
           >
             <span className="pi">
               <Icon name="cube" />
@@ -197,13 +206,21 @@ export function App({ controller, projects }: { controller: BoardController; pro
             </Notice>
           )}
           {board?.closed && <Notice>{board.closed}</Notice>}
-          {!inbox && board?.older && (
+          {!inbox && !onBoard && board?.older && (
             <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
           )}
           {missing ? (
             <Notice>Check the address or open Overview.</Notice>
           ) : (
-            data && <Overview key={title} data={data} inbox={inbox} base={page} />
+            data &&
+            board &&
+            (onBoard ? (
+              <Suspense fallback={<p role="status">Opening board…</p>}>
+                <BoardPage key={board.projectId} {...{ board, data, controller, state }} base={page} />
+              </Suspense>
+            ) : (
+              <Overview key={title} data={data} inbox={inbox} base={page} state={state} />
+            ))
           )}
         </main>
       </div>

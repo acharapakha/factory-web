@@ -11,8 +11,7 @@ import { App } from "./App.tsx";
 const source = liveSource();
 const controller = createBoardController(source);
 const projects = createProjectsStore(source, controller);
-// The project list stays open in the rail. Neither preview view needs the tracker queue.
-controller.setProjectsOpen(true);
+controller.setQueueOpen(false);
 function visibility() {
   controller.setVisible(!document.hidden);
   projects.setVisible(!document.hidden);

@@ -512,3 +512,10 @@ html:has(dialog[open]) {
     animation: fade 0.15s ease-out;
   }
 }
+.results:empty,
+.results .row:empty {
+  display: none;
+}
+.results:focus > div {
+  border-color: var(--focus);
+}

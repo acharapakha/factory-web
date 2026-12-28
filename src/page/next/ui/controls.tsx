@@ -134,7 +134,7 @@ export function Tooltip({ id, text }: { id: string; text: string }) {
     const target = tip?.parentElement;
     if (!tip || !target) return;
     const position = () => {
-      const rect = target.getBoundingClientRect();
+      const rect = (target.closest(".card") ?? target).getBoundingClientRect();
       tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, rect.left))}px`;
       // Touch the card so the pointer can reach the popover without crossing a gap.
       tip.style.top = `${rect.bottom + tip.offsetHeight < innerHeight ? rect.bottom : Math.max(0, rect.top - tip.offsetHeight)}px`;

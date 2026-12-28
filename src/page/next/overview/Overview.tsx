@@ -1,11 +1,12 @@
-import { type ReactNode, useId } from "react";
-import { wordOf } from "../../path.ts";
+import type { ReactNode } from "react";
+import type { BoardSnapshot } from "../../controller.ts";
 import { hashOf } from "../../routes.ts";
-import { age, type Card, looks } from "../../view.ts";
-import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
-import { Notice, Tooltip } from "../ui/controls.tsx";
+import { age, type Card } from "../../view.ts";
+import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
+import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import type { Need, Summary } from "./summary.ts";
+import { TicketCard } from "./TicketCard.tsx";
 
 function peek(base: ListRoute, name: string, request?: number) {
   return hashOf({
@@ -70,95 +71,27 @@ function DecisionRow({ need: n, base, data }: { need: Need; base: ListRoute; dat
   );
 }
 
-function TicketCard({ card: c, base, data }: { card: Card; base: ListRoute; data: Summary }) {
-  const id = useId();
-  const path = c.path;
-  const stage = path?.parts.find((p) => p.state === "now")?.name;
-  const steps = path?.parts.map((p) => `${p.name} · ${wordOf(p.state, path.fresh)}`).join("\n");
-  const color =
-    c.state === "unknown" || c.state === "waiting"
-      ? "orange"
-      : stage === "Review"
-        ? "purple"
-        : stage === "Write"
-          ? "blue"
-          : "teal";
-  const note = c.saying ? `Agent · “${c.saying}”` : (c.note ?? c.says);
-  const agent = data.fresh && data.working.has(c.itemId);
-  return (
-    <a className="card surface" href={peek(base, c.itemId)} aria-describedby={id}>
-      <span className="row">
-        <span className="pi">
-          <Icon name="cube" size={15} />
-        </span>
-        <span className="key">{c.ticket}</span>
-        <span className="grow" />
-        <span className={`pill ${color}`} data-stage={c.state === "unknown" ? undefined : stage}>
-          <i />
-          {c.state !== "unknown" && stage ? stage : looks[c.state].word}
-        </span>
-      </span>
-      <strong>{c.title || "Title unknown"}</strong>
-      <span className="checkpoint">{note}</span>
-      <span className="row meta">
-        {path?.again
-          ? "Returned"
-          : (c.pullRequest?.label ??
-            (agent ? (
-              <>
-                <Icon name="agents" size={15} />
-                {looks[c.state].word}
-              </>
-            ) : null))}
-        <span className="grow" />
-        {data.fresh && (
-          <>
-            <Icon name="time" size={13} />
-            Started {age(c.startedAt, data.now)}
-          </>
-        )}
-      </span>
-      {path && (
-        <span aria-hidden="true" className="progress">
-          {path.parts.map((p) => (
-            <i key={p.name} className={p.state === "now" ? "current" : p.state} />
-          ))}
-        </span>
-      )}
-      <Tooltip
-        id={id}
-        text={[note, steps ?? "Path unknown", path?.partial && "What follows is unknown."].filter(Boolean).join("\n")}
-      />
-    </a>
-  );
-}
-
 function Attempts({ cards, base, data }: { cards: readonly Card[]; base: ListRoute; data: Summary }) {
   return (
     <div className="surface rows">
       {cards.map((c) => (
-        <a key={c.itemId} className="ticketrow" href={peek(base, c.itemId)}>
-          <span className="pi">
-            <Icon name="cube" size={15} />
-          </span>
-          <span className="key">{c.ticket}</span>
-          <strong className="grow">{c.title || "Title unknown"}</strong>
-          <span className={c.state === "failed" ? "pill red" : "pill green"}>
-            <i />
-            {c.state === "failed" ? "Failed" : "Delivered"}
-          </span>
-          {data.fresh && c.at && (
-            <time className="small" dateTime={c.at}>
-              {age(c.at, data.now)}
-            </time>
-          )}
-        </a>
+        <TicketCard key={c.itemId} card={c} base={base} data={data} list />
       ))}
     </div>
   );
 }
 
-export function Overview({ data, base, inbox }: { data: Summary; base: ListRoute; inbox: boolean }) {
+export function Overview({
+  data,
+  base,
+  inbox,
+  state,
+}: {
+  state: BoardSnapshot;
+  data: Summary;
+  base: ListRoute;
+  inbox: boolean;
+}) {
   const { needs, total, work, unknown, today, agents, deliveries } = data;
   const kind = base.choices.kind ?? "";
   const oldest = base.choices.oldest === "1";
@@ -220,11 +153,15 @@ export function Overview({ data, base, inbox }: { data: Summary; base: ListRoute
               {agents === "?" ? "Agent count unknown" : `${agents} ${agents === "1" ? "agent" : "agents"}`}
             </span>
           </div>
-          <Section title="In progress" count={data.active} />
+          <Section title="In progress" count={data.active}>
+            <a className="link" href={hashOf(boardRoute)}>
+              Open board <Icon name="arrow" size={14} />
+            </a>
+          </Section>
           {work.length ? (
             <div className="cards">
               {work.map((c) => (
-                <TicketCard card={c} base={base} data={data} key={c.itemId} />
+                <TicketCard state={state} card={c} base={base} data={data} key={c.itemId} />
               ))}
             </div>
           ) : (
@@ -235,7 +172,7 @@ export function Overview({ data, base, inbox }: { data: Summary; base: ListRoute
               <Section title="State unknown" count={String(unknown.length)} />
               <div className="cards">
                 {unknown.map((c) => (
-                  <TicketCard card={c} base={base} data={data} key={c.itemId} />
+                  <TicketCard state={state} card={c} base={base} data={data} key={c.itemId} />
                 ))}
               </div>
             </>

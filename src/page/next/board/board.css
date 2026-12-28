@@ -1,0 +1,330 @@
+.projectBoard .tools {
+  margin-bottom: 8px;
+}
+.projectBoard .results,
+.admission {
+  margin-bottom: 12px;
+}
+.projectBoard .tools:focus,
+.projectBoard .results:focus {
+  outline: none;
+}
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.lane h2 {
+  font-size: var(--text-body);
+  line-height: var(--line-body);
+  letter-spacing: normal;
+  gap: 7px;
+  margin-bottom: 11px;
+}
+.lane h2 i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.lane h2 .dot-progress {
+  background: light-dark(#417deb, #73acff);
+}
+.lane h2 .dot-attention {
+  background: var(--focus);
+}
+.lane h2 .dot-delivered {
+  background: light-dark(#008462, #6bd3bc);
+}
+.laneBody,
+.laneGroup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  grid-auto-rows: max-content;
+}
+.laneBody {
+  overflow: auto;
+  scrollbar-width: thin;
+  max-height: max(360px, calc(100dvh - 199px));
+  padding: 3px;
+  margin-inline: -3px;
+  scroll-padding-block: 5px;
+}
+.lane h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 0;
+  font-weight: var(--semibold);
+}
+.lane h3:after {
+  content: "";
+  height: 1px;
+  background: var(--border);
+  flex: 1;
+}
+.lane .card {
+  --inset: 10px;
+  padding: 0;
+}
+.lane .face {
+  display: flex;
+  flex-direction: column;
+  padding: 7px var(--inset);
+}
+.lane .card:has(.progress) {
+  padding-bottom: 11px;
+}
+.lane .card strong {
+  margin: 3px 0;
+  min-height: 0;
+  text-wrap: pretty;
+}
+.lane .checkpoint {
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+}
+.lane .meta {
+  margin-top: 3px;
+}
+.lane .meta .row {
+  margin-left: auto;
+}
+.lane .pill {
+  font-size: var(--text-xs);
+  line-height: var(--line-xs);
+  padding: 1px 5px;
+  gap: 3px;
+  max-width: 68%;
+}
+.projectBoard a.face:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radius-md);
+}
+.projectBoard .link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 0;
+  color: var(--purple);
+}
+.lane .extras,
+.lane .blockers {
+  padding: 0 var(--inset) 7px;
+}
+.extras button {
+  min-height: var(--compact);
+  padding: 3px 10px;
+  color: var(--purple);
+  font-size: var(--text-sm);
+}
+.priority {
+  text-transform: capitalize;
+}
+.lane .extras .priority {
+  margin-right: auto;
+}
+.projectBoard .entryRow {
+  padding: 0;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.projectBoard .ticketrow,
+.ticketrow .face {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.projectBoard .ticketrow {
+  padding: 8px 14px;
+  flex-wrap: wrap;
+}
+.ticketrow .face {
+  flex: 1 1 400px;
+  padding-block: 6px;
+}
+.ticketrow .face .key {
+  flex-basis: 100px;
+}
+.projectBoard .ticketrow .blockers {
+  text-align: left;
+  font-size: var(--text-sm);
+  flex: 1 1 200px;
+}
+.ticketrow:has(a.face:hover) {
+  background: var(--soft);
+}
+.laneChoice {
+  display: none;
+}
+@media (max-width: 1210px) {
+  .lanes {
+    gap: 9px;
+  }
+  .lane .card .row:not(.extras) {
+    gap: 4px;
+  }
+  .lane .key,
+  .lane .meta,
+  .lane .meta time {
+    font-size: var(--text-xs);
+  }
+}
+@media (max-width: 960px) {
+  .lanes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .hints {
+    display: none;
+  }
+  .lanes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .laneChoice {
+    display: block;
+    width: 100%;
+    margin-bottom: 14px;
+  }
+  .lane[data-selected="false"] {
+    display: none;
+  }
+  .laneBody {
+    max-height: 80dvh;
+  }
+  .lane h2 {
+    margin-bottom: 4px;
+  }
+  .projectBoard .tools {
+    gap: 4px;
+  }
+  .admission {
+    gap: 4px 8px;
+  }
+  .projectBoard .ticketrow {
+    display: block;
+    padding: 10px 12px;
+  }
+  .ticketrow .face {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+    gap: 6px;
+  }
+  .ticketrow .face time {
+    display: none;
+  }
+  .ticketrow .pill {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .ticketrow .priority {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+.lane .identity {
+  flex-wrap: wrap;
+}
+.lane .extras .link {
+  text-decoration: none;
+  color: var(--muted);
+}
+.lane .extras a:hover {
+  color: var(--purple);
+  text-decoration: underline;
+}
+.lane .card .checkpoint {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.lane .blockers .link {
+  padding: 0 2px;
+}
+.entryRow:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+  border-radius: var(--radius-md);
+}
+.pager {
+  margin: 12px 0;
+  justify-content: center;
+}
+@media (min-width: 961px) {
+  .projectBoard .ticketrow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(132px, 23%) 134px;
+    gap: 8px;
+  }
+  .ticketrow .face {
+    display: grid;
+    grid-template-columns: auto minmax(60px, 16%) 1fr 92px 130px;
+    gap: 8px;
+  }
+  .ticketrow .face .pill {
+    grid-column: 5;
+    justify-self: start;
+    grid-row: 1;
+  }
+  .ticketrow .face time {
+    display: none;
+  }
+  .ticketrow .extras {
+    grid-column: 3;
+    justify-content: end;
+  }
+  .ticketrow .face .priority {
+    text-align: right;
+  }
+  .ticketrow .face strong {
+    grid-column: 3;
+  }
+  .ticketrow .face:has(time):not(:has(.priority)) time {
+    grid-row: 1;
+    grid-column: 4;
+    text-align: right;
+    display: block;
+  }
+}
+@media (min-width: 961px) and (max-width: 1180px) {
+  .projectBoard .ticketrow {
+    grid-template-columns: minmax(0, 1fr) 145px 110px;
+  }
+  .ticketrow .face {
+    grid-template-columns: auto 73px 1fr 54px 97px;
+  }
+  .ticketrow .face .pill {
+    font-size: var(--text-xs);
+  }
+  .ticketrow .extras {
+    gap: 4px;
+  }
+  .ticketrow .face:has(time):not(:has(.priority)) time {
+    display: none;
+  }
+}
+.tools input[type="search"] {
+  width: clamp(150px, 18vw, 290px);
+}
+@media (max-width: 1230px) {
+  .projectBoard .hints {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .projectBoard .tools {
+    gap: 6px;
+  }
+  .projectBoard .tools input {
+    width: 100%;
+  }
+  .projectBoard .tools select {
+    flex: 1 1 48%;
+    min-width: 0;
+  }
+  .projectBoard .tools .plain {
+    order: 1;
+  }
+}

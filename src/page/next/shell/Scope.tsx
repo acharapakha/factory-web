@@ -3,10 +3,10 @@ import { useId, useState } from "react";
 import type { ProjectList } from "../../../projects.ts";
 import { canOpen } from "../../project-words.ts";
 import { hashOf } from "../../routes.ts";
-import { inboxRoute } from "../navigation.ts";
+import { boardRoute, inboxRoute } from "../navigation.ts";
 import { Icon } from "../ui/Icon.tsx";
 
-export function options(list: ProjectList | undefined, inbox: boolean) {
+export function options(list: ProjectList | undefined, inbox: boolean, board: boolean) {
   const rows =
     list?.state === "listed"
       ? list.rows.flatMap((row) =>
@@ -20,7 +20,8 @@ export function options(list: ProjectList | undefined, inbox: boolean) {
   return rows.map(({ id, name }) => ({
     id,
     name,
-    href: `/?ui=next&project=${encodeURIComponent(id)}${inbox ? hashOf(inboxRoute) : ""}`,
+    board: `/?ui=next&project=${encodeURIComponent(id)}${hashOf(boardRoute)}`,
+    href: `/?ui=next&project=${encodeURIComponent(id)}${inbox ? hashOf(inboxRoute) : board ? hashOf(boardRoute) : ""}`,
   }));
 }
 export type Options = ReturnType<typeof options>;

@@ -52,15 +52,24 @@ test("the preview has an independent entry and stays within the first load budge
     ...readdirSync(join(dir, "next"), { recursive: true, encoding: "utf8" }).map((n) => join("next", n)),
   ];
   assert.ok(names.some((name) => name.endsWith(".woff2")));
+  // Budget even a direct visit to the board. Only the ticket and its tabs can wait until a peek.
+  assert.ok(names.some((name) => name.startsWith(`next${sep}Board-`) && name.endsWith(".js")));
+  assert.doesNotMatch(html, /\/next\/(Board|Ticket|Changes|Metrics)-/);
+  let total = 0;
   let raw = 0;
   let compressed = 0;
   for (const name of names) {
     const bytes = readFileSync(join(dir, name));
     if (!name.endsWith(".woff2")) assert.doesNotMatch(bytes.toString(), /astryx|scenarioSource|__scenario/i, name);
+    const size = gzipSync(bytes).length;
+    total += size;
+    if (/^next\/(Ticket|Changes|Metrics)-.*\.(css|js)$/.test(name.replaceAll(sep, "/"))) continue;
     raw += bytes.length;
-    compressed += gzipSync(bytes).length;
+    compressed += size;
   }
-  t.diagnostic(`Preview including font: ${raw} bytes raw, ${compressed} bytes gzip`);
+  t.diagnostic(
+    `First load including board and font: ${raw} bytes raw, ${compressed} bytes gzip. All preview files: ${total} bytes gzip`,
+  );
   assert.ok(raw <= 550000);
   assert.ok(compressed <= 175000);
 });

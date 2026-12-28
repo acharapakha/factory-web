@@ -1,64 +1,24 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
-import { againLabel, HEARD, outcomeText, RISK, TEXT_LIMIT } from "../../action-words.ts";
+import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { useInstruction } from "../../instruction.ts";
-import { busyFor, isOpen, mayStop } from "../../presses.ts";
+import { busyFor } from "../../presses.ts";
 import type { Card } from "../../view.ts";
-import { pageOf } from "../navigation.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 
 export type Controls = { controller: BoardController; state: BoardSnapshot; fresh: boolean; itemId: string };
-export function Results({
+export function WorkDock({
   controller,
-  state: { sent, now },
-  itemId,
-  ticket,
+  card,
+  state: { sent, told },
   fresh,
-}: Controls & { ticket: string | undefined }) {
-  const own = Object.entries(sent).filter(([, p]) => p.about === itemId || p.about === ticket);
-  const ended = own.flatMap(([, p]) => (isOpen(p) ? [] : [p.commandId])).join(" ");
-  useEffect(() => {
-    if (ended) controller.outcomesShown(ended.split(" "));
-  }, [controller, ended]);
-  const result = useRef<HTMLDivElement>(null);
-  const changes = own.map(([, p]) => p.commandId + (p.outcome === "sending" ? "sending" : p.outcome.state)).join();
-  useLayoutEffect(() => {
-    if (changes && !document.activeElement?.matches("textarea,input")) result.current?.focus();
-  }, [changes]);
-  return (
-    <div ref={result} className="results stack" tabIndex={-1} role="status">
-      {own.map(([key, p]) => (
-        <div className="surface pad stack" key={key}>
-          {p.outcome !== "sending" && p.outcome.state === "unknown" && (
-            <strong className="orange">Outcome unknown</strong>
-          )}
-          <div>{outcomeText(p, now)}</div>
-          <div className="row wrap">
-            {typeof p.outcome === "object" && p.outcome.state === "done" && p.outcome.itemId && (
-              <a className="button" href={pageOf({ name: p.outcome.itemId, tab: 0 })}>
-                Open it
-              </a>
-            )}
-            {p.again && !("approvalId" in p.action) && (
-              <button type="button" disabled={!fresh} onClick={() => controller.sendAgain(key)}>
-                {againLabel(p.action)}
-              </button>
-            )}
-            {mayStop(p, now) && (
-              <button type="button" onClick={() => controller.stopWaiting(key)}>
-                Stop waiting for it
-              </button>
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-export function WorkDock({ controller, card, state: { sent, told }, fresh, itemId }: Controls & { card: Card }) {
-  const { ticket, cancel, resume, start, way } = card;
+  itemId,
+  allowStart,
+}: Controls & { card: Card; allowStart: boolean }) {
+  const { ticket, cancel, resume, way } = card;
+  const start = allowStart ? card.start : undefined;
   const { text, write, action, another } = useInstruction(itemId, told, sent);
   const [asked, ask] = useState<TicketAction>();
   const busy = busyFor(sent, itemId);
