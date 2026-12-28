@@ -1,7 +1,7 @@
 // What needs the owner, as one list. Pure, like view.ts.
 import type { Board, OpenQuestion, OpenStep } from "../reads.ts";
 import { openElsewhere } from "./queue-view.ts";
-import { type ApprovalCard, type Card, viewOf } from "./view.ts";
+import { type ApprovalCard, type Card, OVER, stoppedReason, untold, viewOf } from "./view.ts";
 
 interface Row {
   /** Made from the kind and the identity of the record, so it stays when words or places change. */
@@ -12,6 +12,8 @@ interface Row {
   /** Since when it waits. Absent when that isn't known. */
   readonly since?: string;
   readonly ageMs?: number;
+  /** A question or approval can take the place of the reason work stopped. */
+  readonly warning?: string;
 }
 export type Decision = Row &
   (
@@ -32,9 +34,6 @@ export interface Decisions {
   readonly total: Count;
   readonly fresh: boolean;
 }
-
-/** After these nothing asks any more. */
-const OVER = ["stopping", "delivered", "closed", "failed", "cancelled"];
 
 const idOf = (kind: Decision["kind"], ...identity: readonly string[]) => JSON.stringify([kind, ...identity]);
 
@@ -69,14 +68,15 @@ export function decisionsOf(
   now: number,
   fresh: boolean,
   order: "critical" | "oldest" = "critical",
+  view = viewOf(board, now, fresh),
 ): Decisions {
-  const view = viewOf(board, now, fresh);
-  const statuses = new Map(board.items.map(({ status }) => [status.itemId as string, status.status]));
-  const tickets = new Map(board.items.map(({ status, ticket }) => [status.itemId as string, ticket.key]));
+  const items = new Map(board.items.map((row) => [row.status.itemId as string, row]));
   // By ID, so that a record that is here twice counts once.
   const rows = new Map<string, Decision>();
   const add = (row: Decision) => {
-    if (!rows.has(row.id)) rows.set(row.id, row);
+    const item = row.kind !== "attention" && row.itemId && items.get(row.itemId);
+    const warning = item && stoppedReason(item, board, view.now);
+    if (!rows.has(row.id)) rows.set(row.id, warning ? { ...row, warning } : row);
   };
 
   for (const record of view.approvals)
@@ -88,12 +88,12 @@ export function decisionsOf(
       ...waited(record.createdAt, view.now),
     });
   for (const record of board.questions ?? board.partialQuestions ?? []) {
-    if (OVER.includes(statuses.get(record.itemId) ?? "")) continue;
+    if (OVER.includes(items.get(record.itemId)?.status.status ?? "")) continue;
     add({
       kind: "question",
       id: idOf("question", record.itemId, record.pipelineId, record.id),
       record,
-      ...of(record.itemId, tickets.get(record.itemId)),
+      ...of(record.itemId, items.get(record.itemId)?.ticket.key),
       ...waited(record.openedAt, view.now),
     });
   }
@@ -108,13 +108,13 @@ export function decisionsOf(
 
   const elsewhere = openElsewhere(board);
   const allWork = elsewhere === 0 || (elsewhere === undefined && !board.older);
-  // An item in a state that can't be told may be at work and ask something.
-  const allAsked = allWork && !board.items.some(({ status }) => status.status === "unknown");
+  // An item in a state that can't be told, or that a newer factory names, may be at work and ask something.
+  const allAsked = allWork && !board.items.some((row) => untold(row, view.now));
   const complete: Record<Decision["kind"], boolean> = {
     approval: board.approvals !== null && board.allApprovals,
     question: board.questions !== undefined && allAsked,
     step: board.steps !== undefined,
-    attention: allWork && view.unknown.every(({ itemId }) => represented.has(itemId)),
+    attention: allAsked,
   };
 
   const list = [...rows.values()].toSorted(

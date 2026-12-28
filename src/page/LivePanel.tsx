@@ -3,7 +3,6 @@ import type { Live } from "./controller.ts";
 import { useFollow } from "./follow.ts";
 import { liveOf } from "./live.ts";
 import { SaidPanel } from "./SaidPanel.tsx";
-import "./live.css";
 
 export function LivePanel({ live }: { readonly live: Live }) {
   const view = liveOf(live);

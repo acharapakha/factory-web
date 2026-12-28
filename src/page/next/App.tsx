@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { BoardController } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
 import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
+import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
+import { inboxRoute, overview, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { options, Scope } from "./shell/Scope.tsx";
@@ -11,6 +13,8 @@ import { Settings, SignIn, SignOut } from "./shell/Session.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
+
+const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 
 function move(event: KeyboardEvent) {
   const key = event.key.toLowerCase();
@@ -34,18 +38,19 @@ function move(event: KeyboardEvent) {
 }
 
 export function App({ controller, projects }: { controller: BoardController; projects: ProjectsStore }) {
-  const { connection, project, now } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const { connection, project, now, itemId } = state;
   const snapshot = useSyncExternalStore(projects.subscribe, projects.getSnapshot);
   const { list, problem } = snapshot;
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
-  const [inbox, navigate] = useState(location.hash === "#/inbox");
+  const { page, full, target, missing } = useNavigation(controller);
+  const inbox = page.page === "inbox";
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
   const [settings, configure] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
   const main = useRef<HTMLElement>(null);
-  const title = inbox ? "Inbox" : "Overview";
+  const title = missing ? "Page unavailable" : inbox ? "Inbox" : "Overview";
   useEffect(() => {
     projects.run(allowed ? "page" : "off");
     if (!allowed) {
@@ -54,28 +59,22 @@ export function App({ controller, projects }: { controller: BoardController; pro
     }
   }, [projects, allowed]);
   useEffect(() => {
-    function route() {
-      open(false);
-      navigate(location.hash === "#/inbox");
-      window.scrollTo(0, 0);
-      requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
-    }
     const phone = matchMedia("(max-width:760px)");
     function resize() {
       if (!phone.matches) open(false);
     }
     phone.addEventListener("change", resize);
-    window.addEventListener("hashchange", route);
     window.addEventListener("keydown", move);
     return () => {
       phone.removeEventListener("change", resize);
-      window.removeEventListener("hashchange", route);
       window.removeEventListener("keydown", move);
     };
   }, []);
+  const board = connection.state === "shown" ? connection.board : undefined;
+  const ticket = target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? target.name);
   useEffect(() => {
-    document.title = allowed ? `${title} · Factory` : "Factory";
-  }, [allowed, title]);
+    document.title = allowed ? `${ticket ?? title} · Factory` : "Factory";
+  }, [allowed, title, ticket]);
   if (connection.state === "loading")
     return (
       <main className="alone" role="status">
@@ -91,21 +90,29 @@ export function App({ controller, projects }: { controller: BoardController; pro
       </main>
     );
 
-  const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
-  const data = board && summary(board, now, fresh);
+  const data = board && summary(board, now, fresh, page.choices.oldest === "1");
   const choices = options(list, inbox);
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
-  const base = `/?project=${encodeURIComponent(current)}`;
+
+  const selected = full || missing ? undefined : page.page;
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
-        <a href="#/" className={inbox ? "nav" : "nav selected"} aria-current={inbox ? undefined : "page"}>
+        <a
+          href={hashOf(overview)}
+          className={selected === "overview" ? "nav selected" : "nav"}
+          aria-current={selected === "overview" ? "page" : undefined}
+        >
           <Icon name="overview" size={17} />
           Overview
         </a>
-        <a href="#/inbox" className={inbox ? "nav selected" : "nav"} aria-current={inbox ? "page" : undefined}>
+        <a
+          href={hashOf(inboxRoute)}
+          className={selected === "inbox" ? "nav selected" : "nav"}
+          aria-current={selected === "inbox" ? "page" : undefined}
+        >
           <Icon name="inbox" size={17} />
           Inbox{data && data.total !== "0" && <span className="badge">{data.total}</span>}
         </a>
@@ -148,13 +155,19 @@ export function App({ controller, projects }: { controller: BoardController; pro
     else {
       collapse(!collapsed);
       requestAnimationFrame(() =>
-        document.querySelector<HTMLButtonElement>(collapsed ? "aside button" : ".toggle")?.focus(),
+        document
+          .querySelector<HTMLButtonElement>(collapsed ? "aside button" : full ? ".ticket .toggle" : ".toggle")
+          ?.focus(),
       );
     }
   }
   return (
     <div className={collapsed ? "collapsed" : ""}>
-      <button type="button" className="skiplink button" onClick={() => main.current?.focus()}>
+      <button
+        type="button"
+        className="skiplink button"
+        onClick={() => (document.querySelector<HTMLElement>(".ticket h1") ?? main.current)?.focus()}
+      >
         Skip to content
       </button>
       <aside>
@@ -166,13 +179,11 @@ export function App({ controller, projects }: { controller: BoardController; pro
         </div>
         {rail}
       </aside>
-      <div className="workspace">
+      <div className="workspace" hidden={full && !!board}>
         <header>
           <div className="row heading">
             <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />
-            <h1 ref={heading} tabIndex={-1}>
-              {title}
-            </h1>
+            <h1 tabIndex={-1}>{title}</h1>
             <Scope choices={choices} name={name} current={current} />
           </div>
           <span className="grow" />
@@ -195,9 +206,22 @@ export function App({ controller, projects }: { controller: BoardController; pro
           {!inbox && board?.older && (
             <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
           )}
-          {data && <Overview key={title} data={data} inbox={inbox} base={base} />}
+          {missing ? (
+            <Notice>Check the address or open Overview.</Notice>
+          ) : (
+            data && <Overview key={title} data={data} inbox={inbox} base={page} />
+          )}
         </main>
       </div>
+      {board && data && target && itemId && (
+        <Suspense fallback={<p role="status">Opening ticket…</p>}>
+          <Ticket
+            rows={data.rows}
+            key={itemId}
+            {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle }}
+          />
+        </Suspense>
+      )}
       {mobile && (
         <Dialog title="Navigation" mobile close={() => open(false)}>
           {rail}

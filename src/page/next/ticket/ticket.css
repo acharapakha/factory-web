@@ -1,0 +1,361 @@
+.ticket[open] {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(630px, 100%);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  --edge: 28px;
+  overflow-wrap: anywhere;
+}
+.ticket.full {
+  width: calc(100% - var(--sidebar));
+  --edge: var(--gutter);
+  box-shadow: none;
+}
+.collapsed .ticket.full {
+  width: 100%;
+}
+.reading {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 12px;
+}
+.paper {
+  padding: 24px var(--edge);
+  max-width: 1450px;
+  margin: auto;
+}
+.full .paper {
+  padding-top: 16px;
+}
+.full .crumb {
+  min-height: 40px;
+}
+.ticket .tabs {
+  margin: 0;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.ticket .tabs button.plain {
+  padding-inline: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.ticket .tabs button[aria-selected="true"] {
+  border-bottom-color: currentColor;
+}
+.ticket .tabs button:hover {
+  color: var(--purple);
+}
+.ticket .shortcut {
+  font: inherit;
+  font-size: var(--text-xs);
+}
+.dock .shortcut {
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  padding: 0 4px;
+}
+.ticket h2,
+.ticket h3,
+.ticket h4,
+.ticket ul {
+  font-size: inherit;
+  line-height: inherit;
+  margin: 0;
+}
+.ticket h3,
+.ticket h4 {
+  font-weight: var(--semibold);
+}
+.ticket ul {
+  padding-inline-start: 18px;
+}
+.ticket .warning {
+  margin: 0;
+}
+.ticket :is(h1, h2, h3, .results, .warning, [data-file])[tabindex="-1"]:focus {
+  outline: none;
+}
+.ticketgrid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+@media (min-width: 1001px) {
+  .full .ticketgrid {
+    grid-template-columns: 1.45fr 1fr;
+    gap: 20px;
+  }
+}
+.stream {
+  display: grid;
+  gap: 10px;
+}
+.visit {
+  position: relative;
+  padding-left: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+}
+.visit:before {
+  content: "";
+  position: absolute;
+  background: var(--purple);
+  inset: 0 auto 0 0;
+  width: 4px;
+  border-radius: var(--radius-sm);
+}
+.visit:is([data-state="now"], [data-state="needs_you"]):before {
+  background: repeating-linear-gradient(120deg, var(--purple) 0 4px, light-dark(#927bdb, #896fe6) 4px 8px);
+}
+.visit:is([data-state="expected"], [data-state="unknown"], [data-state="not_reached"]) {
+  color: var(--muted);
+}
+.visit:is([data-state="expected"], [data-state="unknown"], [data-state="not_reached"]):before {
+  background: var(--track);
+}
+.visit:is([data-state="stuck"], [data-state="unfinished"], [data-state="ended"]):before {
+  background: var(--wait);
+}
+.entry {
+  display: flex;
+  gap: 12px;
+  margin: 6px 0;
+}
+.entry time {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.visit blockquote {
+  margin: 4px 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+}
+.reason {
+  border-left: 4px solid var(--wait);
+}
+.ticket section.live {
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  margin: 10px 0;
+  overflow: auto;
+  max-height: 40dvh;
+  overflow-anchor: none;
+}
+.ticket ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ticket .live li {
+  display: flex;
+  gap: 10px;
+  padding-block: 4px;
+}
+.ticket .liveAt {
+  color: var(--muted);
+  flex: none;
+}
+.ticket .said p {
+  white-space: pre-wrap;
+}
+.ticket [data-action="now"],
+.ticket summary {
+  color: var(--purple);
+}
+.ticket [data-action="problem"] {
+  color: var(--wait);
+}
+.dock {
+  padding: 14px var(--edge) max(14px, env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  max-height: 45dvh;
+  overflow: auto;
+  gap: 8px;
+}
+.dock:empty,
+.results:empty,
+.results .row:empty {
+  display: none;
+}
+.results:focus > div {
+  border-color: var(--focus);
+}
+.ticket textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
+  width: 100%;
+  resize: vertical;
+  min-height: var(--control);
+  max-height: 25dvh;
+}
+.ticket textarea::placeholder {
+  color: var(--muted);
+}
+.ticket .review {
+  gap: 9px;
+}
+.ticket .warn {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  color: var(--wait);
+  background: var(--attention);
+}
+.ticket .critical {
+  color: light-dark(#b8293e, #ff97a6);
+}
+.ticket summary {
+  cursor: pointer;
+  min-height: var(--control);
+  align-content: center;
+}
+.ticket .lines {
+  white-space: pre-wrap;
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+}
+.ticket .lines > div {
+  padding: 3px 9px;
+}
+.ticket .lines .part {
+  display: block;
+  border-inline-start: 2px solid var(--border);
+  padding-left: 12px;
+}
+.review nav a {
+  padding: 4px 9px;
+  min-height: var(--control);
+  background: var(--soft);
+  border-radius: var(--radius-sm);
+}
+.review a:hover,
+.review nav [aria-current] {
+  background: var(--selection);
+}
+.patch {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  font-family: ui-monospace, monospace;
+}
+.patch [data-sign="+"] {
+  background: light-dark(#e4f7ed, #1c4138);
+  color: light-dark(#116744, #75e0b3);
+}
+.patch [data-sign="-"] {
+  background: light-dark(#ffeaeb, #492734);
+  color: light-dark(#a41731, #ff97a6);
+}
+.patch [data-sign="@"] {
+  background: var(--soft);
+  color: var(--muted);
+}
+.patch [data-file]:focus {
+  background: var(--selection);
+}
+.ticket [data-sign="!"] {
+  color: var(--wait);
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .ticket[open] {
+    --edge: 16px;
+  }
+  .ticket .pad {
+    padding: 14px;
+  }
+  .ticket .paper {
+    padding-block: 12px;
+  }
+  .ticket .shortcut {
+    display: none;
+  }
+  .dock {
+    padding-block: 9px max(9px, env(safe-area-inset-bottom));
+  }
+  .dock .row {
+    gap: 6px;
+  }
+  .ticket .tabs button,
+  .ticket .dock button {
+    font-size: var(--text-sm);
+    line-height: var(--line-sm);
+  }
+  .ticket .dock button {
+    padding-inline: 10px;
+  }
+  .ticket .dock .wrap button {
+    flex: 1;
+  }
+  .ticket .lines {
+    font-size: var(--text-xs);
+    line-height: var(--line-xs);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .peek[open] {
+    animation: peek 0.18s ease-out;
+  }
+  @keyframes peek {
+    from {
+      transform: translateX(100%);
+    }
+  }
+}
+
+.review details:not([open]) {
+  margin-block: -4px;
+}
+.instruction {
+  position: relative;
+}
+.instruction .shortcut {
+  position: absolute;
+  right: 9px;
+  color: var(--muted);
+  pointer-events: none;
+}
+@media (min-width: 761px) {
+  .dock:has(.composer) {
+    flex-direction: row;
+    align-items: center;
+  }
+  .composer {
+    flex: 1;
+  }
+  .instruction textarea {
+    padding-right: 34px;
+  }
+}
+
+.ticket .crumb .live {
+  white-space: nowrap;
+}
+.review .subjects {
+  margin-top: -6px;
+}
+.review .warn {
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+}
+.ticket .review .lines > div {
+  unicode-bidi: plaintext;
+}
+.ticket .button[aria-current] {
+  background: var(--selection);
+  color: var(--purple);
+}

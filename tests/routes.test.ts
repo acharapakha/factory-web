@@ -81,6 +81,7 @@ test("writes only the choices of the page, and no other parameter", () => {
 
 test("keeps the old links to pages", () => {
   old("#/", page("board"), "#board");
+  old("#/inbox", page("inbox"), "#inbox");
   old("#/numbers", page("analytics"), "#analytics");
   old("#/projects", PROJECTS, "#settings/projects");
   both("#settings/projects", PROJECTS);

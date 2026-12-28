@@ -5,10 +5,11 @@ import { TextArea } from "@astryxdesign/core/TextArea";
 import { createContext, type ReactNode, useContext, useEffect, useId, useState } from "react";
 import type { TicketAction as Action } from "../actions.ts";
 import type { ApprovalDetail, OpenApproval, OpenQuestion } from "../reads.ts";
-import { againLabel, outcomeText } from "./action-words.ts";
+import { againLabel, HEARD, outcomeText, RISK, TEXT_LIMIT } from "./action-words.ts";
 import type { BoardController, Told } from "./controller.ts";
+import { useInstruction } from "./instruction.ts";
 import { itemLink, Warning } from "./parts.tsx";
-import { actionKey, isOpen, isStarted, mayStop, type Sent } from "./presses.ts";
+import { busyFor, isOpen, mayStop, type Sent } from "./presses.ts";
 import { type Card, clock } from "./view.ts";
 
 interface Acts {
@@ -72,11 +73,7 @@ export function Outcomes({ about, only, except = [], home = false }: OutcomesPro
 /** Whether a button has to wait: something about the same thing is on its way, or the board doesn't show yet what came of its last press. */
 function useBusy(about: string): (action: Action) => boolean {
   const { sent } = useContext(ActsContext);
-  const sending = Object.values(sent).some((each) => each.about === about && each.outcome === "sending");
-  return (action) => {
-    const own = sent[actionKey(action)];
-    return sending || (own !== undefined && (isOpen(own) || isStarted(own)));
-  };
+  return busyFor(sent, about);
 }
 
 interface ActProps {
@@ -132,9 +129,6 @@ export function Cancel({ action, name, risk }: CancelProps) {
     </>
   );
 }
-
-const RISK =
-  "The factory can't find the workflow of this work, so it can't stop it. It may still run and publish changes. End it only if you accept that.";
 
 /** What can be done about an item as its card shows it. */
 export function CardActions({ card: { itemId, ticket, resume, cancel, start, way } }: { readonly card: Card }) {
@@ -213,9 +207,6 @@ export function Decision({ detail, itemId }: DecisionProps) {
   );
 }
 
-const TEXT_LIMIT = 16_000;
-const HEARD = { pending: "Not read yet", received: "The agent has read it", cancelled: "The agent never read it" };
-
 interface InstructProps {
   readonly itemId: string;
   readonly told: Told;
@@ -225,25 +216,11 @@ interface InstructProps {
 /** Words for the agent that works on the item, and whether it has read the earlier ones. */
 export function Instruct({ itemId, told, question, fresh }: InstructProps) {
   const { controller, sent } = useContext(ActsContext);
-  const [text, setText] = useState("");
-  const [missing, setMissing] = useState(false);
-  const [cleared, setCleared] = useState<string>();
   const heading = useId();
-  const last = Object.values(sent).find(({ action }) => action.kind === "instruct" && action.itemId === itemId);
-  const done = typeof last?.outcome === "object" && last.outcome.state === "done" ? last.commandId : undefined;
-  // Only what the factory has confirmed leaves the field.
-  if (done !== undefined && done !== cleared) {
-    setCleared(done);
-    if (last?.action.kind === "instruct" && last.action.text === text) setText("");
-  }
   const busy = useBusy(itemId);
-  // The agent for whom the owner began to write.
-  const [meant, setMeant] = useState<string>();
+  const { text, write, action, talk, writer, another } = useInstruction(itemId, told, sent);
+  const [missing, setMissing] = useState(false);
   if (told.state === "loading") return null;
-  const talk = told.state === "read" ? told.talk : undefined;
-  const writer = talk?.writer;
-  const another = writer !== undefined && text !== "" && meant !== writer.runId;
-  const action = writer && ({ kind: "instruct", itemId, ...writer, text } as const);
   if (talk && !talk.writer && talk.remarks.length === 0 && !question) return null;
   return (
     <section aria-labelledby={heading}>
@@ -287,8 +264,7 @@ export function Instruct({ itemId, told, question, fresh }: InstructProps) {
             htmlMaxLength={TEXT_LIMIT}
             rows={3}
             onChange={(value) => {
-              if (text === "") setMeant(action.runId);
-              setText(value);
+              write(value);
               setMissing(false);
             }}
             {...(missing && { status: { type: "error" as const, message: "Write an instruction first." } })}
