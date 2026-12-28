@@ -14,6 +14,7 @@ import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
+const Analytics = lazy(() => import("./analytics/Analytics.tsx"));
 const Agents = lazy(() => import("./agents/Agents.tsx"));
 const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
@@ -153,6 +154,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
         >
           <Icon name="agents" size={17} />
           Agents
+        </a>
+        <a
+          href="#analytics?range=7&interval=day"
+          className={selected === "analytics" ? "nav selected" : "nav"}
+          aria-current={selected === "analytics" ? "page" : undefined}
+        >
+          <Icon name="analytics" size={17} />
+          Analytics
         </a>
       </nav>
       <div className="group">Projects</div>
@@ -295,6 +304,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
             )}
             {missing ? (
               <Notice>Check the address or open Overview.</Notice>
+            ) : page.page === "analytics" && !global && board ? (
+              <Suspense fallback={<p role="status">Opening analytics…</p>}>
+                {!full && <Analytics {...{ page, controller, state }} />}
+              </Suspense>
             ) : agents && !global && board && data ? (
               <Suspense fallback={<p role="status">Opening agents…</p>}>
                 <Agents

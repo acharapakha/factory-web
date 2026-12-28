@@ -33,6 +33,10 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
+  const historical =
+    !card && page.page === "analytics" && state.numbers.state === "read"
+      ? state.numbers.numbers.attempts.find((a) => a.itemId === itemId)
+      : undefined;
   // A peek over the board must respect the same tracker answer as its row.
   let allowStart = true;
   if (page.page === "board" && card && (card.start || state.sent[actionKey({ kind: "start", ticket: card.ticket })])) {
@@ -166,7 +170,7 @@ export default function Ticket(props: Props) {
               <Icon name="cube" />
             </span>
             <span className="muted grow">
-              {name} / {card?.ticket ?? itemId}
+              {name} / {card?.ticket ?? historical?.ticket ?? itemId}
             </span>
             {full && fresh && (
               <span className="live">
@@ -186,7 +190,7 @@ export default function Ticket(props: Props) {
             )}
           </div>
           <h1 id="ticketTitle" ref={heading} tabIndex={-1}>
-            {card?.title || card?.ticket || itemId}
+            {card?.title || card?.ticket || historical?.title || historical?.ticket || itemId}
           </h1>
           {!fresh && (
             <Notice>
@@ -284,7 +288,13 @@ export default function Ticket(props: Props) {
                       ) : tab === 2 ? (
                         <Changes {...props} {...{ request, open, link, dock }} file={target.place?.file} />
                       ) : (
-                        card && <Metrics controller={controller} state={state} card={card} />
+                        card && (
+                          <Metrics
+                            controller={page.page === "analytics" && !full ? undefined : controller}
+                            state={state}
+                            card={card}
+                          />
+                        )
                       )}
                     </Suspense>
                   </div>

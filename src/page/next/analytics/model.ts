@@ -1,0 +1,182 @@
+import type { Numbers } from "../../../reads.ts";
+import { ENDS, failureCode, failureReason, sum, usd } from "../../numbers.ts";
+import {
+  type Completion,
+  endsIn,
+  type Interval,
+  intervalsOf,
+  type Period,
+  periodsOf,
+  type Range,
+} from "../../periods.ts";
+import { comparisonOf, statisticsOf } from "../../statistics.ts";
+import { duration } from "./time.ts";
+
+export const ranges = { 1: "24 hours", 7: "7 days", 30: "30 days", 90: "90 days", custom: "Custom dates" };
+export const intervals = { hour: "Hourly", six: "6 hours", day: "Daily", week: "Weekly" };
+export const date = (at: number) => new Date(at).toISOString().slice(0, 10);
+const stamp = (at: number) => new Date(at).toISOString().slice(11, 16);
+const day = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+export const periodLabel = ({ from, until }: Period, rolling: boolean) =>
+  rolling
+    ? `${day.format(from)} ${stamp(from)} – ${day.format(until - 1)} ${stamp(until - 1)}`
+    : date(from) === date(until - 1)
+      ? date(from)
+      : `${day.format(from)} – ${day.format(until - 1)}, ${date(until - 1).slice(0, 4)}`;
+
+type Choices = Readonly<Record<string, string>>;
+export function selection({ range, from = "", to = "", interval }: Choices, now: number) {
+  const choice: Range =
+    range === "custom" ? { from, to } : range === "1" ? 1 : range === "30" ? 30 : range === "90" ? 90 : 7;
+  const periods = periodsOf(choice, now);
+  if (!periods) return;
+  const days = (periods.current.until - periods.current.from) / 86_400_000;
+  const steps: Interval[] =
+    days === 1 ? ["hour", "six"] : days <= 7 ? ["day", "six"] : days <= 30 ? ["day", "week"] : ["week", "day"];
+  const step = steps.find((s) => s === interval) ?? steps[0] ?? "day";
+  const choices =
+    typeof choice === "number"
+      ? { range: String(choice), interval: step }
+      : { range: "custom", from, to, interval: step };
+  return { ...periods, choices, steps, step, rolling: choice === 1 };
+}
+
+export interface Figure {
+  id: string;
+  label: string;
+  value: string;
+  rows: readonly Completion[];
+}
+
+function figures(numbers: Numbers, period: Period, usage: ReturnType<typeof usageOf>, prefix: string) {
+  const cohort = endsIn(numbers, period);
+  const stats = statisticsOf(cohort);
+  const rows = cohort.completions;
+  const times = new Map(stats.timed.map((t) => [t.itemId, t.durationMs]));
+  const timed = rows
+    .filter((r) => times.has(r.attempt.itemId))
+    .sort((a, b) => (times.get(b.attempt.itemId) ?? 0) - (times.get(a.attempt.itemId) ?? 0));
+  const measured = rows.filter((r) => usage.get(r.attempt.itemId)?.tokens != null);
+  const priced = rows.filter((r) => usage.get(r.attempt.itemId)?.cost.usd != null);
+  const tokens = measured.reduce((n, r) => n + BigInt(usage.get(r.attempt.itemId)?.tokens ?? 0), 0n);
+  const gaps = rows.some((r) => usage.get(r.attempt.itemId)?.gaps);
+  const partial = gaps || measured.length !== rows.length;
+  const money = sum(rows.map((r) => usage.get(r.attempt.itemId)?.cost ?? { usd: null, atMost: false, unpriced: 1 }));
+  const missingPrices = rows.some((r) => usage.get(r.attempt.itemId)?.cost.unpriced) || priced.length !== rows.length;
+  const make = (key: string, label: string, rows: readonly Completion[], value = String(rows.length)): Figure => ({
+    id: prefix + key,
+    label,
+    rows,
+    value,
+  });
+  const delivered = rows.filter((r) => r.end === "delivered");
+  const failed = rows.filter((r) => r.end === "failed");
+  const longest = stats.longest;
+  const values = {
+    delivered: make("delivered", "Delivered attempts", delivered),
+    tickets: make("tickets", "Tickets delivered", delivered, String(stats.tickets)),
+    median:
+      stats.medianMs === undefined ? undefined : make("median", "Median delivery", timed, duration(stats.medianMs)),
+    p90: stats.p90Ms === undefined ? undefined : make("p90", "90th percentile", timed, duration(stats.p90Ms)),
+    longest:
+      longest &&
+      make(
+        "longest",
+        "Longest delivery",
+        timed.filter((r) => r.attempt.itemId === longest.itemId),
+        duration(longest.durationMs),
+      ),
+    failed: make("failed", "Failed", failed),
+    cancelled: make(
+      "cancelled",
+      "Cancelled",
+      rows.filter((r) => r.end === "cancelled"),
+    ),
+    tokens: measured.length ? make("tokens", "Reported tokens", measured, tokens.toLocaleString("en-US")) : undefined,
+    cost: money && make("cost", "Estimated cost", priced, usd(money)),
+  };
+  return { stats, rows, values, failed, partial, missingPrices, exact: money?.bound === "exact" };
+}
+function usageOf({ spend }: Numbers) {
+  return new Map(
+    [...(spend?.tickets.flatMap((t) => t.tries) ?? []), ...(spend?.unlinked ?? [])].map((t) => [t.itemId, t]),
+  );
+}
+
+export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof selection>>, old: boolean) {
+  const usage = usageOf(numbers);
+  const now = figures(numbers, options.current, usage, "");
+  const before = figures(numbers, options.previous, usage, "previous-");
+  const { stats, rows } = now;
+  const comparison =
+    old || stats.coverage.unknown || before.stats.coverage.unknown ? undefined : comparisonOf(stats, before.stats);
+  const previous = comparison && {
+    ...before.values,
+    tokens: now.partial || before.partial ? undefined : before.values.tokens,
+    cost: now.exact && before.exact ? before.values.cost : undefined,
+  };
+  const change = comparison?.differenceMs;
+  const percent = comparison?.percent;
+  const tone = change === undefined || change === 0 ? "muted" : change < 0 ? "green" : "orange";
+  const speed =
+    change === undefined
+      ? undefined
+      : change === 0
+        ? "Steady"
+        : `${percent === undefined || Math.abs(percent) < 1 ? duration(Math.abs(change)) : `${Math.round(Math.abs(percent))}%`} ${change < 0 ? "faster" : "slower"}`;
+  const trend =
+    speed === undefined
+      ? undefined
+      : {
+          id: "trend",
+          label: "Median delivery · both periods",
+          value: speed,
+          rows: [...(now.values.median?.rows ?? []), ...(before.values.median?.rows ?? [])],
+        };
+  const columns = intervalsOf(options.current, options.step).map(({ from, until }, i) => {
+    const matches = rows.filter((r) => r.at >= from && r.at < until);
+    const hourly = options.step === "hour" || options.step === "six";
+    const tick = hourly ? stamp(from) : day.format(from);
+    const label = hourly
+      ? `${day.format(from)} ${tick} – ${stamp(until)}`
+      : options.step === "week"
+        ? periodLabel({ from, until }, false)
+        : tick;
+    const groups = ENDS.map((end) => {
+      const rows = matches.filter((r) => r.end === end);
+      return { id: `${end}-${i}`, label: `${label} · ${end}`, value: String(rows.length), rows };
+    });
+    return { tick, groups, id: `bin-${i}`, label, value: String(matches.length), rows: matches };
+  });
+  const buckets = stats.buckets.map(({ fromMs, untilMs, deliveries }, i) => {
+    const ids = new Set(deliveries.map((d) => d.itemId));
+    const label =
+      fromMs === 0 ? "Under 15m" : untilMs === undefined ? "30m or more" : `${fromMs / 60000} – <${untilMs / 60000}m`;
+    return {
+      id: `time-${i}`,
+      label,
+      value: String(deliveries.length),
+      rows: rows.filter((r) => ids.has(r.attempt.itemId)),
+    };
+  });
+  const failures = [...Map.groupBy(now.failed, (r) => failureCode(r.attempt))]
+    .map(([code, rows]) => ({
+      id: `failure-${rows[0]?.attempt.itemId}`,
+      label: failureReason(code),
+      value: String(rows.length),
+      rows,
+    }))
+    .sort((a, b) => b.rows.length - a.rows.length);
+  const all = [
+    ...Object.values(now.values),
+    ...Object.values(previous ?? {}),
+    trend,
+    ...columns,
+    ...columns.flatMap((c) => c.groups),
+    ...buckets,
+    ...failures,
+  ];
+  const drills = new Map(all.flatMap((f) => (f ? [[f.id, f] as const] : [])));
+  return { ...now, previous, trend, tone, columns, buckets, failures, drills, usage };
+}
+export type Report = ReturnType<typeof report>;

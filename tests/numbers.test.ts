@@ -306,6 +306,8 @@ test("the server takes the stage entries and the sums from the factory's answers
     [[waiting.value.stage.traversalSeq, waiting.value.workTypeId]],
   );
   const [ticket] = projectSpend.value.tickets;
+  assert.equal(spend?.tickets[0]?.tries[0]?.tokens, "500000");
+  assert.equal(spend?.tickets[0]?.tries[0]?.gaps, 0);
   assert.deepEqual(
     spend?.tickets.map(({ ticket, total, tries }) => [ticket, total, tries.map(({ cost }) => cost)]),
     [

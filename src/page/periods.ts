@@ -1,5 +1,7 @@
 // Which time a period spans, and which work ended in it. All in UTC and in milliseconds, and pure.
+
 import type { Attempt, Numbers } from "../reads.ts";
+import { calendarDays } from "./delivery.ts";
 
 /** A number of days up to now, or two dates as YYYY-MM-DD, both included. */
 export type Range = 1 | 7 | 30 | 90 | { readonly from: string; readonly to: string };
@@ -45,10 +47,7 @@ function midnightOf(date: string): number | undefined {
 
 function currentOf(range: Range, now: number): Period | undefined {
   if (range === 1) return { from: now + 1 - DAY, until: now + 1 };
-  if (typeof range === "number") {
-    const until = (Math.floor(now / DAY) + 1) * DAY;
-    return { from: until - range * DAY, until };
-  }
+  if (typeof range === "number") return calendarDays(range, now);
   const [from, last] = [midnightOf(range.from), midnightOf(range.to)];
   if (from === undefined || last === undefined || last < from || last - from >= LONGEST_DAYS * DAY) return undefined;
   return { from, until: last + DAY };

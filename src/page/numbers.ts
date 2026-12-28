@@ -96,7 +96,7 @@ function edges(span: Span, now: number): Date[] {
   );
 }
 
-function sum(costs: readonly Cost[]): Money | undefined {
+export function sum(costs: readonly Cost[]): Money | undefined {
   const priced = costs.filter(({ usd }) => usd !== null);
   if (priced.length === 0) return undefined;
   return {
@@ -127,6 +127,9 @@ function median(all: readonly Money[]): Money | undefined {
   const round = bound === "at_least" ? Math.floor : bound === "at_most" ? Math.ceil : Math.round;
   return { cents: round(middle), bound };
 }
+
+export const failureCode = (attempt: Attempt) => attempt.endReason?.split(":")[0] ?? "";
+export const failureReason = (code: string) => (code === "" ? "No reason is recorded." : reasonText(code));
 
 export function figuresOf({ attempts, older, spend }: Numbers, span: Span, now: number): Figures {
   const starts = edges(span, now);
@@ -171,11 +174,11 @@ export function figuresOf({ attempts, older, spend }: Numbers, span: Span, now: 
   for (const { attempt, end } of inPeriod) {
     if (end !== "failed") continue;
     // What follows a colon names the check or the run, so it would split one reason into many.
-    const code = attempt.endReason?.split(":")[0] ?? "";
+    const code = failureCode(attempt);
     byReason.set(code, (byReason.get(code) ?? 0) + 1);
   }
   const reasons = [...byReason]
-    .map(([code, count]) => ({ code, text: code === "" ? "No reason is recorded." : reasonText(code), count }))
+    .map(([code, count]) => ({ code, text: failureReason(code), count }))
     .toSorted((a, b) => b.count - a.count || a.code.localeCompare(b.code));
 
   const last = attempts.at(-1);

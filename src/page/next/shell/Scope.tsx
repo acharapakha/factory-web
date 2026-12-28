@@ -7,7 +7,7 @@ import { boardRoute } from "../navigation.ts";
 import { Icon } from "../ui/Icon.tsx";
 
 export function options(list: ProjectList | undefined, page: Page) {
-  const hash = ["inbox", "agents", "board"].includes(page) ? `#${page}` : "";
+  const hash = ["inbox", "agents", "board", "analytics"].includes(page) ? `#${page}` : "";
   const rows =
     list?.state === "listed"
       ? list.rows.flatMap((row) =>
