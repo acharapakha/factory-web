@@ -100,18 +100,21 @@ test("an edit made while waiting survives a late confirmation", () => {
   assert.equal(drafts.get(sendBack), "sent, and more");
 });
 
-test("a confirmation takes the sent text and leaves the lines typed after it", () => {
+test("a draft is in doubt while it holds a text that the owner stopped waiting for", () => {
   const drafts = createDrafts();
-  for (const [draft, left] of [
-    ["First\nuse this", "use this"],
-    ["First\n", undefined],
-    ["Firstly", "Firstly"],
-    ["use this\nFirst", "use this\nFirst"],
-  ] as const) {
-    drafts.put(instruct, draft);
-    drafts.confirmed(instruct, "First");
-    assert.equal(drafts.get(instruct), left);
-  }
+  const next = { ...instruct, revision: "2" };
+  drafts.put(instruct, "First");
+  assert.equal(drafts.doubtful(instruct), false);
+  drafts.unsettled(instruct, "First");
+  drafts.put(instruct, "First and more");
+  assert.equal(drafts.doubtful(instruct), true);
+  drafts.move(instruct, next);
+  assert.equal(drafts.doubtful(next), true);
+  drafts.put(next, "Other");
+  assert.equal(drafts.doubtful(next), false);
+  drafts.discard(next);
+  drafts.put(next, "First");
+  assert.equal(drafts.doubtful(next), false);
 });
 
 test("clearing forgets every draft", () => {

@@ -1,7 +1,9 @@
+/* Inter with the weights this page uses, and none beyond them. Made from the variable font of 100 to 900 with
+   fonttools: varLib.instancer inter.woff2 wght=400:600. A heavier weight needs a new file. */
 @font-face {
   font-family: Inter;
   src: url(./inter.woff2) format("woff2");
-  font-weight: 100 900;
+  font-weight: 400 600;
   font-display: swap;
 }
 :root {

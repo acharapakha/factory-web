@@ -27,18 +27,13 @@ export interface Drafts {
   /** Transfer only into an empty field. Keep the origin for a late receipt. */
   move(from: DraftTarget, to: DraftTarget): void;
   discard(target: DraftTarget): void;
-  /**
-   * The factory has `sentText`. That part of a draft goes, and what was typed on a line after it stays. A draft that was
-   * edited since stays whole.
-   */
+  /** The factory has `sentText`. A draft that was edited since stays. */
   confirmed(target: DraftTarget, sentText: string): void;
+  /** The owner stopped waiting for `sentText`, so the factory may have it. */
+  unsettled(target: DraftTarget, sentText: string): void;
+  /** The draft still holds a text that the factory may have. */
+  doubtful(target: DraftTarget): boolean;
   clear(): void;
-}
-
-/** What of a draft isn't sent yet. Undefined when the draft doesn't hold the sent text any more. */
-export function unsentPart(draft: string, sentText: string): string | undefined {
-  if (draft === sentText) return "";
-  return draft.startsWith(`${sentText}\n`) ? draft.slice(sentText.length + 1) : undefined;
 }
 
 /** Not `actionKey`: the answers to a request have their own words, and so has each state of a writer. */
@@ -52,7 +47,7 @@ export function draftKey(target: DraftTarget): string {
 }
 
 export function createDrafts(): Drafts {
-  const texts = new Map<string, { target: DraftTarget; text: string; origins?: Set<string> }>();
+  const texts = new Map<string, { target: DraftTarget; text: string; origins?: Set<string>; doubt?: string }>();
   return {
     get: (target) => texts.get(draftKey(target))?.text,
     earlier(target, eligible) {
@@ -71,7 +66,10 @@ export function createDrafts(): Drafts {
     },
     put(target, text) {
       if (text === "") texts.delete(draftKey(target));
-      else texts.set(draftKey(target), { target: { ...target }, text });
+      else {
+        const doubt = texts.get(draftKey(target))?.doubt;
+        texts.set(draftKey(target), { target: { ...target }, text, ...(doubt !== undefined && { doubt }) });
+      }
     },
     move(from, to) {
       const key = draftKey(from);
@@ -80,7 +78,7 @@ export function createDrafts(): Drafts {
       const origins = new Set(draft.origins);
       origins.add(key);
       texts.delete(key);
-      texts.set(draftKey(to), { target: { ...to }, text: draft.text, origins });
+      texts.set(draftKey(to), { ...draft, target: { ...to }, origins });
     },
     discard(target) {
       texts.delete(draftKey(target));
@@ -88,10 +86,16 @@ export function createDrafts(): Drafts {
     confirmed(target, sentText) {
       const key = draftKey(target);
       for (const [at, draft] of texts) {
-        const rest = at === key || draft.origins?.has(key) ? unsentPart(draft.text, sentText) : undefined;
-        if (rest?.trim()) texts.set(at, { ...draft, text: rest });
-        else if (rest !== undefined) texts.delete(at);
+        if (draft.text === sentText && (at === key || draft.origins?.has(key))) texts.delete(at);
       }
+    },
+    unsettled(target, sentText) {
+      const key = draftKey(target);
+      for (const [at, draft] of texts) if (at === key || draft.origins?.has(key)) draft.doubt = sentText;
+    },
+    doubtful(target) {
+      const draft = texts.get(draftKey(target));
+      return draft?.doubt !== undefined && draft.text.includes(draft.doubt);
     },
     clear() {
       texts.clear();
