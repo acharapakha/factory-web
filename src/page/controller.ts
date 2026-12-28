@@ -9,12 +9,15 @@ import {
   actionKey,
   answered,
   begun,
+  boardRead,
   isOpen,
+  isStarted,
   markRead,
   type Presses,
   repeated,
   type Sent,
   shown,
+  startsToRead,
   unsettled,
   without,
   withoutRead,
@@ -658,6 +661,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       });
       return;
     }
+    const before = startsToRead(presses);
     cancelBoard = read({ kind: "board" }, (result) => {
       cancelBoard = undefined;
       if (result.ok) {
@@ -668,6 +672,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         // A press that nobody can tell about outlives an ended session, but not its project.
         if (pressesOf !== result.value.projectId) presses = {};
         pressesOf = result.value.projectId;
+        presses = boardRead(presses, before);
         connection = { state: "shown", board: result.value };
         readReceipts();
       } else {
@@ -774,7 +779,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     act(action, about) {
       if (connection.state !== "shown") return;
       const before = presses[actionKey(action)];
-      if (before && isOpen(before)) return;
+      if (before && (isOpen(before) || isStarted(before))) return;
       const press = { commandId: newCommandId(), action };
       presses = begun(presses, press, about);
       send(press);

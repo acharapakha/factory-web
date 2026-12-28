@@ -8,7 +8,7 @@ import type { ApprovalDetail, OpenApproval, OpenQuestion } from "../reads.ts";
 import { againLabel, outcomeText } from "./action-words.ts";
 import type { BoardController, Told } from "./controller.ts";
 import { itemLink, Warning } from "./parts.tsx";
-import { actionKey, isOpen, mayStop, type Sent } from "./presses.ts";
+import { actionKey, isOpen, isStarted, mayStop, type Sent } from "./presses.ts";
 import { type Card, clock } from "./view.ts";
 
 interface Acts {
@@ -69,13 +69,13 @@ export function Outcomes({ about, only, except = [], home = false }: OutcomesPro
   );
 }
 
-/** Whether a button has to wait: something about the same thing is on its way, or the last press with its key is not settled. */
+/** Whether a button has to wait: something about the same thing is on its way, or the board doesn't show yet what came of its last press. */
 function useBusy(about: string): (action: Action) => boolean {
   const { sent } = useContext(ActsContext);
   const sending = Object.values(sent).some((each) => each.about === about && each.outcome === "sending");
   return (action) => {
     const own = sent[actionKey(action)];
-    return sending || (own !== undefined && isOpen(own));
+    return sending || (own !== undefined && (isOpen(own) || isStarted(own)));
   };
 }
 

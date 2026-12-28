@@ -155,8 +155,13 @@ function cancelOf({ status, progress }: Row, openApprovals: number | null, missi
   return { kind: "cancel", itemId, revision };
 }
 
-/** After these the factory lets another ticket start. It has at most one item of a project open at a time. */
+/** After these an item takes no place any more. */
 export const FREE: readonly string[] = ["closed", "failed", "cancelled"];
+/** Whether the factory takes another start. Without its answer about that, only when no item is open. */
+export const hasRoom = ({ items, admission }: Board): boolean =>
+  admission
+    ? !admission.draining && admission.activeItemIds.length < admission.maxOpen
+    : items.every(({ status }) => FREE.includes(status.status));
 
 /** Whether the writer of an item asks something. Null when that can't be read. */
 const askedOn = ({ questions }: Board, itemId: string): boolean | null =>
@@ -215,7 +220,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     (state === "failed" || state === "cancelled") &&
     isId(ticket.key) &&
     lastAttempts(board.items).has(status.itemId) &&
-    board.items.every((each) => FREE.includes(each.status.status));
+    hasRoom(board);
   return {
     ...(asked && state === "needs_you" && { asks: true as const }),
     ...(resume && { resume }),
