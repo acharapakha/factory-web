@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
 import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
@@ -7,6 +7,7 @@ import { busyFor } from "../../presses.ts";
 import type { Card } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { stopped } from "../words.ts";
 import { useDraft } from "./Draft.tsx";
 import { TicketStops } from "./Stop.tsx";
 
@@ -33,6 +34,8 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
   const { text, write, controls, field, previous } = useDraft(props.state, target, editing, () => edit(target));
   const action = instruction && { ...instruction, text };
   const busy = busyFor(sent, itemId);
+  const [, dismissed] = useReducer((n) => n + 1, 0);
+  const unsure = connection.state === "shown" ? stopped.of(connection.board.projectId, itemId) : [];
   // An empty field holds no words of the earlier conversation.
   if (editing && previous && !text) edit(target);
   // A reopened draft is already on screen before the field takes focus.
@@ -43,54 +46,76 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
   });
   return (
     <>
-      {(action || editing) && (
+      {(action || editing || unsure.length > 0) && (
         <div className="stack composer">
-          {!action && (
-            <Notice>
-              {told.state === "unreadable"
-                ? "The conversation can’t be read right now. The board will ask again. "
-                : "No agent takes instructions here now. "}
-              Your words stay here.
-            </Notice>
-          )}
-          {controls}
-          <div className="row">
-            <span className="grow row instruction">
-              <textarea
-                ref={field}
-                onFocus={() => edit((current) => current ?? target)}
-                onBlur={() => {
-                  if (!text) edit(undefined);
-                }}
-                rows={1}
-                className="grow"
-                maxLength={TEXT_LIMIT}
-                value={text}
-                onChange={(e) => {
-                  edit((current) => current ?? target);
-                  write(e.target.value);
-                }}
-                placeholder="Instruction for the agent’s next turn…"
-                aria-label="Instruction"
-              />
-              <span className="shortcut" aria-hidden="true">
-                I
+          {unsure.map(({ id, text }) => (
+            <Notice key={id}>
+              <span className="stoppedInstruction">
+                The factory may already have this instruction: <bdi>{text}</bdi>
               </span>
-            </span>
-            <button
-              type="button"
-              data-send=""
-              disabled={!action || previous || !fresh || busy(action) || !text.trim()}
-              onClick={(e) => {
-                if (!action || previous) return;
-                edit(undefined);
-                e.currentTarget.focus({ preventScroll: true });
-                controller.act(action, itemId);
-              }}
-            >
-              Send <Icon name="arrow" size={14} />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  stopped.dismiss(id);
+                  dismissed();
+                  // The button goes with its notice. The keys of the ticket go on working from its title.
+                  document.querySelector<HTMLElement>(".ticket h1")?.focus({ preventScroll: true });
+                }}
+              >
+                Dismiss
+              </button>
+            </Notice>
+          ))}
+          {(action || editing) && (
+            <>
+              {!action && (
+                <Notice>
+                  {told.state === "unreadable"
+                    ? "The conversation can’t be read right now. The board will ask again. "
+                    : "No agent takes instructions here now. "}
+                  Your words stay here.
+                </Notice>
+              )}
+              {controls}
+              <div className="row">
+                <span className="grow row instruction">
+                  <textarea
+                    ref={field}
+                    onFocus={() => edit((current) => current ?? target)}
+                    onBlur={() => {
+                      if (!text) edit(undefined);
+                    }}
+                    rows={1}
+                    className="grow"
+                    maxLength={TEXT_LIMIT}
+                    value={text}
+                    onChange={(e) => {
+                      edit((current) => current ?? target);
+                      write(e.target.value);
+                    }}
+                    placeholder="Instruction for the agent’s next turn…"
+                    aria-label="Instruction"
+                  />
+                  <span className="shortcut" aria-hidden="true">
+                    I
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  data-send=""
+                  disabled={!action || previous || !fresh || busy(action) || !text.trim()}
+                  onClick={(e) => {
+                    if (!action || previous) return;
+                    edit(undefined);
+                    e.currentTarget.focus({ preventScroll: true });
+                    controller.act(action, itemId);
+                  }}
+                >
+                  Send <Icon name="arrow" size={14} />
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
       <div className="row wrap runControls">

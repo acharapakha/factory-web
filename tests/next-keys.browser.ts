@@ -381,6 +381,55 @@ test("sending and unknown instructions cannot be reused before a late receipt", 
   assert.equal((await presses()).length, 1);
 });
 
+// Why: after "Stop waiting" the field still holds the words, and the factory may have carried them out already.
+test("a stopped instruction stays named beside the field until it is dismissed", async (t) => {
+  const { page, open, change, presses } = await setup(t);
+  await open("overview");
+  const row = page.locator(".cards a").first();
+  const field = page.locator(".instruction textarea");
+  const send = page.locator("[data-send]:enabled");
+  const notice = page.locator(".dock .composer .warning").filter({ hasText: "may already have this instruction" });
+  // The peek slides in. Its place is measured below.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const stopWaiting = async () => {
+    await change("lost");
+    await page.getByRole("button", { name: "Stop waiting for it" }).click();
+  };
+  await row.click();
+  await change("delay");
+  await field.fill("Do it once");
+  await send.click();
+  await page.getByText(/Sending your instruction/).waitFor();
+  await stopWaiting();
+  for (const reopen of [false, true]) {
+    if (reopen) {
+      await page.getByLabel("Close peek").click();
+      await page.locator(".peek").waitFor({ state: "detached" });
+      await row.click();
+    }
+    await notice.getByText("Do it once", { exact: true }).waitFor();
+    assert.equal(await field.inputValue(), "Do it once");
+    await send.waitFor();
+  }
+  await page.setViewportSize({ width: 400, height: 800 });
+  const above = await notice.boundingBox();
+  const under = await field.boundingBox();
+  assert.ok(above && under && above.x >= 0 && above.x + above.width <= 400 && above.y + above.height <= under.y);
+  await send.click();
+  await page.getByText(/Sending your instruction/).waitFor();
+  assert.equal((await presses()).length, 2);
+  await stopWaiting();
+  await notice.nth(1).waitFor();
+  await notice.first().getByRole("button", { name: "Dismiss" }).click();
+  await page.locator(".ticket h1:focus").waitFor();
+  assert.equal(await notice.count(), 1);
+  await change("out");
+  await page.getByLabel("One-time code").fill("ABCD-EFGH");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await field.waitFor();
+  assert.equal(await notice.count(), 0);
+});
+
 // Why: beginning a fresh draft must neither hide nor overwrite the earlier one.
 test("an earlier draft remains visible beside new text", async (t) => {
   const { page, open, change } = await setup(t);
