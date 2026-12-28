@@ -9,11 +9,12 @@ import { inboxRoute, overview, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { options, Scope } from "./shell/Scope.tsx";
-import { Settings, SignIn, SignOut } from "./shell/Session.tsx";
+import { SignIn, SignOut } from "./shell/Session.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
+const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 
 function move(event: KeyboardEvent) {
@@ -48,15 +49,19 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const inbox = page.page === "inbox";
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
-  const [settings, configure] = useState(false);
+  const settings = page.page === "settings";
+  const system = page.page === "system";
+  // A first board may arrive while the owner is still reading the setup result.
+  const [settingUp, keepSetup] = useState(false);
+  useEffect(() => {
+    if (snapshot.adding.state === "none" || !allowed || settings || system) keepSetup(false);
+    else if (list?.state === "listed" && !list.rows.length) keepSetup(true);
+  }, [snapshot.adding.state, list, allowed, settings, system]);
   const main = useRef<HTMLElement>(null);
-  const title = missing ? "Page unavailable" : inbox ? "Inbox" : "Overview";
+  const title = missing ? "Page unavailable" : settings ? "Settings" : system ? "System" : inbox ? "Inbox" : "Overview";
   useEffect(() => {
     projects.run(allowed ? "page" : "off");
-    if (!allowed) {
-      open(false);
-      configure(false);
-    }
+    if (!allowed) open(false);
   }, [projects, allowed]);
   useEffect(() => {
     const phone = matchMedia("(max-width:760px)");
@@ -95,10 +100,21 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
 
+  const first =
+    !missing &&
+    !settings &&
+    !system &&
+    list?.state === "listed" &&
+    (!choices.length || settingUp || (!board && snapshot.adding.state !== "none"));
+  const global = settings || system || first;
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
-        <a href={hashOf(overview)} className={inbox ? "nav" : "nav selected"} aria-current={inbox ? undefined : "page"}>
+        <a
+          href={hashOf(overview)}
+          className={inbox || global ? "nav" : "nav selected"}
+          aria-current={inbox || global ? undefined : "page"}
+        >
           <Icon name="overview" size={17} />
           Overview
         </a>
@@ -135,11 +151,20 @@ export function App({ controller, projects }: { controller: BoardController; pro
         )}
       </div>
       <span className="grow spacer" />
-      <div className="bottom">
-        <button type="button" className="nav" onClick={() => configure(true)}>
+      <div
+        className="bottom"
+        onClickCapture={(e) => {
+          if (e.target instanceof Element && e.target.closest("a")) open(false);
+        }}
+      >
+        <a href="#system" className={system ? "nav selected" : "nav"} aria-current={system ? "page" : undefined}>
+          <Icon name="time" size={17} />
+          System
+        </a>
+        <a href="#settings" className={settings ? "nav selected" : "nav"} aria-current={settings ? "page" : undefined}>
           <Icon name="settings" size={17} />
           Settings
-        </button>
+        </a>
         <SignOut controller={controller} />
       </div>
     </>
@@ -178,16 +203,27 @@ export function App({ controller, projects }: { controller: BoardController; pro
           <div className="row heading">
             <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />
             <h1 tabIndex={-1}>{title}</h1>
-            <Scope choices={choices} name={name} current={current} />
+            {!global && <Scope choices={choices} name={name} current={current} />}
           </div>
           <span className="grow" />
-          <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
-            <i className={fresh ? "health" : "health warn"} />
-            {fresh ? "Live" : board ? "Out of date" : connection.problem === "no_project" ? "No project" : "Offline"}
-          </span>
+          {!global && (
+            <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
+              <i className={fresh ? "health" : "health warn"} />
+              {fresh ? "Live" : board ? "Out of date" : connection.problem === "no_project" ? "No project" : "Offline"}
+            </span>
+          )}
         </header>
         <main id="content" ref={main} tabIndex={-1}>
-          {!fresh && (
+          {global && (
+            <Suspense fallback={<p role="status">Opening projects…</p>}>
+              <Factory
+                {...{ projects, snapshot, controller, state, first, system }}
+                section={page.section}
+                total={data?.total}
+              />
+            </Suspense>
+          )}
+          {!global && !fresh && (
             <Notice>
               {connection.problem && PROBLEMS[connection.problem]}{" "}
               {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
@@ -196,14 +232,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
               </button>
             </Notice>
           )}
-          {board?.closed && <Notice>{board.closed}</Notice>}
-          {!inbox && board?.older && (
+          {!global && board?.closed && <Notice>{board.closed}</Notice>}
+          {!global && !inbox && board?.older && (
             <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
           )}
           {missing ? (
             <Notice>Check the address or open Overview.</Notice>
           ) : (
-            data && <Overview key={title} data={data} inbox={inbox} base={page} />
+            !global && data && <Overview key={title} data={data} inbox={inbox} base={page} />
           )}
         </main>
       </div>
@@ -219,11 +255,6 @@ export function App({ controller, projects }: { controller: BoardController; pro
       {mobile && (
         <Dialog title="Navigation" mobile close={() => open(false)}>
           {rail}
-        </Dialog>
-      )}
-      {settings && (
-        <Dialog title="Settings" close={() => configure(false)}>
-          <Settings />
         </Dialog>
       )}
     </div>

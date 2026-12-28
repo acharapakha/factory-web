@@ -18,7 +18,7 @@ function current() {
     page,
     full,
     target,
-    missing: route.kind === "missing" || (!full && !["overview", "inbox"].includes(page.page)),
+    missing: route.kind === "missing" || (!full && !["overview", "inbox", "settings", "system"].includes(page.page)),
   };
 }
 
