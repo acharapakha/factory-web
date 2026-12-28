@@ -14,6 +14,7 @@ import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
+const Agents = lazy(() => import("./agents/Agents.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 
@@ -46,6 +47,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
   const { page, full, target, missing } = useNavigation(controller);
+  const agents = page.page === "agents";
   const inbox = page.page === "inbox";
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
@@ -58,7 +60,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
     else if (list?.state === "listed" && !list.rows.length) keepSetup(true);
   }, [snapshot.adding.state, list, allowed, settings, system]);
   const main = useRef<HTMLElement>(null);
-  const title = missing ? "Page unavailable" : settings ? "Settings" : system ? "System" : inbox ? "Inbox" : "Overview";
+  const title = missing ? "Page unavailable" : page.page.charAt(0).toUpperCase() + page.page.slice(1);
   useEffect(() => {
     projects.run(allowed ? "page" : "off");
     if (!allowed) open(false);
@@ -96,7 +98,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const data = board && summary(board, now, fresh, page.choices.oldest === "1");
-  const choices = options(list, inbox);
+  const choices = options(list, page.page);
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
 
@@ -112,8 +114,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
       <nav aria-label="Main" onClickCapture={() => open(false)}>
         <a
           href={hashOf(overview)}
-          className={inbox || global ? "nav" : "nav selected"}
-          aria-current={inbox || global ? undefined : "page"}
+          className={page.page !== "overview" || global ? "nav" : "nav selected"}
+          aria-current={page.page !== "overview" || global ? undefined : "page"}
         >
           <Icon name="overview" size={17} />
           Overview
@@ -125,6 +127,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
         >
           <Icon name="inbox" size={17} />
           Inbox{data && data.total !== "0" && <span className="badge">{data.total}</span>}
+        </a>
+        <a href="#agents" className={agents ? "nav selected" : "nav"} aria-current={agents ? "page" : undefined}>
+          <Icon name="agents" size={17} />
+          Agents
         </a>
       </nav>
       <div className="group">Projects</div>
@@ -233,11 +239,19 @@ export function App({ controller, projects }: { controller: BoardController; pro
             </Notice>
           )}
           {!global && board?.closed && <Notice>{board.closed}</Notice>}
-          {!global && !inbox && board?.older && (
+          {!global && page.page === "overview" && board?.older && (
             <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
           )}
           {missing ? (
             <Notice>Check the address or open Overview.</Notice>
+          ) : agents && !global && board && data ? (
+            <Suspense fallback={<p role="status">Opening agents…</p>}>
+              <Agents
+                key={board.projectId}
+                {...{ board, data, state, controller, name, snapshot }}
+                covered={!!target}
+              />
+            </Suspense>
           ) : (
             !global && data && <Overview key={title} data={data} inbox={inbox} base={page} />
           )}

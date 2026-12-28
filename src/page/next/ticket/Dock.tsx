@@ -57,13 +57,15 @@ export function Results({
     </div>
   );
 }
-export function WorkDock({ controller, card, state: { sent, told }, fresh, itemId }: Controls & { card: Card }) {
-  const { ticket, cancel, resume, start, way } = card;
+export function WorkDock(props: Controls & { card: Card }) {
+  const {
+    controller,
+    state: { sent, told },
+    fresh,
+    itemId,
+  } = props;
   const { text, write, action, another } = useInstruction(itemId, told, sent);
-  const [asked, ask] = useState<TicketAction>();
   const busy = busyFor(sent, itemId);
-  const about = asked?.kind === "start" ? ticket : itemId;
-  const title = asked?.kind === "cancel" ? "Cancel run" : asked?.kind === "resume" ? "Resume" : "Start again";
   return (
     <>
       {action && (
@@ -95,6 +97,28 @@ export function WorkDock({ controller, card, state: { sent, told }, fresh, itemI
           </div>
         </div>
       )}
+      <RunButtons {...props} />
+    </>
+  );
+}
+
+export function RunButtons({
+  controller,
+  card,
+  state: { sent },
+  fresh,
+  itemId,
+  runId,
+}: Controls & { card: Card; runId?: string | null }) {
+  const { ticket, cancel, start, way } = card;
+  // A ticket can offer to resume one specific run. Only that run's row gets its button.
+  const resume = runId === undefined || !card.resume?.runId || card.resume.runId === runId ? card.resume : undefined;
+  const [asked, ask] = useState<TicketAction>();
+  const busy = busyFor(sent, itemId);
+  const about = asked?.kind === "start" ? ticket : itemId;
+  const title = asked?.kind === "cancel" ? "Cancel run" : asked?.kind === "resume" ? "Resume" : "Start again";
+  return (
+    <>
       {(resume || start || cancel) && (
         <div className="row wrap">
           {resume && (

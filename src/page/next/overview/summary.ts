@@ -1,6 +1,7 @@
 import type { Board } from "../../../reads.ts";
 import { decisionsOf } from "../../decisions.ts";
 import { openElsewhere } from "../../queue-view.ts";
+import { PREPARING, runsOf } from "../../runs.ts";
 import { type ApprovalCard, sameDay, untold, viewOf } from "../../view.ts";
 
 export interface Need {
@@ -52,69 +53,6 @@ function request(
 function count(n: number, partial: boolean) {
   return partial ? (n ? `${n}+` : "?") : String(n);
 }
-
-type Tasks = Board["items"][number]["status"]["tasks"];
-type Task = Extract<Tasks, { variant: "known" }>["items"][number];
-type Phase = NonNullable<Task["run"]>["phase"];
-// The client also accepts future strings. Require a decision for each named one, and take any other as not known.
-type Named<T extends string, V> = { [P in T as string extends P ? never : P]: V };
-const named = <V>(record: Readonly<Record<string, V>>, key: string): V | undefined =>
-  Object.hasOwn(record, key) ? record[key] : undefined;
-
-/** Whether an agent can be at work on such an item. */
-const running: Named<Board["items"][number]["status"]["status"], boolean | undefined> = {
-  received: false,
-  triaging: false,
-  ready: false,
-  awaiting_type: false,
-  running: true,
-  paused: false,
-  parked_migration: false,
-  parked_runtime: false,
-  stopping: false,
-  delivered: false,
-  closed: false,
-  failed: false,
-  cancelled: false,
-  unknown: undefined,
-};
-/** Whether a task in this state has an agent now. */
-const assigned: Named<Task["state"], boolean | undefined> = {
-  running: true,
-  pending: false,
-  ready: false,
-  waiting_capacity: false,
-  waiting_lease: false,
-  waiting_answer: false,
-  waiting_approval: false,
-  waiting_human_step: false,
-  waiting_linked_item: false,
-  waiting_quota: false,
-  waiting_credential: false,
-  done: false,
-  failed: false,
-  cancelled: false,
-  unknown: undefined,
-};
-const atWork: Named<Phase, boolean | undefined> = {
-  in_turn: true,
-  idle: true,
-  recovering: true,
-  attached: true,
-  requested: false,
-  admitting: false,
-  provisioning: false,
-  stopping: false,
-  stopped: false,
-  completed: false,
-  awaiting_input: false,
-  awaiting_approval: false,
-  suspended: false,
-  failed: false,
-  cancelled: false,
-  superseded: false,
-  unknown: undefined,
-};
 
 export function summary(board: Board, clock: number, fresh: boolean, oldest = false) {
   const view = viewOf(board, clock, fresh);
@@ -168,31 +106,12 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     }
   });
 
-  const runs = new Set<string>();
-  const working = new Set<string>();
-  let uncertain = limited;
-  for (const { status } of board.items) {
-    const mayHaveAgents = named(running, status.status);
-    if (mayHaveAgents === undefined) uncertain = true;
-    if (!mayHaveAgents) continue;
-    const { tasks } = status;
-    if (tasks.variant === "unknown") {
-      uncertain = true;
-      continue;
-    }
-    if (tasks.omitted) uncertain = true;
-    for (const task of tasks.items) {
-      const hasAgent = named(assigned, task.state);
-      if (hasAgent === undefined) uncertain = true;
-      if (!hasAgent) continue;
-      const active = task.run && named(atWork, task.run.phase);
-      if (active === undefined) uncertain = true;
-      else if (active && task.run) {
-        runs.add(task.run.runId);
-        working.add(status.itemId);
-      }
-    }
-  }
+  const runs = runsOf(board, fresh);
+  const byItem = Map.groupBy(runs.running, (run) => run.itemId);
+  const working = new Set(byItem.keys());
+  const preparing = new Set(
+    [...byItem].filter(([, rows]) => rows.every((row) => PREPARING.includes(row.phase))).map(([id]) => id),
+  );
   const delivered = view.ended.filter((c) => c.state === "delivered");
   const today = delivered.filter((c) => c.at && sameDay(c.at, clock));
   const partial = limited || board.items.some((row) => untold(row, view.now));
@@ -205,9 +124,11 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     work,
     failed: view.failed,
     working,
+    preparing,
     unknown,
     today,
-    agents: fresh ? count(runs.size, uncertain) : "?",
+    runs,
+    agents: fresh ? count(runs.running.length, !runs.complete) : "?",
     total: fresh ? count(total.known, !total.complete) : "?",
     active: fresh ? count(work.length, partial) : "?",
     deliveries: count(today.length, !fresh || partial || board.older || delivered.some((c) => !c.at)),

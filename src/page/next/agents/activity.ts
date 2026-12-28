@@ -1,0 +1,116 @@
+import {
+  type BoardController,
+  type Clock,
+  LIVE_EVERY_MS,
+  LIVE_OLD_MS,
+  type Live,
+  RUN_OVER,
+  realClock,
+  type TimerHandle,
+} from "../../controller.ts";
+import { liveOf } from "../../live.ts";
+
+/** The factory measured this interval at the time of its answer. */
+export function signalAge(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+/** Prefer work still under way over earlier calls. Private turn output belongs on the ticket. */
+export function activityText(live: Live | undefined, fresh: boolean) {
+  if (!fresh) return "Activity out of date";
+  if (live?.state === "unreadable") return "Activity unavailable · Retrying";
+  if (live?.state !== "read") return "Reading activity…";
+  if (live.old) return "Activity out of date · No fresh answer";
+  const { activity } = live;
+  if (RUN_OVER.includes(activity.phase)) return "Waiting for a board update";
+  if (activity.freshness === "finished") return "This turn is over.";
+  const view = liveOf(live);
+  if (!view?.actions.length) return view?.note ?? view?.head;
+  const now = view.actions.filter((a) => a.state === "now");
+  const past = view.actions.filter((a) => a.state !== "now");
+  return [...past, ...now]
+    .slice(-2)
+    .map((a) => a.text)
+    .join("\n");
+}
+
+interface Watch {
+  cancel?: (() => void) | undefined;
+  next?: TimerHandle | undefined;
+  expires?: TimerHandle | undefined;
+}
+
+/** Returning runs join the back of the queue. A slow answer occupies only its own place. */
+export function activityList(
+  read: BoardController["readActivity"],
+  publish: (answers: ReadonlyMap<string, Live>) => void,
+  clock: Clock = realClock,
+) {
+  const watches = new Map<string, Watch>();
+  const answers = new Map<string, Live>();
+  const ready = new Set<string>();
+  let pending = 0;
+
+  function pump() {
+    for (const id of ready) {
+      if (pending >= 6) break;
+      ready.delete(id);
+      const watch = watches.get(id);
+      if (!watch) continue;
+      pending++;
+      const at = clock.now();
+      watch.cancel = read(id, (result) => {
+        pending--;
+        watch.cancel = undefined;
+        if (watch.expires !== undefined) clock.clearTimeout(watch.expires);
+        const previous = answers.get(id);
+        const activity = result.ok && result.value.runId === id ? result.value : undefined;
+        if (activity) {
+          const left = at + LIVE_OLD_MS - clock.now();
+          const { said: _, ...summary } = activity;
+          answers.set(id, { state: "read", activity: summary, old: left <= 0 });
+          if (left > 0)
+            watch.expires = clock.setTimeout(() => {
+              answers.set(id, { state: "read", activity: summary, old: true });
+              publish(new Map(answers));
+            }, left);
+        } else {
+          answers.set(id, previous?.state === "read" ? { ...previous, old: true } : { state: "unreadable" });
+        }
+        if (!activity || !RUN_OVER.includes(activity.phase)) {
+          watch.next = clock.setTimeout(() => {
+            ready.add(id);
+            pump();
+          }, LIVE_EVERY_MS);
+        }
+        publish(new Map(answers));
+        pump();
+      });
+    }
+  }
+
+  return (ids: readonly string[]) => {
+    const wanted = new Set(ids);
+    for (const [id, watch] of watches) {
+      if (wanted.has(id)) continue;
+      if (watch.cancel) {
+        watch.cancel();
+        pending--;
+      }
+      if (watch.next !== undefined) clock.clearTimeout(watch.next);
+      if (watch.expires !== undefined) clock.clearTimeout(watch.expires);
+      watches.delete(id);
+      answers.delete(id);
+      ready.delete(id);
+    }
+    for (const id of wanted) {
+      if (watches.has(id)) continue;
+      watches.set(id, {});
+      ready.add(id);
+    }
+    pump();
+  };
+}
