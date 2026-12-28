@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
 import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
-import { useInstruction } from "../../instruction.ts";
+import type { DraftTarget } from "../../drafts.ts";
 import { busyFor } from "../../presses.ts";
 import type { Card } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { useDraft } from "./Draft.tsx";
 
 export type Controls = { controller: BoardController; state: BoardSnapshot; fresh: boolean; itemId: string };
 export type RunAction = Extract<TicketAction, { kind: "resume" | "cancel" | "start" }>;
@@ -21,21 +22,53 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
   const { start, ...rest } = found;
   const card = allowStart ? found : rest;
   const [asked, ask] = useState<RunAction>();
-  const { text, write, action, another } = useInstruction(itemId, told, sent);
+  const writer = told.state === "read" && told.talk.writer;
+  const connection = props.state.connection;
+  const instruction = writer && ({ kind: "instruct", itemId, ...writer } as const);
+  const target =
+    instruction && connection.state === "shown" ? { ...instruction, projectId: connection.board.projectId } : undefined;
+  // Keep the conversation that owned the field when the owner began typing.
+  const [editing, edit] = useState<DraftTarget>();
+  const { text, write, controls, field, previous } = useDraft(props.state, target, editing, () => edit(target));
+  const action = instruction && { ...instruction, text };
   const busy = busyFor(sent, itemId);
+  // An empty field holds no words of the earlier conversation.
+  if (editing && previous && !text) edit(target);
+  // A reopened draft is already on screen before the field takes focus.
+  if (!editing && target && text && action && !busy(action)) edit(target);
+  // The field stays under the owner's hands when the conversation goes. It leaves once it is empty and left.
+  useEffect(() => {
+    if (editing && !target && !text && !field.current?.matches(":focus")) edit(undefined);
+  });
   return (
     <>
-      {action && (
+      {(action || editing) && (
         <div className="stack composer">
-          {another && <Notice>Another agent has taken over. Review your instruction before sending.</Notice>}
+          {!action && (
+            <Notice>
+              {told.state === "unreadable"
+                ? "The conversation can’t be read right now. The board will ask again. "
+                : "No agent takes instructions here now. "}
+              Your words stay here.
+            </Notice>
+          )}
+          {controls}
           <div className="row">
             <span className="grow row instruction">
               <textarea
+                ref={field}
+                onFocus={() => edit((current) => current ?? target)}
+                onBlur={() => {
+                  if (!text) edit(undefined);
+                }}
                 rows={1}
                 className="grow"
                 maxLength={TEXT_LIMIT}
                 value={text}
-                onChange={(e) => write(e.target.value)}
+                onChange={(e) => {
+                  edit((current) => current ?? target);
+                  write(e.target.value);
+                }}
                 placeholder="Instruction for the agent’s next turn…"
                 aria-label="Instruction"
               />
@@ -45,13 +78,16 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
             </span>
             <button
               type="button"
-              disabled={!fresh || busy(action) || !text.trim()}
+              data-send=""
+              disabled={!action || previous || !fresh || busy(action) || !text.trim()}
               onClick={(e) => {
+                if (!action || previous) return;
+                edit(undefined);
                 e.currentTarget.focus({ preventScroll: true });
                 controller.act(action, itemId);
               }}
             >
-              {another ? "Send to new agent" : "Send"} <Icon name="arrow" size={14} />
+              Send <Icon name="arrow" size={14} />
             </button>
           </div>
         </div>
@@ -79,7 +115,14 @@ export function RunButtons({
       {(resume || start || cancel) && (
         <div className="row wrap">
           {resume && (
-            <button type="button" className="primary" disabled={!fresh || busy(resume)} onClick={() => ask(resume)}>
+            <button
+              type="button"
+              className="primary"
+              disabled={!fresh || busy(resume)}
+              data-action={JSON.stringify(resume)}
+              data-palette={`Resume · ${ticket}`}
+              onClick={() => ask(resume)}
+            >
               Resume
             </button>
           )}
@@ -88,13 +131,21 @@ export function RunButtons({
               type="button"
               className="primary"
               disabled={!fresh || busyFor(sent, ticket)(start)}
+              data-palette={`Start again · ${ticket}`}
               onClick={() => ask(start)}
             >
               Start again
             </button>
           )}
           {cancel && (
-            <button type="button" className="red" disabled={!fresh || busy(cancel)} onClick={() => ask(cancel)}>
+            <button
+              type="button"
+              className="red"
+              disabled={!fresh || busy(cancel)}
+              data-action={JSON.stringify(cancel)}
+              data-palette={`Cancel run · ${ticket}`}
+              onClick={() => ask(cancel)}
+            >
               Cancel run
             </button>
           )}

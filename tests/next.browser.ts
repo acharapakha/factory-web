@@ -109,6 +109,8 @@ test("preview keeps project and appearance across documents and returns focus th
     await page.keyboard.down("j");
     await page.keyboard.down("j");
     await page.keyboard.up("j");
+    assert.equal(await page.locator("a.need:first-child:focus").count(), 1);
+    await page.keyboard.press("j");
     assert.ok(
       await page
         .locator("a.need")

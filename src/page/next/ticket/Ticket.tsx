@@ -11,7 +11,9 @@ import { age, clock, itemOf, looks } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
 import { canStart } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
-import { Dialog, IconButton, moveTab, Notice } from "../ui/controls.tsx";
+import { Tools } from "../shell/Tools.tsx";
+import { PageBoundary } from "../ui/Boundary.tsx";
+import { IconButton, moveTab, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
 import { Timeline, Visits } from "./Activity.tsx";
@@ -48,11 +50,13 @@ export default function Ticket(props: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [dock, attach] = useState<HTMLElement | null>(null);
-  const [help, show] = useState(false);
+
   const tabs: Tab[] = [];
   if (card || (state.checkpoints.state === "read" && state.checkpoints.visits.length)) tabs.push(0);
   if (state.live.state === "read" && state.live.activity.turn !== null) tabs.push(1);
-  if (open.length) tabs.push(2);
+  // A reason being written keeps its place when the request goes or the inbox can't be read.
+  const [writing, hold] = useState(false);
+  if (open.length || writing) tabs.push(2);
   if (card && (card.at || (state.usage.state === "read" && state.usage.usage.quantitiesByUnit.length))) tabs.push(3);
   const tab = tabs.includes(target.tab) ? target.tab : tabs[0];
   const request = target.place?.request ?? 1;
@@ -83,7 +87,8 @@ export default function Ticket(props: Props) {
   const notice = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each replacement needs attention
   useLayoutEffect(() => {
-    if (changed && !document.activeElement?.closest(".results")) notice.current?.focus({ preventScroll: true });
+    if (changed && !document.activeElement?.closest(".results,textarea,dialog.modal"))
+      notice.current?.focus({ preventScroll: true });
   }, [changed, requests]);
   useLayoutEffect(() => {
     if (document.activeElement?.matches('.ticket [role="tab"][aria-selected="false"]'))
@@ -93,43 +98,6 @@ export default function Ticket(props: Props) {
         preventScroll: true,
       });
     }
-  });
-  useLayoutEffect(() => {
-    function shortcutKey(e: KeyboardEvent) {
-      if (
-        e.defaultPrevented ||
-        e.isComposing ||
-        e.altKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        document.querySelector("dialog[open]:not(.ticket),.choices:popover-open") ||
-        document.activeElement?.closest("textarea,input,select,[contenteditable]")
-      )
-        return;
-      const key = e.key.toLowerCase();
-      const node = dialog.current;
-      if (!node) return;
-      if (key === "?") show(true);
-      if (e.shiftKey) return;
-      if (key === "u" || (key === "escape" && full)) back();
-      if (key === "i") {
-        e.preventDefault();
-        node.querySelector("textarea")?.focus({ preventScroll: true });
-      }
-      const shortcut = node.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(key)}"]`);
-      if (shortcut) {
-        e.preventDefault();
-        shortcut.click();
-      }
-      if (tab === 2 && (key === "j" || key === "k")) {
-        const files = node.querySelectorAll<HTMLAnchorElement>("nav a");
-        const at = typeof target.place?.file === "number" ? target.place.file : 0;
-        const next = at && key === "k" ? at - 2 : at;
-        if (next >= 0) files[next]?.click();
-      }
-    }
-    window.addEventListener("keydown", shortcutKey);
-    return () => window.removeEventListener("keydown", shortcutKey);
   });
   const color =
     card?.state === "delivered"
@@ -171,8 +139,9 @@ export default function Ticket(props: Props) {
               <Icon name="cube" />
             </span>
             <span className="muted grow">
-              {name} / {card?.ticket ?? historical?.ticket ?? itemId}
+              {name} / <bdi>{card?.ticket ?? historical?.ticket ?? itemId}</bdi>
             </span>
+            <Tools key={location.hash} state={state} name="Ticket" />
             {full && fresh && (
               <span className="live">
                 <i className="health" />
@@ -180,13 +149,13 @@ export default function Ticket(props: Props) {
               </span>
             )}
             {full ? (
-              <button type="button" onClick={back}>
-                <Icon name="back" /> Back
+              <button type="button" aria-label="Back" data-command="back" onClick={back}>
+                <Icon name="back" /> <span>Back</span>
               </button>
             ) : (
               <>
                 <IconButton label="Open ticket page" icon="expand" click={() => navigate(pageOf(target))} />
-                <IconButton label="Close peek" icon="close" click={closeTicket} />
+                <IconButton command="back" label="Close peek" icon="close" click={closeTicket} />
               </>
             )}
           </div>
@@ -197,7 +166,7 @@ export default function Ticket(props: Props) {
             <Notice>
               {problem && PROBLEMS[problem]} Out of date · Last read {age(board.asOf, state.now)}. You can still inspect
               the ticket. Actions are paused.
-              <button type="button" onClick={controller.refresh}>
+              <button type="button" data-palette="Refresh board" onClick={controller.refresh}>
                 Refresh
               </button>
             </Notice>
@@ -267,7 +236,7 @@ export default function Ticket(props: Props) {
                         className="plain"
                         id={`tab${t}`}
                         key={t}
-                        data-key={t + 1}
+                        data-command={`tab-${labels[t]?.toLowerCase()}`}
                         role="tab"
                         aria-selected={t === tab}
                         tabIndex={t === tab ? 0 : -1}
@@ -286,28 +255,30 @@ export default function Ticket(props: Props) {
                     ))}
                   </div>
                   <div role="tabpanel" className="stack" id="panel" aria-labelledby={`tab${tab}`}>
-                    <Suspense fallback={<p role="status">Loading {labels[tab]}…</p>}>
-                      {tab === 0 ? (
-                        <>
-                          {status}
-                          {!full && timeline}
-                          <Visits state={state} item={item} />
-                          <Remarks state={state} />
-                        </>
-                      ) : tab === 1 ? (
-                        <LivePanel live={state.live} />
-                      ) : tab === 2 ? (
-                        <Changes {...props} {...{ request, open, link, dock }} file={target.place?.file} />
-                      ) : (
-                        card && (
-                          <Metrics
-                            controller={page.page === "analytics" && !full ? undefined : controller}
-                            state={state}
-                            card={card}
-                          />
-                        )
-                      )}
-                    </Suspense>
+                    <PageBoundary address={String(tab)}>
+                      <Suspense fallback={<p role="status">Loading {labels[tab]}…</p>}>
+                        {tab === 0 ? (
+                          <>
+                            {status}
+                            {!full && timeline}
+                            <Visits state={state} item={item} />
+                            <Remarks state={state} />
+                          </>
+                        ) : tab === 1 ? (
+                          <LivePanel live={state.live} />
+                        ) : tab === 2 ? (
+                          <Changes {...props} {...{ request, open, link, dock, hold }} file={target.place?.file} />
+                        ) : (
+                          card && (
+                            <Metrics
+                              controller={page.page === "analytics" && !full ? undefined : controller}
+                              state={state}
+                              card={card}
+                            />
+                          )
+                        )}
+                      </Suspense>
+                    </PageBoundary>
                   </div>
                 </>
               )}
@@ -319,13 +290,6 @@ export default function Ticket(props: Props) {
       <footer ref={attach} className="dock stack">
         {card && <WorkDock {...props} allowStart={allowStart} card={card} />}
       </footer>
-      {help && (
-        <Dialog title="Ticket shortcuts" close={() => show(false)}>
-          <p>1 Activity · 2 Live · 3 Changes · 4 Metrics</p>
-          <p>J / K Move between files · A Review approval · S Send back</p>
-          <p>I Write an instruction · U Back · Escape Close</p>
-        </Dialog>
-      )}
     </dialog>
   );
 }

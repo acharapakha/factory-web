@@ -1,4 +1,5 @@
 const paths = {
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
   board: "M3 4h18v16H3z M9 4v16 M15 4v16",
   list: "M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12",
   expand: "M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6M4 4l6 6m4 4 6 6",

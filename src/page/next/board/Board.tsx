@@ -1,20 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { RowPage } from "../../filters.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { type Lane, type LaneRow, lanesOf } from "../../lanes.ts";
+import type { Sent } from "../../presses.ts";
 import { hashOf } from "../../routes.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import type { Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
+import { PageBoundary } from "../ui/Boundary.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { Results } from "../ui/Results.tsx";
-import { canStart, labels, names, priorities, resultsOf, startOf, startWarning, statuses } from "./model.ts";
+import {
+  canStart,
+  labels,
+  names,
+  priorities,
+  resultsOf,
+  startButton,
+  startOf,
+  startWarning,
+  statuses,
+} from "./model.ts";
 import { Blockers, Queue } from "./Queue.tsx";
 import "./board.css";
 
+const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
 const lanes = Object.keys(names) as Lane[];
 interface Props {
   board: Board;
@@ -24,18 +36,19 @@ interface Props {
   controller: BoardController;
 }
 
-function move(key: string) {
-  if (!["j", "k", "h", "l"].includes(key)) return;
-  const columns = [...document.querySelectorAll<HTMLElement>(".lane,.projectBoard .rows")].filter(
-    (el) => el.offsetWidth && el.querySelector(".entryRow"),
-  );
-  const current = document.activeElement?.closest<HTMLElement>(".lane,.rows");
-  const index = current ? columns.indexOf(current) : 0;
-  const list = (i: number) => [...(columns[i]?.querySelectorAll<HTMLElement>(".entryRow") ?? [])];
-  const row = list(index).findIndex((el) => el.contains(document.activeElement));
-  const rows = list(index + (key === "l" ? 1 : key === "h" ? -1 : 0));
-  const next = rows[Math.max(0, Math.min(rows.length - 1, row + (key === "j" ? 1 : key === "k" ? -1 : 0)))];
-  (next?.querySelector<HTMLElement>("a.face,button") ?? next)?.focus();
+// Keep a plain answer available even if the chunk with the full receipts fails to load.
+function startAnswer(outcome: Sent["outcome"]) {
+  if (outcome === "sending") return "Sending…";
+  switch (outcome.state) {
+    case "done":
+      return outcome.already ? "Already at work." : "Started.";
+    case "refused":
+      return "The factory refused this start.";
+    case "accepted":
+      return "Accepted. Waiting for the factory.";
+    case "unknown":
+      return "Outcome unknown. Check the ticket in the terminal before starting it again.";
+  }
 }
 
 export default function BoardPage({ board, data, base, state, controller }: Props) {
@@ -54,37 +67,20 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
     lanes.find((l) => l === choices.lane) ?? (filtered ? lanes.find((l) => pages[l].total) : undefined) ?? "queue";
   const search = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
-  const [help, showHelp] = useState(false);
+
   const [asked, ask] = useState<LaneRow>();
   const top = useRef<HTMLDivElement>(null);
   const place = useKeptPlace(".entryRow", top);
   useEffect(() => {
-    function shortcut(e: KeyboardEvent) {
-      if (
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey ||
-        e.isComposing ||
-        document.querySelector("dialog[open],.choices:popover-open") ||
-        document.activeElement?.matches("textarea,input,select,[contenteditable]")
-      )
-        return;
-      if (e.key === "?") showHelp(true);
-      else if (e.key === "/") {
-        e.preventDefault();
-        search.current?.focus();
-      } else if (!e.shiftKey) move(e.key.toLowerCase());
-    }
     // Back and Forward choose their own page, even if a different row still has focus.
     const reset = () => {
       select(undefined);
       typing.current = false;
     };
     window.addEventListener("popstate", reset);
-    window.addEventListener("keydown", shortcut);
+
     return () => {
       window.removeEventListener("popstate", reset);
-      window.removeEventListener("keydown", shortcut);
     };
   }, []);
   function change(patch: Record<string, string>, replace = false) {
@@ -123,13 +119,14 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       </div>
     );
   }
-  const actionFor = (row: LaneRow) => startOf(row, board, state, coverage, fresh);
+  const starts = Object.values(state.sent).filter((p) => p.action.kind === "start" && !p.read);
   const found =
     asked &&
     rows.find((r) => r.id === asked.id && r.key === asked.key && r.title === asked.title && r.group === asked.group);
-  const action = found && actionFor(found);
+  const action = found && startOf(found, board, state, coverage, fresh);
   function entry(row: LaneRow) {
-    const start = actionFor(row);
+    // A busy button still takes up its space in the row.
+    const start = startButton(row, board, state, coverage, fresh);
     const startLabel = row.card ? "Start again" : "Start";
     const warning = row.group === "failed" && startWarning(row, board, state.queue);
     const label = row.approvals.some((a) => a.critical.state === "critical")
@@ -165,7 +162,14 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                 </a>
               ))}
               {start && (
-                <button type="button" aria-label={`${startLabel} ${row.key}`} onClick={() => ask(row)}>
+                <button
+                  type="button"
+                  key={JSON.stringify([row.title, row.group])}
+                  disabled={start.disabled}
+                  data-palette=""
+                  aria-label={`${startLabel} ${row.key}`}
+                  onClick={() => ask(row)}
+                >
                   {startLabel}
                 </button>
               )}
@@ -228,7 +232,11 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           {rows.length} loaded
         </span>
         <span className="grow" />
-        <span className="small hints">J K rows{!list && " · H L columns"}</span>
+        {pages.list.total > 0 && (
+          <span className="small hints">
+            J K rows{!list && lanes.filter((l) => pages[l].total).length > 1 && " · H L columns"}
+          </span>
+        )}
         <div className="switch">
           <button type="button" aria-pressed={!list} onClick={() => change({ list: "" })}>
             <Icon name="board" />
@@ -252,13 +260,33 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           </a>
         </Notice>
       )}
-      <Results
-        onBoard
-        state={state}
-        controller={controller}
-        fresh={fresh}
-        allowStart={(key) => rows.some((row) => row.key === key && canStart(row, board, state.queue, coverage))}
-      />
+      {/* The place for the answer comes with the question. Later it would move the rows under the pointer. */}
+      {(asked || starts.length > 0) && (
+        <div className="startAnswers">
+          <PageBoundary
+            address="starts"
+            fallback={
+              <div className="stack" role="status">
+                {starts.map(({ about, commandId, outcome }) => (
+                  <Notice key={commandId}>
+                    Start {about} · {startAnswer(outcome)}
+                  </Notice>
+                ))}
+              </div>
+            }
+          >
+            <Suspense fallback={<p role="status">Reading start results…</p>}>
+              <Results
+                onBoard
+                state={state}
+                controller={controller}
+                fresh={fresh}
+                allowStart={(key) => rows.some((row) => row.key === key && canStart(row, board, state.queue, coverage))}
+              />
+            </Suspense>
+          </PageBoundary>
+        </div>
+      )}
       {!rows.length ? (
         <div className="surface pad">
           <h2>
@@ -344,14 +372,6 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   return (
     <>
       {content}
-      {help && (
-        <Dialog title="Board shortcuts" close={() => showHelp(false)}>
-          <p>
-            Press / to search. J and K move between tickets. H and L move between columns. Press Enter to open a focused
-            link or button.
-          </p>
-        </Dialog>
-      )}
       {asked && (
         <Dialog title={`Start ${asked.key}${asked.card ? " again" : ""}?`} close={() => ask(undefined)}>
           <div className="stack">

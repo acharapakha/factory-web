@@ -315,7 +315,7 @@
     padding-inline: 10px;
   }
   .ticket .dock .wrap button {
-    flex: 1;
+    flex: 1 0 auto;
   }
   .ticket .lines {
     font-size: var(--text-xs);
@@ -348,7 +348,7 @@
 @media (min-width: 761px) {
   .dock:has(.composer) {
     flex-direction: row;
-    align-items: center;
+    align-items: flex-end;
   }
   .composer {
     flex: 1;
@@ -375,4 +375,21 @@
 .ticket .button[aria-current] {
   background: var(--selection);
   color: var(--purple);
+}
+
+.ticket label textarea {
+  display: block;
+  margin-top: 8px;
+}
+.ticket button:disabled .shortcut {
+  display: none;
+}
+
+@media (max-width: 440px) {
+  .crumb [data-command="back"] span {
+    display: none;
+  }
+  .crumb [data-command="back"] {
+    min-width: var(--touch);
+  }
 }

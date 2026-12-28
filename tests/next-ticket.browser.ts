@@ -123,6 +123,9 @@ test("preview ticket routes keep the list, focus and live text on both screens",
     await page.goBack();
     await page.locator(".peek h1:focus").waitFor();
     assert.equal(await page.getByLabel("Instruction", { exact: true }).inputValue(), "jksa");
+    // Unsent words outlive the ticket. The second screen starts without them.
+    await page.getByRole("button", { name: "Discard draft" }).click();
+    await page.locator(".peek h1").focus();
     await page.keyboard.press("Escape");
     await page.locator(".card:focus").waitFor();
     assert.equal(await page.evaluate(() => scrollY), y);
@@ -166,13 +169,13 @@ test("preview approval requires verified whole evidence and keeps file paths out
   await page.locator("#file-1:focus").waitFor();
   await page.locator(".review nav a").first().click();
   await page.locator("#file-1:focus").waitFor();
-  await page.keyboard.press("j");
+  await page.keyboard.press("l");
   await page.locator("#file-2:focus").waitFor();
   assert.equal(new URL(page.url()).hash, "#overview?peek=item-2&tab=2&request=1&file=2");
-  await page.keyboard.press("k");
+  await page.keyboard.press("h");
   await page.locator("#file-1:focus").waitFor();
   const length = await page.evaluate(() => history.length);
-  await page.keyboard.press("k");
+  await page.keyboard.press("h");
   assert.equal(await page.locator("#file-1:focus").count(), 1);
   await page.locator(".review nav a").first().click();
   assert.equal(await page.evaluate(() => history.length), length);
@@ -183,14 +186,23 @@ test("preview approval requires verified whole evidence and keeps file paths out
   assert.equal(await reason.inputValue(), "");
   await reason.fill("Keep both columns.");
   await update(page, "old");
-  await page.locator(".dock button").first().waitFor({ state: "detached" });
+  // An old board takes away every way to decide, but not the field with the words.
+  await page.locator(".modal .primary").waitFor({ state: "detached" });
+  assert.equal(await page.locator("[data-key],.dock .red,.dock .primary").count(), 0);
   await update(page, "fresh");
-  await page.locator('[data-key="s"]').click();
+  await page.locator(".modal .primary:enabled").waitFor();
   assert.equal(await reason.inputValue(), "Keep both columns.");
   await update(page, "replace");
   await page.getByText("+drop table invoices;").waitFor();
-  await page.locator(".requestChanged:focus").waitFor();
-  assert.equal(await reason.count(), 0);
+  await page
+    .locator(".modal")
+    .getByText(/The request changed/)
+    .waitFor();
+  assert.ok(await reason.evaluate((node) => node === document.activeElement));
+  assert.equal(await reason.inputValue(), "Keep both columns.");
+  await page.keyboard.press("Escape");
+  await page.locator(".modal").waitFor({ state: "detached" });
+  await page.locator(".requestChanged").waitFor();
   assert.deepEqual(await presses(page), []);
   await page.getByRole("tab", { name: "Activity" }).click();
   await page.getByText(/Check the migration/).waitFor();
@@ -273,7 +285,7 @@ test("preview sends the owner’s reason and confirms irreversible work", async 
         await page.getByLabel("Your reason").fill("Check this.");
       }
       assert.deepEqual(await presses(page), []);
-      await page.locator(".modal .row button").first().click();
+      await page.locator(".modal .row:not(.small) button").first().click();
     }
     await page.locator(".results:focus").waitFor();
     assert.deepEqual(
@@ -455,4 +467,19 @@ test("an open confirmation detects revision, stopped run and cancellation risk c
     assert.equal(await confirm.count(), 0);
     assert.deepEqual(await presses(page), []);
   }
+});
+
+// Why: the same label can cancel a different revision after a refresh.
+test("a palette action expires when its run changes under the same name", async (t) => {
+  const { page, open } = await setup(t);
+  await open("revision", "#ticket/item-1/0");
+  await page.getByRole("button", { name: "Cancel run", exact: true }).waitFor();
+  await page.keyboard.press("Control+k");
+  await page.locator(".palette input:focus").fill("Cancel run");
+  await page.locator(".palette button:enabled").waitFor();
+  await update(page, "revision");
+  await page.locator(".palette button:disabled").waitFor();
+  await page.keyboard.press("Enter");
+  await page.locator(".palette input:focus").waitFor();
+  assert.deepEqual(await presses(page), []);
 });

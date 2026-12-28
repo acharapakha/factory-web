@@ -133,7 +133,7 @@ function nameOf({ key, ctrlKey, metaKey, altKey, shiftKey }: Key): string | unde
   const name = key.length === 1 ? key.toUpperCase() : key;
   if (altKey || (ctrlKey && metaKey)) return undefined;
   if (ctrlKey || metaKey) return shiftKey ? undefined : `Mod+${name}`;
-  return shiftKey && name !== "?" ? undefined : name;
+  return shiftKey && name !== "?" && name !== "/" ? undefined : name;
 }
 
 /** Pressed on the way to another key. */

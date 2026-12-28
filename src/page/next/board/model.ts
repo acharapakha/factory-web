@@ -49,7 +49,7 @@ export function canStart(row: LaneRow, board: Board, queue: BoardSnapshot["queue
   );
 }
 
-export function startOf(
+export function startButton(
   row: LaneRow,
   board: Board,
   { queue, sent }: Pick<BoardSnapshot, "queue" | "sent">,
@@ -59,7 +59,12 @@ export function startOf(
   const restart = row.group === "failed" || (row.group === "cancelled" && row.tracker?.state === "ready");
   if (!fresh || (row.group !== "ready" && !restart) || !isId(row.key) || !canStart(row, board, queue, coverage)) return;
   const action = row.group === "ready" ? ({ kind: "start", ticket: row.key } as const) : row.card?.start;
-  return action && !busyFor(sent, row.key)(action) ? action : undefined;
+  return action && { action, disabled: busyFor(sent, row.key)(action) };
+}
+
+export function startOf(...args: Parameters<typeof startButton>) {
+  const button = startButton(...args);
+  return button && !button.disabled ? button.action : undefined;
 }
 
 export const statuses = {

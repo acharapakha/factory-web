@@ -114,3 +114,42 @@ test("two stores share no text", () => {
   second.clear();
   assert.equal(first.get(sendBack), "words for send_back");
 });
+
+// Why: a replacement can have a new ID, while another request still waits on the same item.
+test("only retired drafts of this item and kind can be offered for transfer", () => {
+  const drafts = createDrafts();
+  const old = { ...sendBack, itemId: "one" };
+  const next = { ...old, approvalId: "another" };
+  drafts.put(old, "reason");
+  drafts.put({ ...old, approvalId: "pending" }, "still open");
+  drafts.put({ ...old, itemId: "two", approvalId: "elsewhere" }, "unrelated");
+  const retired = (t: DraftTarget) => t.kind !== "instruct" && t.approvalId !== "pending";
+  assert.deepEqual(drafts.earlier(next, retired), old);
+  for (const target of [old, { ...next, projectId: "other" }, { ...next, kind: "reject" }] as const)
+    assert.equal(drafts.earlier(target, retired), undefined);
+});
+
+// Why: the receipt names the original writer, even after more than one explicit transfer.
+test("delivery follows moved words without clearing edits or independent copies", () => {
+  const drafts = createDrafts();
+  const next = { ...instruct, revision: "2" };
+  const last = { ...next, runId: "another" };
+  const other = { ...instruct, itemId: "other" };
+  drafts.put(other, "once");
+  drafts.put(instruct, "once");
+  drafts.move(instruct, next);
+  drafts.move(next, last);
+  assert.equal(drafts.get(last), "once");
+  assert.equal(drafts.get(next), undefined);
+  drafts.put(instruct, "second");
+  drafts.confirmed(instruct, "once");
+  assert.equal(drafts.get(last), undefined);
+  assert.equal(drafts.get(other), "once");
+  assert.equal(drafts.get(instruct), "second");
+  drafts.move(instruct, other);
+  assert.equal(drafts.get(instruct), "second");
+  drafts.move(instruct, next);
+  drafts.put(next, "edited");
+  drafts.confirmed(instruct, "second");
+  assert.equal(drafts.get(next), "edited");
+});

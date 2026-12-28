@@ -1,4 +1,4 @@
-import { Component, lazy, type ReactNode, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Attempt } from "../../reads.ts";
 import type { BoardController } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
@@ -6,11 +6,14 @@ import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
-import { boardRoute, inboxRoute, overview, useNavigation } from "./navigation.ts";
+import { boardRoute, closeTicket, inboxRoute, overview, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
+import { listen } from "./shell/keys.ts";
 import { options, Scope } from "./shell/Scope.tsx";
 import { SignIn, SignOut } from "./shell/Session.tsx";
+import { Tools } from "./shell/Tools.tsx";
+import { Failed, PageBoundary } from "./ui/Boundary.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
@@ -20,45 +23,6 @@ const Agents = lazy(() => import("./agents/Agents.tsx"));
 const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
-
-// A failed import stays failed until reload. Keep the rail and the stores alive on this address.
-class PageBoundary extends Component<{ address: string; fallback: ReactNode; children: ReactNode }> {
-  state = { address: this.props.address, failed: false };
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  static getDerivedStateFromProps({ address }: { address: string }, state: { address: string }) {
-    return address === state.address ? null : { address, failed: false };
-  }
-
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
-
-function move(event: KeyboardEvent) {
-  const key = event.key.toLowerCase();
-  if (
-    event.isComposing ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.shiftKey ||
-    !["j", "k"].includes(key)
-  )
-    return;
-  if (
-    document.querySelector("dialog[open],.choices:popover-open") ||
-    document.activeElement?.matches("input,textarea,select,[contenteditable]")
-  )
-    return;
-  if (document.querySelector(".projectBoard")) return;
-  const rows = [...document.querySelectorAll<HTMLAnchorElement>("main a:not(.link)")];
-  const at = rows.indexOf(document.activeElement as HTMLAnchorElement);
-  rows[Math.max(0, Math.min(rows.length - 1, at + (key === "j" ? 1 : -1)))]?.focus();
-}
 
 export function App({ controller, projects }: { controller: BoardController; projects: ProjectsStore }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
@@ -83,6 +47,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
     if (snapshot.adding.state === "none" || !allowed || settings || system) keepSetup(undefined);
     else if (!choices.length) keepSetup(page);
   }, [snapshot.adding.state, choices.length, allowed, settings, system, page]);
+  useEffect(() => (allowed ? listen() : undefined), [allowed]);
   const main = useRef<HTMLElement>(null);
   const title = missing ? "Page unavailable" : page.page.charAt(0).toUpperCase() + page.page.slice(1);
   useEffect(() => {
@@ -95,10 +60,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
       if (!phone.matches) open(false);
     }
     phone.addEventListener("change", resize);
-    window.addEventListener("keydown", move);
+
     return () => {
       phone.removeEventListener("change", resize);
-      window.removeEventListener("keydown", move);
     };
   }, []);
   const board = connection.state === "shown" ? connection.board : undefined;
@@ -145,6 +109,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
       <nav aria-label="Main" onClickCapture={() => open(false)}>
         <a
           href={hashOf(overview)}
+          onClickCapture={() => keepSetup(undefined)}
           className={selected === "overview" ? "nav selected" : "nav"}
           aria-current={selected === "overview" ? "page" : undefined}
         >
@@ -246,12 +211,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
         <h1 tabIndex={-1}>{ticket ?? title}</h1>
       </header>
       <main ref={main} tabIndex={-1}>
-        <Notice>
-          This part of the board couldn’t be loaded.
-          <button type="button" onClick={() => location.reload()}>
-            Reload
-          </button>
-        </Notice>
+        <Failed />
       </main>
     </div>
   );
@@ -282,6 +242,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               {!global && <Scope choices={choices} name={name} current={current} />}
             </div>
             <span className="grow" />
+            <Tools key={JSON.stringify([current, location.hash])} state={state} name={title} />
             {!global && (
               <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
                 <i className={fresh ? "health" : "health warn"} />
@@ -305,7 +266,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               <Notice>
                 {connection.problem && PROBLEMS[connection.problem]}{" "}
                 {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
-                <button type="button" onClick={controller.refresh}>
+                <button type="button" data-palette="Refresh board" onClick={controller.refresh}>
                   Refresh
                 </button>
               </Notice>
@@ -338,13 +299,36 @@ export function App({ controller, projects }: { controller: BoardController; pro
           </main>
         </div>
         {board && data && target && itemId && (
-          <Suspense fallback={<p role="status">Opening ticket…</p>}>
-            <Ticket
-              rows={data.rows}
-              key={itemId}
-              {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
-            />
-          </Suspense>
+          <PageBoundary
+            address={location.hash}
+            fallback={
+              full ? (
+                <div className="workspace">
+                  <header>
+                    {menu}
+                    <h1>{ticket}</h1>
+                  </header>
+                  <Failed>
+                    <button type="button" onClick={closeTicket}>
+                      Back
+                    </button>
+                  </Failed>
+                </div>
+              ) : (
+                <Dialog title={ticket ?? "Ticket"} close={closeTicket}>
+                  <Failed />
+                </Dialog>
+              )
+            }
+          >
+            <Suspense fallback={<p role="status">Opening ticket…</p>}>
+              <Ticket
+                rows={data.rows}
+                key={JSON.stringify([current, itemId])}
+                {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
+              />
+            </Suspense>
+          </PageBoundary>
         )}
       </PageBoundary>
       {mobile && (

@@ -6,14 +6,23 @@ export function IconButton({
   icon,
   click,
   extra = "",
+  command,
 }: {
   label: string;
   icon: Glyph;
   click: () => void;
   extra?: string;
+  command?: "back";
 }) {
   return (
-    <button type="button" className={`plain square ${extra}`} aria-label={label} title={label} onClick={click}>
+    <button
+      type="button"
+      data-command={command}
+      className={`plain square ${extra}`}
+      aria-label={label}
+      title={label}
+      onClick={click}
+    >
       <Icon name={icon} size={17} />
     </button>
   );
@@ -46,12 +55,20 @@ export function Dialog({
     node?.showModal();
     return () => {
       node?.close();
-      if (opener instanceof HTMLElement && opener.isConnected && !opener.matches(":disabled"))
+      if (
+        opener instanceof HTMLElement &&
+        opener !== document.body &&
+        opener.isConnected &&
+        !opener.matches(":disabled")
+      )
         opener.focus({ preventScroll: true });
       // A list may take the focus back to its row first.
       else
         requestAnimationFrame(() => {
-          if (document.activeElement === document.body) document.querySelector<HTMLElement>("header h1")?.focus();
+          if (document.activeElement === document.body)
+            (
+              document.querySelector<HTMLElement>(".ticket h1") ?? document.querySelector<HTMLElement>("header h1")
+            )?.focus();
         });
     };
   }, []);
