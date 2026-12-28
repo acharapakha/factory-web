@@ -324,6 +324,6 @@ test("settings load on demand and system follows the named project, including an
   await page.getByText(/factory is older/).waitFor();
   assert.equal(await button("Add project").count(), 0);
   assert.equal(await button("Stop project Shop").count(), 0);
-  assert.equal(await page.getByRole("link", { name: "Open Docs" }).getAttribute("href"), "/?ui=next&project=docs");
+  assert.equal(await page.getByRole("link", { name: "Open Docs" }).getAttribute("href"), "/?project=docs");
   await fits();
 });

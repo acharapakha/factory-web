@@ -36,7 +36,7 @@ test("a ticket shows the agent's steps and what it says beside each other", { ti
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
-    await page.goto(`${address}/#/items/item-1`);
+    await page.goto(`${address}/?ui=classic#/items/item-1`);
     await page.getByText("Now: “Finding out why the test fails”").waitFor();
     const words = page.getByRole("region", { name: "What the agent says" });
     await words.getByText("The test fails for an empty list.").waitFor();

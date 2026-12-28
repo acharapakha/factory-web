@@ -62,7 +62,7 @@ test("the agent's words are plain text that waits for its reader", { timeout: 12
           (await new AxeBuilder({ page }).analyze()).violations.map(({ id, nodes }) => [id, nodes[0]?.html]),
           [],
         );
-      await page.goto(`${address}/#/items/item-1`);
+      await page.goto(`${address}/?ui=classic#/items/item-1`);
       await page.getByText(theme, { exact: true }).click();
       const box = page.getByRole("region", { name: "What the agent says" });
       const lines = box.getByRole("listitem");

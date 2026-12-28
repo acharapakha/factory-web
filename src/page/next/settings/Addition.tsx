@@ -14,7 +14,7 @@ import {
 import type { ProjectsStore } from "../../projects-store.ts";
 import { Dialog } from "../ui/controls.tsx";
 
-export const address = (id: string) => `/?ui=next&project=${encodeURIComponent(id)}`;
+export const address = (id: string) => `/?project=${encodeURIComponent(id)}`;
 
 const inputs = [
   ["repository", "Repository", "GitHub owner and repository, such as acme/docs"],

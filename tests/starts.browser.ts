@@ -52,7 +52,7 @@ test("the queue says how tickets start and whether there is room", { timeout: 60
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
-    await page.goto(address);
+    await page.goto(`${address}/?ui=classic`);
     const start = page.getByRole("button", { name: "Start EX-31" });
     await page.getByText("The factory starts none of them by itself: you start each one.").waitFor();
     await start.waitFor();
