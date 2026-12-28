@@ -24,8 +24,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  # The weekly run and a merge don't take each other's place in the queue.
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  # Only runs of the same pull request share a group. In another one GitHub would drop a waiting run for a newer one.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   # Superseded runs of a pull request are cancelled; runs on main finish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Keeps Git's advice out of the logs.
@@ -63,10 +63,13 @@ jobs:
           # -z: without it, Git quotes a name with special characters, and no pattern below finds it.
           case "$EVENT" in
             pull_request) git diff --name-only --no-renames -z "$BASE" HEAD > "$RUNNER_TEMP/changed" ;;
-            # If GitHub doesn't give the commit, everything counts as changed.
             merge_group | push)
-              git fetch --quiet --depth=1 origin "$BASE" && git diff --name-only --no-renames -z "$BASE" HEAD > "$RUNNER_TEMP/changed" ||
-                rm -f "$RUNNER_TEMP/changed" ;;
+              if ! git fetch --quiet --depth=1 origin "$BASE" ||
+                ! git diff --name-only --no-renames -z "$BASE" HEAD > "$RUNNER_TEMP/changed"; then
+                echo "::notice::Nobody knows what changed, so everything runs."
+                echo board=true | tee -a "$GITHUB_OUTPUT"
+                exit
+              fi ;;
           esac
           count=1
           if [ -f "$RUNNER_TEMP/changed" ]; then

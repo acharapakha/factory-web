@@ -51,10 +51,9 @@ def jobs_of(run):
     return everything(f"actions/runs/{run['id']}/jobs", "jobs", filter="latest")
 
 
-def finished(run):
+def finished(run, jobs):
     """The jobs of a run that is green to the end. A run that is green as a whole can't lack one of its jobs."""
     need(run["conclusion"] == "success", f"Not green: {run['html_url']}")
-    jobs = jobs_of(run)
     need(any(job["name"] == "ci-ok" and job["conclusion"] == "success" for job in jobs), f"Not tested to the end: {run['html_url']}")
     return jobs
 
@@ -64,7 +63,7 @@ def queued(commit):
     found = runs(commit, "merge_group")
     for run in found:
         need(run["head_branch"].startswith("gh-readonly-queue/main/"), f"Not queued for main: {run['html_url']}")
-    return [(run, finished(run)) for run in found]
+    return [(run, finished(run, jobs_of(run))) for run in found]
 
 
 def tested(commit):
@@ -76,12 +75,13 @@ def tested(commit):
     for run in runs(head, "pull_request"):
         need(run["head_repository"] and run["head_repository"]["id"] == run["repository"]["id"], "The pull request came from a fork.")
         # GitHub merges a pull request with its target for the run. The name of the first job says both.
-        names = [re.fullmatch(r"changes \((.+), ([0-9a-f]+)\)", job["name"]) for job in jobs_of(run)]
+        jobs = jobs_of(run)
+        names = [re.fullmatch(r"changes \((.+), ([0-9a-f]+)\)", job["name"]) for job in jobs]
         target, made = next((name.groups() for name in names if name), (None, None))
         need(made, f"Nothing says what was tested: {run['html_url']}")
         if target != "main":
             continue
-        jobs = finished(run)
+        finished(run, jobs)
         trial = ask(f"commits/{made}")
         if trial["commit"]["tree"]["sha"] == tree and [parent["sha"] for parent in trial["parents"]][1:] == [head]:
             found.append((run, jobs))
@@ -109,7 +109,8 @@ def main(groups):
     # In the queue itself, its run for this commit is the one that asks.
     queue, why = attempt(queued, commit) if os.environ["GITHUB_EVENT_NAME"] == "push" else ([], None)
     # A queue that isn't green may not be passed over for another proof.
-    trials, why = (None, why) if why else attempt(tested, commit)
+    left = [group for group in groups if not any(ran(group, jobs) for _, jobs in queue or [])]
+    trials, why = (None, why) if why or not left else attempt(tested, commit)
     for group in groups:
         proof = next((run for run, jobs in (queue or []) + (trials or []) if ran(group, jobs)), None)
         line = (f"**{group}** is not run again. [This run]({proof['html_url']}) tested the same files." if proof
