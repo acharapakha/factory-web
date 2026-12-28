@@ -1,27 +1,14 @@
 // What the agent of a running ticket does now, line by line.
-import { useLayoutEffect, useRef } from "react";
 import type { Live } from "./controller.ts";
+import { useFollow } from "./follow.ts";
 import { liveOf } from "./live.ts";
+import { SaidPanel } from "./SaidPanel.tsx";
 import "./live.css";
-
-/** So near to the end counts as at the end. */
-const NEAR_PX = 24;
 
 export function LivePanel({ live }: { readonly live: Live }) {
   const view = liveOf(live);
-  const list = useRef<HTMLElement>(null);
-  // It follows the newest line until somebody scrolls up, and again from the end on.
-  const follows = useRef(true);
-  const newest = view?.actions.at(-1)?.key;
   const turn = view?.turn;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new turn begins at its end
-  useLayoutEffect(() => {
-    follows.current = true;
-  }, [turn]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each new line moves the end
-  useLayoutEffect(() => {
-    if (follows.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [turn, newest]);
+  const { ref, onScroll } = useFollow(turn, view?.actions.at(-1)?.key);
   if (!view) return null;
   const { head, note, actions } = view;
   return (
@@ -32,25 +19,24 @@ export function LivePanel({ live }: { readonly live: Live }) {
       {/* It stays while there is no line, so it keeps the focus of whoever reads in it. */}
       {turn !== undefined && (
         <section
-          ref={list}
+          ref={ref}
           className="live"
           aria-label="What the agent does"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: the keys scroll it only with the focus in it
           tabIndex={0}
-          onScroll={({ currentTarget: { scrollTop, scrollHeight, clientHeight } }) => {
-            follows.current = scrollHeight - scrollTop - clientHeight < NEAR_PX;
-          }}
+          onScroll={onScroll}
         >
           {actions.length === 0 && <p>No actions to show.</p>}
           <ol>
             {actions.map(({ key, at, text, state }) => (
-              <li key={key} data-action={state}>
+              <li key={key} data-line={key} data-action={state}>
                 <span className="liveAt">{at}</span> {text}
               </li>
             ))}
           </ol>
         </section>
       )}
+      {live.state === "read" && <SaidPanel activity={live.activity} />}
     </section>
   );
 }
