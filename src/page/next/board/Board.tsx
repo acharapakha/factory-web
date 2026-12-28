@@ -23,6 +23,7 @@ import {
   startOf,
   startWarning,
   statuses,
+  waitOf,
 } from "./model.ts";
 import { Blockers, Queue } from "./Queue.tsx";
 import "./board.css";
@@ -142,6 +143,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
         <TicketCard
           {...{ data, state, base, list }}
           card={row.card}
+          waitsSince={row.card && waitOf(data.rows, row.card.itemId)}
           ticket={row.key}
           title={row.title}
           priority={list ? row.priority : undefined}

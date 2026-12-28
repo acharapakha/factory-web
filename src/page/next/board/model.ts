@@ -1,5 +1,6 @@
 import type { Board } from "../../../reads.ts";
 import type { BoardSnapshot } from "../../controller.ts";
+import type { Decision } from "../../decisions.ts";
 import { type Filter, filteredLanes } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
@@ -51,6 +52,13 @@ export function partialLane(
     // Both hold tickets that only the tracker knows of.
     ((lane === "queue" || lane === "progress") && (!coverage.queue?.current || !coverage.queue.complete))
   );
+}
+
+/** Since when the oldest open approval or question of an item waits. */
+export function waitOf(decisions: readonly Decision[], itemId: string): string | undefined {
+  return decisions
+    .flatMap((d) => (d.itemId === itemId && (d.kind === "approval" || d.kind === "question") ? (d.since ?? []) : []))
+    .toSorted((a, b) => Date.parse(a) - Date.parse(b))[0];
 }
 
 export function trackerOf(board: Board, { queue }: BoardSnapshot["queue"]) {
