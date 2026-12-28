@@ -4,39 +4,74 @@ import { summary } from "../src/page/next/overview/summary.ts";
 import { pagePath } from "../src/server.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard } from "./examples.ts";
 
+// Why: the build filename must not become a second public address.
 test("only the root with an explicit preview selector changes page", () => {
   for (const path of ["/", "/?project=next", "/?ui=other", "/?project=a%26ui=next"]) assert.equal(pagePath(path), "/");
   for (const path of ["/?ui=next", "/?project=one&ui=next", "/?ui=next&project=one"])
     assert.equal(pagePath(path), "/next.html");
+  assert.equal(pagePath("/next.html"), "");
   assert.equal(pagePath("/data/board?ui=next"), "/data/board?ui=next");
 });
 
 const board = { ...sampleBoard(), items: sampleBoard().items.filter((row) => row.status.status !== "unknown") };
 
+const question = {
+  itemId: "work",
+  id: "first",
+  pipelineId: "pipeline",
+  runId: "run",
+  revision: "1",
+  sequence: 1,
+  text: "Which date?",
+  options: [],
+  openedAt: board.asOf,
+  waitUntil: board.asOf,
+};
+
+// Why: one ticket can wait for several different decisions.
 test("the preview preserves separate requests, risk and quoted questions on the same item", () => {
-  const questions = ["Which file?", "Which date?"].map((text) => ({
+  const questions = ["Which file?", "Which date?"].map((text, i) => ({
+    ...question,
+    id: `question-${i}`,
     itemId: "item-2",
     text,
     options: [],
     waitUntil: board.asOf,
   }));
   const approvals = [
-    openApproval({ approvalId: "ordinary", critical: { state: "not_critical" }, createdAt: "2029-01-01T10:00:00Z" }),
-    openApproval({ approvalId: "unknown", critical: { state: "unknown" }, createdAt: board.asOf }),
+    openApproval({
+      approvalId: "ordinary",
+      title: "Publish this version",
+      critical: { state: "not_critical" },
+      createdAt: "2029-01-01T10:00:00Z",
+    }),
+    openApproval({
+      approvalId: "unknown",
+      title: "Apply this migration",
+      critical: { state: "unknown" },
+      createdAt: board.asOf,
+    }),
     openApproval(),
   ];
   const data = summary(
-    { ...board, questions, approvals, steps: [{ stepId: "step", goal: "Inspect the release" }] },
+    {
+      ...board,
+      questions,
+      approvals,
+      steps: [{ stepId: "step", goal: "Inspect the release", createdAt: board.asOf, waitingCount: 1 }],
+    },
     BASE_NOW,
     true,
   );
   assert.equal(data.total, "6");
   assert.deepEqual(
     data.needs.map((n) => n.kind),
-    ["Critical approval", "Approval", "Approval", "Question", "Question", "Manual step"],
+    ["Critical approval", "Approval (risk unknown)", "Approval", "Question", "Question", "Manual step"],
   );
   assert.match(data.needs[0]?.reason ?? "", /A revert does not bring the data back/);
   assert.match(data.needs[1]?.reason ?? "", /unknown/);
+  assert.match(data.needs[1]?.reason ?? "", /Apply this migration/);
+  assert.match(data.needs[2]?.reason ?? "", /Publish this version/);
   assert.match(data.needs[2]?.reason ?? "", /If no program approves/);
   assert.match(data.needs[4]?.reason ?? "", /“Which date\?”/);
   assert.equal(data.needs[5]?.item, undefined);
@@ -47,6 +82,7 @@ test("the preview preserves separate requests, risk and quoted questions on the 
   assert.equal(data.work[0]?.path?.parts[0]?.state, "now");
 });
 
+// Why: missing reads must never promise the owner there is nothing to do.
 test("only complete, fresh answers can clear the inbox", () => {
   const empty = { ...board, items: [], approvals: [] };
   const { questions, steps, ...missing } = empty;
@@ -64,6 +100,7 @@ test("only complete, fresh answers can clear the inbox", () => {
   assert.equal(summary({ ...board, older: true }, BASE_NOW, true).total, "1+");
 });
 
+// Why: an assignment can be omitted and a delivery can lack a recorded time.
 test("agent counts use running assignments, deliveries use known dates, gaps stay visible", () => {
   const active = itemRow("work", "work", "Work", "running", { phase: "in_turn", stageId: "implement" });
   const tasks = active.status.tasks;
@@ -86,4 +123,107 @@ test("agent counts use running assignments, deliveries use known dates, gaps sta
   assert.equal(partial.agents, "2+");
   assert.equal(partial.deliveries, "?");
   assert.equal(summary({ ...board, items: [active] }, BASE_NOW, false).work[0]?.path?.fresh, false);
+});
+
+// Why: booting and suspended agents are known to be off even when the ticket state is uncertain.
+test("only active phases count and only missing or unrecognised runs leave a gap", () => {
+  const item = itemRow("work", "TICKET-12", "Work", "running", { phase: "in_turn", stageId: "implement" });
+  const tasks = item.status.tasks;
+  assert.ok(tasks.variant === "known" && tasks.items[0]?.run);
+  const task = tasks.items[0];
+  const agents = () => summary({ ...board, items: [item], approvals: [] }, BASE_NOW, true).agents;
+  for (const phase of [
+    "requested",
+    "provisioning",
+    "suspended",
+    "failed",
+    "awaiting_approval",
+    "awaiting_input",
+    "stopping",
+    "stopped",
+    "cancelled",
+    "superseded",
+    "completed",
+    "admitting",
+  ]) {
+    tasks.items[0].run.phase = phase;
+    assert.equal(agents(), "0", phase);
+  }
+  for (const phase of ["in_turn", "idle", "attached", "recovering"]) {
+    tasks.items[0].run.phase = phase;
+    assert.equal(agents(), "1", phase);
+  }
+  for (const phase of ["unknown", "new_phase"]) {
+    tasks.items[0].run.phase = phase;
+    assert.equal(agents(), "?", phase);
+  }
+  delete task.run;
+  assert.equal(agents(), "?");
+});
+
+// Why: a lingering question must not turn a finished attempt into work for the owner.
+test("ended items have no questions and only today's failed attempts have their own section", () => {
+  for (const state of ["stopping", "delivered", "closed", "failed", "cancelled"]) {
+    const row = itemRow("work", "TICKET-12", "Work", state);
+    const data = summary({ ...board, items: [row], approvals: [], questions: [question] }, BASE_NOW, true);
+    assert.equal(data.total, "0", state);
+    assert.equal(data.needs.length, 0);
+    assert.equal(data.failed.length, state === "failed" ? 1 : 0);
+  }
+  const old = itemRow("work", "TICKET-12", "Work", "failed", { minutesAgo: 1441 });
+  assert.deepEqual(summary({ ...board, items: [old] }, BASE_NOW, true).failed, []);
+});
+
+// Why: the writer's question can take precedence over a pause or an expired wait in the shared sentence.
+test("a question leaves a separate stop or stuck warning, including alongside an approval", () => {
+  const row = itemRow("work", "TICKET-12", "Work", "running", { stageId: "implement", phase: "in_turn" });
+  const data = { ...board, items: [row], approvals: [], questions: [question] };
+  assert.deepEqual(
+    summary(data, BASE_NOW, true).needs.map((n) => n.kind),
+    ["Question"],
+  );
+  const waiting = itemRow("work", "TICKET-12", "Work", "running", { stageId: "implement", phase: "awaiting_input" });
+  assert.deepEqual(
+    summary({ ...data, items: [waiting] }, BASE_NOW, true).needs.map((n) => n.kind),
+    ["Question"],
+  );
+  const paused = itemRow("work", "TICKET-12", "Work", "paused");
+  assert.deepEqual(
+    summary({ ...data, items: [paused] }, BASE_NOW, true).needs.map((n) => n.kind),
+    ["Stopped", "Question"],
+  );
+  assert.deepEqual(
+    summary({ ...data, items: [paused], approvals: [openApproval({ itemId: "work" })] }, BASE_NOW, true).needs.map(
+      (n) => n.kind,
+    ),
+    ["Critical approval", "Stopped", "Question"],
+  );
+  row.progress.waitsFor = { kind: "checks" };
+  row.reason.ciWaitUntil = board.asOf;
+  for (const approvals of [[], [openApproval({ itemId: "work" })]]) {
+    const { needs } = summary({ ...data, approvals }, BASE_NOW, true);
+    assert.equal(needs.length, 2);
+    assert.match(needs[0]?.reason ?? "", /time to wait/);
+    assert.equal(needs[1]?.kind, "Question");
+  }
+});
+
+// Why: one missing conversation or another page of steps must not erase known decisions or reset their identity.
+test("partial lists retain ages and stable keys while the count stays open", () => {
+  const { questions, steps, ...rest } = board;
+  const step = { stepId: "manual", goal: "Check the result", createdAt: "2030-01-01T09:30:00Z", waitingCount: 1 };
+  const item = itemRow("work", "TICKET-12", "Work", "running", { stageId: "implement", phase: "in_turn" });
+  const data = { ...rest, items: [item], approvals: [], partialQuestions: [question], partialSteps: [step] };
+  const result = summary(data, BASE_NOW, true);
+  assert.equal(result.total, "2+");
+  assert.match(result.incomplete, /questions, manual steps/);
+  assert.deepEqual(
+    result.needs.map((n) => [n.id, n.at]),
+    [
+      ["question/work/first", question.openedAt],
+      ["step/manual", step.createdAt],
+    ],
+  );
+  const changed = summary({ ...data, partialQuestions: [{ ...question, id: "other" }, question] }, BASE_NOW, true);
+  assert.equal(changed.needs[1]?.id, result.needs[0]?.id);
 });

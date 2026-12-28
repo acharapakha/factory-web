@@ -1,20 +1,21 @@
 .rows > *,
 .card {
-  font-size: 0.8125rem;
-  line-height: 1.4;
-  font-weight: 510;
+  font-size: var(--text-body);
+  line-height: var(--line-body);
+  font-weight: var(--medium);
 }
 .section {
   flex-wrap: wrap;
   margin: 27px 0 12px;
   gap: 9px;
-  min-height: 25px;
+  min-height: var(--compact);
 }
 .section:first-child {
   margin-top: 0;
 }
 .link {
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
   color: light-dark(#454b5c, #d2d7e8);
   gap: 6px;
   padding: 2px 0 2px 6px;
@@ -50,10 +51,6 @@
 .rows > :focus-visible {
   outline-offset: -3px;
 }
-.rows strong {
-  font-size: 0.8125rem;
-  font-weight: 555;
-}
 .need {
   min-height: 71px;
 }
@@ -68,7 +65,7 @@
 .tile {
   width: 35px;
   height: 35px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
 }
 .need .row {
   flex-wrap: wrap;
@@ -76,11 +73,11 @@
 }
 .sub {
   display: block;
-  font-weight: 420;
+  font-weight: var(--regular);
   margin-top: 4px;
 }
 .sub b {
-  font-weight: 540;
+  font-weight: var(--medium);
 }
 .sub span {
   margin: 0 6px;
@@ -88,16 +85,19 @@
 .need .button {
   width: 115px;
   justify-content: space-between;
-  font-size: 0.75rem;
-  padding: 6px 10px 6px 13px;
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+  padding: 4px 10px 4px 13px;
+  flex-shrink: 0;
 }
 .need:hover .button {
   border-color: light-dark(#b9bdcc, #71768b);
 }
 .need > .small,
 .ticketrow > .small {
-  font-size: 0.6875rem;
-  font-weight: 435;
+  font-size: var(--text-xs);
+  line-height: var(--line-xs);
+  font-weight: var(--regular);
   min-width: 52px;
   text-align: right;
 }
@@ -115,7 +115,8 @@
   text-align: left;
   overflow: hidden;
   gap: 0;
-  padding: 11px 14px 14px;
+  --inset: 14px;
+  padding: 11px var(--inset) 18px;
 }
 .card:hover {
   background: var(--surface);
@@ -127,15 +128,15 @@
 }
 .card strong {
   margin: 6px 0 3px;
-  font-size: 0.8125rem;
-  line-height: 1.4;
+  font-size: var(--text-body);
+  line-height: var(--line-body);
   letter-spacing: -0.22px;
-  font-weight: 580;
+  font-weight: var(--semibold);
   flex: 1;
-  min-height: 2.8em;
+  min-height: 2lh;
 }
 .checkpoint {
-  font-weight: 430;
+  font-weight: var(--regular);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -143,16 +144,16 @@
 }
 .meta {
   margin-top: 10px;
-  font-weight: 470;
+  font-weight: var(--medium);
   color: var(--muted);
 }
 .pill {
   padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 0.75rem;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
   overflow-wrap: anywhere;
-  line-height: 1.45;
-  font-weight: 550;
+  font-weight: var(--medium);
   gap: 6px;
 }
 .pill i {
@@ -162,17 +163,27 @@
 }
 .progress {
   position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  bottom: 8px;
+  inset-inline: var(--inset);
   display: flex;
-  gap: 3px;
-  padding-top: 10px;
+  gap: 2px;
+  height: 3px;
 }
 .progress i {
-  height: 4px;
+  /* CSS limits the radius to half of the 3px segment. */
+  border-radius: var(--radius-sm);
   flex: 1;
   background: var(--track);
+}
+/* Stage fills are for indicators. Keep the higher contrast text on the tinted pill. */
+[data-theme="light"] .pill[data-stage="Write"] i {
+  background: #118376;
+}
+[data-theme="light"] .pill[data-stage="Review"] i {
+  background: #1e77b4;
+}
+[data-theme="light"] .pill[data-stage="Checks"] i {
+  background: #aa5913;
 }
 .progress .done {
   background: light-dark(#7257e5, #a893ff);
@@ -189,9 +200,10 @@
   gap: 6px;
   align-items: center;
   flex-wrap: wrap;
-  font-weight: 510;
-  font-size: 0.75rem;
-  min-height: 30px;
+  font-weight: var(--medium);
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+  min-height: var(--compact);
 }
 .pulse > span {
   display: inline-flex;
@@ -219,9 +231,6 @@
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .need > .small {
-    display: none;
-  }
 }
 @media (max-width: 760px) {
   .section {
@@ -237,11 +246,11 @@
   .tile {
     width: 29px;
     height: 29px;
-    border-radius: 8px;
+    border-radius: var(--radius-md);
   }
   .need .button {
     width: auto;
-    padding: 6px 8px;
+    padding: 4px 8px;
   }
   .need .button svg,
   .ticketrow > .small {
@@ -277,13 +286,16 @@
   .need .button {
     grid-column: 3;
     padding: 4px 10px;
-    font-size: 0.6875rem;
+    font-size: var(--text-xs);
+    line-height: var(--line-xs);
   }
   .need .key {
-    font-size: 0.6875rem;
+    display: none;
+  }
+  .card strong {
+    min-height: 0;
   }
   .need > .small {
-    display: block;
     grid-column: 2;
     align-self: center;
     text-align: left;

@@ -167,6 +167,17 @@ test("only the page itself, opened with a one-time code, gets the project's data
     /default-src 'none'; script-src 'self'; style-src 'self';/,
   );
 
+  const preview = await send(port, "GET", "/?ui=next", { Host: own.Host });
+  assert.equal(page.status, 200);
+  assert.equal(preview.status, 200);
+  assert.doesNotMatch(String(page.headers["content-security-policy"]), /font-src/);
+  assert.equal(
+    preview.headers["content-security-policy"],
+    `${page.headers["content-security-policy"]}; font-src 'self'`,
+  );
+  assert.match(preview.body, /next-theme.js/);
+  assert.equal((await send(port, "GET", "/next.html", { Host: own.Host })).status, 404);
+
   // Five wrong tries end a code, so nobody can guess one.
   const next = newCode();
   for (let tries = 0; tries < 5; tries += 1) assert.equal((await enter("AAAA-AAAA")).status, 403);

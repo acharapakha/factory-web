@@ -54,9 +54,12 @@ export function Dialog({
       aria-labelledby={id}
       ref={ref}
       className={mobile ? "mobile" : "modal"}
-      onCancel={close}
       closedby="any"
-      onClose={close}
+      onClose={(event) => {
+        // A cleanup can queue a close event before StrictMode reopens this dialog.
+        const node = event.currentTarget;
+        if (node.isConnected && !node.open) close();
+      }}
     >
       <div className="modalhead">
         <h2 className="grow" id={id}>
@@ -114,6 +117,9 @@ export function Tabs({ label, panels }: { label: string; panels: Record<string, 
   );
 }
 
+let hideCurrent: (() => void) | undefined;
+let showFocused: (() => void) | undefined;
+
 // A popover keeps the path readable outside the clipped edge of the card.
 export function Tooltip({ id, text }: { id: string; text: string }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -121,35 +127,57 @@ export function Tooltip({ id, text }: { id: string; text: string }) {
     const tip = ref.current;
     const target = tip?.parentElement;
     if (!tip || !target) return;
-    function hide() {
-      tip?.hidePopover();
-    }
-    const show = () => {
+    const position = () => {
       const rect = target.getBoundingClientRect();
-      tip.showPopover();
       tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, rect.left))}px`;
-      tip.style.top = `${
-        rect.bottom + tip.offsetHeight + 12 < innerHeight
-          ? rect.bottom + 6
-          : Math.max(6, rect.top - tip.offsetHeight - 6)
-      }px`;
+      // Touch the card so the pointer can reach the popover without crossing a gap.
+      tip.style.top = `${rect.bottom + tip.offsetHeight < innerHeight ? rect.bottom : Math.max(0, rect.top - tip.offsetHeight)}px`;
     };
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === "Escape") hide();
     };
-    target.addEventListener("focus", show);
-    target.addEventListener("blur", hide);
-    target.addEventListener("mouseenter", show);
-    target.addEventListener("mouseleave", hide);
-    window.addEventListener("keydown", dismiss);
-    window.addEventListener("scroll", hide, true);
-    return () => {
-      target.removeEventListener("focus", show);
-      target.removeEventListener("blur", hide);
-      target.removeEventListener("mouseenter", show);
-      target.removeEventListener("mouseleave", hide);
+    const hide = () => {
+      if (hideCurrent !== hide) return;
+      hideCurrent = undefined;
       window.removeEventListener("keydown", dismiss);
-      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("scroll", position, true);
+      window.removeEventListener("resize", position);
+      tip.hidePopover();
+    };
+    const show = () => {
+      if (hideCurrent === hide) return;
+      hideCurrent?.();
+      hideCurrent = hide;
+      tip.showPopover();
+      position();
+      window.addEventListener("keydown", dismiss);
+      window.addEventListener("scroll", position, true);
+      window.addEventListener("resize", position);
+    };
+    const leave = () => {
+      if (hideCurrent !== hide || target.matches(":focus, :hover") || tip.matches(":hover")) return;
+      hide();
+      showFocused?.();
+    };
+    const focus = () => {
+      showFocused = show;
+      show();
+    };
+    const blur = () => {
+      if (showFocused === show) showFocused = undefined;
+      leave();
+    };
+    target.addEventListener("focus", focus);
+    target.addEventListener("blur", blur);
+    target.addEventListener("mouseenter", show);
+    target.addEventListener("mouseleave", leave);
+    return () => {
+      hide();
+      if (showFocused === show) showFocused = undefined;
+      target.removeEventListener("focus", focus);
+      target.removeEventListener("blur", blur);
+      target.removeEventListener("mouseenter", show);
+      target.removeEventListener("mouseleave", leave);
     };
   }, []);
   return (

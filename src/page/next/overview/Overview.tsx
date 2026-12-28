@@ -6,11 +6,11 @@ import { Notice, Tooltip } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import type { Need, Summary } from "./summary.ts";
 
-function Section({ title, count, children }: { title: string; count: string; children?: ReactNode }) {
+function Section({ title, count, children }: { title: string; count?: string; children?: ReactNode }) {
   return (
     <div className="section">
       <h2>{title}</h2>
-      <span className="count">{count}</span>
+      {count && <span className="count">{count}</span>}
       <span className="grow" />
       {children}
     </div>
@@ -18,14 +18,14 @@ function Section({ title, count, children }: { title: string; count: string; chi
 }
 
 function DecisionRow({ need: n, base, data }: { need: Need; base: string; data: Summary }) {
-  const critical = n.kind === "Critical approval";
+  const shield = n.kind === "Critical approval" || n.kind === "Approval (risk unknown)";
   const question = n.kind === "Question";
-  const color = critical || n.kind === "Failed" ? "red" : question ? "blue" : "orange";
+  const color = shield ? "red" : question ? "blue" : "orange";
   const body = (
     <>
       <span className={`tile ${color}`}>
         <Icon
-          name={critical ? "shield" : question ? "question" : n.kind === "Approval" ? "approve" : "pause"}
+          name={shield ? "shield" : question ? "question" : n.kind === "Approval" ? "approve" : "pause"}
           size={19}
         />
       </span>
@@ -51,7 +51,7 @@ function DecisionRow({ need: n, base, data }: { need: Need; base: string; data: 
     <a className="need" href={base + itemLink(n.item)}>
       {body}
       <span className="button">
-        {critical || n.kind === "Approval" ? "Review diff" : "Inspect"}
+        {shield || n.kind === "Approval" ? "Review diff" : "Inspect"}
         <Icon name="right" size={13} />
       </span>
     </a>
@@ -83,7 +83,7 @@ function TicketCard({ card: c, base, data }: { card: Card; base: string; data: S
         </span>
         <span className="key">{c.ticket}</span>
         <span className="grow" />
-        <span className={`pill ${color}`}>
+        <span className={`pill ${color}`} data-stage={c.state === "unknown" ? undefined : stage}>
           <i />
           {c.state !== "unknown" && stage ? stage : looks[c.state].word}
         </span>
@@ -120,6 +120,31 @@ function TicketCard({ card: c, base, data }: { card: Card; base: string; data: S
         text={[note, steps ?? "Path unknown", path?.partial && "What follows is unknown."].filter(Boolean).join("\n")}
       />
     </a>
+  );
+}
+
+function Attempts({ cards, base, data }: { cards: readonly Card[]; base: string; data: Summary }) {
+  return (
+    <div className="surface rows">
+      {cards.map((c) => (
+        <a key={c.itemId} className="ticketrow" href={base + itemLink(c.itemId)}>
+          <span className="pi">
+            <Icon name="cube" size={15} />
+          </span>
+          <span className="key">{c.ticket}</span>
+          <strong className="grow">{c.title || "Title unknown"}</strong>
+          <span className={c.state === "failed" ? "pill red" : "pill green"}>
+            <i />
+            {c.state === "failed" ? "Failed" : "Delivered"}
+          </span>
+          {data.fresh && c.at && (
+            <time className="small" dateTime={c.at}>
+              {age(c.at, data.now)}
+            </time>
+          )}
+        </a>
+      ))}
+    </div>
   );
 }
 
@@ -204,28 +229,15 @@ export function Overview({ data, base, inbox }: { data: Summary; base: string; i
               </div>
             </>
           )}
+          {data.failed.length > 0 && (
+            <>
+              <Section title="Failed today" />
+              <Attempts cards={data.failed} base={base} data={data} />
+            </>
+          )}
           <Section title="Delivered today" count={deliveries} />
           {today.length ? (
-            <div className="surface rows">
-              {today.map((c) => (
-                <a key={c.itemId} className="ticketrow" href={base + itemLink(c.itemId)}>
-                  <span className="pi">
-                    <Icon name="cube" size={15} />
-                  </span>
-                  <span className="key">{c.ticket}</span>
-                  <strong className="grow">{c.title || "Title unknown"}</strong>
-                  <span className="pill green">
-                    <i />
-                    Delivered
-                  </span>
-                  {data.fresh && c.at && (
-                    <time className="small" dateTime={c.at}>
-                      {age(c.at, data.now)}
-                    </time>
-                  )}
-                </a>
-              ))}
-            </div>
+            <Attempts cards={today} base={base} data={data} />
           ) : (
             <p>{deliveries === "0" ? "Nothing delivered yet." : "Today’s deliveries are unknown."}</p>
           )}

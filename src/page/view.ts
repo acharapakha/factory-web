@@ -280,7 +280,7 @@ export function obstacle(
   return change.binaryFiles > 0 ? "binary" : undefined;
 }
 
-const OVER = ["stopping", "delivered", "closed", "failed", "cancelled"];
+export const OVER: readonly string[] = ["stopping", "delivered", "closed", "failed", "cancelled"];
 /** The approvals that still wait. One of an item that ends or has ended is only not cleared away yet. */
 export function waiting({ items, approvals }: Board): readonly OpenApproval[] {
   const over = new Set<string>(items.flatMap(({ status }) => (OVER.includes(status.status) ? [status.itemId] : [])));

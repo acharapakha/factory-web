@@ -344,7 +344,18 @@ test("a merged change takes precedence over an old failed check", () => {
 
 // Why: an agent that waits for an answer stops all work on its ticket, so it must not stand among what goes on by itself.
 test("a question of an agent needs the owner until its item has ended", () => {
-  const question = { itemId: "item-1", text: "Which table?", options: [], waitUntil: "2030-01-01T11:00:00.000Z" };
+  const question = {
+    itemId: "item-1",
+    id: "question-1",
+    pipelineId: "pipeline-1",
+    runId: "run-1",
+    revision: "1",
+    sequence: 1,
+    openedAt: "2030-01-01T09:00:00.000Z",
+    text: "Which table?",
+    options: [],
+    waitUntil: "2030-01-01T11:00:00.000Z",
+  };
   const board = sampleBoard({ questions: [question, { ...question, itemId: "item-4" }] });
   assert.deepEqual(
     viewOf(board, NOW).look.map(({ itemId, state }) => [itemId, state]),

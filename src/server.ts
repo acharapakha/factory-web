@@ -43,6 +43,7 @@ export interface BoardServer {
 }
 
 export function pagePath(path: string) {
+  if (path === "/next.html") return "";
   if (!path.startsWith("/?")) return path;
   return new URLSearchParams(path.slice(2)).get("ui") === "next" ? "/next.html" : "/";
 }
@@ -59,6 +60,11 @@ const HEADERS = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
 };
+export function pageHeaders(page: string, type: string) {
+  const policy = HEADERS["Content-Security-Policy"] + (page === "/next.html" ? "; font-src 'self'" : "");
+  return { ...HEADERS, "Content-Security-Policy": policy, "Content-Type": type };
+}
+
 const SESSION_BYTES = 1024;
 /** Room for the longest text of an action, whatever signs it holds. */
 const ACTION_BYTES = 128 * 1024;
@@ -194,8 +200,7 @@ function answer({ port, files, sessions, projects }: BoardServer) {
     const page = pagePath(path ?? "");
     const file = files.get(page);
     if (!file) return say(404, { problem: "not_found" });
-    const policy = HEADERS["Content-Security-Policy"] + (page === "/next.html" ? "; font-src 'self'" : "");
-    response.writeHead(200, { ...HEADERS, "Content-Security-Policy": policy, "Content-Type": file.type });
+    response.writeHead(200, pageHeaders(page, file.type));
     response.end(file.bytes);
   };
 }

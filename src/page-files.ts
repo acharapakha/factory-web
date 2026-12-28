@@ -21,7 +21,7 @@ export async function pageFiles(plugins: Plugin[] = []): Promise<Map<string, Pag
       build: {
         write: false,
         assetsInlineLimit: 0,
-        license: { fileName: next ? "next-licenses.md" : "licenses.md" },
+        license: next ? false : { fileName: "licenses.md" },
         ...(next && { assetsDir: "next", rolldownOptions: { input: join(import.meta.dirname, "../next.html") } }),
       },
     });

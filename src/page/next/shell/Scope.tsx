@@ -1,3 +1,4 @@
+import { projectLook } from "@acharapakha/factory-client/words";
 import { useId, useState } from "react";
 import type { ProjectList } from "../../../projects.ts";
 import { canOpen } from "../../project-words.ts";
@@ -8,7 +9,7 @@ export function options(list: ProjectList | undefined, inbox: boolean) {
     list?.state === "listed"
       ? list.rows.flatMap((row) =>
           row.projectId && canOpen(row)
-            ? [{ id: row.projectId, name: row.name + (row.state === "ready" ? "" : ` · ${row.state}`) }]
+            ? [{ id: row.projectId, name: row.name + (row.state === "ready" ? "" : ` · ${projectLook(row.state)}`) }]
             : [],
         )
       : list?.state === "older"

@@ -32,10 +32,11 @@ test("the built board is what the factory's launcher takes", () => {
 // Why: whoever passes on built code has to pass on the licences of what is in it.
 test("the built board names the licences of the packages in it", () => {
   assert.match(readFileSync(join(DIST, "page/licenses.md"), "utf8"), /react-dom/);
+  assert.match(readFileSync(join(DIST, "page/inter-license.md"), "utf8"), /SIL OPEN FONT LICENSE/);
   assert.ok(readdirSync(join(DIST, "licenses")).length > 0);
 });
 
-// Charge the preview for every emitted asset, even a font or a chunk used only after sign-in.
+// Why: a font or a chunk loaded after sign-in can put the preview over budget.
 test("the preview has an independent entry and stays within the first load budget", (t) => {
   const dir = join(DIST, "page");
   const html = readFileSync(join(dir, "next.html"), "utf8");

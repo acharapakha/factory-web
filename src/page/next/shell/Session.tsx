@@ -91,6 +91,8 @@ export function SignIn({ controller, ended }: { controller: BoardController; end
         <label>
           One-time code
           <input
+            // biome-ignore lint/a11y/noAutofocus: the code is the only field on this page.
+            autoFocus
             required
             autoComplete="one-time-code"
             spellCheck={false}

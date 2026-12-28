@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { BoardController } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
+import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { age, isFresh } from "../view.ts";
 import { Overview } from "./overview/Overview.tsx";
@@ -12,14 +13,14 @@ import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
 function move(event: KeyboardEvent) {
+  const key = event.key.toLowerCase();
   if (
-    event.repeat ||
     event.isComposing ||
     event.altKey ||
     event.ctrlKey ||
     event.metaKey ||
     event.shiftKey ||
-    !["j", "k"].includes(event.key)
+    !["j", "k"].includes(key)
   )
     return;
   if (
@@ -29,18 +30,20 @@ function move(event: KeyboardEvent) {
     return;
   const rows = [...document.querySelectorAll<HTMLAnchorElement>("main a:not(.link)")];
   const at = rows.indexOf(document.activeElement as HTMLAnchorElement);
-  rows[Math.max(0, Math.min(rows.length - 1, at + (event.key === "j" ? 1 : -1)))]?.focus();
+  rows[Math.max(0, Math.min(rows.length - 1, at + (key === "j" ? 1 : -1)))]?.focus();
 }
 
 export function App({ controller, projects }: { controller: BoardController; projects: ProjectsStore }) {
   const { connection, project, now } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const { list, problem, at } = useSyncExternalStore(projects.subscribe, projects.getSnapshot);
+  const snapshot = useSyncExternalStore(projects.subscribe, projects.getSnapshot);
+  const { list, problem } = snapshot;
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
   const [inbox, navigate] = useState(location.hash === "#/inbox");
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
   const [settings, configure] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const main = useRef<HTMLElement>(null);
   const title = inbox ? "Inbox" : "Overview";
   useEffect(() => {
@@ -55,11 +58,17 @@ export function App({ controller, projects }: { controller: BoardController; pro
       open(false);
       navigate(location.hash === "#/inbox");
       window.scrollTo(0, 0);
-      requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
     }
+    const phone = matchMedia("(max-width:760px)");
+    function resize() {
+      if (!phone.matches) open(false);
+    }
+    phone.addEventListener("change", resize);
     window.addEventListener("hashchange", route);
     window.addEventListener("keydown", move);
     return () => {
+      phone.removeEventListener("change", resize);
       window.removeEventListener("hashchange", route);
       window.removeEventListener("keydown", move);
     };
@@ -103,23 +112,23 @@ export function App({ controller, projects }: { controller: BoardController; pro
       </nav>
       <div className="group">Projects</div>
       <div className="projects">
-        {choices.map((p, i) => (
+        {choices.map((p) => (
           <a
             key={p.id}
             href={p.href}
             className={current === p.id ? "nav selected" : "nav"}
             aria-current={current === p.id ? "true" : undefined}
           >
-            <span className={i % 2 ? "pi p1" : "pi"}>
-              <Icon name={i % 2 ? "web" : "cube"} />
+            <span className="pi">
+              <Icon name="cube" />
             </span>
             {p.name}
           </a>
         ))}
-        {problem || (at && now - Date.parse(at) > 60000) ? (
-          <p>Project list out of date</p>
-        ) : list?.state === "not_for_login" ? (
+        {(!list && problem) || list?.state === "not_for_login" ? (
           <p>Project list unavailable</p>
+        ) : isOld(snapshot, now) ? (
+          <p>Project list out of date</p>
         ) : (
           !choices.length && <p>{list ? "No projects available" : "Loading projects…"}</p>
         )}
@@ -161,7 +170,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
         <header>
           <div className="row heading">
             <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />
-            <h1>{title}</h1>
+            <h1 ref={heading} tabIndex={-1}>
+              {title}
+            </h1>
             <Scope choices={choices} name={name} current={current} />
           </div>
           <span className="grow" />
@@ -181,8 +192,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
             </Notice>
           )}
           {board?.closed && <Notice>{board.closed}</Notice>}
-          {board?.older && (
-            <p>Only the latest {board.items.length} tickets are shown. Today’s deliveries may be incomplete.</p>
+          {!inbox && board?.older && (
+            <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
           )}
           {data && <Overview key={title} data={data} inbox={inbox} base={base} />}
         </main>

@@ -1,6 +1,7 @@
 import "./ui/theme.css";
 import "./shell/layout.css";
 import "./overview/work.css";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBoardController } from "../controller.ts";
 import { liveSource } from "../live-source.ts";
@@ -21,4 +22,9 @@ document.addEventListener("visibilitychange", visibility);
 window.addEventListener("pageshow", controller.refreshClock);
 controller.start();
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<App controller={controller} projects={projects} />);
+if (root)
+  createRoot(root).render(
+    <StrictMode>
+      <App controller={controller} projects={projects} />
+    </StrictMode>,
+  );

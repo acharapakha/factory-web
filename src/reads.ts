@@ -76,9 +76,24 @@ export interface ApprovalDetail {
 /** A question of an agent that still waits for an answer. */
 export interface OpenQuestion {
   readonly itemId: string;
+  readonly id: string;
+  readonly pipelineId: string;
+  readonly runId: string;
+  /** Of the question. The one for an instruction is that of `Talk`. */
+  readonly revision: string;
+  /** The place in the conversation of its item. */
+  readonly sequence: number;
+  readonly openedAt: string;
   readonly text: string;
   readonly options: readonly string[];
   readonly waitUntil: string;
+}
+/** A step that only a person can do. */
+export interface OpenStep {
+  readonly stepId: string;
+  readonly goal: string;
+  readonly createdAt: string;
+  readonly waitingCount: number;
 }
 /** What was said to the agent of one item, and which one is there to hear more. */
 export interface Talk {
@@ -116,8 +131,12 @@ export interface Board {
   readonly admission?: Admission;
   /** Absent when they can't be read. */
   readonly questions?: readonly OpenQuestion[];
-  /** Steps that only a person can do. Absent when they can't be read. */
-  readonly steps?: readonly { readonly stepId: string; readonly goal: string }[];
+  /** Instead of `questions` when only some conversations could be read. There may be more. */
+  readonly partialQuestions?: readonly OpenQuestion[];
+  /** Steps that only a person can do. Absent when they can't all be read. */
+  readonly steps?: readonly OpenStep[];
+  /** Instead of `steps` when the factory's list goes on. There may be more. */
+  readonly partialSteps?: readonly OpenStep[];
 }
 /** What the agents of one item used. A unit that is absent is not known. */
 export interface ItemUsage {
@@ -263,6 +282,25 @@ function shorten(text: string): string {
   return signs.length > TITLE_LIMIT ? `${signs.slice(0, TITLE_LIMIT).join("")}…` : text;
 }
 
+type Entry = Awaited<ReturnType<Client["getWriterConversation"]>>["entries"][number];
+
+function openQuestion(
+  itemId: string,
+  pipelineId: string,
+  { id, runId, revision, sequence, openedAt, text, options, waitUntil }: Extract<Entry, { variant: "question" }>,
+): OpenQuestion {
+  return { itemId, id, pipelineId, runId, revision, sequence, openedAt, text, options, waitUntil };
+}
+
+function openStep({
+  stepId,
+  goal,
+  createdAt,
+  waitingCount,
+}: Awaited<ReturnType<Client["listHumanSteps"]>>["items"][number]): OpenStep {
+  return { stepId, goal: shorten(goal), createdAt, waitingCount };
+}
+
 // Missing details can leave the rest of the answer useful. A refused login invalidates all of it.
 function optional(error: unknown) {
   if (error instanceof ReadFailed) throw error;
@@ -401,8 +439,11 @@ export function boardReads(
     return { admission: { mode, maxOpen, draining, activeItemIds } };
   }
 
-  /** What an agent asks, or undefined when one of the items can't tell. An item that rests has no agent. */
-  async function questions(items: Board["items"], signal: AbortSignal): Promise<Pick<Board, "questions">> {
+  /** What the agents ask. An item that rests has no agent. */
+  async function questions(
+    items: Board["items"],
+    signal: AbortSignal,
+  ): Promise<Pick<Board, "questions" | "partialQuestions">> {
     const working = items.filter(({ status: { status } }) => status === "running" || status === "paused");
     const found = await Promise.all(
       working.map(async ({ status: { itemId } }) => {
@@ -411,22 +452,24 @@ export function boardReads(
         );
         return talk?.entries.flatMap((entry) =>
           entry.variant === "question" && entry.state === "open" && entry.runId === talk.runId
-            ? [{ itemId, text: entry.text, options: entry.options, waitUntil: entry.waitUntil }]
+            ? [openQuestion(itemId, talk.pipelineId, entry)]
             : [],
         );
       }),
     );
-    return found.includes(undefined) ? {} : { questions: found.flatMap((each) => each ?? []) };
+    const answered = found.filter((each) => each !== undefined);
+    if (answered.length === found.length) return { questions: answered.flat() };
+    return answered.length > 0 ? { partialQuestions: answered.flat() } : {};
   }
 
-  async function steps(signal: AbortSignal): Promise<Pick<Board, "steps">> {
+  async function steps(signal: AbortSignal): Promise<Pick<Board, "steps" | "partialSteps">> {
     const list = await read(signal, (signal) => client.listHumanSteps({ state: "open" }, { signal }), "item").catch(
       optional,
     );
-    // Before and after these a step waits for the factory. A list that goes on can't say how many there are.
-    if (!list || list.nextCursor !== undefined) return {};
-    const waiting = list.items.filter(({ state }) => state === "with_human");
-    return { steps: waiting.map(({ stepId, goal }) => ({ stepId, goal: shorten(goal) })) };
+    if (!list) return {};
+    // Before and after these a step waits for the factory.
+    const waiting = list.items.filter(({ state }) => state === "with_human").map(openStep);
+    return list.nextCursor === undefined ? { steps: waiting } : { partialSteps: waiting };
   }
 
   async function ask(): Promise<Board> {

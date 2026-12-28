@@ -21,8 +21,9 @@ aside > *,
 .brand {
   height: 74px;
   padding: 0 4px 0 7px;
-  font-size: 1.25rem;
-  font-weight: 670;
+  font-size: var(--text-title);
+  line-height: var(--line-title);
+  font-weight: var(--semibold);
   letter-spacing: -0.75px;
 }
 .brand img {
@@ -37,10 +38,11 @@ nav,
   background: transparent;
   border: 0;
   box-shadow: none;
-  border-radius: 7px;
-  min-height: 35px;
-  font-size: 0.8125rem;
-  font-weight: 495;
+  border-radius: var(--radius-md);
+  min-height: var(--control);
+  font-size: var(--text-body);
+  line-height: var(--line-body);
+  font-weight: var(--medium);
   justify-content: flex-start;
   gap: 11px;
   padding: 0 11px;
@@ -57,24 +59,21 @@ nav,
 }
 .selected,
 .nav.selected,
-.nav.selected svg,
-button.selected:hover {
+.nav.selected svg {
   color: var(--purple);
   background: var(--selection);
-  font-weight: 590;
+  font-weight: var(--semibold);
 }
 .group {
   margin: 22px 4px 4px 11px;
   color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 540;
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+  font-weight: var(--medium);
 }
 .pi {
   display: inline-flex;
   color: light-dark(#7555e4, #b7a1ff);
-}
-.pi.p1 {
-  color: light-dark(#098579, #6ad0c1);
 }
 .nav .pi svg {
   color: inherit;
@@ -106,7 +105,8 @@ header {
   gap: 17px;
 }
 .live {
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
   color: light-dark(#454b5c, #d2d7e8);
 }
 .live .health {
@@ -136,10 +136,6 @@ aside > .projects,
   flex-shrink: 1;
   scrollbar-width: thin;
 }
-.projects .nav {
-  height: auto;
-  min-height: 35px;
-}
 @media (max-height: 820px) {
   aside .brand {
     height: 56px;
@@ -152,14 +148,8 @@ aside > .projects,
     min-height: 0;
   }
 }
-@media (max-width: 760px) {
-  .nav,
-  .projects .nav {
-    min-height: 44px;
-  }
-}
 
-.projects:has(:nth-child(4)) {
+:is(aside, .mobile) > .projects:has(:nth-child(4)) {
   min-height: 140px;
 }
 [data-theme="dark"] .brand img {
@@ -228,7 +218,7 @@ aside > .projects,
     box-shadow: none;
     justify-content: flex-start;
   }
-  .mobile .projects:has(:nth-child(4)) {
+  .mobile > .projects:has(:nth-child(4)) {
     min-height: 176px;
   }
 }
@@ -264,11 +254,12 @@ aside > .projects,
   display: flex;
   flex-wrap: wrap;
   background: var(--soft);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   gap: 3px;
-  padding: 3px;
+  padding: 2px;
 }
 .switch button {
+  min-height: var(--compact);
   box-shadow: none;
   background: transparent;
   border: 0;

@@ -14,7 +14,6 @@ const paths = {
   approve: "M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M8 12l3 3 5-6",
   question: "M5 18l-2 3V6q0-2 2-2h14q2 0 2 2v10q0 2-2 2H5 M8 10h8m-8 4h5",
   cube: "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5",
-  web: "M3 4h18v16H3zM3 9h18M7 6.5h.2m3 0h.2",
   time: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2",
   menu: "M3 5h18M3 12h18M3 19h18",
   panel: "M3 4h18v16H3zM9 4v16",
