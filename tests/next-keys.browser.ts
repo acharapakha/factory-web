@@ -33,6 +33,11 @@ window.change=what=>{
  if(what==="receipt")source.update({receipts:{[window.presses[0].commandId]:{state:"done"}}});
  if(what==="run")source.update({talk:talk("1","other")});
  if(what==="gone")source.update({talk:{"item-1":{remarks:[]}}});
+ if(what==="unreadable")source.update({talk:{}});
+ if(what==="back")source.update({talk:talk("1"),board});
+ if(what==="item")source.update({board:{...board,items:board.items.filter(i=>i.status.itemId!=="item-1")}});
+ if(what==="undecided")source.update({board:{...board,approvals:[]}});
+ if(what==="noInbox")source.update({board:{...board,approvals:null}});
  if(what==="writer")source.update({talk:talk("2")});
  if(what==="request")source.update({board:{...board,approvals:[openApproval({scopeDigest:DIGEST_B})]},approvals:{"appr-2":sampleApprovalDetail({scopeDigest:DIGEST_B})}});
  if(what==="old")source.update({board:{...board,asOf:new Date(now-90000).toISOString()}});
@@ -398,30 +403,177 @@ test("an earlier draft remains visible beside new text", async (t) => {
   assert.equal(await field.inputValue(), "Earlier");
 });
 
-// Why: a writer can disappear altogether when a run ends.
-test("plain keys after editor removal wait for a pause or pointer", async (t) => {
+// Why: a stop in the middle of a sentence is ordinary, and so is one failed read. Neither may turn words into keys.
+test("an instruction keeps its field when the conversation goes, also after a pause", async (t) => {
+  const { page, open, change, press, presses } = await setup(t);
+  await page.clock.install();
+  await open("ticket/item-1/0");
+  const field = page.locator(".instruction textarea");
+  const url = page.url();
+  for (const [what, says] of [
+    ["unreadable", "can’t be read right now"],
+    ["gone", "No agent takes instructions here now"],
+  ] as const) {
+    await field.fill("");
+    await page.keyboard.type("Please ");
+    await change(what);
+    await page.locator(".dock").getByText(says).waitFor();
+    await page.clock.fastForward(5000);
+    await page.keyboard.type("use it");
+    assert.equal(await field.inputValue(), "Please use it");
+    assert.equal(page.url(), url);
+    assert.ok(await page.locator("[data-send]").isDisabled());
+    await change("back");
+    await page.locator("[data-send]:enabled").waitFor();
+    assert.equal(await field.inputValue(), "Please use it");
+  }
+  await change("gone");
+  await page.locator(".dock").getByText("No agent takes").waitFor();
+  await page.getByText("Discard draft", { exact: true }).click();
+  await field.waitFor({ state: "detached" });
+  await page.locator(".ticket h1:focus").waitFor();
+  await press("?");
+  await page.locator(".keyGroups").waitFor();
+  assert.deepEqual(await presses(), []);
+});
+
+// Why: the reason's question can lose its request in three ways. Its words must stay in sight and unsent in each.
+test("a reason keeps its field when the board is old, the inbox fails or the request is decided", async (t) => {
+  const { page, open, change, press, presses } = await setup(t);
+  await page.clock.install();
+  const reason = page.getByLabel("Your reason");
+  for (const what of ["old", "noInbox", "undecided"]) {
+    await open("ticket/item-2/2");
+    await page.reload();
+    const url = page.url();
+    await page.locator('[data-key="s"]').click();
+    await reason.focus();
+    await page.keyboard.type("Fix ");
+    await change(what);
+    await page.locator(".modal .primary").waitFor({ state: "detached" });
+    await page.clock.fastForward(5000);
+    await page.keyboard.type("use sts");
+    assert.equal(await reason.inputValue(), "Fix use sts", what);
+    assert.equal(page.url(), url);
+    await press("Control+Enter");
+    await change("back");
+    await page.locator(".modal .primary:enabled").waitFor();
+    assert.equal(await reason.inputValue(), "Fix use sts", what);
+  }
+  assert.deepEqual(await presses(), []);
+});
+
+// Why: the owner who sends by key goes on typing, before and after the factory has answered.
+test("words typed after Ctrl+Enter become the next instruction", async (t) => {
+  const { page, open, change, press, presses } = await setup(t);
+  await open("ticket/item-1/0");
+  const field = page.locator(".instruction textarea");
+  const url = page.url();
+  for (const slow of [false, true]) {
+    if (slow) {
+      await page.reload();
+      await change("delay");
+    }
+    await field.fill("First");
+    await press("Control+Enter");
+    if (slow) await page.getByText(/Sending your instruction/).waitFor();
+    else await page.getByText(/Recorded/).waitFor();
+    await page.keyboard.type("use this");
+    if (slow) {
+      await change("delivered");
+      await page.getByText(/Recorded/).waitFor();
+    }
+    await page.keyboard.type(" as well");
+    assert.equal(await field.inputValue(), "use this as well");
+    assert.equal(page.url(), url);
+    assert.equal(await page.locator(".modal").count(), 0);
+    assert.equal((await presses()).length, 1);
+  }
+});
+
+// Why: a field that was only visited holds no words of the earlier conversation.
+test("an empty instruction field follows the present conversation", async (t) => {
+  const { page, open, change } = await setup(t);
+  await open("ticket/item-1/0");
+  const field = page.locator(".instruction textarea");
+  await field.click();
+  await change("run");
+  await page.keyboard.type("Hello");
+  await page.locator("[data-send]:enabled").waitFor();
+  assert.equal(await page.getByText("Edit current draft").count(), 0);
+});
+
+// Why: on a phone the three choices stood side by side, one letter per line.
+test("the choices about an earlier draft are readable on a phone", async (t) => {
+  const { page, open, change } = await setup(t);
+  await page.setViewportSize({ width: 400, height: 800 });
+  await open("ticket/item-1/0");
+  await page.locator(".instruction textarea").fill("Please");
+  await change("writer");
+  await page.getByText("Use earlier draft").waitFor();
+  const buttons = await page
+    .locator(".dock .warning button")
+    .evaluateAll((all) =>
+      all.map((b) => ({ height: b.getBoundingClientRect().height, right: b.getBoundingClientRect().right })),
+    );
+  assert.equal(buttons.length, 3);
+  for (const { height, right } of buttons) assert.ok(height >= 44 && height < 60 && right <= 400, `${height} ${right}`);
+});
+
+// Why: an item can leave the board with its field. The rest of the word isn't a command, but every other key works.
+test("letters after a lost field wait for a pause or pointer, and other keys don't", async (t) => {
   const { page, open, change, press } = await setup(t);
   await page.clock.install();
   await open("ticket/item-1/0");
-  for (const resume of ["pause", "pointer"]) {
-    if (resume === "pointer") await page.reload();
+  for (const resume of ["pause", "pointer", "Tab"]) {
+    if (resume !== "pause") await page.reload();
     const field = page.locator(".instruction textarea");
     await field.click();
     await press("b");
-    await change("gone");
+    await change("item");
     await field.waitFor({ state: "detached" });
     await page.keyboard.type("usy?");
     assert.equal(await page.locator(".modal").count(), 0);
     assert.equal(await page.locator(".ticket").count(), 1);
-    await press("Control+k");
-    await page.locator(".palette input:focus").waitFor();
-    await dismiss(page);
     if (resume === "pause") await page.clock.fastForward(700);
-    else await page.locator(".ticket h1").click();
+    else if (resume === "pointer") await page.locator(".ticket h1").click();
+    else {
+      const before = await page.evaluateHandle(() => document.activeElement);
+      await press("Tab");
+      assert.ok(await before.evaluate((node) => node !== document.activeElement));
+    }
     await press("?");
     await page.locator(".keyGroups").waitFor();
     await dismiss(page);
   }
+});
+
+// Why: the palette's own field closes with every choice. The keys right after it belong to what it opened.
+test("keys work at once after a choice in the palette", async (t) => {
+  const { page, open, press } = await setup(t);
+  await page.clock.install();
+  await open("board");
+  await page.getByRole("button", { name: "Start TICKET-12", exact: true }).waitFor();
+  const choose = async (query: string) => {
+    await press("Control+k");
+    await page.locator(".palette input:focus").fill(query);
+    await press("Enter");
+    await page.locator(".palette").waitFor({ state: "detached" });
+  };
+  await choose("Start TICKET-12");
+  await page.getByText("Confirm start").waitFor();
+  const before = await page.evaluateHandle(() => document.activeElement);
+  await press("Tab");
+  assert.ok(await before.evaluate((node) => node !== document.activeElement));
+  await dismiss(page);
+  await choose("Overview");
+  await page.locator("a.need").first().waitFor();
+  await press("j");
+  assert.ok(await page.evaluate(() => document.activeElement?.matches("main a")));
+  // Help also contains the word, and must not stand before the page.
+  await choose("Board");
+  await page.waitForURL((url) => url.hash === "#board");
+  assert.equal(await page.locator(".keyGroups").count(), 0);
 });
 
 // Why: Escape should let the owner leave the field and still read the ticket.
@@ -455,10 +607,22 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
     ["s", "settings"],
     ["y", "system"],
     ["o", "overview"],
+    ["n", "analytics"],
     ["b", "board"],
   ] as const) {
     await press("g");
     await press(key);
-    await page.waitForURL((url) => url.hash === `#${name}`);
+    await page.waitForURL((url) => url.hash.split("?")[0] === `#${name}`);
   }
+  await press("Control+k");
+  await page.locator(".palette input:focus").waitFor();
+  assert.deepEqual(await page.getByRole("group", { name: "Pages" }).locator(".grow").allInnerTexts(), [
+    "Overview",
+    "Inbox",
+    "Agents",
+    "Analytics",
+    "Board",
+    "System",
+    "Settings",
+  ]);
 });
