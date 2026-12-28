@@ -118,7 +118,10 @@ export function listen() {
   }
   function guard(event: KeyboardEvent) {
     // These leave a field on purpose.
-    if (event.key === "Escape" || event.key === "Tab") last = undefined;
+    if (event.key === "Escape" || event.key === "Tab") {
+      last = undefined;
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const now = performance.now();
     const field = document.activeElement?.closest("textarea");

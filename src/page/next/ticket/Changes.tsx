@@ -128,7 +128,7 @@ function Decision({
             ) : (
               <Notice>
                 {fresh
-                  ? "The request changed or can’t be checked right now. Your reason stays with it. Close and review the present request before reusing it."
+                  ? "The request changed or can’t be checked right now. Your reason stays with it. Close and review the present request, if there is one, before reusing it."
                   : "The board is out of date. Your reason stays here. You can answer when the board is up to date again."}
               </Notice>
             )}

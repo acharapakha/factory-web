@@ -26,6 +26,7 @@ const source=scenarioSource({now,initial:{board,queue,projects,talk:talk("1"),ap
 window.change=what=>{
  if(what==="delay")delay=true;
  if(what==="lost")answer({state:"unknown"});
+ if(what==="refused")answer({state:"refused",code:"access_denied"});
  if(what==="delivered"){
    source.update({talk:talk("2")},false);
    answer({state:"done"});
@@ -489,6 +490,57 @@ test("words typed after Ctrl+Enter become the next instruction", async (t) => {
     assert.equal(await page.locator(".modal").count(), 0);
     assert.equal((await presses()).length, 1);
   }
+});
+
+// Why: the page invites the owner to type over a sent text. If the factory refuses it, that was its only copy.
+test("a refused instruction stays within reach after the owner typed on", async (t) => {
+  const { page, open, change, press, presses } = await setup(t);
+  await open("overview?peek=item-1");
+  const field = page.locator(".instruction textarea");
+  const lost = page.locator(".dock .warning").filter({ hasText: "the factory refused it" });
+  await change("delay");
+  await field.fill("A long first one");
+  await press("Control+Enter");
+  await page.getByText(/Sending your instruction/).waitFor();
+  await page.keyboard.type("use this too");
+  await change("refused");
+  await lost.getByText("“A long first one”").waitFor();
+  assert.equal(await field.inputValue(), "use this too");
+  assert.ok(await lost.getByText("Edit it again").isDisabled());
+  // Closing the ticket and sending the next one both end what the page tells of the refused press.
+  await page.getByLabel("Close peek").click();
+  await page.locator(".peek").waitFor({ state: "detached" });
+  await page.locator(".cards a").first().click();
+  await field.click();
+  await press("Control+Enter");
+  await page.getByText(/Sending your instruction/).waitFor();
+  await change("delivered");
+  await page.getByText(/Recorded/).waitFor();
+  await lost.getByText("Edit it again").click();
+  await lost.waitFor({ state: "detached" });
+  assert.equal(await field.inputValue(), "A long first one");
+  // Refused before the owner types on: the text is no longer selected.
+  await press("Control+Enter");
+  await page.getByText(/Sending your instruction/).waitFor();
+  await change("refused");
+  await page.getByText(/Refused/).waitFor();
+  await page.keyboard.type(" more");
+  assert.equal(await field.inputValue(), "A long first one more");
+  assert.equal(await lost.count(), 0);
+  assert.equal((await presses()).length, 3);
+});
+
+// Why: Escape closes the reason on purpose. The next key is meant for the ticket.
+test("keys work at once after Escape closes a reason", async (t) => {
+  const { page, open, press } = await setup(t);
+  await page.clock.install();
+  await open("ticket/item-2/2");
+  await page.locator('[data-key="s"]').click();
+  await page.getByLabel("Your reason").focus();
+  await page.keyboard.type("Fix");
+  await dismiss(page);
+  await press("?");
+  await page.locator(".keyGroups").waitFor();
 });
 
 // Why: a field that was only visited holds no words of the earlier conversation.
