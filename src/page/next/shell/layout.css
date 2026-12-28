@@ -281,3 +281,25 @@ aside > .projects,
     }
   }
 }
+.commandButton {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+@media (max-width: 760px) {
+  .commandButton {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    width: var(--control);
+    flex-shrink: 0;
+  }
+  .commandButton span {
+    display: none;
+  }
+  .crumb .pi {
+    display: none;
+  }
+  .crumb {
+    gap: 4px;
+  }
+}

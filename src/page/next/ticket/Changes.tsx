@@ -10,6 +10,7 @@ import { Lines, NO_CHANGE, OpenPoints, Request } from "../../Request.tsx";
 import { obstacle } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import type { Controls } from "./Dock.tsx";
+import { useDraft } from "./Draft.tsx";
 
 type File = number | "decide";
 interface Props extends Controls {
@@ -23,15 +24,19 @@ interface Props extends Controls {
 function Decision({ detail, state, controller, itemId, fresh }: { detail: ApprovalDetail } & Controls) {
   const { approvalId, scopeDigest: digest, returns, critical } = detail;
   const [answer, set] = useState<"approve" | "reject" | "send_back">();
-  const [text, write] = useState("");
-  const field = useRef<HTMLTextAreaElement>(null);
+  const { text, write, controls, field } = useDraft(
+    state,
+    answer && answer !== "approve" && state.connection.state === "shown"
+      ? { kind: answer, approvalId, digest, itemId, projectId: state.connection.board.projectId }
+      : undefined,
+  );
   const approve = { kind: "approve", approvalId, digest } as const;
   const key = actionKey(approve);
   const press = state.sent[key];
   const busy = busyFor(state.sent, itemId)(approve);
   useLayoutEffect(() => {
     if (answer) field.current?.focus({ preventScroll: true });
-  }, [answer]);
+  }, [answer, field]);
   useLayoutEffect(() => {
     if (!fresh || (answer === "send_back" && returns?.state !== "possible")) set(undefined);
   }, [fresh, answer, returns]);
@@ -65,7 +70,13 @@ function Decision({ detail, state, controller, itemId, fresh }: { detail: Approv
             </span>
           </button>
         )}
-        <button type="button" className="red" disabled={busy} onClick={() => set("reject")}>
+        <button
+          type="button"
+          className="red"
+          disabled={busy}
+          data-palette="Reject change"
+          onClick={() => set("reject")}
+        >
           Reject
         </button>
       </div>
@@ -91,6 +102,7 @@ function Decision({ detail, state, controller, itemId, fresh }: { detail: Approv
                     onChange={(e) => write(e.target.value)}
                   />
                 </label>
+                {controls}
                 {answer === "send_back" && returns && (
                   <p>The agent reads this word for word. Returns left after this one · {returns.left}</p>
                 )}
@@ -178,7 +190,7 @@ function Review({ detail, approval, props }: { detail: ApprovalDetail; approval:
                 {change.leftOut > 0 && " in preview"}
               </strong>
               <span className="grow" />
-              {diff.files.length > 1 && <span className="small">J / K · Move between files</span>}
+              {diff.files.length > 1 && <span className="small">H / L · Move between files</span>}
             </div>
           )}
           {change.leftOut > 0 && (

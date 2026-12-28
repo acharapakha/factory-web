@@ -6,6 +6,7 @@ export type DraftTarget =
   | {
       readonly projectId: string;
       readonly kind: "send_back" | "reject";
+      readonly itemId?: string;
       readonly approvalId: string;
       readonly digest: string;
     }
@@ -20,6 +21,7 @@ export type DraftTarget =
 
 export interface Drafts {
   get(target: DraftTarget): string | undefined;
+  earlier(target: DraftTarget, eligible: (old: DraftTarget) => boolean): DraftTarget | undefined;
   /** Empty text discards the draft. */
   put(target: DraftTarget, text: string): void;
   discard(target: DraftTarget): void;
@@ -39,19 +41,33 @@ function draftKey(target: DraftTarget): string {
 }
 
 export function createDrafts(): Drafts {
-  const texts = new Map<string, string>();
+  const texts = new Map<string, { target: DraftTarget; text: string }>();
   return {
-    get: (target) => texts.get(draftKey(target)),
+    get: (target) => texts.get(draftKey(target))?.text,
+    earlier(target, eligible) {
+      const current = draftKey(target);
+      for (const [key, { target: old }] of Array.from(texts).reverse()) {
+        if (
+          key !== current &&
+          target.itemId &&
+          old.itemId === target.itemId &&
+          old.projectId === target.projectId &&
+          old.kind === target.kind &&
+          eligible(old)
+        )
+          return old;
+      }
+    },
     put(target, text) {
       if (text === "") texts.delete(draftKey(target));
-      else texts.set(draftKey(target), text);
+      else texts.set(draftKey(target), { target: { ...target }, text });
     },
     discard(target) {
       texts.delete(draftKey(target));
     },
     confirmed(target, sentText) {
       const key = draftKey(target);
-      if (texts.get(key) === sentText) texts.delete(key);
+      if (texts.get(key)?.text === sentText) texts.delete(key);
     },
     clear() {
       texts.clear();

@@ -2,11 +2,11 @@ import { useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
 import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
-import { useInstruction } from "../../instruction.ts";
 import { busyFor } from "../../presses.ts";
 import type { Card } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { useDraft } from "./Draft.tsx";
 
 export type Controls = { controller: BoardController; state: BoardSnapshot; fresh: boolean; itemId: string };
 export type RunAction = Extract<TicketAction, { kind: "resume" | "cancel" | "start" }>;
@@ -21,16 +21,25 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
   const { start, ...rest } = found;
   const card = allowStart ? found : rest;
   const [asked, ask] = useState<RunAction>();
-  const { text, write, action, another } = useInstruction(itemId, told, sent);
+  const writer = told.state === "read" && told.talk.writer;
+  const connection = props.state.connection;
+  const instruction = writer && ({ kind: "instruct", itemId, ...writer } as const);
+  const { text, write, controls, field } = useDraft(
+    props.state,
+    instruction && connection.state === "shown" ? { ...instruction, projectId: connection.board.projectId } : undefined,
+  );
+  const action = instruction && { ...instruction, text };
   const busy = busyFor(sent, itemId);
   return (
     <>
       {action && (
         <div className="stack composer">
-          {another && <Notice>Another agent has taken over. Review your instruction before sending.</Notice>}
+          {controls}
           <div className="row">
             <span className="grow row instruction">
               <textarea
+                ref={field}
+                key={JSON.stringify([action.runId, action.revision])}
                 rows={1}
                 className="grow"
                 maxLength={TEXT_LIMIT}
@@ -45,13 +54,14 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
             </span>
             <button
               type="button"
+              data-send=""
               disabled={!fresh || busy(action) || !text.trim()}
               onClick={(e) => {
                 e.currentTarget.focus({ preventScroll: true });
                 controller.act(action, itemId);
               }}
             >
-              {another ? "Send to new agent" : "Send"} <Icon name="arrow" size={14} />
+              Send <Icon name="arrow" size={14} />
             </button>
           </div>
         </div>
@@ -79,7 +89,13 @@ export function RunButtons({
       {(resume || start || cancel) && (
         <div className="row wrap">
           {resume && (
-            <button type="button" className="primary" disabled={!fresh || busy(resume)} onClick={() => ask(resume)}>
+            <button
+              type="button"
+              className="primary"
+              disabled={!fresh || busy(resume)}
+              data-palette={`Resume · ${ticket}`}
+              onClick={() => ask(resume)}
+            >
               Resume
             </button>
           )}
@@ -88,13 +104,20 @@ export function RunButtons({
               type="button"
               className="primary"
               disabled={!fresh || busyFor(sent, ticket)(start)}
+              data-palette={`Start again · ${ticket}`}
               onClick={() => ask(start)}
             >
               Start again
             </button>
           )}
           {cancel && (
-            <button type="button" className="red" disabled={!fresh || busy(cancel)} onClick={() => ask(cancel)}>
+            <button
+              type="button"
+              className="red"
+              disabled={!fresh || busy(cancel)}
+              data-palette={`Cancel run · ${ticket}`}
+              onClick={() => ask(cancel)}
+            >
               Cancel run
             </button>
           )}

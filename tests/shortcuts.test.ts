@@ -246,3 +246,11 @@ test("every hint of a place is a key that works there", () => {
       assert.equal(press(chord ? name.slice(4) : name, at(scope), { ctrlKey: chord }, prefix, 1).command, expected);
     }
 });
+
+// Why: the same punctuation can require Shift on another layout.
+test("slash and question mark work on both layouts", () => {
+  for (const shiftKey of [true, false]) {
+    assert.equal(command("/", at("columns"), { shiftKey }), "filter-board");
+    assert.equal(command("?", at("page"), { shiftKey }), "help");
+  }
+});

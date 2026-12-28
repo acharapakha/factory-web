@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { summary } from "../src/page/next/overview/summary.ts";
+import { destinations } from "../src/page/next/shell/tickets.ts";
 import { pagePath } from "../src/server.ts";
-import { BASE_NOW, itemRow, openApproval, sampleBoard } from "./examples.ts";
+import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
 // Why: the build filename must not become a second public address.
 test("only the root with an explicit preview selector changes page", () => {
@@ -256,4 +257,16 @@ test("an incomplete inbox leaves work and delivery counts open for a shipping it
     const beside = summary({ ...board, ...inbox }, BASE_NOW, true);
     assert.deepEqual([beside.active, beside.deliveries], ["1+", "1+"]);
   }
+});
+
+// Why: searching must not mix in a different project's queue or invent a ticket page for an unstarted row.
+test("commands distinguish attempts and keep queue results in this project", () => {
+  const queue = sampleQueue();
+  const item = (id: string) => itemRow(id, "TICKET-12", "<b>title</b>", "closed");
+  const board = { ...sampleBoard(), items: [item("first"), item("last")] };
+  const links = destinations(board, queue);
+  assert.equal(links[0]?.hash, "#ticket/first/0");
+  assert.notEqual(links[0]?.label, links[1]?.label);
+  assert.match(links[2]?.hash ?? "", /^#board\?list=1&q=/);
+  assert.equal(destinations({ ...board, projectId: "other" }, queue).length, 2);
 });

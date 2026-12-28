@@ -165,13 +165,13 @@ test("preview approval requires verified whole evidence and keeps file paths out
   await page.locator("#file-1:focus").waitFor();
   await page.locator(".review nav a").first().click();
   await page.locator("#file-1:focus").waitFor();
-  await page.keyboard.press("j");
+  await page.keyboard.press("l");
   await page.locator("#file-2:focus").waitFor();
   assert.equal(new URL(page.url()).hash, "#overview?peek=item-2&tab=2&request=1&file=2");
-  await page.keyboard.press("k");
+  await page.keyboard.press("h");
   await page.locator("#file-1:focus").waitFor();
   const length = await page.evaluate(() => history.length);
-  await page.keyboard.press("k");
+  await page.keyboard.press("h");
   assert.equal(await page.locator("#file-1:focus").count(), 1);
   await page.locator(".review nav a").first().click();
   assert.equal(await page.evaluate(() => history.length), length);

@@ -1,0 +1,64 @@
+.keyGroups {
+  display: grid;
+  gap: 16px;
+}
+.keyGroups section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 8px 26px;
+}
+.keyGroups h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+kbd {
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  min-width: 23px;
+  text-align: center;
+  white-space: nowrap;
+}
+.palette {
+  display: grid;
+  gap: 12px;
+}
+.palette input {
+  min-height: max(40px, var(--control));
+}
+.palette [role="listbox"] {
+  max-height: min(45dvh, 410px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.palette fieldset {
+  border: 0;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.palette legend {
+  font-weight: var(--semibold);
+  padding: 0;
+  margin: 0 8px 4px;
+  color: var(--muted);
+}
+.palette button.plain {
+  width: 100%;
+  padding: 6px 9px;
+  text-align: left;
+  min-height: var(--control);
+  font-weight: var(--regular);
+}
+.palette [aria-selected="true"] {
+  background: var(--selection);
+  color: var(--purple);
+}
+.palette button svg {
+  color: var(--muted);
+}

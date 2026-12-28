@@ -7,6 +7,7 @@ import { createBoardController } from "../controller.ts";
 import { liveSource } from "../live-source.ts";
 import { createProjectsStore } from "../projects-store.ts";
 import { App } from "./App.tsx";
+import { followDrafts } from "./words.ts";
 
 const source = liveSource();
 const controller = createBoardController(source);
@@ -20,6 +21,7 @@ function visibility() {
 visibility();
 document.addEventListener("visibilitychange", visibility);
 window.addEventListener("pageshow", controller.refreshClock);
+followDrafts(controller);
 controller.start();
 const root = document.getElementById("root");
 if (root)

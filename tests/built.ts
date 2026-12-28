@@ -54,7 +54,12 @@ test("the preview has an independent entry and stays within the first load budge
   assert.ok(names.some((name) => name.endsWith(".woff2")));
   // Budget even a direct visit to the board. The other views and the ticket's tabs wait until they are opened.
   assert.ok(names.some((name) => name.startsWith(`next${sep}Board-`) && name.endsWith(".js")));
-  assert.doesNotMatch(html, /\/next\/(Agents|Board|Factory|Ticket|Changes|Metrics)-/);
+  // Shared chunks used only by lazy views can also wait. Fail if the entry or any
+  // first-load chunk starts importing one of them directly.
+  const later = "(Agents|Factory|Ticket|Changes|Metrics|live|facts|Results|Commands)-";
+  assert.doesNotMatch(html, new RegExp(`/next/(Board-|${later})`));
+  const deferred = new RegExp(`^next/${later}.*[.](css|js)$`);
+  const eager = new RegExp(String.raw`(?:from|import)\s*["'](?:[.]/|/next/)${later}`);
   let all = 0;
   let zipped = 0;
   let raw = 0;
@@ -65,7 +70,8 @@ test("the preview has an independent entry and stays within the first load budge
     all += bytes.length;
     const size = gzipSync(bytes).length;
     zipped += size;
-    if (/^next\/(Agents|Factory|Ticket|Changes|Metrics)-.*\.(css|js)$/.test(name.replaceAll(sep, "/"))) continue;
+    if (deferred.test(name.replaceAll(sep, "/"))) continue;
+    if (name.endsWith(".js")) assert.doesNotMatch(bytes.toString(), eager, name);
     raw += bytes.length;
     compressed += size;
   }

@@ -114,3 +114,17 @@ test("two stores share no text", () => {
   second.clear();
   assert.equal(first.get(sendBack), "words for send_back");
 });
+
+// Why: a replacement can have a new ID, while another request still waits on the same item.
+test("only retired drafts of this item and kind can be offered for transfer", () => {
+  const drafts = createDrafts();
+  const old = { ...sendBack, itemId: "one" };
+  const next = { ...old, approvalId: "another" };
+  drafts.put(old, "reason");
+  drafts.put({ ...old, approvalId: "pending" }, "still open");
+  drafts.put({ ...old, itemId: "two", approvalId: "elsewhere" }, "unrelated");
+  const retired = (t: DraftTarget) => t.kind !== "instruct" && t.approvalId !== "pending";
+  assert.deepEqual(drafts.earlier(next, retired), old);
+  for (const target of [old, { ...next, projectId: "other" }, { ...next, kind: "reject" }] as const)
+    assert.equal(drafts.earlier(target, retired), undefined);
+});
