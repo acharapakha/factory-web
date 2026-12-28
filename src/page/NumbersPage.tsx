@@ -7,7 +7,17 @@ import { proportional, Table } from "@astryxdesign/core/Table";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Board } from "../reads.ts";
 import type { Counted } from "./controller.ts";
-import { type Column, counted as count, ENDS, type Figures, figuresOf, SPANS, type Span, usd } from "./numbers.ts";
+import {
+  type Column,
+  counted as count,
+  ENDS,
+  type Figures,
+  figuresOf,
+  numbersAreOld,
+  SPANS,
+  type Span,
+  usd,
+} from "./numbers.ts";
 import { itemLink } from "./parts.tsx";
 import { clock } from "./view.ts";
 import "./numbers.css";
@@ -363,7 +373,8 @@ interface Seen {
 }
 function Read({ counted, onBoard, now }: Seen & { readonly counted: Extract<Counted, { state: "read" }> }) {
   const [span, setSpan] = useState<Span>("days");
-  const { numbers, failed } = counted;
+  const { numbers } = counted;
+  const old = numbersAreOld(counted, now);
   const figures = figuresOf(numbers, span, now);
   return (
     <>
@@ -378,8 +389,8 @@ function Read({ counted, onBoard, now }: Seen & { readonly counted: Extract<Coun
             <SegmentedControlItem key={id} value={id} label={label} />
           ))}
         </SegmentedControl>
-        <p className={failed ? "problem" : "quiet"}>
-          {figures.period}. {failed && "No newer answer. "}Counted at{" "}
+        <p className={old ? "problem" : "quiet"}>
+          {figures.period}. {old && "Out of date. "}Counted at{" "}
           <time dateTime={numbers.asOf}>{clock(numbers.asOf)}</time>
         </p>
       </div>
@@ -431,7 +442,7 @@ export function NumbersPage({
       {counted.state === "read" ? (
         <Read counted={counted} onBoard={onBoard} now={now} />
       ) : counted.state === "unreadable" ? (
-        <p className="problem">The numbers can’t be read at the moment. The page asks again in a minute.</p>
+        <p className="problem">The numbers can’t be read at the moment. The page asks again in 30 seconds.</p>
       ) : (
         <p role="status">Reading all attempts…</p>
       )}

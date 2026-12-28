@@ -147,7 +147,7 @@ export const LIVE_EVERY_MS = 1_000;
 export const LIVE_OLD_MS = 6_000;
 /** In these a run does nothing. The board says when a stopped one goes on. */
 export const RUN_OVER = ["stopped", "completed", "failed", "cancelled", "superseded"];
-const NUMBERS_EVERY_MS = 60_000;
+const NUMBERS_EVERY_MS = 30_000;
 const QUEUE_EVERY_MS = 10_000;
 const QUEUE_SOON_MS = 2_000;
 const TICK_MS = 5_000;
@@ -488,11 +488,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function pollNumbers() {
     stopNumbers();
     if (!started || !visible || countedState.state === "closed") return;
+    const next = clock.now() + NUMBERS_EVERY_MS;
     cancelNumbers = read({ kind: "numbers" }, (result) => {
       cancelNumbers = undefined;
       if (result.ok) countedState = { state: "read", numbers: result.value, failed: false };
       else countedState = countedState.state === "read" ? { ...countedState, failed: true } : { state: "unreadable" };
-      numbersTimer = clock.setTimeout(pollNumbers, NUMBERS_EVERY_MS);
+      numbersTimer = clock.setTimeout(pollNumbers, next - clock.now());
       notify();
     });
   }

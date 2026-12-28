@@ -16,7 +16,7 @@ function current() {
   const full = route.kind === "ticket";
   const missing =
     route.kind === "missing" ||
-    (!full && !["overview", "inbox", "board", "agents", "settings", "system"].includes(page.page));
+    (!full && !["overview", "inbox", "board", "agents", "analytics", "settings", "system"].includes(page.page));
   const target = missing ? undefined : full ? route.ticket : page.peek;
   return {
     page,

@@ -6,7 +6,7 @@ import projectSpend from "@acharapakha/factory-client/examples/usage/ProjectSpen
 import workList from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import waiting from "@acharapakha/factory-client/examples/work/WorkStatus/waiting.json" with { type: "json" };
 import { type Attempt, type Cost, createBoardController, type Numbers, scenarioSource } from "../src/page/client.ts";
-import { attemptCost, figuresOf, usd } from "../src/page/numbers.ts";
+import { attemptCost, figuresOf, numbersAreOld, usd } from "../src/page/numbers.ts";
 import { boardReads } from "../src/reads.ts";
 import { BASE_NOW, fakeClock, sampleBoard } from "./examples.ts";
 
@@ -221,7 +221,9 @@ test("the numbers are asked for only while their page is open and in sight, and 
   await flush();
   assert.equal(controller.getSnapshot().numbers.state, "read");
   source.update({ numbers: { ok: false, problem: "no_answer" } }, false);
-  await clock.tick(60_000);
+  await clock.tick(29_999);
+  assert.equal(asked(), 1);
+  await clock.tick(1);
   await flush();
   assert.equal(asked(), 2);
   const { numbers: counted } = controller.getSnapshot();
@@ -237,6 +239,45 @@ test("the numbers are asked for only while their page is open and in sight, and 
   await clock.tick(180_000);
   assert.equal(asked(), hidden + 1);
   assert.equal(controller.getSnapshot().numbers.state, "closed");
+});
+
+// A second tab can start with a shared answer, then return while another read is still pending.
+test("numbers stay fresh on return through one minute, unless the read failed", async () => {
+  const clock = fakeClock();
+  const cached = numbers([], { asOf: new Date(BASE_NOW - 20_000).toISOString() });
+  let calls = 0;
+  const source = scenarioSource({
+    initial: { board: sampleBoard(), numbers: cached },
+    intercept: async ({ kind }) => {
+      if (kind !== "numbers") return;
+      if (++calls > 1) return new Promise(() => {});
+      // Even if delivery takes time, start the next read 30 seconds after the first started.
+      await new Promise<void>((resolve) => clock.setTimeout(resolve, 5_000));
+    },
+  });
+  const controller = createBoardController(source, clock);
+  const old = () => {
+    const { numbers, now } = controller.getSnapshot();
+    assert.equal(numbers.state, "read");
+    return numbersAreOld(numbers, now);
+  };
+  controller.start();
+  controller.setNumbersOpen(true);
+  await clock.tick(30_000);
+  assert.equal(calls, 2);
+  assert.equal(old(), false);
+  controller.setVisible(false);
+  await clock.tick(10_000);
+  controller.setVisible(true);
+  assert.equal(calls, 3);
+  assert.equal(old(), false);
+  controller.setVisible(false);
+  await clock.tick(1);
+  controller.setVisible(true);
+  assert.equal(calls, 4);
+  assert.equal(old(), true);
+  assert.equal(numbersAreOld({ state: "read", numbers: cached, failed: true }, BASE_NOW), true);
+  controller.stop();
 });
 
 test("an answer that is still awaited is given up when the page goes out of sight", async () => {
@@ -279,10 +320,10 @@ test("the server reads the list to its end, once for all tabs, and goes on witho
   assert.deepEqual([first.attempts.length, first.older, first.spend], [2, false, null]);
   assert.deepEqual(paths.slice(0, 2), ["work?limit=100", "work?limit=100&cursor=more"]);
   const count = paths.length;
-  clock = 59_000;
+  clock = 20_000;
   await reads.numbers();
   assert.equal(paths.length, count);
-  clock = 61_000;
+  clock = 20_001;
   await reads.numbers();
   assert.ok(paths.length > count);
 });
@@ -294,7 +335,13 @@ test("the server takes the stage entries and the sums from the factory's answers
     const [item] = workList.value.items;
     const { stage, workTypeId } = waiting.value;
     const items = [{ ...item, status: { ...item?.status, stage, workTypeId } }];
-    const answer = pathname.endsWith("/work") ? { projectId: "proj-1", items } : projectSpend.value;
+    const spend = structuredClone(projectSpend.value);
+    const ticket = spend.tickets[0];
+    const start = ticket?.starts[0];
+    assert.ok(ticket && start);
+    for (const total of [ticket.total, start.total])
+      Object.assign(total, { pendingAttempts: 1, missingAttempts: 2, legacyTurnsWithoutReports: 3 });
+    const answer = pathname.endsWith("/work") ? { projectId: "proj-1", items } : spend;
     return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
   });
   const { attempts, spend } = await boardReads(
@@ -306,13 +353,15 @@ test("the server takes the stage entries and the sums from the factory's answers
     [[waiting.value.stage.traversalSeq, waiting.value.workTypeId]],
   );
   const [ticket] = projectSpend.value.tickets;
+  assert.equal(spend?.tickets[0]?.tries[0]?.tokens, "500000");
+  assert.equal(spend?.tickets[0]?.tries[0]?.gaps, 6);
   assert.deepEqual(
     spend?.tickets.map(({ ticket, total, tries }) => [ticket, total, tries.map(({ cost }) => cost)]),
     [
       [
         "EX-1",
-        { usd: "2.00", atMost: true, unpriced: 0 },
-        ticket?.starts.map(() => ({ usd: "2.00", atMost: true, unpriced: 0 })),
+        { usd: "2.00", atMost: true, unpriced: 6 },
+        ticket?.starts.map(() => ({ usd: "2.00", atMost: true, unpriced: 6 })),
       ],
     ],
   );

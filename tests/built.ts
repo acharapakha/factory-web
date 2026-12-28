@@ -65,7 +65,7 @@ test("the preview has an independent entry and stays within the first load budge
     ))
       first.add(join("next", file));
   assert.ok([...first].some((name) => name.startsWith(`next${sep}Results-`)));
-  assert.doesNotMatch(html, /\/next\/(Agents|Board|Factory|Ticket|Changes|Metrics)-/);
+  assert.doesNotMatch(html, /\/next\/(Agents|Analytics|Board|Factory|Ticket|Changes|Metrics)-/);
   let all = 0;
   let zipped = 0;
   let raw = 0;
@@ -77,7 +77,7 @@ test("the preview has an independent entry and stays within the first load budge
     const size = gzipSync(bytes).length;
     zipped += size;
     if (scripts.includes(name) && !first.has(name)) continue;
-    if (/(Agents|Factory|Ticket|Changes|Metrics)-[^/\\]*\.css$/.test(name)) continue;
+    if (/(Agents|Analytics|Factory|Ticket|Changes|Metrics)-[^/\\]*\.css$/.test(name)) continue;
     raw += bytes.length;
     compressed += size;
   }

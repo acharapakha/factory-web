@@ -2,19 +2,20 @@ import { usageLines } from "@acharapakha/factory-client/words";
 import { useEffect } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { lasted } from "../../live.ts";
-import { attemptCost } from "../../numbers.ts";
+import { attemptCost, numbersAreOld } from "../../numbers.ts";
 import { type Card, clock } from "../../view.ts";
 
 export default function Metrics({
   controller,
   card,
-  state: { itemId, usage, numbers },
+  state: { itemId, usage, numbers, now },
 }: {
-  controller: BoardController;
+  controller: BoardController | undefined;
   card: Card;
   state: BoardSnapshot;
 }) {
   useEffect(() => {
+    if (!controller) return;
     controller.setNumbersOpen(true);
     return () => controller.setNumbersOpen(false);
   }, [controller]);
@@ -51,7 +52,7 @@ export default function Metrics({
       )}
       {numbers.state === "read" && (
         <p>
-          {numbers.failed && "Out of date · "}Prices read at {clock(numbers.numbers.asOf)}
+          {numbersAreOld(numbers, now) && "Out of date · "}Prices read at {clock(numbers.numbers.asOf)}
         </p>
       )}
     </section>
