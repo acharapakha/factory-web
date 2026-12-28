@@ -19,6 +19,14 @@ export type TicketAction =
       readonly revision: string;
       readonly outcome: "done" | "failed" | "unsure";
     }
+  | {
+      readonly kind: "direction";
+      readonly itemId: string;
+      readonly revision: string;
+      readonly traversalId: string;
+      readonly digest: string;
+      readonly choice: Parameters<Client["submitDirection"]>[1]["payload"]["choice"];
+    }
   | { readonly kind: "resume"; readonly itemId: string; readonly revision: string; readonly runId?: string }
   | { readonly kind: "cancel"; readonly itemId: string; readonly revision: string; readonly reason?: string }
   | {
@@ -98,6 +106,13 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   start: { ticket: id },
   stop: { itemId: id, runId: id },
   report: { stepId: id, revision: id, outcome: (v) => v === "done" || v === "failed" || v === "unsure" },
+  direction: {
+    itemId: id,
+    revision: id,
+    traversalId: id,
+    digest,
+    choice: (v) => typeof v === "string" && /^(?:[1-6]|decline)$/.test(v),
+  },
   resume: { itemId: id, revision: id, runId: maybe(id) },
   cancel: { itemId: id, revision: id, reason: maybe(text) },
   instruct: { itemId: id, runId: id, revision: id, text },
@@ -127,6 +142,7 @@ const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project">, string
   start: "SubmitIntake",
   stop: "StopWork",
   report: "HumanReport",
+  direction: "SubmitDirection",
   resume: "ResumeWork",
   cancel: "CancelWork",
   instruct: "SubmitSteer",
@@ -243,10 +259,15 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   }
 
   async function send(commandId: Receipt["commandId"], action: Exclude<Action, AddProject>): Promise<Receipt> {
-    if (action.kind === "stop" || action.kind === "report") {
+    if (action.kind === "stop" || action.kind === "report" || action.kind === "direction") {
       const available = await client.getProjectCapabilities(call).catch(() => undefined);
       if (!available || available.projectId !== login.projectId) throw new Refused("not_sent");
-      const needed = action.kind === "report" ? ["ListHumanSteps", "GetHumanStepDetails"] : [];
+      const needed =
+        action.kind === "report"
+          ? ["ListHumanSteps", "GetHumanStepDetails"]
+          : action.kind === "direction"
+            ? ["GetResearchResult"]
+            : [];
       if (![...needed, OPERATIONS[action.kind]].every((op) => available.operations.includes(op)))
         throw new Refused("unsupported");
     }
@@ -269,6 +290,21 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
             schemaId: "urn:factory:human-desk:HumanReportRequest:1",
             expectedRevision: action.revision,
             payload: { commandId, outcome: action.outcome },
+          },
+          call,
+        );
+      case "direction":
+        return client.submitDirection(
+          action.itemId,
+          {
+            commandId,
+            schemaId: "urn:factory:work:SubmitDirection:1",
+            expectedRevision: action.revision,
+            payload: {
+              traversalId: action.traversalId,
+              resultDigest: action.digest as Receipt["normalizedInputDigest"],
+              choice: action.choice,
+            },
           },
           call,
         );

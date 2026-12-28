@@ -114,6 +114,26 @@ export type Admission = Pick<
 >;
 type StepDetails = Awaited<ReturnType<Client["getHumanStepDetails"]>>;
 export type Step = Pick<StepDetails["view"], "stepId" | "state" | "instructions"> & Pick<StepDetails, "revision">;
+type ResearchResult = Awaited<ReturnType<Client["getResearchResult"]>>["result"];
+type Report = Extract<ResearchResult, { variant: "report" }>["report"]["body"];
+/** What an agent wrote, line by line. */
+export type Lines = readonly string[];
+export type Research =
+  | { readonly variant: "none" }
+  | { readonly variant: "unavailable" }
+  | {
+      readonly variant: "brief";
+      readonly resultDigest: string;
+      readonly traversalId: string;
+      /** Only while the factory waits for a direction. */
+      readonly expectedRevision?: string;
+      readonly summary: Lines;
+      readonly questions: readonly Lines[];
+      readonly directions: readonly Lines[];
+    }
+  | ({ readonly variant: "report"; readonly references: Report["references"] } & Readonly<
+      Record<Exclude<keyof Report, "references">, Lines>
+    >);
 export interface Board {
   /** The operations offered to this caller in this project. Missing if the check failed. */
   readonly operations?: readonly string[];
@@ -275,6 +295,8 @@ const costOf = (total: Subtotal): Cost => ({
   atMost: total.atMost,
   unpriced: total.unpricedAttempts + total.pendingAttempts + total.missingAttempts + total.legacyTurnsWithoutReports,
 });
+
+const linesOf = (text: string): Lines => text.replaceAll("\t", "  ").split(/\r\n|\n|\r/);
 
 /** The answers for the actions and the words can be of two turns. Words of another one don't belong here. */
 function saidIn({ turn, state, omitted, messages }: RunOutput, present: number): Said {
@@ -500,7 +522,14 @@ export function boardReads(
     const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
     if (reply?.projectId !== projectId) return {};
-    const used = ["StopWork", "ListHumanSteps", "GetHumanStepDetails", "HumanReport"];
+    const used = [
+      "StopWork",
+      "ListHumanSteps",
+      "GetHumanStepDetails",
+      "HumanReport",
+      "GetResearchResult",
+      "SubmitDirection",
+    ];
     return { operations: reply.operations.filter((op) => used.includes(op)) };
   }
 
@@ -513,6 +542,38 @@ export function boardReads(
     const { stepId, state, instructions } = view;
     if (view.projectId !== projectId || stepId !== id) throw new ReadFailed("no_answer");
     return { stepId, state, revision, ...(instructions && { instructions }) };
+  }
+
+  async function research(id: string): Promise<Research> {
+    const reply = await read(deadline(), (signal) => client.getResearchResult(id, { signal }), "item").catch(failed);
+    const { result } = reply;
+    const record = result.variant === "brief" ? result.brief : result.variant === "report" ? result.report : reply;
+    if ([reply, record].some((r) => r.projectId !== projectId || r.itemId !== id)) throw new ReadFailed("no_answer");
+    if (result.variant === "brief") {
+      const { resultDigest, expectedRevision, brief } = result;
+      const { summary, questions, directions } = brief.body;
+      return {
+        variant: "brief",
+        resultDigest,
+        traversalId: brief.traversalId,
+        ...(expectedRevision !== undefined && { expectedRevision }),
+        summary: linesOf(summary),
+        questions: questions.map(linesOf),
+        directions: directions.map(linesOf),
+      };
+    }
+    if (result.variant === "report") {
+      const { findings, recommendations, unverified, followUps, references } = result.report.body;
+      return {
+        variant: "report",
+        findings: linesOf(findings),
+        recommendations: linesOf(recommendations),
+        unverified: linesOf(unverified),
+        followUps: linesOf(followUps),
+        references,
+      };
+    }
+    return result;
   }
 
   async function ask(): Promise<Board> {
@@ -810,6 +871,7 @@ export function boardReads(
     usage,
     step,
     manual: (itemId: string) => steps(deadline(), itemId),
+    research,
     talk,
     receipt,
     /** After a command the kept answer is no longer how it is now. */

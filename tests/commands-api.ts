@@ -26,6 +26,7 @@ const LABELS = { untrusted: false, sensitive: false, uSources: [], sSources: [] 
 const OPERATIONS: readonly (readonly [RegExp, string, string])[] = [
   [/\/commands\/stop$/, "StopWork", "item"],
   [/\/reports$/, "HumanReport", "item"],
+  [/\/direction$/, "SubmitDirection", "item"],
   [/\/intakes$/, "SubmitIntake", "item"],
   [/\/commands\/resume$/, "ResumeWork", "item"],
   [/\/commands\/cancel$/, "CancelWork", "item"],

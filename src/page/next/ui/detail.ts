@@ -7,7 +7,12 @@ import type { ReadValues } from "../../source.ts";
  * new one is read, so a renewal takes neither the focus nor a press: a press names the revision that is shown, and the
  * factory refuses it once that has changed. A failed read takes both away. A slow read ends before the next one begins.
  */
-export function useDetail<K extends "step" | "manual">(controller: BoardController, kind: K, id: string, asOf: string) {
+export function useDetail<K extends "step" | "manual" | "research">(
+  controller: BoardController,
+  kind: K,
+  id: string,
+  asOf: string,
+) {
   const [detail, set] = useState<ReadValues[K] | null>();
   const renew = useRef<(asOf: string) => void>(undefined);
   useEffect(() => {
