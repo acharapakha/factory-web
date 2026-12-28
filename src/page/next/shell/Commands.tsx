@@ -4,7 +4,7 @@ import type { BoardSnapshot } from "../../controller.ts";
 import { type Command, shortcutsFor } from "../../shortcuts.ts";
 import { navigate } from "../navigation.ts";
 import { type Glyph, Icon } from "../ui/Icon.tsx";
-import { available, type here, operate } from "./keys.ts";
+import { available, type here, operate, pageName } from "./keys.ts";
 import { destinations } from "./tickets.ts";
 import "./Commands.css";
 
@@ -73,7 +73,7 @@ function Help({ place }: { place: Place }) {
 }
 
 interface Result {
-  group: "Actions" | "Pages" | "Projects" | "Tickets";
+  group: "Actions" | "Pages" | "Projects" | "Tickets" | "Help";
   label: string;
   icon: Glyph;
   hint?: string | undefined;
@@ -107,7 +107,7 @@ function results(place: Place, state: BoardSnapshot) {
     )
       continue;
     all.push({
-      group: "Actions",
+      group: command === "help" ? "Help" : "Actions",
       label: names[command],
       node,
       hint: hint(command),
@@ -119,9 +119,8 @@ function results(place: Place, state: BoardSnapshot) {
     const label = labelOf(node);
     if (label && available(node)) all.push({ group: "Actions", label, node, icon: "right", run: () => node.click() });
   }
-  all.sort((a, b) => Number(a.label === names.help) - Number(b.label === names.help));
   for (const a of document.querySelectorAll<HTMLAnchorElement>("aside a.nav")) {
-    const page = a.getAttribute("href")?.slice(1);
+    const page = pageName(a);
     const id = `go-${page}` as Command;
     if (a.getAttribute("href")?.startsWith("#") && names[id])
       all.push({
@@ -143,6 +142,8 @@ function results(place: Place, state: BoardSnapshot) {
         run: () => navigate(hash),
       });
   }
+  // Help matches many words. It must not stand before the page or ticket somebody looks for.
+  all.sort((a, b) => Number(a.group === "Help") - Number(b.group === "Help"));
   return all.map((item, i) => ({ ...item, i, controlLabel: item.node && meaning(item.node) }));
 }
 

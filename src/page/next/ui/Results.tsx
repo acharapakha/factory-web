@@ -67,6 +67,16 @@ export function Results({
     )
       result.current?.focus({ preventScroll: !!onBoard });
   }, [changes, onBoard]);
+  // The place on the board shows about one answer. The one that is new or changed has to be in it.
+  const told = useRef<readonly string[]>([]);
+  useLayoutEffect(() => {
+    const now = changes.split(",");
+    const at = now.findLastIndex((change) => !told.current.includes(change));
+    told.current = now;
+    const answer = result.current?.children[at];
+    const box = result.current?.parentElement;
+    if (onBoard && box && answer) box.scrollTop += answer.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  }, [changes, onBoard]);
   return (
     <div ref={result} className="results stack" tabIndex={-1} role="status">
       {own.map(([key, p]) => (
