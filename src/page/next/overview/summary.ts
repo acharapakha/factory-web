@@ -195,7 +195,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
   }
   const delivered = view.ended.filter((c) => c.state === "delivered");
   const today = delivered.filter((c) => c.at && sameDay(c.at, clock));
-  const partial = limited || board.items.some((row) => untold(row, view.now));
+  const partial = limited || unknown.length > 0 || board.items.some((row) => untold(row, view.now));
   return {
     needs,
     rows,

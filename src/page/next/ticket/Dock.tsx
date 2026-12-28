@@ -22,6 +22,7 @@ export function WorkDock({
   const { text, write, action, another } = useInstruction(itemId, told, sent);
   const [asked, ask] = useState<TicketAction>();
   const busy = busyFor(sent, itemId);
+  const current = asked?.kind === "cancel" ? cancel : asked?.kind === "resume" ? resume : start;
   const about = asked?.kind === "start" ? ticket : itemId;
   const title = asked?.kind === "cancel" ? "Cancel run" : asked?.kind === "resume" ? "Resume" : "Start again";
   return (
@@ -40,13 +41,15 @@ export function WorkDock({
                 placeholder="Instruction for the agent’s next turn…"
                 aria-label="Instruction"
               />
-              <kbd>I</kbd>
+              <span className="shortcut" aria-hidden="true">
+                I
+              </span>
             </span>
             <button
               type="button"
               disabled={!fresh || busy(action) || !text.trim()}
               onClick={(e) => {
-                e.currentTarget.focus();
+                e.currentTarget.focus({ preventScroll: true });
                 controller.act(action, itemId);
               }}
             >
@@ -89,7 +92,7 @@ export function WorkDock({
               : asked.kind === "start"
                 ? "Start a new attempt on this ticket?"
                 : card.next}
-            {!fresh || !(asked.kind === "cancel" ? cancel : asked.kind === "resume" ? resume : start) ? (
+            {!fresh || JSON.stringify(current) !== JSON.stringify(asked) ? (
               <Notice>Work changed or is out of date. Close and check the ticket.</Notice>
             ) : (
               <div className="row">

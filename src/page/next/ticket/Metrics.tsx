@@ -2,6 +2,7 @@ import { usageLines } from "@acharapakha/factory-client/words";
 import { useEffect } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { lasted } from "../../live.ts";
+import { attemptCost } from "../../numbers.ts";
 import { type Card, clock } from "../../view.ts";
 
 export default function Metrics({
@@ -19,13 +20,14 @@ export default function Metrics({
   }, [controller]);
   const spend = numbers.state === "read" ? numbers.numbers.spend : null;
   const cost = spend?.tickets.flatMap((ticket) => ticket.tries).find((t) => t.itemId === itemId)?.cost;
+  const estimate = cost && attemptCost(cost);
+  const elapsed = card.at ? Date.parse(card.at) - Date.parse(card.startedAt) : Number.NaN;
   return (
     <section className="surface pad stack">
       <h2>This attempt</h2>
-      {card.at && (
+      {elapsed > 0 && (
         <div>
-          Start to {["failed", "delivered", "cancelled"].includes(card.state) ? "end" : "last step"} ·{" "}
-          {lasted(Date.parse(card.at) - Date.parse(card.startedAt))}
+          Start to {["failed", "delivered", "cancelled"].includes(card.state) ? "end" : "last step"} · {lasted(elapsed)}
         </div>
       )}
       {usage.state === "read" ? (
@@ -39,9 +41,9 @@ export default function Metrics({
         <p>{usage.state === "loading" ? "Reading usage…" : "Usage unavailable. Reload to try again."}</p>
       )}
       <strong>Estimated cost</strong>
-      {cost?.usd != null ? (
+      {cost && estimate ? (
         <div>
-          {cost.atMost ? "At most " : ""}${cost.usd} at list prices on {spend?.priceListDate}
+          {estimate} at list prices on {spend?.priceListDate}
           {cost.unpriced > 0 && <p className="orange">Partial estimate · {cost.unpriced} unpriced</p>}
         </div>
       ) : (

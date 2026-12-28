@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import type { TicketAction } from "../../../actions.ts";
+import type { OpenApproval } from "../../../reads.ts";
 import { againLabel, outcomeText } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { isOpen, mayStop } from "../../presses.ts";
@@ -12,6 +14,7 @@ export function Results({
   ticket,
   fresh,
   allowStart,
+  requests,
 }: {
   controller: BoardController;
   state: BoardSnapshot;
@@ -20,7 +23,22 @@ export function Results({
   itemId?: string;
   ticket?: string | undefined;
   onBoard?: boolean;
+  requests?: {
+    open: readonly OpenApproval[];
+    shown: number;
+    link: (request: number, file: "decide") => string;
+  };
 }) {
+  function requestLink(action: TicketAction) {
+    if (!requests || !("approvalId" in action)) return null;
+    const { open, shown, link } = requests;
+    const number = open.findIndex((a) => a.approvalId === action.approvalId && a.scopeDigest === action.digest) + 1;
+    return number && number !== shown ? (
+      <a className="button" href={link(number, "decide")}>
+        Review request {number}
+      </a>
+    ) : null;
+  }
   const own = Object.entries(sent).filter(([, p]) =>
     onBoard ? p.action.kind === "start" : p.about === itemId || p.about === ticket,
   );
@@ -31,6 +49,7 @@ export function Results({
   const result = useRef<HTMLDivElement>(null);
   const changes = own.map(([, p]) => p.commandId + (p.outcome === "sending" ? "sending" : p.outcome.state)).join();
   useLayoutEffect(() => {
+    // The owner can press at the end of a long change. The answer has to come into sight.
     if (
       changes &&
       !(onBoard && document.querySelector("dialog[open]")) &&
@@ -56,6 +75,7 @@ export function Results({
                   {onBoard ? "Open attempt" : "Open it"}
                 </a>
               )}
+            {p.outcome !== "sending" && p.outcome.state === "unknown" && requestLink(p.action)}
             {p.again && !("approvalId" in p.action) && (
               <button
                 type="button"

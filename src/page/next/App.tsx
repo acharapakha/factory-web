@@ -74,9 +74,11 @@ export function App({ controller, projects }: { controller: BoardController; pro
       window.removeEventListener("keydown", move);
     };
   }, []);
+  const board = connection.state === "shown" ? connection.board : undefined;
+  const ticket = target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? target.name);
   useEffect(() => {
-    document.title = allowed ? `${target?.name ?? title} · Factory` : "Factory";
-  }, [allowed, title, target?.name]);
+    document.title = allowed ? `${ticket ?? title} · Factory` : "Factory";
+  }, [allowed, title, ticket]);
   if (connection.state === "loading")
     return (
       <main className="alone" role="status">
@@ -92,28 +94,28 @@ export function App({ controller, projects }: { controller: BoardController; pro
       </main>
     );
 
-  const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const data = board && summary(board, now, fresh, page.choices.oldest === "1");
   const choices = options(list, inbox, onBoard);
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
 
+  const selected = full || missing ? undefined : page.page;
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
         <a
           href={hashOf(overview)}
-          className={inbox || onBoard ? "nav" : "nav selected"}
-          aria-current={inbox || onBoard ? undefined : "page"}
+          className={selected === "overview" ? "nav selected" : "nav"}
+          aria-current={selected === "overview" ? "page" : undefined}
         >
           <Icon name="overview" size={17} />
           Overview
         </a>
         <a
           href={hashOf(inboxRoute)}
-          className={inbox ? "nav selected" : "nav"}
-          aria-current={inbox ? "page" : undefined}
+          className={selected === "inbox" ? "nav selected" : "nav"}
+          aria-current={selected === "inbox" ? "page" : undefined}
         >
           <Icon name="inbox" size={17} />
           Inbox{data && data.total !== "0" && <span className="badge">{data.total}</span>}
@@ -126,8 +128,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
             key={p.id}
             onClick={() => open(false)}
             href={current === p.id ? hashOf(boardRoute) : p.board}
-            className={onBoard && current === p.id ? "nav selected" : "nav"}
-            aria-current={onBoard && current === p.id ? "page" : undefined}
+            className={selected === "board" && current === p.id ? "nav selected" : "nav"}
+            aria-current={selected === "board" && current === p.id ? "page" : undefined}
           >
             <span className="pi">
               <Icon name="cube" />

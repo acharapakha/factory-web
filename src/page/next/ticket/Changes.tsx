@@ -30,7 +30,7 @@ function Decision({ detail, state, controller, itemId, fresh }: { detail: Approv
   const press = state.sent[key];
   const busy = busyFor(state.sent, itemId)(approve);
   useLayoutEffect(() => {
-    if (answer) field.current?.focus();
+    if (answer) field.current?.focus({ preventScroll: true });
   }, [answer]);
   useLayoutEffect(() => {
     if (!fresh || (answer === "send_back" && returns?.state !== "possible")) set(undefined);
@@ -51,19 +51,18 @@ function Decision({ detail, state, controller, itemId, fresh }: { detail: Approv
   return (
     <>
       <div className="row wrap">
-        <button
-          type="button"
-          aria-label="Approve & push"
-          data-key="a"
-          className="primary"
-          disabled={busy}
-          onClick={() => set("approve")}
-        >
-          Approve &amp; push <kbd>A</kbd>
+        <button type="button" data-key="a" className="primary" disabled={busy} onClick={() => set("approve")}>
+          Approve &amp; push{" "}
+          <span className="shortcut" aria-hidden="true">
+            A
+          </span>
         </button>
         {returns?.state === "possible" && (
-          <button type="button" aria-label="Send back" data-key="s" disabled={busy} onClick={() => set("send_back")}>
-            Send back <kbd>S</kbd>
+          <button type="button" data-key="s" disabled={busy} onClick={() => set("send_back")}>
+            Send back{" "}
+            <span className="shortcut" aria-hidden="true">
+              S
+            </span>
           </button>
         )}
         <button type="button" className="red" disabled={busy} onClick={() => set("reject")}>

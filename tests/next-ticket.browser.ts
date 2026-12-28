@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import { AxeBuilder } from "@axe-core/playwright";
 import { chromium, type Page } from "playwright-core";
 import { DIGEST_A } from "./examples.ts";
 import { scenarioPage } from "./scenario-page.ts";
@@ -12,14 +13,21 @@ const at=new Date(now).toISOString();
 const mode=new URLSearchParams(location.search).get("case");
 const board=sampleBoard({asOf:at});
 const row=board.items[0];
-row.ticket.key="TICKET-12";
+if(mode==="resume"||mode==="questions")board.items.push(itemRow("paused","TICKET-12","Paused work","paused"));
+else if(mode==="start"||mode==="undated"){
+ const failed=itemRow("failed","TICKET-12","Failed work","failed");
+ if(mode==="undated")delete failed.status.lastTransitionAt;
+ board.items.push(failed);
+}else row.ticket.key="TICKET-12";
+if(mode==="skew")row.status.lastTransitionAt=new Date(Date.parse(row.startedAt)-1000).toISOString();
+if(mode==="stopped"){
+ row.progress.waitsFor={kind:"resume"};
+ row.status.tasks.items[0].run.phase="stopped";
+}
 if(mode==="questions")board.questions=[1,2].map(sequence=>({
  itemId:"paused",pipelineId:"pipeline",runId:"writer",revision:"1",id:"question-"+sequence,
  sequence,text:"Which file "+sequence+"?",openedAt:at,waitUntil:at,options:[]
 }));
-board.items.push(itemRow("paused","paused","Paused work","paused"));
-board.items.push(itemRow("failed","failed","Failed work","failed"));
-board.items.at(-1).status.lastTransitionAt=at;
 board.admission={maxOpen:6,activeItemIds:["item-1","item-2","paused"]};
 const detail=sampleApprovalDetail();
 const change={...detail.change,fileCount:2,lines:[...detail.change.lines,"diff --git a/later.sql b/later.sql","@@ -1 +1 @@","+select 2;"]};
@@ -27,18 +35,31 @@ detail.change=mode==="partial"?{...change,leftOut:3,lines:change.lines.slice(0,4
 if(mode==="binary")detail.change={...change,binaryFiles:1};
 if(mode==="different")detail.change={state:"differs"};
 if(mode==="blocked")detail.decidable=false;
+if(mode==="lost")board.approvals.push(openApproval({approvalId:"second",scopeDigest:DIGEST_B}));
+if(["long","refused"].includes(mode))detail.change.lines.push(...Array(100).fill("+more text"));
+const cost={usd:"1.23",unpriced:mode==="exact"||mode==="upper"?0:1,atMost:mode==="upper"||mode==="mixed"};
 window.presses=[];
 const source=scenarioSource({now,initial:{board,projects:{state:"older",projectIds:["proj-1"]},
- approvals:{"appr-2":detail},usage:{"item-1":sampleUsage},
+ approvals:{"appr-2":detail,second:sampleApprovalDetail({approvalId:"second",scopeDigest:DIGEST_B})},usage:{"item-1":sampleUsage},
  reviews:{"item-2":{variant:"answered",answer:"ask_owner",summary:"Check the migration.",reasons:[]}},
  checkpoints:{"item-1":[visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
  activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
- numbers:{asOf:at,spend:{priceListDate:"2026-01-01",tickets:[{tries:[{itemId:"other",cost:{usd:"99"}},{itemId:"item-1",cost:{usd:"1.23",unpriced:1}}]}]}}},
+ numbers:{asOf:at,spend:{priceListDate:"2026-01-01",tickets:[{tries:[{itemId:"other",cost:{usd:"99"}},{itemId:"item-1",cost}]}]}}},
  intercept:async q=>q.kind==="approval"&&q.whole?{ok:true,at,value:{...detail,change}}:undefined,
- act:async p=>{window.presses.push(p);return mode==="lost"?{state:"unknown"}:{state:"done"}}
+ act:async p=>{window.presses.push(p);return mode==="lost"?{state:"unknown"}:mode==="refused"?{state:"refused",code:"voided",reason:"changed"}:{state:"done"}}
 });
+window.reads=source.reads;
 window.update=kind=>{
+ if(["revision","run","risk","title"].includes(kind)){
+  const next=structuredClone(board);
+  const item=next.items[0];
+  if(kind==="revision")item.status.revision="3";
+  if(kind==="run")item.status.tasks.items[0].run.runId="other";
+  if(kind==="risk")item.progress.waitsFor={kind:"workflow_missing"};
+  if(kind==="title")next.items[1].ticket.title="Updated title";
+  source.update({board:next});
+ }
  if(kind==="receipt")source.update({receipts:{[window.presses[0].commandId]:{state:"done"}},board:{...board,approvals:[]}});
  if(kind==="old")source.update({board:{...board,asOf:new Date(now-90000).toISOString()}});
  if(kind==="fresh")source.update({board});
@@ -51,7 +72,8 @@ async function setup(t: TestContext) {
   const address = await scenarioPage(t, SOURCE);
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1280, height: 840 }, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 840 }, reducedMotion: "reduce" });
+  const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -85,13 +107,14 @@ test("preview ticket routes keep the list, focus and live text on both screens",
     await page.getByRole("tab", { name: "Live" }).click();
     await page.locator(".live li").filter({ hasText: "Read a file, 0:01" }).waitFor();
     await page.getByText("<b>plain text</b>").waitFor();
+    assert.equal(await page.locator('.instruction [aria-hidden="true"]').textContent(), "I");
     await page.keyboard.press("i");
     await page.keyboard.type("jksa");
     await page.getByRole("button", { name: "Open ticket page" }).click();
     await page.locator(".full h1:focus").waitFor();
     assert.equal(new URL(page.url()).hash, "#ticket/item-1/1");
     await page.getByRole("tab", { name: "Metrics" }).click();
-    await page.getByText(/1\.23 at list prices/).waitFor();
+    await page.getByText(/At least \$1\.23 at list prices/).waitFor();
     await page.getByText(/Partial estimate/).waitFor();
     assert.match(await page.locator("#panel").innerText(), /12,300/);
     await page.goBack();
@@ -147,6 +170,11 @@ test("preview approval requires verified whole evidence and keeps file paths out
   assert.equal(new URL(page.url()).hash, "#overview?peek=item-2&tab=2&request=1&file=2");
   await page.keyboard.press("k");
   await page.locator("#file-1:focus").waitFor();
+  const length = await page.evaluate(() => history.length);
+  await page.keyboard.press("k");
+  assert.equal(await page.locator("#file-1:focus").count(), 1);
+  await page.locator(".review nav a").first().click();
+  assert.equal(await page.evaluate(() => history.length), length);
   const docked = await page.locator('[data-key="s"]').boundingBox();
   assert.ok(docked && docked.height >= 44 && docked.y + docked.height <= 620 && docked.y >= 470);
   await page.keyboard.press("s");
@@ -181,12 +209,30 @@ test("preview repeats the same decision until its receipt takes focus", async (t
   await page.locator(".modal .primary").click();
   await page.locator(".results:focus").getByText("Outcome unknown").waitFor();
   assert.equal(await page.locator(".dock button").count(), 1);
+  await page.getByRole("tab", { name: "Activity" }).click();
+  const review = page.getByRole("link", { name: "Review request 1" });
+  await review.waitFor();
+  assert.equal(await page.getByText("Send your approval again").count(), 0);
+  await review.click();
+  await page.getByRole("link", { name: "Request 2", exact: true }).click();
+  await page.getByText("+drop table invoices;").waitFor();
+  await review.click();
+  await page.getByText("+drop table audit_old;").waitFor();
+  assert.equal(await review.count(), 0);
   await page.getByText("Send your approval again").click();
   await page.getByText("Outcome unknown").waitFor();
   const sent = await presses(page);
   assert.equal(sent.length, 2);
   assert.deepEqual(sent[0], sent[1]);
-  assert.equal(sent[0]?.action.digest, DIGEST_A);
+  assert.deepEqual(sent[0]?.action, { kind: "approve", approvalId: "appr-2", digest: DIGEST_A });
+  await page.getByRole("tab", { name: "Activity" }).click();
+  await review.waitFor();
+  await update(page, "replace");
+  await page
+    .locator(".results")
+    .getByText(/Another request stands in its place/)
+    .waitFor();
+  assert.equal(await review.count(), 0);
   await update(page, "receipt");
   await page
     .locator(".results:focus")
@@ -198,15 +244,16 @@ test("preview repeats the same decision until its receipt takes focus", async (t
 // Why: every command must name the reviewed item, agent or revision, including when started from a card.
 test("preview sends the owner’s reason and confirms irreversible work", async (t) => {
   const { page, open } = await setup(t);
-  for (const kind of ["reject", "send_back", "resume", "cancel", "start", "instruct"]) {
-    const id =
-      kind === "start"
-        ? "failed"
-        : kind === "resume"
-          ? "paused"
-          : kind === "cancel" || kind === "instruct"
-            ? "item-1"
-            : "item-2";
+  const reason = { approvalId: "appr-2", digest: DIGEST_A, text: "Check this." };
+  for (const [id, action] of [
+    ["item-2", { kind: "reject", ...reason }],
+    ["item-2", { kind: "send_back", ...reason }],
+    ["paused", { kind: "resume", itemId: "paused", revision: "1" }],
+    ["item-1", { kind: "cancel", itemId: "item-1", revision: "1" }],
+    ["failed", { kind: "start", ticket: "TICKET-12" }],
+    ["item-1", { kind: "instruct", itemId: "item-1", runId: "run-item-1", revision: "2", text: "Check this." }],
+  ] as const) {
+    const { kind } = action;
     await open(kind, `#ticket/${id}/${id === "item-2" ? 2 : 0}`);
     if (kind === "instruct") {
       await page.getByLabel("Instruction", { exact: true }).fill("Check this.");
@@ -219,10 +266,7 @@ test("preview sends the owner’s reason and confirms irreversible work", async 
         cancel: "Cancel run",
         start: "Start again",
       };
-      await page
-        .locator(".dock")
-        .getByRole("button", { name: names[kind as keyof typeof names] })
-        .click();
+      await page.locator(".dock").getByRole("button", { name: names[kind] }).click();
       if (id === "item-2") {
         assert.ok(await page.locator(".modal .wrap button").first().isDisabled());
         await page.getByLabel("Your reason").fill("Check this.");
@@ -231,10 +275,155 @@ test("preview sends the owner’s reason and confirms irreversible work", async 
       await page.locator(".modal .row button").first().click();
     }
     await page.locator(".results:focus").waitFor();
-    const [sent] = await presses(page);
-    assert.equal(sent?.action.kind, kind);
-    if (["reject", "send_back", "instruct"].includes(kind)) assert.equal(sent?.action.text, "Check this.");
-    if (kind === "instruct") assert.equal(sent?.action.runId, "run-item-1");
-    if (kind === "resume" || kind === "cancel") assert.equal(sent?.action.revision, "1");
+    assert.deepEqual(
+      (await presses(page)).map((p) => p.action),
+      [action],
+    );
+  }
+});
+
+// Why: the price of some runs cannot cap the whole attempt, and a fallback date isn't a measured end.
+test("preview distinguishes every cost bound and omits unmeasured intervals", async (t) => {
+  const { page, open } = await setup(t);
+  for (const [mode, price] of [
+    ["exact", "$1.23"],
+    ["upper", "At most $1.23"],
+    ["mixed", "About $1.23"],
+    ["skew", "At least $1.23"],
+  ] as const) {
+    await open(mode, "#ticket/item-1/3");
+    await page.getByText("Prices read at", { exact: false }).waitFor();
+    const text = await page.locator("#panel").innerText();
+    assert.ok(text.includes(`\n${price} at list prices on 2026-01-01`), text);
+    assert.equal(text.includes("Start to last step"), mode !== "skew");
+  }
+  await open("undated", "#ticket/failed/3");
+  await page.getByText("This attempt").waitFor();
+  assert.doesNotMatch(await page.locator("#panel").innerText(), /Start to end/);
+});
+
+// Why: the shortcut hints are visible at desktop size and must not change the names of controls.
+test("open preview tickets pass accessibility checks in both sizes", async (t) => {
+  const { page, open } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 840 });
+    await open("approval");
+    for (const full of [false, true]) {
+      if (full) await page.getByRole("button", { name: "Open ticket page" }).click();
+      await page.getByRole("button", { name: "Approve & push", exact: true }).waitFor();
+      const axe = new AxeBuilder({ page });
+      if (full) axe.include(".ticket");
+      const { violations } = await axe.analyze();
+      assert.deepEqual(
+        violations.map(({ id, nodes }) => [id, nodes.map((n) => n.html)]),
+        [],
+      );
+    }
+  }
+});
+
+// Why: clicking plain text can leave focus on the dialog itself until the next board update.
+test("a poll keeps the reading position after a click in the patch", async (t) => {
+  const { page, open } = await setup(t);
+  await open("long");
+  await page.locator(".patch .lines > div").last().click();
+  const top = () => page.locator(".reading").evaluate((el) => el.scrollTop);
+  const position = await top();
+  assert.ok(position > 500);
+  await update(page, "title");
+  await page.locator(".ticket h1").filter({ hasText: "Updated title" }).waitFor();
+  assert.equal(await top(), position);
+});
+
+// Why: a stale history entry and a valid target on an unavailable page must never start ticket polling.
+// Why: the buttons are enabled again after a refusal, so an answer out of sight looks as if the press was lost.
+test("the answer to a decision comes into sight from the end of a long change", async (t) => {
+  const { page, open } = await setup(t);
+  await open("refused");
+  await page.locator(".patch").getByText("+more text").last().scrollIntoViewIfNeeded();
+  const seen = (selector: string) =>
+    page.locator(selector).evaluate((node) => {
+      const { top, bottom } = node.getBoundingClientRect();
+      return bottom > 0 && top < innerHeight;
+    });
+  assert.equal(await seen(".ticket h1"), false);
+  await page.locator('[data-key="a"]').click();
+  await page.locator(".modal .primary").click();
+  await page.locator(".results > div:not(:has-text('Sending'))").waitFor();
+  assert.equal(await seen(".results > div"), true);
+});
+
+test("preview reads no ticket for an unavailable address and Back skips repeated links", async (t) => {
+  const { page, address } = await setup(t);
+  await page.addInitScript(() => history.replaceState({ list: "#overview?peek=item-1&tab=0" }, ""));
+  for (const path of ["?ui=next#missing?peek=item-1&tab=0", "?ui=next&case=invalid#ticket/item-1/9"]) {
+    await page.goto(`${address}/${path}`);
+    await page.getByText("Page unavailable").waitFor();
+    assert.equal(await page.locator(".ticket").count(), 0);
+    const reads = await page.evaluate(() =>
+      (window as unknown as { reads: { kind: string }[] }).reads.map((q) => q.kind),
+    );
+    assert.deepEqual(
+      reads.filter((kind) => kind !== "board" && kind !== "projects"),
+      [],
+    );
+  }
+  await page.locator('aside a[href="#overview"]').click();
+  const inbox = page.locator('aside a[href="#inbox"]');
+  await inbox.click();
+  await inbox.click();
+  await page.goBack();
+  await page.locator("header h1").filter({ hasText: "Overview" }).waitFor();
+});
+
+// Why: the rail belongs to the full page. Editors, dialogs and the navigation drawer own their keys.
+test("full ticket shortcuts follow focus and leave typing and menus alone", async (t) => {
+  const { page, open } = await setup(t);
+  await open("keys", "#ticket/item-1/0");
+  await page.waitForFunction(() => document.title === "TICKET-12 · Factory");
+  assert.equal(await page.locator("aside nav .selected,aside nav [aria-current]").count(), 0);
+  const rail = page.locator("aside button").first();
+  await rail.focus();
+  await page.keyboard.press("4");
+  await page.getByText("This attempt").waitFor();
+  await page.getByLabel("Instruction", { exact: true }).waitFor();
+  await rail.focus();
+  await page.keyboard.press("i");
+  await page.keyboard.type("1ius?");
+  assert.equal(await page.getByLabel("Instruction", { exact: true }).inputValue(), "1ius?");
+  await rail.focus();
+  await page.keyboard.press("?");
+  await page.getByText("Ticket shortcuts", { exact: true }).waitFor();
+  await page.keyboard.press("1");
+  await page.keyboard.press("Escape");
+  await page.locator("dialog.modal").waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 400, height: 840 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.locator("dialog.mobile[open]").waitFor();
+  await page.keyboard.press("1");
+  await page.keyboard.press("Escape");
+  await page.locator("dialog.mobile").waitFor({ state: "detached" });
+  assert.equal(new URL(page.url()).hash, "#ticket/item-1/3");
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await rail.waitFor();
+  await rail.focus();
+  await page.keyboard.press("Escape");
+  await page.locator(".ticket").waitFor({ state: "detached" });
+});
+
+// Why: a fresh board can still offer the same verb for different work.
+test("an open confirmation detects revision, stopped run and cancellation risk changes", async (t) => {
+  const { page, open } = await setup(t);
+  for (const kind of ["revision", "run", "risk"]) {
+    await open(kind === "run" ? "stopped" : kind, "#ticket/item-1/0");
+    const name = kind === "run" ? "Resume" : "Cancel run";
+    await page.getByRole("button", { name, exact: true }).click();
+    const modal = page.locator("dialog.modal");
+    const confirm = modal.getByRole("button", { name, exact: true });
+    await confirm.waitFor();
+    await update(page, kind);
+    await modal.getByText(/Work changed or is out of date/).waitFor();
+    assert.equal(await confirm.count(), 0);
+    assert.deepEqual(await presses(page), []);
   }
 });
