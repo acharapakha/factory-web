@@ -123,7 +123,9 @@ function results(place: Place, state: BoardSnapshot) {
   for (const a of document.querySelectorAll<HTMLAnchorElement>("aside a.nav")) {
     const page = pageName(a);
     const id = `go-${page}` as Command;
-    if (a.getAttribute("href")?.startsWith("#") && names[id])
+    const project = a.closest(".projects");
+    // The present project's link leads to the board too. It is a project, not a second page.
+    if (!project && a.getAttribute("href")?.startsWith("#") && names[id])
       all.push({
         group: "Pages",
         label: names[id],
@@ -131,8 +133,7 @@ function results(place: Place, state: BoardSnapshot) {
         icon: page === "system" ? "time" : (page as Glyph),
         run: () => a.click(),
       });
-    if (a.closest(".projects"))
-      all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", run: () => a.click() });
+    if (project) all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", run: () => a.click() });
   }
   const route = routeOf(location.hash);
   if (state.connection.state === "shown" && !(route.kind === "page" && route.choices.all === "1")) {

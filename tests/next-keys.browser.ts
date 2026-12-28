@@ -151,7 +151,7 @@ test("a failed ticket or tab keeps its surroundings and focuses the recovery not
 test("keyboard commands and help follow the visible controls", async (t) => {
   const { page, open, press, presses } = await setup(t);
   await open("overview");
-  await page.locator("aside a[href='#board']").waitFor();
+  await page.locator("aside nav a[href='#board']").waitFor();
   await page.getByRole("button", { name: "Project · Storefront" }).click();
   await page.locator(".choices:popover-open").waitFor();
   await press("?");
@@ -198,7 +198,7 @@ test("commands group loaded destinations, move, announce and restore focus", asy
   page.on("request", (r) => requests.push(r.url()));
   const response = await open("overview");
   assert.match(response?.headers()["content-security-policy"] ?? "", /font-src 'self'/);
-  await page.locator("aside a[href='#board']").waitFor();
+  await page.locator("aside nav a[href='#board']").waitFor();
   assert.ok(!requests.some((r) => r.includes("/Commands-")));
   const origin = page.locator("a.need").first();
   await origin.focus();
@@ -691,9 +691,9 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
   assert.deepEqual(await page.getByRole("group", { name: "Pages" }).locator(".grow").allInnerTexts(), [
     "Overview",
     "Inbox",
+    "Board",
     "Agents",
     "Analytics",
-    "Board",
     "System",
     "Settings",
   ]);
