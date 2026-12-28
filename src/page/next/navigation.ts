@@ -69,15 +69,27 @@ export function useNavigation(controller: BoardController) {
     let before = current();
     let source = history.state;
     controller.setItemId(before.target?.name);
+    // Drops the focus still waiting for its frame.
+    let cancel = () => {};
     function update() {
       const next = current();
       const returning = before.target && !next.target && next.page.page === before.page.page;
       const origin = source?.origin;
       const y = source?.y;
       const index = source?.index ?? 0;
+      // A frame overtaken by another page or a ticket would move the focus in a view it was not meant for.
+      if (next.target || next.page.page !== before.page.page) cancel();
       if (next.target && !next.full && before.full) requestAnimationFrame(() => scrollTo(0, y ?? 0));
       if (returning || (!next.target && next.page.page !== before.page.page)) {
-        requestAnimationFrame(() => {
+        // On a busy machine this frame is late, and a key may have moved the focus on the new page already.
+        let chosen: Element | undefined;
+        const choose = (e: FocusEvent) => {
+          chosen = e.target as Element;
+        };
+        window.addEventListener("focusin", choose);
+        const frame = requestAnimationFrame(() => {
+          window.removeEventListener("focusin", choose);
+          const kept = chosen?.isConnected ? chosen : undefined;
           const rows = listLinks();
           const row =
             returning &&
@@ -86,9 +98,17 @@ export function useNavigation(controller: BoardController) {
               : rows.find((a) => a.getAttribute("href") === origin)) ??
               rows[Math.max(0, Math.min(index, rows.length - 1))]);
           scrollTo(0, returning ? (y ?? 0) : 0);
-          if (row) row.focus({ preventScroll: row.getAttribute("href") === origin });
+          // A row chosen since goes before the saved one.
+          if (row && !rows.includes(kept as HTMLAnchorElement))
+            row.focus({ preventScroll: row.getAttribute("href") === origin });
+          // The scroll must not take the focused element out of sight.
+          else if (kept) kept.scrollIntoView({ block: "nearest" });
           else document.querySelector<HTMLElement>("header h1")?.focus({ preventScroll: true });
         });
+        cancel = () => {
+          cancelAnimationFrame(frame);
+          window.removeEventListener("focusin", choose);
+        };
       }
       before = next;
       source = history.state;
@@ -107,6 +127,7 @@ export function useNavigation(controller: BoardController) {
     window.addEventListener("popstate", update);
     window.addEventListener("click", click);
     return () => {
+      cancel();
       window.removeEventListener("popstate", update);
       window.removeEventListener("click", click);
     };
