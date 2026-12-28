@@ -6,7 +6,7 @@ const NEAR_PX = 24;
 
 interface Follow {
   readonly ref: RefObject<HTMLElement | null>;
-  readonly onScroll: () => void;
+  readonly onScroll: () => boolean;
 }
 /** Each line needs its key in `data-line`. A new `turn` begins at its end again. */
 export function useFollow(turn: unknown, lines: unknown): Follow {
@@ -23,9 +23,10 @@ export function useFollow(turn: unknown, lines: unknown): Follow {
   }
   function onScroll() {
     const box = ref.current;
-    if (!box) return;
+    if (!box) return follows.current;
     follows.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_PX;
     look(box);
+    return follows.current;
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new turn begins at its end
   useLayoutEffect(() => {

@@ -1,3 +1,5 @@
+@import "./live.css";
+
 .ticket[open] {
   position: fixed;
   inset: 0 0 0 auto;
@@ -141,40 +143,13 @@
 .reason {
   border-left: 4px solid var(--wait);
 }
-.ticket section.live {
-  display: block;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 12px;
-  margin: 10px 0;
-  overflow: auto;
-  max-height: 40dvh;
-  overflow-anchor: none;
-}
 .ticket ol {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.ticket .live li {
-  display: flex;
-  gap: 10px;
-  padding-block: 4px;
-}
-.ticket .liveAt {
-  color: var(--muted);
-  flex: none;
-}
-.ticket .said p {
-  white-space: pre-wrap;
-}
-.ticket [data-action="now"],
 .ticket summary {
   color: var(--purple);
-}
-.ticket [data-action="problem"] {
-  color: var(--wait);
 }
 .dock {
   padding: 14px var(--edge) max(14px, env(safe-area-inset-bottom));

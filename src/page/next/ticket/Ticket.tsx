@@ -1,7 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Attempt, Board } from "../../../reads.ts";
 import type { Decisions } from "../../decisions.ts";
-import { LivePanel } from "../../LivePanel.tsx";
 import { lanesOf } from "../../lanes.ts";
 import { PROBLEMS, PullRequest } from "../../parts.tsx";
 import { recordedEnd } from "../../periods.ts";
@@ -20,6 +19,7 @@ import { Timeline, Visits } from "./Activity.tsx";
 import { type Controls, Remarks, WorkDock } from "./Dock.tsx";
 import "./ticket.css";
 
+const Live = lazy(() => import("./Live.tsx"));
 const Changes = lazy(() => import("./Changes.tsx"));
 const Metrics = lazy(() => import("./Metrics.tsx"));
 const labels = ["Activity", "Live", "Changes", "Metrics"];
@@ -53,7 +53,8 @@ export default function Ticket(props: Props) {
 
   const tabs: Tab[] = [];
   if (card || (state.checkpoints.state === "read" && state.checkpoints.visits.length)) tabs.push(0);
-  if (state.live.state === "read" && state.live.activity.turn !== null) tabs.push(1);
+  if (state.live.state === "unreadable" || (state.live.state === "read" && state.live.activity.turn !== null))
+    tabs.push(1);
   if (open.length) tabs.push(2);
   if (card && (card.at || (state.usage.state === "read" && state.usage.usage.quantitiesByUnit.length))) tabs.push(3);
   const tab = tabs.includes(target.tab) ? target.tab : tabs[0];
@@ -263,7 +264,7 @@ export default function Ticket(props: Props) {
                             <Remarks state={state} />
                           </>
                         ) : tab === 1 ? (
-                          <LivePanel live={state.live} />
+                          <Live live={state.live} />
                         ) : tab === 2 ? (
                           <Changes {...props} {...{ request, open, link, dock }} file={target.place?.file} />
                         ) : (

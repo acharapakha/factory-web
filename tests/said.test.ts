@@ -122,3 +122,13 @@ test("an older factory isn't asked for words, and a failed answer leaves the act
   assert.equal(activity.said, null);
   assert.ok(activity.rows.length > 0);
 });
+
+// Why: the activity can advance before the separate output read does. Don't pass on words from the previous turn.
+test("an earlier output answer is identified without disclosing its text", async (t) => {
+  const { reads } = factory(t, {
+    capabilities: () => withOutput,
+    activity: () => ({ ...activityNow(), turn: 2 }),
+    output: () => ({ ...outputExample.value, turn: 1 }),
+  });
+  assert.deepEqual((await reads.activity("run-1")).said, { ...said(), earlierTurn: 1 });
+});

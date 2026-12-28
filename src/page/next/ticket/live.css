@@ -1,0 +1,119 @@
+.console {
+  color-scheme: dark;
+  color: #e3e5f1;
+  background: #171924;
+  border: 1px solid #343847;
+  border-radius: var(--radius-lg);
+  overflow: clip;
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+}
+[data-theme="dark"] .console {
+  background: #10121b;
+}
+.console .row {
+  padding: 10px 14px;
+  background: #212430;
+  color: #d2d7e8;
+}
+.console .signal {
+  color: #76e3bb;
+}
+.console p {
+  color: #ffce90;
+  padding: 6px 14px;
+}
+.console .searchOutput {
+  padding-top: 6px;
+  gap: 10px;
+}
+.console :is(input, button) {
+  background: #292d3a;
+  border-color: #53596c;
+  color: #eff1fa;
+}
+.console button:hover {
+  background: #393e50;
+}
+.console input::placeholder {
+  color: #bdc1ce;
+}
+.searchOutput button:first-of-type svg {
+  transform: rotate(180deg);
+}
+.console .live {
+  display: block;
+  color: inherit;
+  font-family: ui-monospace, monospace;
+  overflow: auto;
+  overflow-anchor: none;
+  padding: 14px;
+  max-height: 48dvh;
+  min-height: min(10lh, 40dvh);
+}
+.console .live:focus-visible {
+  outline-offset: -3px;
+}
+.console .live li {
+  display: flex;
+  gap: 10px;
+  padding-block: 3px;
+}
+.console .liveAt {
+  flex: none;
+  color: #a9b0c7;
+}
+.console bdi {
+  white-space: pre-wrap;
+}
+.console li p {
+  padding: 2px 0;
+}
+.console [data-action] {
+  color: #c5baff;
+}
+.console [data-action="now"] {
+  color: #76e3bb;
+}
+.console [data-action="problem"] {
+  color: #ffb393;
+}
+.console mark {
+  background: #524877;
+  color: white;
+}
+.console mark[aria-current] {
+  background: #ffdc84;
+  color: #171924;
+}
+.console .latest {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  width: 100%;
+  border-radius: 0;
+  border-width: 1px 0 0;
+  min-height: var(--touch);
+}
+.console .latest span {
+  color: #c5baff;
+}
+
+.ticket:has(.console) .dock {
+  flex-shrink: 0;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .console input,
+  .ticket:has(.console) .instruction textarea {
+    font-size: 16px;
+  }
+  .ticket:has(.console) .instruction textarea::placeholder {
+    white-space: nowrap;
+  }
+}
+/* The newest line stands above the instruction field without scrolling the page. */
+@media (max-width: 760px) {
+  .console .live {
+    max-height: 36dvh;
+  }
+}
