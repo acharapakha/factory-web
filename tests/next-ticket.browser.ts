@@ -122,6 +122,9 @@ test("preview ticket routes keep the list, focus and live text on both screens",
     await page.goBack();
     await page.locator(".peek h1:focus").waitFor();
     assert.equal(await page.getByLabel("Instruction", { exact: true }).inputValue(), "jksa");
+    // Unsent words outlive the ticket. The second screen starts without them.
+    await page.getByRole("button", { name: "Discard draft" }).click();
+    await page.locator(".peek h1").focus();
     await page.keyboard.press("Escape");
     await page.locator(".card:focus").waitFor();
     assert.equal(await page.evaluate(() => scrollY), y);
@@ -272,7 +275,7 @@ test("preview sends the owner’s reason and confirms irreversible work", async 
         await page.getByLabel("Your reason").fill("Check this.");
       }
       assert.deepEqual(await presses(page), []);
-      await page.locator(".modal .row button").first().click();
+      await page.locator(".modal .row:not(.small) button").first().click();
     }
     await page.locator(".results:focus").waitFor();
     assert.deepEqual(

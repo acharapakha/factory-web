@@ -226,7 +226,8 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           </a>
         </Notice>
       )}
-      {Object.values(state.sent).some((p) => p.action.kind === "start" && !p.read) && (
+      {/* The place for the answer comes with the question. Later it would move the rows under the pointer. */}
+      {(asked || Object.values(state.sent).some((p) => p.action.kind === "start" && !p.read)) && (
         <PageBoundary address="starts">
           <Suspense fallback={<p role="status">Reading start results…</p>}>
             <Results

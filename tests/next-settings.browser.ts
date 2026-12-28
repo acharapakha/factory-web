@@ -189,7 +189,7 @@ test("first run keeps the draft, corrects a refusal, retries a lost reply and op
   await detached();
   await page.getByText("No active runs").waitFor();
   await button("Open navigation").click();
-  await page.getByRole("link", { name: "Inbox" }).click();
+  await page.locator("dialog").getByRole("link", { name: "Inbox" }).click();
   await detached();
   await page.getByText("✓ All caught up").waitFor();
   await page.goBack();

@@ -96,7 +96,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
       <nav aria-label="Main" onClickCapture={() => open(false)}>
         <a
           href={hashOf(overview)}
-          onClick={() => keepSetup(undefined)}
+          onClickCapture={() => keepSetup(undefined)}
           className={selected === "overview" ? "nav selected" : "nav"}
           aria-current={selected === "overview" ? "page" : undefined}
         >
