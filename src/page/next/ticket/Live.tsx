@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Live as LiveState } from "../../controller.ts";
 import { findIn, hitAfter, moveHit } from "../../find.ts";
 import { useFollow } from "../../follow.ts";
@@ -15,21 +15,20 @@ export default function Live({ live }: { live: LiveState }) {
       </p>
     );
   }
-  const { runId, generation, turn } = live.activity;
-  return <Turn key={JSON.stringify([runId, generation, turn])} live={live} />;
+  return <Output live={live} />;
 }
 
-function useSearch(lines: readonly Line[]) {
+function useSearch(turn: string, lines: readonly Line[]) {
   const [query, search] = useState("");
   const found = useMemo(() => findIn(lines, query), [lines, query]);
-  const [last, select] = useState({ query, found, current: found.hits.at(-1) });
+  const [last, select] = useState({ turn, query, found, current: found.hits.at(-1) });
   const current =
     last.found === found
       ? last.current
-      : last.query === query
+      : last.query === query && last.turn === turn
         ? hitAfter(last.found, found, last.current)
         : found.hits.at(-1);
-  if (last.found !== found) select({ query, found, current });
+  if (last.found !== found) select({ turn, query, found, current });
   return { query, search, found, current, select };
 }
 
@@ -54,29 +53,57 @@ function useKeyboard(ref: React.RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
-function Turn({ live }: { live: Answer }) {
-  const { head, activityNote, note, lines } = useMemo(() => outputOf(live), [live]);
-  const { query, search, found, current, select } = useSearch(lines);
-  const { hits, pieces } = found;
-  const { ref, onScroll } = useFollow(live.activity.turn, lines);
-  useKeyboard(ref);
+function Output({ live }: { live: Answer }) {
+  const { runId, generation, said } = live.activity;
+  const turn = JSON.stringify([runId, generation, live.activity.turn]);
+  const [kept, keep] = useState({ turn, said });
   const [paused, pause] = useState<ReturnType<typeof advance>>();
+  /** A hit is being read, so its place stays, also at the end. */
+  const [held, hold] = useState(false);
+  const [atEnd, end] = useState(true);
+  if (kept.turn !== turn) {
+    keep({ turn, said });
+    pause(undefined);
+    hold(false);
+  } else if (said !== null && said !== kept.said) keep({ turn, said });
+  const { head, activityNote, note, lines } = useMemo(
+    () => outputOf(live, kept.turn === turn ? kept.said : undefined),
+    [live, kept, turn],
+  );
+  const { query, search, found, current, select } = useSearch(turn, lines);
+  const { hits, pieces } = found;
+  const { ref, onScroll } = useFollow(turn, lines, held);
+  useKeyboard(ref);
+  const placed = useRef(false);
+  /** Known at once, while `paused` waits for the next drawing. */
+  const follows = useRef(true);
+  // Lines that go can leave nothing to scroll, and then no scroll event comes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only new lines change the count
   useLayoutEffect(() => {
     pause((before) => before && advance(lines, before));
+    settle(held);
   }, [lines]);
   // A cached tab can mount inside a dialog that hasn't opened yet.
-  const following = !paused;
   useLayoutEffect(() => {
     const box = ref.current;
-    if (!box || !following) return;
+    if (!box) return;
     const size = new ResizeObserver(() => {
+      if (!follows.current) return;
       box.scrollTop = box.scrollHeight;
+      // Once, on opening: a short window can have the newest line below its edge.
+      if (!placed.current && box.clientHeight) {
+        placed.current = true;
+        box.parentElement?.scrollIntoView({ block: "nearest" });
+      }
     });
     size.observe(box);
     return () => size.disconnect();
-  }, [ref, following]);
-  function scroll() {
-    if (onScroll()) pause(undefined);
+  }, [ref]);
+  function settle(held: boolean) {
+    const there = onScroll();
+    end(there);
+    follows.current = there && !held;
+    if (follows.current) pause(undefined);
     else pause((before) => before ?? advance(lines));
   }
   function latest() {
@@ -84,22 +111,25 @@ function Turn({ live }: { live: Answer }) {
     if (!box) return;
     box.scrollTop = box.scrollHeight;
     box.focus({ preventScroll: true });
-    scroll();
+    hold(false);
+    settle(false);
   }
   function move(by: 1 | -1) {
     const next = moveHit(found, current, by);
     if (next === current) showHit();
-    else select({ query, found, current: next });
+    else select({ turn, query, found, current: next });
   }
   function showHit() {
     // At once: until the page knows that the reader left the end, the size observer brings them back to it.
-    if (centerHit(ref.current)) scroll();
+    const hit = centerHit(ref.current);
+    hold(hit);
+    settle(hit);
   }
   // Move only the output, never the ticket around it. A refresh with the same hit leaves the reader in place.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a query can change without moving the start of the hit
   useLayoutEffect(() => {
     showHit();
-  }, [current, query, ref]);
+  }, [turn, current, query, ref]);
   const running = !live.old && live.activity.freshness === "running";
   return (
     <div className="console">
@@ -159,7 +189,7 @@ function Turn({ live }: { live: Answer }) {
         aria-label="Agent output"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scrolling
         tabIndex={0}
-        onScroll={scroll}
+        onScroll={() => settle(held)}
       >
         <ol>
           {lines.map(({ key, at, cut, state }) => (
@@ -185,7 +215,7 @@ function Turn({ live }: { live: Answer }) {
           ))}
         </ol>
       </section>
-      {paused && (
+      {paused && (paused.count > 0 || !atEnd) && (
         <button type="button" className="latest" onClick={latest}>
           <Icon name="down" /> Jump to latest{" "}
           <span>

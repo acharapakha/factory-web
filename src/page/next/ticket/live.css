@@ -111,7 +111,7 @@
     white-space: nowrap;
   }
 }
-/* The newest line stands above the instruction field without scrolling the page. */
+/* Leaves room for the instruction field below. */
 @media (max-width: 760px) {
   .console .live {
     max-height: 36dvh;

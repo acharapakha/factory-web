@@ -22,6 +22,7 @@ function show(said,turn=1){
 }
 const text=()=>show({state:"text",messages,omitted:true});
 text();
+window.text=text;
 window.more=()=>{
  const n=messages.at(-1).sequence+1;
  messages=[...messages.slice(1),message(n,"Line "+n+" sample","and another")];
@@ -51,6 +52,13 @@ test("Live follows output, keeps a search hit and counts lines until the reader 
     const box = panel.getByRole("region", { name: "Agent output" });
     const end = () => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2);
     assert.ok(await end());
+    // On opening, the newest line stands above the instruction field.
+    assert.ok(
+      await box.evaluate(
+        (el) =>
+          el.getBoundingClientRect().bottom <= (document.querySelector(".dock")?.getBoundingClientRect().top ?? 0),
+      ),
+    );
     await page.evaluate("more()");
     await box.getByText(/Line 49 sample/).waitFor();
     assert.ok(await end());
@@ -81,18 +89,37 @@ test("Live follows output, keeps a search hit and counts lines until the reader 
     assert.match((await selected()) ?? "", /Line 31 /);
     assert.ok(Math.abs((await offset()) - top) < 2);
     assert.ok(!page.url().includes("sample"));
+    // One failed read keeps the text, the hit and its place, and says that the text is old.
+    await page.evaluate('change("missing")');
+    await panel.getByText("how it was before").waitFor();
+    await page.evaluate("text()");
+    await panel.getByText("how it was before").waitFor({ state: "hidden" });
+    await panel.getByText("3 of 6").waitFor();
+    assert.ok(Math.abs((await offset()) - top) < 2);
+    // A hit on the last screen stays in sight too.
+    await search.fill("Line 50");
+    await panel.getByText("1 of 1").waitFor();
+    const last = await offset();
+    await page.evaluate("for(let i=0;i<12;i++)more()");
+    await box.getByText(/Line 62 sample/).waitFor();
+    assert.ok(Math.abs((await offset()) - last) < 2);
     await search.fill("");
+    await panel.getByRole("button", { name: /Jump to latest/ }).click();
     await box.evaluate((el) => {
       el.scrollTop = 100;
     });
+    await panel.getByRole("button", { name: /Jump to latest/ }).waitFor();
+    await page.evaluate("change('missing')");
+    await panel.getByText("how it was before").waitFor();
+    assert.equal(await box.evaluate((el) => el.scrollTop), 100);
     await page.evaluate("more()");
     const jump = panel.getByRole("button", { name: /Jump to latest/ });
-    await jump.getByText(/4 new lines/).waitFor();
+    await jump.getByText(/2 new lines/).waitFor();
     await jump.click();
     assert.ok(await end());
     await jump.waitFor({ state: "hidden" });
     await page.evaluate("more()");
-    await box.getByText(/Line 52 sample/).waitFor();
+    await box.getByText(/Line 64 sample/).waitFor();
     assert.ok(await end());
     const field = page.getByRole("textbox", { name: "Instruction", exact: true });
     await field.fill("Check the next line");
@@ -121,6 +148,14 @@ test("Live follows output, keeps a search hit and counts lines until the reader 
       assert.doesNotMatch(await box.innerText(), /sample/);
     }
     assert.equal(await field.inputValue(), "Check the next line");
+    // A new turn leaves the words in the search, and the focus in it.
+    await page.evaluate("text()");
+    await box.getByText(/Line 64 sample/).waitFor();
+    await search.pressSequentially("tur");
+    await page.evaluate('change("new")');
+    await panel.getByText("1 of 1").waitFor();
+    assert.equal(await search.inputValue(), "tur");
+    assert.ok(await search.evaluate((el) => el === document.activeElement));
     await page.close();
   }
 });

@@ -8,8 +8,8 @@ interface Follow {
   readonly ref: RefObject<HTMLElement | null>;
   readonly onScroll: () => boolean;
 }
-/** Each line needs its key in `data-line`. A new `turn` begins at its end again. */
-export function useFollow(turn: unknown, lines: unknown): Follow {
+/** Each line needs its key in `data-line`. A new `turn` begins at its end again. `held` keeps the place also at the end. */
+export function useFollow(turn: unknown, lines: unknown, held = false): Follow {
   const ref = useRef<HTMLElement>(null);
   const follows = useRef(true);
   /** The lines in sight, and how far each stands below the upper edge. The first ones can leave the box. */
@@ -36,7 +36,7 @@ export function useFollow(turn: unknown, lines: unknown): Follow {
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
-    if (follows.current) {
+    if (follows.current && !held) {
       box.scrollTop = box.scrollHeight;
       return;
     }

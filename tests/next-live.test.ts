@@ -55,19 +55,19 @@ test("only newly received lines add to the count while reading above the end", (
   assert.equal(advance(done.lines, missing).count, 4);
 });
 
-// Why: a finished turn may still have readable output, while a missing capability provides no evidence of silence.
-test("Live distinguishes earlier words, an unknown answer and no messages yet", () => {
+// Why: the last words of a finished turn are its own, and a missing capability provides no evidence of silence.
+test("Live distinguishes last words, an unknown answer and no messages yet", () => {
   const note = (activity: ReturnType<typeof sampleActivity>) =>
     outputOf({ state: "read", activity, old: false }).note ?? "";
   assert.match(note(sampleActivity([])), /unavailable/);
-  assert.match(
+  assert.equal(
     note(
       sampleActivity([], {
         freshness: "finished",
         said: { state: "text", omitted: false, messages: [message(1, "Last")] },
       }),
     ),
-    /earlier turn/,
+    "",
   );
   assert.match(output().note ?? "", /here yet/);
 });
@@ -77,4 +77,18 @@ test("a later sequence with an earlier timestamp doesn't hide another new line",
   const start = advance(output(message(1, "one")).lines);
   const added = output(message(2, "two"), { ...message(3, "three"), at: message(1).at });
   assert.equal(advance(added.lines, start).count, 2);
+});
+
+// Why: one failed read must not take the text away from its reader, nor pass old text off as present.
+test("text stays through a failed read and is called old", () => {
+  const said = { state: "text" as const, omitted: false, messages: [message(1, "one")] };
+  const failed = { state: "read" as const, old: false, activity: sampleActivity([], { said: null }) };
+  assert.deepEqual(
+    outputOf(failed, said).lines,
+    output(message(1, "one")).lines.filter((line) => !line.state),
+  );
+  assert.match(outputOf(failed, said).note ?? "", /can't be read.*how it was before/);
+  assert.deepEqual(outputOf(failed).lines, []);
+  const withheld = { ...failed, activity: sampleActivity([], { said: { ...said, state: "withheld", messages: [] } }) };
+  assert.deepEqual(outputOf(withheld, said).lines, []);
 });

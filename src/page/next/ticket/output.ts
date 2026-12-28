@@ -1,3 +1,4 @@
+import type { Activity } from "../../../reads.ts";
 import type { Live } from "../../controller.ts";
 import { type Action, liveOf } from "../../live.ts";
 import { type Message, saidOf } from "../../said.ts";
@@ -8,10 +9,15 @@ export interface Line extends Message {
 
 export type Answer = Extract<Live, { state: "read" }>;
 
-/** Use call starts, as liveOf does. Keep undated words together when there's no turn clock. */
-export function outputOf(live: Answer) {
-  const { activity } = live;
-  const { startedAt, rows, said, freshness } = activity;
+/**
+ * Use call starts, as liveOf does. Keep undated words together when there's no turn clock.
+ * `kept` is the last text of this turn. It stays, and is called old, while a read of the text fails.
+ */
+export function outputOf(live: Answer, kept?: Activity["said"]) {
+  const { startedAt, rows } = live.activity;
+  const old = live.activity.said === null && Boolean(kept?.messages.length);
+  const activity = old && kept ? { ...live.activity, said: kept } : live.activity;
+  const { said } = activity;
   const view = liveOf(live);
   const words = saidOf(activity);
   const times = new Map<number, number>();
@@ -33,8 +39,8 @@ export function outputOf(live: Answer) {
       ? `The output is from an earlier turn (${said.earlierTurn}). Its text isn’t shown.`
       : !words
         ? "Agent text is unavailable."
-        : freshness === "finished" && words.messages.length
-          ? ["This text is from an earlier turn.", words.note].filter(Boolean).join(" ")
+        : old
+          ? "What the agent says can't be read at the moment. This is how it was before."
           : words.note;
   return { head: view?.head, activityNote: view?.note, note, lines };
 }
