@@ -19,8 +19,8 @@ function attempt(i: number, minutes: number, status = "delivered"): Attempt {
   };
 }
 const attempts = Array.from({ length: 14 }, (_, i) => attempt(i, i >= 7 ? 40 : ([14, 15, 20, 30, 10, 26, 19][i] ?? 0)));
-function read(extra: Partial<Numbers> = {}, old = false) {
-  const options = selection({}, now);
+function read(extra: Partial<Numbers> = {}, old = false, choices: Record<string, string> = {}) {
+  const options = selection(choices, Date.parse(extra.asOf ?? asOf));
   assert.ok(options);
   return report({ attempts, spend: null, asOf, older: false, ...extra }, options, old);
 }
@@ -56,10 +56,43 @@ test("the figures, bins and named failures have the same contributors", () => {
   assert.equal(data.values.longest?.rows[0]?.attempt.itemId, "item-3");
   assert.equal(data.values.p90?.value, "30m 0s");
   assert.equal(data.columns[4]?.groups[2]?.value, "1");
-  assert.deepEqual(data.drills.get("failed-5")?.rows, data.failures[0]?.rows);
+  assert.deepEqual(data.drills.get(`failed-${Date.parse("2030-01-14T00:00Z")}`)?.rows, data.failures[0]?.rows);
   assert.equal(data.failures[0]?.value, "2");
   assert.equal(data.trend?.rows.length, 14);
   assert.equal(data.previous?.median?.value, "40m 0s");
+});
+
+// Why: the same address must survive another failure or midnight without changing its meaning.
+test("reason codes and UTC interval starts identify the same attempts after refresh", () => {
+  const failed = { ...attempt(1, 1, "failed"), endReason: "ci_failed:test" };
+  const initial = read({ attempts: [failed] });
+  const reason = initial.failures[0]?.id;
+  assert.equal(reason, "failure-ci_failed");
+  const next = read({
+    attempts: [{ ...failed, itemId: "new", endReason: "ci_failed:build" }, failed],
+    asOf: "2030-01-16T00:01Z",
+  });
+  assert.equal(next.drills.get(reason)?.value, "2");
+  const start = Date.parse("2030-01-14T00:00Z");
+  for (const prefix of ["bin", "failed"]) {
+    const id = `${prefix}-${start}`;
+    assert.equal(initial.drills.get(id)?.label, next.drills.get(id)?.label);
+    assert.equal(next.drills.get(id)?.value, "2");
+    const expired = `${prefix}-${start - 5 * day}`;
+    assert.ok(initial.drills.has(expired));
+    assert.equal(next.drills.has(expired), false);
+    assert.equal(next.drills.has(`${prefix}-5`), false);
+  }
+  const hourly = read({}, false, { range: "1" });
+  assert.equal(hourly.columns[0]?.id, `bin-${now + 1 - day}`);
+  assert.equal(hourly.columns[1]?.groups[0]?.id, `delivered-${now + 1 - day + 3600000}`);
+});
+
+test("slower medians are orange and faster medians are green", () => {
+  const slower = read({ attempts: attempts.map((_, i) => attempt(i, i < 7 ? 30 : 20)) });
+  assert.equal(slower.trend?.value, "50% slower");
+  assert.equal(slower.tone, "orange");
+  assert.equal(read().tone, "green");
 });
 
 // Why: a status outside the known vocabulary can hide a delivery in either window.
@@ -75,23 +108,84 @@ test("a trend requires two comparable periods and a current answer", () => {
   assert.equal(read({ attempts: attempts.slice(0, 10) }).trend, undefined);
 });
 
+const cost = { usd: "1.01", atMost: false, unpriced: 0 };
+const tries = attempts.map(({ itemId }) => ({ itemId, cost, tokens: "1", gaps: 0 }));
+const spend = { priceListDate: "2030-01-01", tickets: [{ ticket: "TICKET-12", tries, total: cost }] };
+const week = { range: "custom", from: "2030-01-09", to: "2030-01-15" };
+const midnight = "2030-01-16T00:00Z";
+
+// Why: equal daily output looks like a drop when the last day has barely started.
+test("only completed periods compare totals, including the rolling 24 hours", () => {
+  for (const choices of [{ range: "7" }, week, { ...week, from: "2030-01-10", to: "2030-01-16" }]) {
+    const open = read({ spend }, false, choices);
+    assert.ok(open.trend);
+    assert.ok(open.previous?.median);
+    assert.deepEqual(
+      [...open.drills.keys()].filter((id) => id.startsWith("previous-")),
+      ["previous-median"],
+    );
+    for (const key of ["delivered", "tickets", "failed", "cancelled", "tokens", "cost"] as const)
+      assert.equal(open.previous?.[key], undefined);
+  }
+  for (const days of [30, 90]) {
+    const open = read({ attempts: Array.from({ length: days * 2 }, (_, i) => attempt(i, 20)) }, false, {
+      range: String(days),
+    });
+    assert.ok(open.previous?.median);
+    assert.equal(open.previous?.delivered, undefined);
+  }
+  const hours = attempts.map((a, i) => ({
+    ...a,
+    movedAt: new Date(now - i * 4 * 3600000).toISOString(),
+    startedAt: new Date(now - i * 4 * 3600000 - 60000).toISOString(),
+  }));
+  const rolling = read({ attempts: hours, spend }, false, { range: "1" });
+  assert.equal(rolling.previous?.delivered?.value, "6");
+  assert.equal(rolling.previous?.tokens?.value, "6");
+  assert.equal(rolling.previous?.cost?.value, "$6.06");
+  const closed = read({ spend, asOf: midnight }, false, week);
+  assert.equal(closed.previous?.delivered?.value, "7");
+  assert.equal(closed.previous?.cost?.value, "$7.07");
+});
+
+test("a gap alone makes the token count a lower bound and prevents a comparison", () => {
+  const partial = read(
+    {
+      asOf: midnight,
+      spend: {
+        ...spend,
+        unlinked: [{ itemId: "item-0", cost, tokens: "1", gaps: 2 }],
+        tickets: [{ ticket: "TICKET-12", total: cost, tries: tries.slice(1) }],
+      },
+    },
+    false,
+    week,
+  );
+  assert.equal(partial.partial, true);
+  assert.equal(partial.values.tokens?.value, "At least 7");
+  assert.equal(partial.previous?.tokens, undefined);
+  assert.equal(partial.previous?.cost?.value, "$7.07");
+});
+
 // Why: the project total can include open and earlier attempts. Token strings may exceed Number precision.
 test("only reported usage and priced starts contribute, preserving bounds and gaps", () => {
-  const cost = { usd: "1.01", atMost: false, unpriced: 0 };
-  const tries = attempts.map(({ itemId }) => ({ itemId, cost, tokens: "1", gaps: 0 }));
-  const spend = { priceListDate: "2030-01-01", tickets: [{ ticket: "TICKET-12", tries, total: cost }] };
-  const complete = read({ spend });
+  const complete = read({ spend, asOf: midnight }, false, week);
   assert.equal(complete.values.cost?.value, "$7.07");
   assert.equal(complete.previous?.tokens?.value, "7");
-  tries[0] = { itemId: "item-0", cost, tokens: "9007199254740993", gaps: 1 };
-  const partial = read({
-    spend: {
-      ...spend,
-      tickets: [{ ticket: "TICKET-12", total: cost, tries: tries.slice(2) }],
-      unlinked: [tries[0], { itemId: "item-1", cost: { ...cost, usd: null }, tokens: null }],
+  const large = { itemId: "item-0", cost, tokens: "9007199254740993", gaps: 1 };
+  const partial = read(
+    {
+      asOf: midnight,
+      spend: {
+        ...spend,
+        tickets: [{ ticket: "TICKET-12", total: cost, tries: tries.slice(2) }],
+        unlinked: [large, { itemId: "item-1", cost: { ...cost, usd: null }, tokens: null }],
+      },
     },
-  });
-  assert.equal(partial.values.tokens?.value, "9,007,199,254,740,998");
+    false,
+    week,
+  );
+  assert.equal(partial.values.tokens?.value, "At least 9,007,199,254,740,998");
   assert.equal(partial.values.cost?.value, "at least $6.06");
   assert.equal(partial.values.cost?.rows.length, 6);
   assert.equal(partial.previous?.tokens, undefined);
@@ -103,6 +197,19 @@ test("only reported usage and priced starts contribute, preserving bounds and ga
 test("Overview marks the partial week and leaves out older endings", () => {
   const items = [0, 7].map((i) => itemRow(`item-${i}`, "TICKET-12", undefined, "closed", { minutesAgo: i * 1440 + 1 }));
   assert.deepEqual(weekOf({ ...sampleBoard({ asOf: new Date(BASE_NOW).toISOString() }), items, older: true }), {
+    count: 1,
+    medianMs: 1500000,
+    partial: true,
+  });
+});
+
+test("Overview marks the strip Partial when a delivery has no end time", () => {
+  const known = itemRow("timed", "TICKET-12", undefined, "closed");
+  const other = itemRow("undated", "TICKET-12", undefined, "delivered");
+  const { lastTransitionAt: _, ...status } = other.status;
+  const board = sampleBoard();
+  assert.equal(weekOf({ ...board, items: [known] })?.partial, false);
+  assert.deepEqual(weekOf({ ...board, items: [known, { ...other, status }] }), {
     count: 1,
     medianMs: 1500000,
     partial: true,

@@ -221,7 +221,7 @@ const PATHS_KEPT_MS = 6_000;
 const ACTIVITY_KEPT_MS = 1_000;
 /** A factory that doesn't pass on the words is asked again after this time. It may have been updated. */
 const UNSAID_KEPT_MS = 60_000;
-const NUMBERS_KEPT_MS = 60_000;
+const NUMBERS_KEPT_MS = 20_000;
 /** The factory's own list of what tickets cost ends here, too. */
 const ATTEMPTS_LIMIT = 500;
 const digestOf = (bytes: string | Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;

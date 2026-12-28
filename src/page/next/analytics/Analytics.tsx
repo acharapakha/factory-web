@@ -1,13 +1,23 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
-import { attemptCost, counted } from "../../numbers.ts";
+import { attemptCost, counted, numbersAreOld } from "../../numbers.ts";
 import { hashOf } from "../../routes.ts";
 import { type ListRoute, navigate } from "../navigation.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Distribution, History, type Inspect } from "./Charts.tsx";
-import { date, type Figure, intervals, periodLabel, type Report, ranges, report, selection } from "./model.ts";
-import { duration } from "./time.ts";
+import {
+  date,
+  type Figure,
+  intervals,
+  periodLabel,
+  type Report,
+  ranges,
+  report,
+  selection,
+  tokenCount,
+} from "./model.ts";
+import { duration, utc } from "./time.ts";
 import "./analytics.css";
 
 type Options = NonNullable<ReturnType<typeof selection>>;
@@ -115,13 +125,13 @@ function Evidence({
             <span className="grow">
               <strong>{a.ticket}</strong> {a.title}
               <span className="sub">
-                {end} · {new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC
+                {end} · {utc(at)}
                 {elapsed >= 0 && ` · ${duration(elapsed)}`}
               </span>
               {a.endReason && <span className="sub">{a.endReason}</span>}
               <span className="sub">
-                {usage?.tokens != null ? `${BigInt(usage.tokens).toLocaleString("en-US")} tokens` : "Tokens unknown"} ·{" "}
-                {cost ? `Est. ${cost}` : "Price unknown"}
+                {usage?.tokens != null ? `${tokenCount(BigInt(usage.tokens), !!usage.gaps)} tokens` : "Tokens unknown"}{" "}
+                · {cost ? `Est. ${cost}` : "Price unknown"}
               </span>
             </span>
             <Icon name="right" />
@@ -206,12 +216,12 @@ export default function Analytics({
   }, [drill]);
   const answer = numbers.state === "read" ? numbers.numbers : undefined;
   const at = Date.parse(answer?.asOf ?? "");
-  const old = numbers.state === "read" && (numbers.failed || now - at > 60000);
+  const old = numbersAreOld(numbers, now);
   const options = useMemo(() => selection(page.choices, at), [page.choices, at]);
   const data = useMemo(() => options && answer && report(answer, options, old), [answer, options, old]);
   if (!answer)
     return numbers.state === "unreadable" ? (
-      <Notice>Can’t read analytics. Retrying in a minute.</Notice>
+      <Notice>Can’t read analytics. Retrying in 30 seconds.</Notice>
     ) : (
       <p role="status">Reading attempts…</p>
     );
@@ -236,11 +246,7 @@ export default function Analytics({
   const close = () => (history.state?.analytics ? history.back() : navigate(address(choices), true));
   return (
     <div className="analytics stack">
-      {old && (
-        <Notice>
-          Analytics out of date. Last answer {answer.asOf.slice(0, 16).replace("T", " ")} UTC. Retrying every minute.
-        </Notice>
-      )}
+      {old && <Notice>Analytics out of date. Last answer {utc(at)}. Retrying every 30 seconds.</Notice>}
       <section className="surface pad stack">
         <div className="row wrap">
           <div className="grow period">

@@ -1,12 +1,14 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
-import type { Board } from "../../../reads.ts";
+import type { Attempt, Board } from "../../../reads.ts";
 import type { Decisions } from "../../decisions.ts";
 import { LivePanel } from "../../LivePanel.tsx";
 import { lanesOf } from "../../lanes.ts";
 import { PROBLEMS, PullRequest } from "../../parts.tsx";
+import { recordedEnd } from "../../periods.ts";
 import { actionKey } from "../../presses.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { age, clock, itemOf, looks } from "../../view.ts";
+import { utc } from "../analytics/time.ts";
 import { canStart } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
 import { Dialog, IconButton, moveTab, Notice } from "../ui/controls.tsx";
@@ -21,6 +23,7 @@ const Metrics = lazy(() => import("./Metrics.tsx"));
 const labels = ["Activity", "Live", "Changes", "Metrics"];
 interface Props extends Controls {
   board: Board;
+  historical: Attempt | undefined;
   rows: Decisions["rows"];
   page: ListRoute;
   target: Target;
@@ -33,10 +36,8 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
-  const historical =
-    !card && page.page === "analytics" && state.numbers.state === "read"
-      ? state.numbers.numbers.attempts.find((a) => a.itemId === itemId)
-      : undefined;
+  const { historical } = props;
+  const record = historical && recordedEnd(historical);
   // A peek over the board must respect the same tracker answer as its row.
   let allowStart = true;
   if (page.page === "board" && card && (card.start || state.sent[actionKey({ kind: "start", ticket: card.ticket })])) {
@@ -213,7 +214,17 @@ export default function Ticket(props: Props) {
               <PullRequest {...card} />
             </div>
           ) : (
-            <Notice>This item is outside the latest {board.items.length} attempts. Its state is unknown.</Notice>
+            <Notice>
+              This item is outside the latest {board.items.length} attempts.{" "}
+              {historical && record ? (
+                <span>
+                  Recorded {record.end ?? historical.status}
+                  {Number.isFinite(record.at) && ` · ${utc(record.at)}`}
+                </span>
+              ) : (
+                "Its state is unknown."
+              )}
+            </Notice>
           )}
           <Results
             {...props}

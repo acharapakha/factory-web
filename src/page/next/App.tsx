@@ -1,4 +1,5 @@
 import { Component, lazy, type ReactNode, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Attempt } from "../../reads.ts";
 import type { BoardController } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
 import { isOld } from "../project-words.ts";
@@ -101,7 +102,18 @@ export function App({ controller, projects }: { controller: BoardController; pro
     };
   }, []);
   const board = connection.state === "shown" ? connection.board : undefined;
-  const ticket = target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? target.name);
+  // Opening the full ticket closes Analytics. Keep just this attempt for the ticket and the browser title.
+  const [kept, keep] = useState<Attempt>();
+  const fromList = board && target && page.page === "analytics";
+  const found =
+    fromList && state.numbers.state === "read"
+      ? state.numbers.numbers.attempts.find((a) => a.itemId === itemId)
+      : undefined;
+  const historical = found ?? (fromList && kept?.itemId === itemId ? kept : undefined);
+  if (kept !== historical) keep(historical);
+  const ticket =
+    target &&
+    (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? target.name);
   useEffect(() => {
     document.title = allowed ? `${ticket ?? title} · Factory` : "Factory";
   }, [allowed, title, ticket]);
@@ -330,7 +342,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             <Ticket
               rows={data.rows}
               key={itemId}
-              {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle }}
+              {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
             />
           </Suspense>
         )}

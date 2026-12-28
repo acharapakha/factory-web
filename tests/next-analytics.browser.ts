@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 import { chromium } from "playwright-core";
+import type { Numbers } from "../src/reads.ts";
 import { itemRow, sampleBoard } from "./examples.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
@@ -21,7 +22,8 @@ async function setup(t: TestContext, width: number) {
     if (/Content Security Policy/i.test(msg.text())) errors.push(msg.text());
   });
   t.after(() => assert.deepEqual(errors, []));
-  const now = Date.now();
+  const now = Date.parse("2030-01-15T12:00Z");
+  await page.clock.install({ time: new Date(now + 20_000) });
   const asOf = new Date(now).toISOString();
   const title = "<em>Restore settings</em>";
   const attempts = Array.from({ length: 15 }, (_, i) => {
@@ -32,20 +34,23 @@ async function setup(t: TestContext, width: number) {
       title,
       startedAt: new Date(at - (i < 7 ? 16 : 32) * 60000).toISOString(),
       movedAt: new Date(at).toISOString(),
+      ...(i === 14 && { endReason: "ci_failed:test" }),
       status: i === 14 ? "failed" : "closed",
     };
   });
-  const items = attempts.map((a) => {
-    const item = itemRow(a.itemId, a.ticket, title, a.status === "failed" ? "failed" : "closed");
+  // The failed attempt is still in Analytics after it leaves the board.
+  const items = attempts.slice(0, 14).map((a) => {
+    const item = itemRow(a.itemId, a.ticket, title, "closed");
     return { ...item, startedAt: a.startedAt, status: { ...item.status, lastTransitionAt: a.movedAt } };
   });
   const reads: string[] = [];
-  const data = { attempts, asOf, older: false, spend: null };
+  const board = { ...sampleBoard({ asOf, approvals: [] }), items };
+  const data = { attempts, asOf, older: false, spend: null as Numbers["spend"] };
   await page.route("**/data/**", (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     if (path === "/data/projects") return route.fulfill({ json: { state: "older", projectIds: ["proj-1", "shop"] } });
-    if (path === "/data/board") return route.fulfill({ json: { ...sampleBoard({ asOf, approvals: [] }), items } });
+    if (path === "/data/board") return route.fulfill({ json: board });
     if (path === "/data/numbers") {
       reads.push(req.headers()["x-board-project"] ?? "");
       return route.fulfill({ json: data });
@@ -61,13 +66,12 @@ async function setup(t: TestContext, width: number) {
       links.map((a) => new URLSearchParams((a as HTMLAnchorElement).hash.split("?")[1]).get("peek")),
     );
   };
-  return { base, page, detached, reads, data, ids, title, list };
+  return { base, page, detached, reads, data, ids, title, list, board };
 }
 
 // Why: a chart can look right while its keys, table or links refer to different attempts.
 test("analytics opens exact chart contributors and returns to them from the ticket", async (t) => {
   const { base, page, detached, reads, ids, title, list } = await setup(t, 1280);
-  await page.clock.install();
   const deferred: string[] = [];
   page.on("request", (request) => {
     if (/\/next\/(Analytics|facts|live|numbers)-/.test(request.url())) deferred.push(request.url());
@@ -87,6 +91,7 @@ test("analytics opens exact chart contributors and returns to them from the tick
   await detached();
   const bars = page.locator(".bars button");
   assert.equal(await bars.count(), 7);
+  assert.match((await bars.last().getAttribute("aria-label")) ?? "", /^2 Jan 15 UTC/);
   await bars.last().focus();
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
@@ -99,7 +104,7 @@ test("analytics opens exact chart contributors and returns to them from the tick
   assert.deepEqual(await ids(), ["item-0", "item-14"]);
   await page.keyboard.press("Escape");
   await detached();
-  await bars.last().locator('[data-group="failed-6"]').click();
+  await bars.last().locator('[data-group^="failed-"]').click();
   assert.deepEqual(await ids(), ["item-14"]);
   await page.keyboard.press("Escape");
   await detached();
@@ -113,7 +118,18 @@ test("analytics opens exact chart contributors and returns to them from the tick
   await list.click();
   await detached();
   await page.locator(".ticket h1").waitFor();
-  assert.equal(await page.locator(".ticket h1").innerText(), title);
+  for (const mode of ["peek", "full"]) {
+    if (mode === "full") await page.getByRole("button", { name: "Open ticket page" }).click();
+    const ticket = page.locator(`.ticket.${mode}`);
+    await ticket.waitFor();
+    assert.equal(await ticket.locator("h1").innerText(), title);
+    assert.match(await ticket.locator(".crumb").innerText(), /TICKET-12/);
+    assert.match(await ticket.innerText(), /failed · 2030-01-15 12:00 UTC/);
+    assert.doesNotMatch(await ticket.innerText(), /state is unknown/);
+    assert.equal(await page.title(), "TICKET-12 · Factory");
+  }
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.locator(".ticket.peek").waitFor();
   await page.keyboard.press("Escape");
   await page.locator("dialog.ticket").waitFor({ state: "detached" });
   assert.deepEqual(await ids(), ["item-14"]);
@@ -128,7 +144,7 @@ test("analytics opens exact chart contributors and returns to them from the tick
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await page.locator(".week").waitFor();
   await page.clock.fastForward(65000);
-  assert.deepEqual(reads, ["proj-1"]);
+  assert.deepEqual(reads, ["proj-1", "proj-1"]);
 });
 
 // Why: range changes, refreshes and partial answers must remain honest on a narrow touch screen.
@@ -145,6 +161,7 @@ test("analytics keeps dates and interval on Back and reload, marks incomplete da
       .last()
       .evaluate((el) => el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().left >= 0),
   );
+  assert.match((await page.locator(".bars button").first().getAttribute("aria-label")) ?? "", /^0 12:00 /);
   await range.selectOption("7");
   await interval.selectOption("six");
   await range.selectOption("custom");
@@ -175,10 +192,119 @@ test("analytics keeps dates and interval on Back and reload, marks incomplete da
   await page.getByText(/states are unknown/).waitFor();
   assert.equal(await page.getByText(/faster/).count(), 0);
   data.older = true;
-  data.asOf = new Date(Date.now() - 90000).toISOString();
+  data.asOf = new Date(Date.parse(data.asOf) - 90000).toISOString();
   await page.reload();
   await page.getByText(/Analytics out of date/).waitFor();
   await page.getByText(/Older starts/).waitFor();
   await page.getByText(/Usage and prices unavailable/).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+// Why: a new failure must update the open list without changing its address or losing the trend.
+test("analytics refreshes an open reason, preserves cost and token bounds and colours both trends", async (t) => {
+  const { base, page, data, list, ids, detached, reads } = await setup(t, 400);
+  const cost = { usd: "12.34", atMost: false, unpriced: 2 };
+  data.spend = {
+    priceListDate: "2030-01-01",
+    tickets: [],
+    unlinked: [{ itemId: "item-14", cost, tokens: "123456", gaps: 2 }],
+  };
+  await page.goto(`${base}#analytics`);
+  const colour = (name: string) => page.getByRole("button", { name }).evaluate((node) => getComputedStyle(node).color);
+  assert.equal(await colour("50% faster"), "rgb(8, 121, 82)");
+  assert.equal(
+    await page
+      .locator(".totals")
+      .getByRole("button", { name: /^Previous/ })
+      .count(),
+    0,
+  );
+  await page.getByRole("button", { name: "Reported tokens At least 123,456" }).click();
+  await page.getByRole("heading", { name: "Reported tokens · At least 123,456" }).waitFor();
+  assert.match(await list.innerText(), /At least 123,456 tokens · Est. At least \$12\.34/);
+  await page.keyboard.press("Escape");
+  await detached();
+  await page.locator(".failure").click();
+  assert.deepEqual(await ids(), ["item-14"]);
+  const address = page.url();
+  assert.match(address, /drill=failure-ci_failed/);
+  const failed = data.attempts.at(-1);
+  assert.ok(failed);
+  for (const a of data.attempts.slice(0, 7)) a.startedAt = new Date(Date.parse(a.movedAt) - 48 * 60000).toISOString();
+  data.attempts.unshift({ ...failed, itemId: "new", endReason: "ci_failed:build" });
+  data.asOf = "2030-01-15T12:00:50Z";
+  await page.clock.fastForward(30_000);
+  await list.nth(1).waitFor();
+  assert.deepEqual(await ids(), ["new", "item-14"]);
+  assert.equal(page.url(), address);
+  assert.deepEqual(reads, ["proj-1", "proj-1"]);
+  await page.keyboard.press("Escape");
+  await detached();
+  assert.equal(await colour("50% slower"), "rgb(152, 80, 0)");
+  await page.goto(address);
+  await page.reload();
+  assert.deepEqual(await ids(), ["new", "item-14"]);
+});
+
+test("Overview shows Partial for an undated delivery and an expired bar says it is gone", async (t) => {
+  const { base, page, board, data, ids } = await setup(t, 1280);
+  const undated = board.items[1];
+  assert.ok(undated);
+  Reflect.deleteProperty(undated.status, "lastTransitionAt");
+  await page.goto(`${base}#overview`);
+  await page.locator(".week").getByText("Partial").waitFor();
+  await page.locator(".week").click();
+  const first = page.locator(".bars button").first();
+  await first.focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await ids(), ["item-6"]);
+  data.asOf = "2030-01-16T00:01Z";
+  await page.reload();
+  await page.getByRole("heading", { name: "Group unavailable" }).waitFor();
+  assert.equal(await page.locator("dialog a.evidence").count(), 0);
+});
+
+// Why: an answer shared with another tab still has time left when the owner returns.
+test("a pending read on return keeps a fresh trend open and marks an expired answer old", async (t) => {
+  const { base, page, data, ids } = await setup(t, 1280);
+  await page.goto(`${base}#analytics`);
+  await page.getByRole("button", { name: "50% faster" }).click();
+  assert.equal((await ids()).length, 14);
+  const hide = (value: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, value);
+  const stale = page.getByText(/Analytics out of date/);
+  for (const elapsed of [15_000, 65_000]) {
+    await hide(true);
+    await page.clock.fastForward(elapsed);
+    const release = Promise.withResolvers<void>();
+    await page.route(
+      "**/data/numbers",
+      async (route) => {
+        await release.promise;
+        await route.fulfill({ json: data });
+      },
+      { times: 1 },
+    );
+    const pending = page.waitForRequest("**/data/numbers");
+    await hide(false);
+    const request = await pending;
+    try {
+      if (elapsed < 60_000) {
+        assert.equal(await stale.count(), 0);
+        assert.equal((await ids()).length, 14);
+      } else {
+        await stale.waitFor();
+        await page.getByRole("heading", { name: "Group unavailable" }).waitFor();
+      }
+    } finally {
+      data.asOf = await page.evaluate(() => new Date().toISOString());
+      release.resolve();
+    }
+    await (await request.response())?.finished();
+    await stale.waitFor({ state: "detached" });
+    assert.equal((await ids()).length, 14);
+  }
 });

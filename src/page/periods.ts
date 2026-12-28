@@ -79,20 +79,24 @@ const UNFINISHED = new Set([
   "stopping",
 ]);
 
+export function recordedEnd(attempt: Attempt) {
+  const end = Object.hasOwn(OVER, attempt.status) ? OVER[attempt.status] : undefined;
+  // A start that failed before its first stage has no step, so its start is also its end.
+  const ended = attempt.movedAt ?? (end === "failed" && attempt.entries === undefined ? attempt.startedAt : undefined);
+  const at = ended === undefined ? Number.NaN : Date.parse(ended);
+  return { end, at };
+}
+
 export function endsIn({ attempts, older, asOf }: Numbers, period: Period): Cohort {
   const completions: Completion[] = [];
   let undated = 0;
   let unknown = 0;
   for (const attempt of attempts) {
-    const end = Object.hasOwn(OVER, attempt.status) ? OVER[attempt.status] : undefined;
+    const { end, at } = recordedEnd(attempt);
     if (!end) {
       if (!UNFINISHED.has(attempt.status)) unknown += 1;
       continue;
     }
-    // A start that failed before its first stage has no step, so its start is also its end.
-    const ended =
-      attempt.movedAt ?? (end === "failed" && attempt.entries === undefined ? attempt.startedAt : undefined);
-    const at = ended === undefined ? Number.NaN : Date.parse(ended);
     if (Number.isNaN(at)) undated += 1;
     else if (at >= period.from && at < period.until) completions.push({ attempt, end, at });
   }

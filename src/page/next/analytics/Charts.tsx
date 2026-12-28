@@ -85,7 +85,7 @@ export function History({ columns, inspect }: { columns: Report["columns"]; insp
             <button
               type="button"
               key={c.id}
-              aria-label={`${c.label} UTC · ${c.value} ended · ${c.groups.map((g, j) => `${g.value} ${ENDS[j]}`).join(", ")}`}
+              aria-label={`${c.value} ${c.tick}${c.tick === c.label ? "" : ` · ${c.label}`} UTC · ${c.groups.map((g, j) => `${g.value} ${ENDS[j]}`).join(", ")}`}
               className="plain"
               tabIndex={active === c ? 0 : -1}
               onFocus={() => select(i)}

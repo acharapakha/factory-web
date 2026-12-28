@@ -48,6 +48,9 @@ export interface Figure {
   rows: readonly Completion[];
 }
 
+export const tokenCount = (tokens: bigint, partial: boolean) =>
+  `${partial ? "At least " : ""}${tokens.toLocaleString("en-US")}`;
+
 function figures(numbers: Numbers, period: Period, usage: ReturnType<typeof usageOf>, prefix: string) {
   const cohort = endsIn(numbers, period);
   const stats = statisticsOf(cohort);
@@ -92,7 +95,7 @@ function figures(numbers: Numbers, period: Period, usage: ReturnType<typeof usag
       "Cancelled",
       rows.filter((r) => r.end === "cancelled"),
     ),
-    tokens: measured.length ? make("tokens", "Reported tokens", measured, tokens.toLocaleString("en-US")) : undefined,
+    tokens: measured.length ? make("tokens", "Reported tokens", measured, tokenCount(tokens, partial)) : undefined,
     cost: money && make("cost", "Estimated cost", priced, usd(money)),
   };
   return { stats, rows, values, failed, partial, missingPrices, exact: money?.bound === "exact" };
@@ -110,10 +113,15 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
   const { stats, rows } = now;
   const comparison =
     old || stats.coverage.unknown || before.stats.coverage.unknown ? undefined : comparisonOf(stats, before.stats);
+  // The rolling window includes the millisecond of the answer.
+  const complete = options.current.until <= Date.parse(numbers.asOf) + 1;
   const previous = comparison && {
-    ...before.values,
-    tokens: now.partial || before.partial ? undefined : before.values.tokens,
-    cost: now.exact && before.exact ? before.values.cost : undefined,
+    median: before.values.median,
+    ...(complete && {
+      ...before.values,
+      tokens: now.partial || before.partial ? undefined : before.values.tokens,
+      cost: now.exact && before.exact ? before.values.cost : undefined,
+    }),
   };
   const change = comparison?.differenceMs;
   const percent = comparison?.percent;
@@ -133,7 +141,7 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
           value: speed,
           rows: [...(now.values.median?.rows ?? []), ...(before.values.median?.rows ?? [])],
         };
-  const columns = intervalsOf(options.current, options.step).map(({ from, until }, i) => {
+  const columns = intervalsOf(options.current, options.step).map(({ from, until }) => {
     const matches = rows.filter((r) => r.at >= from && r.at < until);
     const hourly = options.step === "hour" || options.step === "six";
     const tick = hourly ? stamp(from) : day.format(from);
@@ -144,9 +152,9 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
         : tick;
     const groups = ENDS.map((end) => {
       const rows = matches.filter((r) => r.end === end);
-      return { id: `${end}-${i}`, label: `${label} · ${end}`, value: String(rows.length), rows };
+      return { id: `${end}-${from}`, label: `${label} · ${end}`, value: String(rows.length), rows };
     });
-    return { tick, groups, id: `bin-${i}`, label, value: String(matches.length), rows: matches };
+    return { tick, groups, id: `bin-${from}`, label, value: String(matches.length), rows: matches };
   });
   const buckets = stats.buckets.map(({ fromMs, untilMs, deliveries }, i) => {
     const ids = new Set(deliveries.map((d) => d.itemId));
@@ -161,7 +169,7 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
   });
   const failures = [...Map.groupBy(now.failed, (r) => failureCode(r.attempt))]
     .map(([code, rows]) => ({
-      id: `failure-${rows[0]?.attempt.itemId}`,
+      id: `failure-${code}`,
       label: failureReason(code),
       value: String(rows.length),
       rows,
