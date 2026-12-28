@@ -29,11 +29,10 @@ export interface Drafts {
   discard(target: DraftTarget): void;
   /** The factory has `sentText`. A draft that was edited since stays. */
   confirmed(target: DraftTarget, sentText: string): void;
-  /** The factory refused `sentText`. Keeps it if no draft of the item holds it any more. */
-  refused(target: DraftTarget, sentText: string): void;
-  /** The refused texts of the target's item that only this store still has. */
-  lost(target: Pick<DraftTarget, "projectId" | "itemId">): readonly string[];
-  forget(target: Pick<DraftTarget, "projectId" | "itemId">, text: string): void;
+  /** The owner stopped waiting for `sentText`, so the factory may have it. */
+  unsettled(target: DraftTarget, sentText: string): void;
+  /** The draft still holds a text that the factory may have. */
+  doubtful(target: DraftTarget): boolean;
   clear(): void;
 }
 
@@ -48,10 +47,7 @@ export function draftKey(target: DraftTarget): string {
 }
 
 export function createDrafts(): Drafts {
-  const texts = new Map<string, { target: DraftTarget; text: string; origins?: Set<string> }>();
-  const lost = new Map<string, string[]>();
-  const about = ({ projectId, itemId }: Pick<DraftTarget, "projectId" | "itemId">) =>
-    JSON.stringify([projectId, itemId]);
+  const texts = new Map<string, { target: DraftTarget; text: string; origins?: Set<string>; doubt?: string }>();
   return {
     get: (target) => texts.get(draftKey(target))?.text,
     earlier(target, eligible) {
@@ -70,7 +66,10 @@ export function createDrafts(): Drafts {
     },
     put(target, text) {
       if (text === "") texts.delete(draftKey(target));
-      else texts.set(draftKey(target), { target: { ...target }, text });
+      else {
+        const doubt = texts.get(draftKey(target))?.doubt;
+        texts.set(draftKey(target), { target: { ...target }, text, ...(doubt !== undefined && { doubt }) });
+      }
     },
     move(from, to) {
       const key = draftKey(from);
@@ -79,7 +78,7 @@ export function createDrafts(): Drafts {
       const origins = new Set(draft.origins);
       origins.add(key);
       texts.delete(key);
-      texts.set(draftKey(to), { target: { ...to }, text: draft.text, origins });
+      texts.set(draftKey(to), { ...draft, target: { ...to }, origins });
     },
     discard(target) {
       texts.delete(draftKey(target));
@@ -90,22 +89,16 @@ export function createDrafts(): Drafts {
         if (draft.text === sentText && (at === key || draft.origins?.has(key))) texts.delete(at);
       }
     },
-    refused(target, sentText) {
-      const key = about(target);
-      if (Array.from(texts.values()).some((draft) => draft.text === sentText && about(draft.target) === key)) return;
-      lost.set(key, [...(lost.get(key) ?? []).filter((text) => text !== sentText), sentText]);
+    unsettled(target, sentText) {
+      const key = draftKey(target);
+      for (const [at, draft] of texts) if (at === key || draft.origins?.has(key)) draft.doubt = sentText;
     },
-    lost: (target) => lost.get(about(target)) ?? [],
-    forget(target, text) {
-      const key = about(target);
-      lost.set(
-        key,
-        (lost.get(key) ?? []).filter((each) => each !== text),
-      );
+    doubtful(target) {
+      const draft = texts.get(draftKey(target));
+      return draft?.doubt !== undefined && draft.text.includes(draft.doubt);
     },
     clear() {
       texts.clear();
-      lost.clear();
     },
   };
 }
