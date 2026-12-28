@@ -49,7 +49,7 @@ export interface Runs {
 
 /** The phase is kept beside the count: preparing a workspace is not yet a turn. */
 export const PREPARING = ["requested", "admitting", "provisioning"];
-const WORKING = ["in_turn", "idle", "recovering", ...PREPARING, "attached"];
+export const WORKING = ["in_turn", "idle", "recovering", ...PREPARING, "attached"];
 const ASKING = ["awaiting_input", "awaiting_approval", "stopped"];
 const FINISHED = ["done", "failed", "cancelled"];
 /** In these an item waits before or between its runs. */

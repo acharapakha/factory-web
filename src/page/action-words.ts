@@ -10,6 +10,7 @@ const SENDING: Readonly<Record<Action["kind"], string>> = {
   reject: "Sending your rejection…",
   send_back: "Sending the change back…",
   start: "Asking the factory to start it. It reads the ticket first, which can take a minute…",
+  stop: "Stopping this agent…",
   resume: "Asking the factory to let it go on…",
   cancel: "Asking the factory to cancel it…",
   instruct: "Sending your instruction…",
@@ -20,6 +21,7 @@ const DONE: Readonly<Record<Action["kind"], string>> = {
   reject: "Rejected. Nothing of this change is merged, and the work on this ticket ends.",
   send_back: "Sent back. The agent goes on from this change with your words, and then the factory asks you again.",
   start: "Started.",
+  stop: "Stop request confirmed. Check the run’s status before resuming.",
   resume: "It goes on as soon as an agent is free.",
   cancel: "Cancelled. The factory ends what is still running for it.",
   instruct: "Recorded. The agent reads it at its next turn.",
@@ -27,6 +29,7 @@ const DONE: Readonly<Record<Action["kind"], string>> = {
 
 /** The codes of the contract that an action can meet. */
 const REFUSED: Readonly<Record<string, string>> = {
+  unsupported: "This factory doesn’t offer that action here. Use the terminal.",
   invalid_request: "The factory doesn't accept this request. Reload the page and try again.",
   stale_revision: "It has changed since this page showed it. Look at what stands here now, then decide again.",
   attempt_superseded: "Another agent has taken over meanwhile. Send it again.",
@@ -60,6 +63,7 @@ const WHAT: Readonly<Record<Action["kind"], string>> = {
   reject: "your rejection",
   send_back: "your request to change it",
   start: "your request to start it",
+  stop: "your request to stop the agent",
   resume: "your request to let it go on",
   cancel: "your cancellation",
   instruct: "your instruction",
@@ -84,6 +88,8 @@ function stateText(told: Told, now: number): string {
     case "done":
       return outcome.already ? "This ticket is already at work. Nothing new was started." : DONE[action.kind];
     case "accepted":
+      if (action.kind === "stop" && !mayStop(told, now))
+        return "Stopping this agent… Waiting for the factory to confirm.";
       return mayStop(told, now)
         ? `The factory has had ${what} for ${Math.floor((now - (acceptedAt ?? now)) / 60_000)} min and has not carried it out. Check that its worker runs. This page goes on asking.`
         : `The factory has ${what}, but has not carried it out yet. This page shows when it does.`;
@@ -98,8 +104,7 @@ function stateText(told: Told, now: number): string {
       return `Refused, so nothing was done. ${why}`;
     }
     case "unknown":
-      if (action.kind === "start" && !again)
-        return `It is not known whether the factory got ${what}. This page goes on asking.`;
+      if (!again && !request) return `It is not known whether the factory got ${what}. This page goes on asking.`;
       return again
         ? `It is not known whether the factory got ${what}. This page goes on asking. Sent again, it counts only once.`
         : `It is not known whether the factory got ${what}. ${REQUEST[request ?? "unknown"]}`;
