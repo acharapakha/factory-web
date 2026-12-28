@@ -260,4 +260,9 @@ const BOUNDS = { exact: "", at_least: "at least ", at_most: "at most ", about: "
 export const usd = ({ cents, bound }: Money): string =>
   `${BOUNDS[bound]}$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+export function attemptCost(cost: Cost): string | undefined {
+  const money = sum([cost]);
+  return money && usd(money).replace(/^./, (first) => first.toUpperCase());
+}
+
 export const counted = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
