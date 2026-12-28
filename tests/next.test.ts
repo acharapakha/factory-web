@@ -161,6 +161,18 @@ test("only active phases count and only missing or unrecognised runs leave a gap
   assert.equal(agents(), "?");
 });
 
+// Why: a newer factory can name states that this page doesn't know, and they may hide an agent or a decision.
+test("a state without a meaning here leaves the counts open, also beside a question", () => {
+  const strange = itemRow("work", "TICKET-12", "Work", "new_state");
+  const data = summary({ ...board, items: [strange], approvals: [], questions: [question] }, BASE_NOW, true);
+  assert.deepEqual([data.agents, data.total, data.active, data.unknown.length], ["?", "1+", "?", 1]);
+  const item = itemRow("work", "TICKET-12", "Work", "running", { phase: "in_turn", stageId: "implement" });
+  const tasks = item.status.tasks;
+  assert.ok(tasks.variant === "known" && tasks.items[0]);
+  tasks.items[0].state = "new_state";
+  assert.equal(summary({ ...board, items: [item], approvals: [] }, BASE_NOW, true).agents, "?");
+});
+
 // Why: a lingering question must not turn a finished attempt into work for the owner.
 test("ended items have no questions and only today's failed attempts have their own section", () => {
   for (const state of ["stopping", "delivered", "closed", "failed", "cancelled"]) {
@@ -169,6 +181,8 @@ test("ended items have no questions and only today's failed attempts have their 
     assert.equal(data.total, "0", state);
     assert.equal(data.needs.length, 0);
     assert.equal(data.failed.length, state === "failed" ? 1 : 0);
+    // One that is being cancelled still stands among the work.
+    assert.equal(data.active, state === "stopping" ? "1" : "0", state);
   }
   const old = itemRow("work", "TICKET-12", "Work", "failed", { minutesAgo: 1441 });
   assert.deepEqual(summary({ ...board, items: [old] }, BASE_NOW, true).failed, []);
