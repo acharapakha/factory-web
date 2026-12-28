@@ -149,3 +149,22 @@ test("a ticket with two open items has one node, and the one that needs the owne
   );
   assert.deepEqual(arrows(result), ["EX-1>EX-2"]);
 });
+
+// Why: a search for one attempt must show and open that attempt, as the list does.
+test("of the attempts of one ticket, one that search and filters leave stands for it", () => {
+  const items = [running("a", "EX-1"), running("b", "EX-1"), running("c", "EX-2")];
+  const { rows } = lanesOf(
+    { ...sampleBoard(), items },
+    { readAt: BASE_NOW, failed: false, refreshing: false },
+    BASE_NOW,
+    true,
+  );
+  for (const itemId of ["a", "b"]) {
+    const shown = rows.filter((row) => row.itemId === itemId);
+    const { nodes } = graphOf(rows, undefined, shown);
+    assert.deepEqual(
+      nodes.map((node) => node.row?.itemId),
+      [itemId],
+    );
+  }
+});

@@ -325,6 +325,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
             <Graph
               rows={all.rows}
               shown={filtered ? matches : undefined}
+              sought={JSON.stringify([query, status, priority])}
               {...{ tickets }}
               answered={!!tickets || state.queue.failed || (!!tracker && !tracker.asking)}
               open={(itemId) => navigate(hashOf({ ...base, peek: { name: itemId, tab: 0 } }))}

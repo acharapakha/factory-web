@@ -57,11 +57,20 @@ function stateOf({ group, tracker }: LaneRow, blocked: boolean): NodeState {
 /**
  * `tickets` is the tracker's list for the project of the rows, undefined without an answer. The rows alone don't do: a
  * ticket that is worked on usually has no tracker card there, so what it waits for is only in the list.
+ *
+ * `shown` are the rows that search and filters leave. Only their tickets are in the graph, each with one of these rows.
+ * The arrows and circles are still those of all tickets.
  */
-export function graphOf(rows: readonly LaneRow[], tickets: readonly Ticket[] | undefined): Graph {
+export function graphOf(
+  rows: readonly LaneRow[],
+  tickets: readonly Ticket[] | undefined,
+  shown?: readonly LaneRow[],
+): Graph {
+  const sought = shown && new Set(shown.map(({ key }) => key));
+  const eligible = shown ? rows.filter((row) => !sought?.has(row.key) || shown.includes(row)) : rows;
   const listed = new Map(tickets?.map((ticket) => [ticket.key, ticket]));
   const rowOfKey = new Map<string, LaneRow>();
-  for (const row of rows.toSorted((a, b) => FIRST.indexOf(a.lane) - FIRST.indexOf(b.lane)))
+  for (const row of eligible.toSorted((a, b) => FIRST.indexOf(a.lane) - FIRST.indexOf(b.lane)))
     if (!rowOfKey.has(row.key)) rowOfKey.set(row.key, row);
 
   // What each open ticket waits for, each blocker once, with the state that the tracker gives it.
@@ -91,7 +100,7 @@ export function graphOf(rows: readonly LaneRow[], tickets: readonly Ticket[] | u
     ...(title !== undefined && { title }),
     state,
   });
-  const nodes: GraphNode[] = rows.flatMap((row) => {
+  const nodes: GraphNode[] = eligible.flatMap((row) => {
     const { key, title, lane } = row;
     if (rowOfKey.get(key) !== row || (lane === "delivered" && !named.has(key))) return [];
     return { ...nodeOf(key, stateOf(row, !!before.get(key)?.size), title), row };
@@ -111,5 +120,9 @@ export function graphOf(rows: readonly LaneRow[], tickets: readonly Ticket[] | u
       circle: state === "open" && (from === to || waitsFor(from, to)),
     })),
   );
-  return { nodes, edges, links: tickets ? "known" : "unknown" };
+  const links = tickets ? "known" : "unknown";
+  if (!sought) return { nodes, edges, links };
+  const left = nodes.filter(({ key }) => sought.has(key));
+  const present = new Set(left.map(({ key }) => key));
+  return { nodes: left, edges: edges.filter(({ from, to }) => present.has(from) && present.has(to)), links };
 }

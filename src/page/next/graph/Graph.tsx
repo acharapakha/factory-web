@@ -28,6 +28,7 @@ interface Scene {
   readonly lines: Layout["lines"];
   readonly edges: Graph["edges"];
   readonly places: Layout["places"];
+  readonly sought: string;
   /** Nothing more is awaited, so the arrows are all there will be. */
   readonly complete: boolean;
   /** All that shows, as text, to tell whether anything changed. */
@@ -114,9 +115,11 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement) {
     schedule,
     change,
     screen,
-    /** A new answer that says the same draws nothing. */
+    /** A new answer that says the same draws nothing. New search or filters bring everything into view. */
     show(next: Scene) {
       const changed = next.drawn !== scene?.drawn;
+      // The view may be far from where the cards now are.
+      if (next.sought !== scene?.sought) settled = false;
       scene = next;
       if (changed) schedule();
     },
@@ -210,6 +213,7 @@ function listen(
 export default function GraphView({
   rows,
   shown,
+  sought,
   tickets,
   answered,
   open,
@@ -217,23 +221,21 @@ export default function GraphView({
   rows: readonly LaneRow[];
   /** The rows that search and filters leave. Absent without them. */
   shown: readonly LaneRow[] | undefined;
+  /** The search and filters, as text. New ones bring everything into view. */
+  sought: string;
   tickets: Parameters<typeof graphOf>[1];
   /** Whether no list of the tracker is awaited any more: it came, or it failed. */
   answered: boolean;
   open: (itemId: string) => void;
 }) {
-  const whole = graphOf(rows, tickets);
-  const keys = shown && new Set(shown.map((row) => row.key));
-  const nodes = keys ? whole.nodes.filter(({ key }) => keys.has(key)) : whole.nodes;
-  const present = new Set(nodes.map(({ key }) => key));
-  const edges = whole.edges.filter(({ from, to }) => present.has(from) && present.has(to));
+  const { nodes, edges } = graphOf(rows, tickets, shown);
   const { places, lines } = layoutOf({ nodes, edges });
   const cards = nodes.flatMap(({ key, title, state, row }): PlacedCard | [] => {
     const place = places.get(key);
     const steps = segmentsOf(row?.card?.path)?.parts.map(({ part, current }) => (current ? "current" : part.state));
     return place ? { ...place, key, ...(title !== undefined && { title }), state, ...(steps && { steps }) } : [];
   });
-  const drawn = JSON.stringify([cards, edges, answered]);
+  const drawn = JSON.stringify([sought, cards, edges, answered]);
 
   const canvas = useRef<HTMLCanvasElement>(null);
   const legend = useRef<HTMLUListElement>(null);
@@ -265,7 +267,7 @@ export default function GraphView({
       made.stop();
     };
   }, []);
-  useEffect(() => graph.current?.show({ cards, lines, edges, places, complete: answered, drawn }));
+  useEffect(() => graph.current?.show({ cards, lines, edges, places, complete: answered, sought, drawn }));
 
   return (
     <div className="graph">
