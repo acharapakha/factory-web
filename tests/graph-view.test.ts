@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  fit,
+  MAX_SCALE,
+  MIN_SCALE,
+  move,
+  type Point,
+  toGraph,
+  toScreen,
+  type View,
+  type Wheel,
+  wheel,
+  zoom,
+} from "../src/page/next/graph/view.ts";
+
+const screen = { width: 800, height: 600 };
+const start: View = { scale: 0.8, offset: { x: 37, y: -54 } };
+const points: Point[] = [
+  { x: 0, y: 0 },
+  { x: 400, y: 300 },
+  { x: 799, y: 13 },
+  { x: -20, y: 640 },
+];
+
+function near(actual: Point, expected: Point) {
+  assert.ok(Math.abs(actual.x - expected.x) < 1e-9, `x ${actual.x} is not ${expected.x}`);
+  assert.ok(Math.abs(actual.y - expected.y) < 1e-9, `y ${actual.y} is not ${expected.y}`);
+}
+
+const event = (given: Partial<Wheel>): Wheel => ({
+  deltaX: 0,
+  deltaY: 0,
+  deltaMode: 0,
+  ctrlKey: false,
+  metaKey: false,
+  ...given,
+});
+
+test("a point on the screen turns into a point of the graph and back", () => {
+  near(toGraph(start, { x: 117, y: 26 }), { x: 100, y: 100 });
+  near(toScreen(start, { x: 100, y: 100 }), { x: 117, y: 26 });
+  for (const at of points) near(toScreen(start, toGraph(start, at)), at);
+});
+
+test("zooming keeps the graph point under the cursor, up to both limits", () => {
+  for (const at of points) {
+    const under = toGraph(start, at);
+    let view = start;
+    for (const factor of [1.3, 0.5, 1.7, 100, 0.9, 0.0001, 1.1]) {
+      view = zoom(view, factor, at);
+      assert.ok(view.scale >= MIN_SCALE && view.scale <= MAX_SCALE);
+      near(toGraph(view, at), under);
+    }
+  }
+});
+
+test("at a limit nothing moves", () => {
+  for (const at of points) {
+    const largest = zoom(start, 100, at);
+    assert.equal(largest.scale, MAX_SCALE);
+    assert.deepEqual(zoom(largest, 1.5, at), largest);
+    assert.deepEqual(wheel(largest, event({ ctrlKey: true, deltaY: -50 }), at, screen), largest);
+    const smallest = zoom(start, 0.0001, at);
+    assert.equal(smallest.scale, MIN_SCALE);
+    assert.deepEqual(zoom(smallest, 0.5, at), smallest);
+    assert.deepEqual(wheel(smallest, event({ metaKey: true, deltaY: 50 }), at, screen), smallest);
+  }
+});
+
+test("moving shifts what is on the screen by the distance", () => {
+  const moved = move(start, { x: 12, y: -7 });
+  assert.equal(moved.scale, start.scale);
+  near(toScreen(moved, { x: 100, y: 100 }), { x: 129, y: 19 });
+});
+
+test("a pinch and Cmd with the wheel zoom around the cursor", () => {
+  for (const key of ["ctrlKey", "metaKey"] as const) {
+    for (const at of points) {
+      const under = toGraph(start, at);
+      const closer = wheel(start, event({ [key]: true, deltaY: -4, deltaX: 9 }), at, screen);
+      assert.ok(closer.scale > start.scale);
+      near(toGraph(closer, at), under);
+      const farther = wheel(start, event({ [key]: true, deltaY: 4 }), at, screen);
+      assert.ok(farther.scale < start.scale);
+      near(toGraph(farther, at), under);
+      // The same way back ends where it began.
+      near(wheel(closer, event({ [key]: true, deltaY: 4 }), at, screen).offset, start.offset);
+    }
+  }
+});
+
+test("one event changes the scale by at most a quarter", () => {
+  const at = { x: 400, y: 300 };
+  for (const deltaMode of [0, 1, 2]) {
+    for (const deltaY of [-1000, -120, 120, 1000]) {
+      const { scale } = wheel(start, event({ ctrlKey: true, deltaY, deltaMode }), at, screen);
+      const ratio = scale / start.scale;
+      assert.ok(ratio >= 0.75 && ratio <= 1.25 + 1e-9, `${ratio}`);
+      assert.notEqual(ratio, 1);
+    }
+  }
+});
+
+test("the plain wheel moves the view, in pixels, lines and pages", () => {
+  const at = { x: 10, y: 20 };
+  const moved = (deltaMode: number) => wheel(start, event({ deltaX: 2, deltaY: -3, deltaMode }), at, screen);
+  assert.deepEqual(moved(0), { scale: 0.8, offset: { x: 35, y: -51 } });
+  assert.deepEqual(moved(1), { scale: 0.8, offset: { x: 5, y: -6 } });
+  assert.deepEqual(moved(2), { scale: 0.8, offset: { x: -1563, y: 1746 } });
+});
+
+test("a zoom reads lines and pages as more than pixels", () => {
+  const at = { x: 400, y: 300 };
+  const scaleAfter = (deltaY: number, deltaMode: number) =>
+    wheel(start, event({ ctrlKey: true, deltaY, deltaMode }), at, screen).scale;
+  assert.equal(scaleAfter(0.5, 1), scaleAfter(8, 0));
+  assert.equal(scaleAfter(0.01, 2), scaleAfter(6, 0));
+});
+
+test("showing everything fits the area with the margin, centred", () => {
+  const area = { x: -100, y: 50, width: 1520, height: 400 };
+  const view = fit(area, screen, 20);
+  assert.equal(view.scale, 0.5);
+  near(toScreen(view, { x: area.x, y: area.y }), { x: 20, y: 200 });
+  near(toScreen(view, { x: area.x + area.width, y: area.y + area.height }), { x: 780, y: 400 });
+  // The height decides for a tall area.
+  assert.equal(fit({ x: 0, y: 0, width: 100, height: 1120 }, screen, 20).scale, 0.5);
+});
+
+test("showing everything stays within the scales", () => {
+  const small = fit({ x: 10, y: 10, width: 100, height: 50 }, screen, 20);
+  assert.equal(small.scale, 1);
+  near(toScreen(small, { x: 60, y: 35 }), { x: 400, y: 300 });
+  assert.equal(fit({ x: 0, y: 0, width: 0, height: 0 }, screen, 20).scale, 1);
+  const huge = fit({ x: 0, y: 0, width: 100_000, height: 100 }, screen, 20);
+  assert.equal(huge.scale, MIN_SCALE);
+  near(toScreen(huge, { x: 50_000, y: 50 }), { x: 400, y: 300 });
+  assert.equal(fit({ x: 0, y: 0, width: 100, height: 100 }, { width: 30, height: 30 }, 20).scale, MIN_SCALE);
+});
