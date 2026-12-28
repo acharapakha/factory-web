@@ -1,5 +1,5 @@
 import type { TicketAction } from "../../../actions.ts";
-import type { Board } from "../../../reads.ts";
+import type { Board, Critical } from "../../../reads.ts";
 import { decisionsOf } from "../../decisions.ts";
 import { openElsewhere } from "../../queue-view.ts";
 import { PREPARING, runsOf } from "../../runs.ts";
@@ -52,14 +52,33 @@ export const caughtUp = (
   taken: ReadonlySet<string>,
 ): boolean => total !== "?" && !total.endsWith("+") && needs.every((n) => n.decides && taken.has(n.decides));
 
+/** The reasons of the rules and the first file they found, with a count of the others. */
+function found({ hits }: Extract<Critical, { state: "critical" }>): string {
+  const reasons = [...new Set(hits.map((hit) => hit.reason))].join(" ");
+  const files = new Set(hits.flatMap((hit) => hit.subjects));
+  const [first] = files;
+  if (first === undefined) return reasons;
+  // A hit lists only its first files, and two rules can find the same ones.
+  const more = Math.max(files.size, ...hits.map((hit) => hit.subjectCount)) - 1;
+  return `${reasons} In ${first}${more ? ` and ${more} more` : ""}.`;
+}
+
 function request(
   id: string,
   request: number,
   at: string | undefined,
   { itemId, card, title, critical, decidable }: ApprovalCard,
 ): Need {
-  const criticalText =
-    critical.state === "critical" ? [...new Set(critical.hits.map((hit) => hit.reason))].join(" ") : "";
+  // A critical row says why instead of what the factory calls the change.
+  const named = critical.state !== "critical" && card?.title && title !== card.title ? title : "";
+  const rest = [
+    critical.state === "unknown"
+      ? "Whether this change is critical is unknown."
+      : critical.state === "critical" && `Owner only. ${found(critical)}`,
+    !itemId ? "Decide in the terminal." : !decidable ? "The board can’t take this decision. Check the terminal." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return {
     id,
     request,
@@ -73,17 +92,7 @@ function request(
           ? "Approval (risk unknown)"
           : "Approval",
     at,
-    reason: [
-      card?.title && title !== card.title && `${title} ·`,
-      critical.state === "unknown"
-        ? "Whether this change is critical is unknown."
-        : critical.state === "critical"
-          ? `Owner only. ${criticalText}`
-          : "If no program approves in this project, only you can approve.",
-      !itemId ? "Decide in the terminal." : !decidable ? "The board can’t take this decision. Check the terminal." : "",
-    ]
-      .filter(Boolean)
-      .join(" "),
+    reason: named && rest ? `${named} · ${rest}` : named || rest,
   };
 }
 
@@ -127,7 +136,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
           approvalId: row.record.approvalId,
           digest: row.record.scopeDigest,
         });
-        return { ...need, decides, ...(warning && { reason: `${warning} ${need.reason}` }) };
+        return { ...need, decides, ...(warning && { reason: [warning, need.reason].filter(Boolean).join(" ") }) };
       }
       case "question":
         return {

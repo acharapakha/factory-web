@@ -75,8 +75,10 @@ test("the overview preserves separate requests, risk and quoted questions on the
   assert.match(data.needs[0]?.reason ?? "", /A revert does not bring the data back/);
   assert.match(data.needs[1]?.reason ?? "", /unknown/);
   assert.match(data.needs[1]?.reason ?? "", /Apply this migration/);
-  assert.match(data.needs[2]?.reason ?? "", /Publish this version/);
-  assert.match(data.needs[2]?.reason ?? "", /If no program approves/);
+  assert.match(data.needs[0]?.reason ?? "", /db\/2\.sql/);
+  assert.doesNotMatch(data.needs[0]?.reason ?? "", /Merge the change for|and \d+ more/);
+  assert.equal(data.needs[2]?.reason, "Publish this version");
+  assert.doesNotMatch(data.needs[2]?.reason ?? "", /If no program approves/);
   assert.match(data.needs[4]?.reason ?? "", /“Which date\?”/);
   assert.equal(data.needs[5]?.item, undefined);
   assert.deepEqual(
@@ -84,6 +86,25 @@ test("the overview preserves separate requests, risk and quoted questions on the
     ["item-1"],
   );
   assert.equal(data.work[0]?.path?.parts[0]?.state, "now");
+});
+
+// Why: a row has room for one file, and must not hide that the rule found more.
+test("a critical row names the first file and counts the others once", () => {
+  const reasonOf = (...found: [subjects: string[], subjectCount: number][]) => {
+    const hits = found.map(([subjects, subjectCount]) => ({
+      rule: "stored_data",
+      reason: "A revert does not bring the data back.",
+      subjects,
+      subjectCount,
+    }));
+    const approvals = [openApproval({ critical: { state: "critical", hits } })];
+    return summary({ ...board, approvals }, BASE_NOW, true).needs[0]?.reason ?? "";
+  };
+  const three: [string[], number] = [["db/2.sql", "db/3.sql", "db/4.sql"], 3];
+  assert.match(reasonOf(three), /In db\/2\.sql and 2 more\./);
+  assert.match(reasonOf(three, [["db/2.sql"], 1]), /and 2 more\./);
+  assert.match(reasonOf([["db/2.sql"], 60]), /and 59 more\./);
+  assert.doesNotMatch(reasonOf([[], 0]), / In |more/);
 });
 
 // Why: missing reads must never promise the owner there is nothing to do.
