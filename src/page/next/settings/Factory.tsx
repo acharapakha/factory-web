@@ -11,7 +11,6 @@ import {
   fieldsOf,
   HOSTS,
   hasNoControl,
-  heldFields,
   isComing,
   isOld,
   markOf,
@@ -65,7 +64,11 @@ export default function Factory({ projects, snapshot, state, controller, first, 
   const heading = useRef<HTMLHeadingElement>(null);
   const place = useKeptPlace(".projectEntry", heading);
   const [dialog, show] = useState(false);
-  const [draft, edit] = useState(() => heldFields(adding));
+  const [draft, edit] = useState(() => {
+    if (adding.state === "none") return NO_FIELDS;
+    const { repository, linearTeam, name = "" } = adding.press.action;
+    return { repository, linearTeam, name };
+  });
   const result = controlNotice(control);
   const stops = control.state === "asking" && control.action.kind === "stop_project";
   const rows = list?.state === "listed" ? shownRows(list) : [];
@@ -207,9 +210,16 @@ export default function Factory({ projects, snapshot, state, controller, first, 
           const verb = action?.kind === "stop_project" ? "Stop" : "Start";
           const pending = id && awaitingList.includes(id);
           const admission = active && fresh && !pending && !old ? board?.admission : undefined;
+          const sending = control.state === "sending" && control.press.action.projectId === id;
           const key = row?.requestId ?? id ?? index;
           return (
-            <div key={key} id={`entry-${key}`} tabIndex={-1} className="surface pad row wrap projectEntry">
+            <div
+              key={key}
+              id={`entry-${key}`}
+              ref={sending ? focus : undefined}
+              tabIndex={-1}
+              className="surface pad row wrap projectEntry"
+            >
               <div className="grow">
                 <div className="row wrap">
                   <span className="pi">
@@ -280,9 +290,7 @@ export default function Factory({ projects, snapshot, state, controller, first, 
                   aria-label={`${verb} project ${name}`}
                   onClick={() => projects.ask(action, name)}
                 >
-                  {control.state === "sending" && control.press.action.projectId === id
-                    ? "Sending…"
-                    : `${verb} project`}
+                  {sending ? "Sending…" : `${verb} project`}
                 </button>
               )}
               {!system &&

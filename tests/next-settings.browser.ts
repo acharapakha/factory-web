@@ -30,11 +30,16 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
   const presses: Record<string, string>[] = [];
   const receipts: string[][] = [];
   const answers: unknown[] = [];
-  const data = { list: { state: "listed", rows } as ProjectList, receipt: { state: "unknown" }, failed: false };
+  const data = {
+    list: { state: "listed", rows } as ProjectList,
+    receipt: { state: "unknown" },
+    failed: false,
+    partial: false,
+  };
   await page.route("**/data/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const projectId = request.headers()["x-board-project"] ?? "shop";
+    const projectId = request.headers()["x-board-project"] ?? rows[0]?.projectId ?? "shop";
     if (path === "/data/projects") return data.failed ? route.abort() : route.fulfill({ json: data.list });
     if (path === "/data/actions") {
       presses.push(request.postDataJSON());
@@ -63,7 +68,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
         items: [],
         older: false,
         approvals: [],
-        allApprovals: true,
+        allApprovals: !data.partial,
         questions: [],
         steps: [],
         admission: {
@@ -81,10 +86,57 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
   return { page, base: `${address}/?ui=next`, data, answers, presses, receipts, button, detached, fits };
 }
 
+// Why: a missing chunk must leave a way out, even on a phone where a full ticket hides the list.
+test("a failed page or ticket load keeps navigation and never repeats a press", async (t) => {
+  const { page, base, button, detached, presses, fits } = await setup(t, 1280, [shop]);
+  await page.goto(base);
+  await page.getByText("No active runs").waitFor();
+  for (const chunk of ["Factory", "Ticket"]) {
+    const ticket = chunk === "Ticket";
+    const pattern = `**/next/${chunk}-*`;
+    const refused: string[] = [];
+    await page.route(pattern, (route) => {
+      refused.push(route.request().url());
+      return route.abort();
+    });
+    if (ticket) {
+      await page.setViewportSize({ width: 400, height: 820 });
+      await page.evaluate(() => {
+        location.hash = "#ticket/item-1/0";
+      });
+    } else await page.getByRole("link", { name: "System", exact: true }).click();
+    await page.getByText(/couldn’t be loaded/).waitFor();
+    await fits();
+    if (ticket) await button("Open navigation").click();
+    await button("Sign out").waitFor();
+    await page.getByRole("link", { name: ticket ? "Settings" : "Overview", exact: true }).click();
+    await detached();
+    await page.getByText(ticket ? /No answer about Shop/ : /No active runs/).waitFor();
+    assert.equal(await button("Reload").count(), 0);
+    await page.goBack();
+    await button("Reload").waitFor();
+    assert.ok(refused.some((url) => url.endsWith(".js")));
+    assert.equal(refused.length, new Set(refused).size);
+    assert.equal(presses.length, ticket ? 1 : 0);
+    await page.unroute(pattern);
+    await button("Reload").click();
+    if (ticket) await page.locator(".ticket h1").waitFor();
+    else {
+      await page.getByText("New starts open").waitFor();
+      await page.getByRole("link", { name: "Settings", exact: true }).click();
+      await button("Stop project Shop").click();
+      await button("Stop").click();
+      await detached();
+      await page.getByText(/No answer about Shop/).waitFor();
+    }
+  }
+  assert.equal(presses.length, 1);
+});
+
 // Why: an unknown addition can be sent again only under its own ID. A refused field starts a different request.
 test("first run keeps the draft, corrects a refusal, retries a lost reply and opens only the ready project", async (t) => {
   const rows: ProjectRow[] = [];
-  const { page, button, base, presses, answers, fits } = await setup(t, 400, rows);
+  const { page, button, base, presses, answers, fits, data, detached } = await setup(t, 400, rows);
   await page.goto(base);
   await page.getByText("Add your first project").waitFor();
   await button("Add project").click();
@@ -119,7 +171,29 @@ test("first run keeps the draft, corrects a refusal, retries a lost reply and op
   });
   assert.deepEqual(presses[2], presses[1]);
   rows[0] = { ...docs, requestId };
-  await form.getByRole("link", { name: "Open project" }).click();
+  const open = form.getByRole("link", { name: "Open project" });
+  await open.waitFor();
+  // The first board has arrived behind the dialog. Its arrival must not dismiss the result.
+  await page.getByText(/Manual · 3 open max/).waitFor();
+  data.failed = true;
+  await form.getByText(/This is an old answer/).waitFor();
+  assert.equal(await open.count(), 0);
+  data.failed = false;
+  await open.waitFor();
+  await page.keyboard.press("Escape");
+  await detached();
+  await page.getByText("Docs is ready").waitFor();
+  await button("Open navigation").click();
+  await page.getByRole("link", { name: "Inbox" }).click();
+  await detached();
+  await page.getByText("✓ All caught up").waitFor();
+  await page.goBack();
+  await page.getByText("No active runs").waitFor();
+  await button("Open navigation").click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await detached();
+  await button("View request").click();
+  await open.click();
   await page.waitForURL(`${base}&project=docs`);
   await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
 });
@@ -132,6 +206,15 @@ test("a project press stays with its revision and receipt through list changes",
   const stop = button("Stop project Docs");
   await stop.click();
   await button("Stop").waitFor();
+  await page.evaluate(() => {
+    location.hash = "#overview";
+  });
+  await detached();
+  await page.getByText("No active runs").waitFor();
+  await page.goBack();
+  await stop.waitFor();
+  assert.equal(await page.locator("dialog").count(), 0);
+  await stop.click();
   await page.keyboard.press("Escape");
   await detached();
   await stop.focus();
@@ -160,8 +243,16 @@ test("a project press stays with its revision and receipt through list changes",
   await detached();
   await sent;
   assert.partialDeepStrictEqual(presses[1], { kind: "start_project", projectId: "docs", revision: "four" });
+  rows[1] = docs;
+  answers.push({ state: "done" });
+  await stop.click();
+  await button("Stop").click();
+  await detached();
+  await page.locator("#entry-docs:focus").waitFor();
   data.failed = true;
   await page.getByText(/Old project list/).waitFor();
+  await page.locator("#entry-shop").getByText("Start mode unknown").waitFor();
+  await page.getByText("Open count unknown · Waiting count unknown").waitFor();
   assert.ok(await button("Add project").isDisabled());
   assert.ok(await button("Stop project Shop").isDisabled());
 });
@@ -173,7 +264,7 @@ test("settings load on demand and system follows the named project, including an
     docs,
     { name: "guide", state: "refused", repository: "acme/guide", linearTeam: "Docs" },
   ];
-  const { page, base, button, data, fits, detached } = await setup(t, 1280, rows);
+  const { page, base, button, data, fits, detached, answers, presses } = await setup(t, 1280, rows);
   const loaded: string[] = [];
   page.on("request", (r) => loaded.push(r.url()));
   const response = await page.goto(base);
@@ -192,11 +283,37 @@ test("settings load on demand and system follows the named project, including an
   await button("Correct and ask again").click();
   assert.equal(await page.getByLabel("Repository").inputValue(), "acme/guide");
   assert.equal(await page.getByLabel("Name (optional)").inputValue(), "");
+  await page.getByLabel("Name (optional)").fill("guide-new");
+  answers.push({ state: "accepted" });
+  await page.getByRole("dialog").getByRole("button", { name: "Add project" }).click();
+  await page.getByText(/The factory has the request for acme/).waitFor();
+  await page.keyboard.press("Escape");
+  await detached();
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByText("No active runs").waitFor();
+  await page.goBack();
+  await button("View request").waitFor();
+  const requestId = presses[0]?.commandId;
+  assert.ok(requestId);
+  rows[2] = { requestId, name: "guide-new", state: "refused" };
+  await button("Correct request").click();
+  assert.equal(await page.getByLabel("Repository").inputValue(), "acme/guide");
+  assert.equal(await page.getByLabel("Linear team").inputValue(), "Docs");
+  assert.equal(await page.getByLabel("Name (optional)").inputValue(), "guide-new");
   await page.keyboard.press("Escape");
   await detached();
   await page.getByRole("link", { name: "System", exact: true }).click();
   await page.getByText(/Linear .*No answer/).waitFor();
   await page.getByText(/New starts open/).waitFor();
+  await page.getByRole("link", { name: "Manage projects" }).click();
+  await page.getByText("0 open · 0 waiting for you").waitFor();
+  loaded.length = 0;
+  data.partial = true;
+  // Becoming visible asks again for every active read, including the tracker if it was left running.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.getByText("0 open · Waiting count unknown").waitFor();
+  assert.ok(!loaded.some((url) => url.endsWith("/data/queue")));
+  await page.getByRole("link", { name: "System", exact: true }).click();
   await page.getByRole("link", { name: "View details for Docs" }).click();
   await page.waitForURL(`${base}&project=docs#system`);
   await page.getByText(/New starts closed · Draining/).waitFor();
