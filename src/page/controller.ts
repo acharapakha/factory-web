@@ -126,6 +126,10 @@ export interface BoardController {
   setNumbersOpen(open: boolean): void;
   setQueueOpen(open: boolean): void;
   /** A list shares the ticket's transport, deadline and handling of a refused login. */
+  readDetail<K extends "step" | "manual">(
+    query: { kind: K; id: string },
+    receive: (result: ReadResult<K, Problem>) => void,
+  ): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjectsOpen(open: boolean): void;
   setProjects(list: ProjectList | undefined): void;
@@ -885,6 +889,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       pollTalk();
       notify();
     },
+    readDetail: read,
     readActivity(runId, receive) {
       if (!started || !visible || connection.state !== "shown" || itemId !== undefined) return () => {};
       const stop = read({ kind: "activity", runId }, (answer) => {

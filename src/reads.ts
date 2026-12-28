@@ -112,6 +112,8 @@ export type Admission = Pick<
   Awaited<ReturnType<Client["getAdmission"]>>,
   "mode" | "maxOpen" | "draining" | "activeItemIds"
 >;
+type StepDetails = Awaited<ReturnType<Client["getHumanStepDetails"]>>;
+export type Step = Pick<StepDetails["view"], "stepId" | "state" | "instructions"> & Pick<StepDetails, "revision">;
 export interface Board {
   /** The operations offered to this caller in this project. Missing if the check failed. */
   readonly operations?: readonly string[];
@@ -478,11 +480,17 @@ export function boardReads(
     return answered.length > 0 ? { partialQuestions: answered.flat() } : {};
   }
 
-  async function steps(signal: AbortSignal): Promise<Pick<Board, "steps" | "partialSteps">> {
-    const list = await read(signal, (signal) => client.listHumanSteps({ state: "open" }, { signal }), "item").catch(
-      optional,
-    );
-    if (!list) return {};
+  async function steps(signal: AbortSignal, itemId?: string): Promise<Pick<Board, "steps" | "partialSteps">> {
+    const list = await read(
+      signal,
+      (signal) =>
+        client.listHumanSteps(
+          { state: "open", ...(itemId && { itemId: itemId as Board["items"][number]["status"]["itemId"] }) },
+          { signal },
+        ),
+      "item",
+    ).catch(optional);
+    if (!list || list.projectId !== projectId || list.items.some((step) => step.projectId !== projectId)) return {};
     // Before and after these a step waits for the factory.
     const waiting = list.items.filter(({ state }) => state === "with_human").map(openStep);
     return list.nextCursor === undefined ? { steps: waiting } : { partialSteps: waiting };
@@ -492,8 +500,19 @@ export function boardReads(
     const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
     if (reply?.projectId !== projectId) return {};
-    const used = ["StopWork"];
+    const used = ["StopWork", "ListHumanSteps", "GetHumanStepDetails", "HumanReport"];
     return { operations: reply.operations.filter((op) => used.includes(op)) };
+  }
+
+  async function step(id: string): Promise<Step> {
+    const { view, revision } = await read(
+      deadline(),
+      (signal) => client.getHumanStepDetails(id, { signal }),
+      "item",
+    ).catch(failed);
+    const { stepId, state, instructions } = view;
+    if (view.projectId !== projectId || stepId !== id) throw new ReadFailed("no_answer");
+    return { stepId, state, revision, ...(instructions && { instructions }) };
   }
 
   async function ask(): Promise<Board> {
@@ -789,6 +808,8 @@ export function boardReads(
     approval: (id: string) => approval(id, false),
     whole: (id: string) => approval(id, true),
     usage,
+    step,
+    manual: (itemId: string) => steps(deadline(), itemId),
     talk,
     receipt,
     /** After a command the kept answer is no longer how it is now. */

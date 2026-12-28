@@ -11,6 +11,7 @@ import type {
   Numbers,
   ReadProblem,
   Review,
+  Step,
   Talk,
   Visits,
 } from "../reads.ts";
@@ -22,6 +23,7 @@ export type ReadFailure = Problem | "signed_out";
 export type ReadQuery =
   | { readonly kind: "board" }
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
+  | { readonly kind: "step" | "manual"; readonly id: string }
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
   /** Without a project it is about the one that the page shows. */
@@ -36,6 +38,8 @@ export type ReadQuery =
 export interface ReadValues {
   readonly board: Board;
   readonly approval: ApprovalDetail;
+  readonly manual: Pick<Board, "steps" | "partialSteps">;
+  readonly step: Step;
   readonly usage: ItemUsage;
   readonly talk: Talk;
   readonly receipt: Outcome;

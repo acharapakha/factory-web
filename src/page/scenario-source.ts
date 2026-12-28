@@ -8,6 +8,8 @@ export type Answer<K extends ReadQuery["kind"]> = ReadResult<K> | ReadValues[K];
 export interface ScenarioWorld {
   readonly board: Answer<"board">;
   readonly approvals?: Readonly<Record<string, Answer<"approval">>>;
+  readonly manual?: Readonly<Record<string, Answer<"manual">>>;
+  readonly steps?: Readonly<Record<string, Answer<"step">>>;
   readonly usage?: Readonly<Record<string, Answer<"usage">>>;
   readonly talk?: Readonly<Record<string, Answer<"talk">>>;
   /** By command ID. */
@@ -84,6 +86,10 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
       case "approval":
         if (!isId(query.approvalId)) return { ok: false, problem: "no_answer" };
         return asResult<"approval">(world.approvals?.[query.approvalId], at) as ReadResult<Q["kind"]>;
+      case "manual":
+        return asResult<"manual">(world.manual?.[query.id], at) as ReadResult<Q["kind"]>;
+      case "step":
+        return asResult<"step">(world.steps?.[query.id], at) as ReadResult<Q["kind"]>;
       case "usage":
         return asResult<"usage">(world.usage?.[query.itemId], at) as ReadResult<Q["kind"]>;
       case "talk":

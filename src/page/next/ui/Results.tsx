@@ -83,6 +83,11 @@ export function Results({
         <div className="surface pad stack" key={key}>
           {onBoard && <strong>{p.about}</strong>}
           {p.action.kind === "stop" && <strong>Run {p.action.runId}</strong>}
+          {p.action.kind === "report" && (
+            <strong>
+              Step {p.action.stepId} · Revision {p.action.revision}
+            </strong>
+          )}
           {p.outcome !== "sending" && p.outcome.state === "unknown" && (
             <strong className="orange">Outcome unknown</strong>
           )}
