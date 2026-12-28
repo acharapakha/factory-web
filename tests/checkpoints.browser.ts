@@ -77,7 +77,7 @@ test("a ticket shows the steps its agent told, and its card the present one", { 
         const fits = () => document.documentElement.scrollWidth <= document.documentElement.clientWidth;
         assert.ok(await page.evaluate(fits), name);
       };
-      await page.goto(address);
+      await page.goto(`${address}/?ui=classic`);
       await page.getByText(theme, { exact: true }).click();
       const saying = page.getByText("The agent says: “Writing the tests");
       await saying.waitFor();
@@ -88,7 +88,7 @@ test("a ticket shows the steps its agent told, and its card the present one", { 
       assert.ok(height !== undefined && line !== undefined && height < 1.5 * line, "one line on the card");
       await good("steps-board");
 
-      await page.goto(`${address}/#/items/item-1`);
+      await page.goto(`${address}/?ui=classic#/items/item-1`);
       const steps = page.locator("section", {
         has: page.getByRole("heading", { name: "Steps in the agent's own words" }),
       });
@@ -112,14 +112,14 @@ test("a ticket shows the steps its agent told, and its card the present one", { 
       await before.waitFor();
       await good("steps-earlier");
 
-      await page.goto(`${address}/#/items/item-2`);
+      await page.goto(`${address}/?ui=classic#/items/item-2`);
       await page.getByText("The agent has told no step.", { exact: true }).waitFor();
       assert.equal(await page.getByText("0 steps").count(), 0);
       await good("steps-none");
-      await page.goto(`${address}/#/items/item-4`);
+      await page.goto(`${address}/?ui=classic#/items/item-4`);
       await page.getByText("Last said: “Sorting”").waitFor();
       // This one gets no answer, like every ticket of an older factory.
-      await page.goto(`${address}/#/items/item-3`);
+      await page.goto(`${address}/?ui=classic#/items/item-3`);
       await page.getByRole("heading", { name: "EX-3 Round the totals" }).waitFor();
       await page.getByRole("heading", { name: "Path" }).waitFor();
       assert.equal(await page.getByText("agent's own words").count(), 0);

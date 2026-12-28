@@ -1,4 +1,5 @@
 // How long the delivered attempts of a period took, and which of them gave each number. In milliseconds, and pure.
+import { middleTime } from "./delivery.ts";
 import type { Cohort, Completion } from "./periods.ts";
 
 /** One delivered attempt. */
@@ -69,13 +70,12 @@ function timesOf(
 ): Pick<Statistics, "meanMs" | "medianMs" | "p90Ms" | "longest"> | undefined {
   const sorted = timed.map(({ durationMs }) => durationMs).toSorted((a, b) => a - b);
   const count = sorted.length;
-  const low = sorted[Math.ceil(count / 2) - 1];
-  const high = sorted[Math.floor(count / 2)];
-  if (low === undefined || high === undefined) return undefined;
+  const medianMs = middleTime(sorted);
+  if (medianMs === undefined) return undefined;
   const p90 = count >= ENOUGH ? sorted[Math.ceil(0.9 * count) - 1] : undefined;
   return {
     meanMs: sorted.reduce((sum, each) => sum + each, 0) / count,
-    medianMs: (low + high) / 2,
+    medianMs,
     ...(p90 !== undefined && { p90Ms: p90 }),
     longest: timed.reduce((longest, each) => (each.durationMs > longest.durationMs ? each : longest)),
   };

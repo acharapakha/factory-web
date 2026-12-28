@@ -1,12 +1,14 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
-import type { Board } from "../../../reads.ts";
+import type { Attempt, Board } from "../../../reads.ts";
 import type { Decisions } from "../../decisions.ts";
 import { LivePanel } from "../../LivePanel.tsx";
 import { lanesOf } from "../../lanes.ts";
 import { PROBLEMS, PullRequest } from "../../parts.tsx";
+import { recordedEnd } from "../../periods.ts";
 import { actionKey } from "../../presses.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { age, clock, itemOf, looks } from "../../view.ts";
+import { utc } from "../analytics/time.ts";
 import { canStart } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
 import { Tools } from "../shell/Tools.tsx";
@@ -23,6 +25,7 @@ const Metrics = lazy(() => import("./Metrics.tsx"));
 const labels = ["Activity", "Live", "Changes", "Metrics"];
 interface Props extends Controls {
   board: Board;
+  historical: Attempt | undefined;
   rows: Decisions["rows"];
   page: ListRoute;
   target: Target;
@@ -35,6 +38,8 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
+  const { historical } = props;
+  const record = historical && recordedEnd(historical);
   // A peek over the board must respect the same tracker answer as its row.
   let allowStart = true;
   if (page.page === "board" && card && (card.start || state.sent[actionKey({ kind: "start", ticket: card.ticket })])) {
@@ -132,7 +137,7 @@ export default function Ticket(props: Props) {
               <Icon name="cube" />
             </span>
             <span className="muted grow">
-              {name} / <bdi>{card?.ticket ?? itemId}</bdi>
+              {name} / <bdi>{card?.ticket ?? historical?.ticket ?? itemId}</bdi>
             </span>
             <Tools key={location.hash} state={state} name="Ticket" />
             {full && fresh && (
@@ -153,7 +158,7 @@ export default function Ticket(props: Props) {
             )}
           </div>
           <h1 id="ticketTitle" ref={heading} tabIndex={-1}>
-            {card?.title || card?.ticket || itemId}
+            {card?.title || card?.ticket || historical?.title || historical?.ticket || itemId}
           </h1>
           {!fresh && (
             <Notice>
@@ -176,7 +181,17 @@ export default function Ticket(props: Props) {
               <PullRequest {...card} />
             </div>
           ) : (
-            <Notice>This item is outside the latest {board.items.length} attempts. Its state is unknown.</Notice>
+            <Notice>
+              This item is outside the latest {board.items.length} attempts.{" "}
+              {historical && record ? (
+                <span>
+                  Recorded {record.end ?? historical.status}
+                  {Number.isFinite(record.at) && ` · ${utc(record.at)}`}
+                </span>
+              ) : (
+                "Its state is unknown."
+              )}
+            </Notice>
           )}
           <Results
             {...props}
@@ -252,7 +267,13 @@ export default function Ticket(props: Props) {
                         ) : tab === 2 ? (
                           <Changes {...props} {...{ request, open, link, dock }} file={target.place?.file} />
                         ) : (
-                          card && <Metrics controller={controller} state={state} card={card} />
+                          card && (
+                            <Metrics
+                              controller={page.page === "analytics" && !full ? undefined : controller}
+                              state={state}
+                              card={card}
+                            />
+                          )
                         )}
                       </Suspense>
                     </PageBoundary>

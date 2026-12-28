@@ -128,7 +128,7 @@ function results(place: Place, state: BoardSnapshot) {
         group: "Pages",
         label: names[id],
         hint: hint(id),
-        icon: page === "system" ? "time" : page === "analytics" ? "list" : (page as Glyph),
+        icon: page === "system" ? "time" : (page as Glyph),
         run: () => a.click(),
       });
     if (a.closest(".projects"))

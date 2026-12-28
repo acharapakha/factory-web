@@ -179,6 +179,12 @@ export interface Attempt {
   readonly entries?: number;
   readonly endReason?: string;
 }
+interface StartSpend {
+  readonly itemId: string;
+  readonly cost: Cost;
+  readonly tokens?: string | null;
+  readonly gaps?: number;
+}
 export interface Numbers {
   readonly asOf: string;
   /** The newest start first. */
@@ -188,10 +194,12 @@ export interface Numbers {
   /** Null when it can't be read. */
   readonly spend: {
     readonly priceListDate: string;
+    readonly omitted?: number;
+    readonly unlinked?: readonly StartSpend[];
     readonly tickets: readonly {
       readonly ticket: string;
       readonly total: Cost;
-      readonly tries: readonly { readonly itemId: string; readonly cost: Cost }[];
+      readonly tries: readonly StartSpend[];
     }[];
   } | null;
 }
@@ -213,7 +221,7 @@ const PATHS_KEPT_MS = 6_000;
 const ACTIVITY_KEPT_MS = 1_000;
 /** A factory that doesn't pass on the words is asked again after this time. It may have been updated. */
 const UNSAID_KEPT_MS = 60_000;
-const NUMBERS_KEPT_MS = 60_000;
+const NUMBERS_KEPT_MS = 20_000;
 /** The factory's own list of what tickets cost ends here, too. */
 const ATTEMPTS_LIMIT = 500;
 const digestOf = (bytes: string | Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -252,6 +260,12 @@ const decidable = ({ actions }: ApprovalView) =>
   actions.some(({ operationId }) => operationId === "SubmitApprovalDecision");
 
 type Subtotal = Awaited<ReturnType<Client["getProjectSpend"]>>["total"];
+const startSpend = ({ itemId, total }: { itemId: string; total: Subtotal }): StartSpend => ({
+  itemId,
+  cost: costOf(total),
+  tokens: total.tokens,
+  gaps: total.pendingAttempts + total.missingAttempts + total.legacyTurnsWithoutReports,
+});
 const costOf = (total: Subtotal): Cost => ({
   usd: total.pricedUsd,
   atMost: total.atMost,
@@ -660,10 +674,12 @@ export function boardReads(
         spend: spend
           ? {
               priceListDate: spend.priceListDate,
+              omitted: spend.omitted ?? 0,
+              unlinked: spend.unlinked.map(startSpend),
               tickets: spend.tickets.map(({ ticketIdentifier, total, starts }) => ({
                 ticket: ticketIdentifier,
                 total: costOf(total),
-                tries: starts.map(({ itemId, total }) => ({ itemId, cost: costOf(total) })),
+                tries: starts.map(startSpend),
               })),
             }
           : null,

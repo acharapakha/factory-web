@@ -98,7 +98,7 @@ test("preview keeps project and appearance across documents and returns focus th
     await button("Project · Project 1").click();
     await page.getByLabel("Find project").fill("Project 8");
     await page.locator(".choices").getByRole("link", { name: "Project 8", exact: true }).click();
-    await page.waitForURL(`${address}/?ui=next&project=proj-8#inbox`);
+    await page.waitForURL(`${address}/?project=proj-8#inbox`);
     await button("Project · Project 8").waitFor();
     assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
     await usable(page);
@@ -131,7 +131,7 @@ test("preview keeps project and appearance across documents and returns focus th
     );
     await page.keyboard.press("Enter");
     await page.getByText("+drop table audit_old;").waitFor();
-    assert.equal(new URL(page.url()).search, "?ui=next&project=proj-8");
+    assert.equal(new URL(page.url()).search, "?project=proj-8");
     assert.deepEqual(errors, []);
     await context.close();
   }

@@ -58,7 +58,7 @@ export function ProjectName({ row, projectId }: NameProps) {
 }
 
 /** A page of its own: the browser ends this one with all its questions and presses before it shows the other project. */
-const pageOf = (projectId: string) => `/?project=${encodeURIComponent(projectId)}#/`;
+const pageOf = (projectId: string) => `/?ui=classic&project=${encodeURIComponent(projectId)}#/`;
 
 /** The button that it is about can be far down the page. */
 const intoView = (notice: HTMLDivElement | null) => notice?.scrollIntoView({ block: "nearest" });

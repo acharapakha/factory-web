@@ -1,5 +1,7 @@
 // Which time a period spans, and which work ended in it. All in UTC and in milliseconds, and pure.
+
 import type { Attempt, Numbers } from "../reads.ts";
+import { calendarDays } from "./delivery.ts";
 
 /** A number of days up to now, or two dates as YYYY-MM-DD, both included. */
 export type Range = 1 | 7 | 30 | 90 | { readonly from: string; readonly to: string };
@@ -45,10 +47,7 @@ function midnightOf(date: string): number | undefined {
 
 function currentOf(range: Range, now: number): Period | undefined {
   if (range === 1) return { from: now + 1 - DAY, until: now + 1 };
-  if (typeof range === "number") {
-    const until = (Math.floor(now / DAY) + 1) * DAY;
-    return { from: until - range * DAY, until };
-  }
+  if (typeof range === "number") return calendarDays(range, now);
   const [from, last] = [midnightOf(range.from), midnightOf(range.to)];
   if (from === undefined || last === undefined || last < from || last - from >= LONGEST_DAYS * DAY) return undefined;
   return { from, until: last + DAY };
@@ -80,20 +79,24 @@ const UNFINISHED = new Set([
   "stopping",
 ]);
 
+export function recordedEnd(attempt: Attempt) {
+  const end = Object.hasOwn(OVER, attempt.status) ? OVER[attempt.status] : undefined;
+  // A start that failed before its first stage has no step, so its start is also its end.
+  const ended = attempt.movedAt ?? (end === "failed" && attempt.entries === undefined ? attempt.startedAt : undefined);
+  const at = ended === undefined ? Number.NaN : Date.parse(ended);
+  return { end, at };
+}
+
 export function endsIn({ attempts, older, asOf }: Numbers, period: Period): Cohort {
   const completions: Completion[] = [];
   let undated = 0;
   let unknown = 0;
   for (const attempt of attempts) {
-    const end = Object.hasOwn(OVER, attempt.status) ? OVER[attempt.status] : undefined;
+    const { end, at } = recordedEnd(attempt);
     if (!end) {
       if (!UNFINISHED.has(attempt.status)) unknown += 1;
       continue;
     }
-    // A start that failed before its first stage has no step, so its start is also its end.
-    const ended =
-      attempt.movedAt ?? (end === "failed" && attempt.entries === undefined ? attempt.startedAt : undefined);
-    const at = ended === undefined ? Number.NaN : Date.parse(ended);
     if (Number.isNaN(at)) undated += 1;
     else if (at >= period.from && at < period.until) completions.push({ attempt, end, at });
   }

@@ -80,7 +80,7 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch, isMobile: hasTouch });
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(address);
+    await page.goto(`${address}/?ui=classic`);
     const bar = page.getByRole("button", { name: "Checks: now · 3 of 6 parts done" });
     await bar.waitFor();
     return { page, bar };
@@ -141,7 +141,7 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
       ["item-4", "Not reached"],
       ["item-6", "The ticket was sent back and goes through its parts again."],
     ] as const) {
-      await page.goto(`${address}/#/items/${item}`);
+      await page.goto(`${address}/?ui=classic#/items/${item}`);
       await page.getByRole("heading", { name: "Path" }).waitFor();
       await page.getByRole("main").getByText(says).first().waitFor();
       await picture(page, `${item}-${width}`);
@@ -166,13 +166,13 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
       { page: phone.page, width: 400 },
     ]) {
       const name = theme === "Paper" ? `paper-${width}` : `${width}`;
-      await page.goto(`${address}/#/`);
+      await page.goto(`${address}/?ui=classic#/`);
       await page.getByText(theme, { exact: true }).click();
       await page.getByRole("heading", { name: "Waits for your approval" }).waitFor();
       await picture(page, `board-${name}`);
       await accessible(page);
 
-      await page.goto(`${address}/#/items/item-3`);
+      await page.goto(`${address}/?ui=classic#/items/item-3`);
       await page.getByText("The reviewer wants you to look at the change.").waitFor();
       await page.getByText("What the reviewer wrote").click();
       await page.getByText("The test no longer checks an empty list. (src/export.ts)").waitFor();
@@ -180,7 +180,7 @@ test("the breakdown of a card opens by mouse, keyboard and finger", { timeout: 1
       await accessible(page);
       assert.ok(await fits(page));
 
-      await page.goto(`${address}/#/items/item-1`);
+      await page.goto(`${address}/?ui=classic#/items/item-1`);
       // The calls that the round before has added are gone.
       await page.reload();
       const live = page.getByRole("region", { name: "What the agent does" });

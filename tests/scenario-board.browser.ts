@@ -74,7 +74,7 @@ test("the board renders and reacts to scripted events on ScenarioSource without 
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
   const boot = page.waitForResponse(`${address}/theme.js`);
-  await page.goto(address);
+  await page.goto(`${address}/?ui=classic`);
   assert.equal((await boot).status(), 200);
 
   // Sign-in runs purely through ScenarioSource.

@@ -1,0 +1,212 @@
+.analytics {
+  --delivered: light-dark(#118376, #5ed7c7);
+  --failed: light-dark(#ac5521, #fda86c);
+  --cancelled: var(--muted);
+  gap: 16px;
+}
+.analytics .period {
+  flex-basis: 210px;
+}
+.analytics .lead {
+  gap: 8px 20px;
+}
+.analytics td button {
+  min-width: var(--compact);
+}
+.distribution button.plain {
+  display: grid;
+  grid-template-columns: 84px 1fr 64px;
+  gap: 16px;
+  width: 100%;
+  text-align: left;
+  min-height: var(--control);
+  font-size: var(--text-sm);
+}
+.distribution b {
+  text-align: right;
+}
+.distribution span,
+.distribution i {
+  display: block;
+  background: var(--track);
+  height: 8px;
+  border-radius: var(--radius-sm);
+}
+.distribution i {
+  background: var(--purple);
+}
+.measure button:first-child {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+.measure strong {
+  font-size: var(--text-lg);
+  line-height: var(--line-lg);
+}
+.lead .measure:first-child strong {
+  font-size: var(--text-title);
+  line-height: var(--line-title);
+}
+.analytics .plain.small {
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+}
+.totals {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  border-block: 1px solid var(--faint);
+  padding-block: 10px;
+}
+.measure {
+  margin-inline: -6px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.analysisPair {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+/* Only the viewport starts on the right. Dates still read from left to right. */
+.historyViewport {
+  overscroll-behavior-x: contain;
+  overflow: auto;
+}
+.bars {
+  display: flex;
+  background: repeating-linear-gradient(to top, var(--faint) 0 1px, transparent 1px 40px) 0 0 / 100% 161px no-repeat;
+}
+.bars button.plain {
+  flex: 1 0 44px;
+  padding: 0;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--text-xs);
+  outline-offset: -3px;
+  padding-bottom: 4px;
+}
+.bars button.plain:hover,
+.bars button.plain:focus-visible,
+.bars button.plain[tabindex="0"] {
+  background: var(--soft);
+}
+.plot {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: min(52%, 54px);
+  height: 161px;
+  padding-top: 24px;
+}
+.plot span {
+  flex-shrink: 0;
+}
+
+.legend i {
+  width: 6px;
+  height: 13px;
+  border-radius: var(--radius-sm);
+}
+.plot span:last-child,
+.legend button:first-of-type i {
+  background: var(--delivered);
+}
+.plot span:nth-last-child(2),
+.legend button:nth-of-type(2) i {
+  background: var(--failed);
+}
+.plot span:nth-last-child(3),
+.legend button:nth-of-type(3) i {
+  background: var(--cancelled);
+}
+.plot span:hover {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.tick {
+  color: var(--muted);
+}
+.analytics summary {
+  cursor: pointer;
+  color: var(--purple);
+  font-size: var(--text-sm);
+  font-weight: var(--medium);
+  line-height: var(--compact);
+}
+.analytics table {
+  width: 100%;
+  text-align: right;
+  font-size: var(--text-sm);
+  border-collapse: collapse;
+}
+.analytics th {
+  font-weight: var(--medium);
+}
+.analytics td,
+.analytics th {
+  border-bottom: 1px solid var(--faint);
+}
+.analytics th:first-child {
+  text-align: left;
+}
+.analytics .failure,
+.evidence {
+  text-align: left;
+  width: 100%;
+  border-bottom: 1px solid var(--faint);
+  padding: 10px 6px;
+  min-height: var(--touch);
+}
+.evidence:hover {
+  background: var(--soft);
+}
+.evidence .sub {
+  display: block;
+}
+@media (max-width: 980px) {
+  .totals {
+    grid-template-columns: repeat(3, 1fr);
+    row-gap: 12px;
+  }
+}
+@media (max-width: 900px) {
+  .analysisPair {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .analytics .pad {
+    padding: 14px;
+  }
+  .analytics .lead {
+    gap: 6px 12px;
+  }
+  .totals {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .lead .measure {
+    flex-basis: 48%;
+  }
+  .analytics .plain.small {
+    min-height: var(--touch);
+  }
+  .legend {
+    gap: 0;
+  }
+  .legend strong {
+    width: 100%;
+  }
+  .analytics table {
+    table-layout: fixed;
+    font-size: var(--text-xs);
+  }
+  .analytics th:first-child {
+    width: 21%;
+  }
+  .analytics th:nth-child(4) {
+    width: 21%;
+  }
+}

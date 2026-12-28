@@ -1,7 +1,13 @@
 // What the numbers of a project say. Pure, so it can be tested without a browser.
 import { reasonText } from "@acharapakha/factory-client/words";
 import type { Attempt, Cost, Numbers } from "../reads.ts";
+import type { Counted } from "./controller.ts";
+import { middleTime } from "./delivery.ts";
 import { stagesToShip } from "./path.ts";
+import { recordedEnd } from "./periods.ts";
+
+export const numbersAreOld = (answer: Counted, now: number) =>
+  answer.state === "read" && (answer.failed || now - Date.parse(answer.numbers.asOf) > 60_000);
 
 export const SPANS = {
   days: { label: "Last 14 days", unit: "day", columns: 14, days: 1 },
@@ -72,14 +78,6 @@ export interface Figures {
   readonly reasons: readonly Reason[];
 }
 
-const OVER: Readonly<Record<string, End>> = {
-  delivered: "delivered",
-  closed: "delivered",
-  failed: "failed",
-  cancelled: "cancelled",
-};
-const endOf = ({ status }: Attempt): End | undefined => (Object.hasOwn(OVER, status) ? OVER[status] : undefined);
-
 const DATE = { day: "numeric", month: "short" } as const;
 const date = (at: Date) => at.toLocaleDateString("en-GB", DATE);
 
@@ -96,7 +94,7 @@ function edges(span: Span, now: number): Date[] {
   );
 }
 
-function sum(costs: readonly Cost[]): Money | undefined {
+export function sum(costs: readonly Cost[]): Money | undefined {
   const priced = costs.filter(({ usd }) => usd !== null);
   if (priced.length === 0) return undefined;
   return {
@@ -113,10 +111,7 @@ const boundOf = (least: boolean, most: boolean): Money["bound"] =>
 
 /** The middle value, or half of the two in the middle. Undefined without values. */
 function middleOf(values: readonly number[]): number | undefined {
-  const sorted = values.toSorted((a, b) => a - b);
-  const half = sorted.length / 2;
-  const [low, high] = [sorted[Math.ceil(half) - 1], sorted[Math.floor(half)]];
-  return low === undefined || high === undefined ? undefined : (low + high) / 2;
+  return middleTime(values.toSorted((a, b) => a - b));
 }
 
 function median(all: readonly Money[]): Money | undefined {
@@ -128,18 +123,17 @@ function median(all: readonly Money[]): Money | undefined {
   return { cents: round(middle), bound };
 }
 
+export const failureCode = (attempt: Attempt) => attempt.endReason?.split(":")[0] ?? "";
+export const failureReason = (code: string) => (code === "" ? "No reason is recorded." : reasonText(code));
+
 export function figuresOf({ attempts, older, spend }: Numbers, span: Span, now: number): Figures {
   const starts = edges(span, now);
   const [from, until] = [starts.at(0)?.getTime() ?? 0, starts.at(-1)?.getTime() ?? 0];
   const inPeriod: { readonly attempt: Attempt; readonly end: End; readonly at: number }[] = [];
   let undated = 0;
   for (const attempt of attempts) {
-    const end = endOf(attempt);
+    const { end, at } = recordedEnd(attempt);
     if (!end) continue;
-    // A start that failed before its first stage has no step, so its start is also its end.
-    const ended =
-      attempt.movedAt ?? (end === "failed" && attempt.entries === undefined ? attempt.startedAt : undefined);
-    const at = ended === undefined ? Number.NaN : Date.parse(ended);
     if (Number.isNaN(at)) undated += 1;
     else if (at >= from && at < until) inPeriod.push({ attempt, end, at });
   }
@@ -171,11 +165,11 @@ export function figuresOf({ attempts, older, spend }: Numbers, span: Span, now: 
   for (const { attempt, end } of inPeriod) {
     if (end !== "failed") continue;
     // What follows a colon names the check or the run, so it would split one reason into many.
-    const code = attempt.endReason?.split(":")[0] ?? "";
+    const code = failureCode(attempt);
     byReason.set(code, (byReason.get(code) ?? 0) + 1);
   }
   const reasons = [...byReason]
-    .map(([code, count]) => ({ code, text: code === "" ? "No reason is recorded." : reasonText(code), count }))
+    .map(([code, count]) => ({ code, text: failureReason(code), count }))
     .toSorted((a, b) => b.count - a.count || a.code.localeCompare(b.code));
 
   const last = attempts.at(-1);

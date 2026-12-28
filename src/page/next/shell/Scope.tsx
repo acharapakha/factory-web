@@ -7,7 +7,7 @@ import { boardRoute } from "../navigation.ts";
 import { Icon } from "../ui/Icon.tsx";
 
 export function options(list: ProjectList | undefined, page: Page) {
-  const hash = ["inbox", "agents", "board"].includes(page) ? `#${page}` : "";
+  const hash = ["inbox", "agents", "board", "analytics"].includes(page) ? `#${page}` : "";
   const rows =
     list?.state === "listed"
       ? list.rows.flatMap((row) =>
@@ -21,8 +21,8 @@ export function options(list: ProjectList | undefined, page: Page) {
   return rows.map(({ id, name }) => ({
     id,
     name,
-    board: `/?ui=next&project=${encodeURIComponent(id)}${hashOf(boardRoute)}`,
-    href: `/?ui=next&project=${encodeURIComponent(id)}${hash}`,
+    board: `/?project=${encodeURIComponent(id)}${hashOf(boardRoute)}`,
+    href: `/?project=${encodeURIComponent(id)}${hash}`,
   }));
 }
 export type Options = ReturnType<typeof options>;

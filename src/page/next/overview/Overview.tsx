@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import type { BoardSnapshot } from "../../controller.ts";
+import { weekOf } from "../../delivery.ts";
 import { hashOf } from "../../routes.ts";
 import { age, type Card } from "../../view.ts";
+import { duration } from "../analytics/time.ts";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -93,6 +95,7 @@ export function Overview({
   inbox: boolean;
 }) {
   const { needs, total, work, unknown, today, agents, deliveries } = data;
+  const week = !inbox && data.fresh && state.connection.state === "shown" && weekOf(state.connection.board);
   const kind = base.choices.kind ?? "";
   const oldest = base.choices.oldest === "1";
   function filter(kind: string, byAge = oldest) {
@@ -176,6 +179,18 @@ export function Overview({
                 ))}
               </div>
             </>
+          )}
+          {week && (
+            <a className="row wrap surface week" href="#analytics?range=7&interval=day">
+              <strong>7 days · UTC</strong>
+              <span>{week.count} delivered</span>
+              {week.medianMs !== undefined && <span>Median {duration(week.medianMs)}</span>}
+              {(week.partial || unknown.length > 0) && <span className="orange">Partial</span>}
+              <span className="grow" />
+              <span className="purple">
+                Analytics <Icon name="arrow" size={14} />
+              </span>
+            </a>
           )}
           {data.failed.length > 0 && (
             <>

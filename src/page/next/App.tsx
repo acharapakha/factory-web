@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Attempt } from "../../reads.ts";
 import type { BoardController } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
 import { isOld } from "../project-words.ts";
@@ -17,6 +18,7 @@ import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
 
+const Analytics = lazy(() => import("./analytics/Analytics.tsx"));
 const Agents = lazy(() => import("./agents/Agents.tsx"));
 const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
@@ -64,7 +66,18 @@ export function App({ controller, projects }: { controller: BoardController; pro
     };
   }, []);
   const board = connection.state === "shown" ? connection.board : undefined;
-  const ticket = target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? target.name);
+  // Opening the full ticket closes Analytics. Keep just this attempt for the ticket and the browser title.
+  const [kept, keep] = useState<Attempt>();
+  const fromList = board && target && page.page === "analytics";
+  const found =
+    fromList && state.numbers.state === "read"
+      ? state.numbers.numbers.attempts.find((a) => a.itemId === itemId)
+      : undefined;
+  const historical = found ?? (fromList && kept?.itemId === itemId ? kept : undefined);
+  if (kept !== historical) keep(historical);
+  const ticket =
+    target &&
+    (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? target.name);
   useEffect(() => {
     document.title = allowed ? `${ticket ?? title} · Factory` : "Factory";
   }, [allowed, title, ticket]);
@@ -118,6 +131,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
         >
           <Icon name="agents" size={17} />
           Agents
+        </a>
+        <a
+          href="#analytics?range=7&interval=day"
+          className={selected === "analytics" ? "nav selected" : "nav"}
+          aria-current={selected === "analytics" ? "page" : undefined}
+        >
+          <Icon name="analytics" size={17} />
+          Analytics
         </a>
       </nav>
       <div className="group">Projects</div>
@@ -256,6 +277,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
             )}
             {missing ? (
               <Notice>Check the address or open Overview.</Notice>
+            ) : page.page === "analytics" && !global && board ? (
+              <Suspense fallback={<p role="status">Opening analytics…</p>}>
+                {!full && <Analytics {...{ page, controller, state }} />}
+              </Suspense>
             ) : agents && !global && board && data ? (
               <Suspense fallback={<p role="status">Opening agents…</p>}>
                 <Agents
@@ -300,7 +325,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               <Ticket
                 rows={data.rows}
                 key={JSON.stringify([current, itemId])}
-                {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle }}
+                {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
               />
             </Suspense>
           </PageBoundary>

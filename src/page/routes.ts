@@ -35,7 +35,7 @@ const CHOICES: Readonly<Record<Page, readonly string[]>> = {
   inbox: ["kind", "oldest"],
   board: ["list", "lane", "filter", "q", "priority", "older", "batch0", "batch1", "batch2", "batch3", "batch4"],
   agents: [],
-  analytics: ["range", "from", "to", "interval", "metric", "stat", "split"],
+  analytics: ["range", "from", "to", "interval", "metric", "stat", "split", "drill"],
   system: [],
   settings: [],
 };

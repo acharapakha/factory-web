@@ -57,7 +57,7 @@ async function setup(t: TestContext, { width = 1280, older = false } = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   const address = `http://factory.localhost:${env.FACTORY_BOARD_PORT}`;
-  await page.goto(address);
+  await page.goto(`${address}/?ui=classic`);
   const made = execFileSync(process.execPath, [MAIN, "code"], { env, encoding: "utf8" });
   await page.getByLabel("One-time code").fill(/[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(made)?.[0] ?? "");
   await page.keyboard.press("Enter");
@@ -112,7 +112,7 @@ test("the board shows one project with its name, and another one only as a page 
   await header.getByText("shop", { exact: true }).waitFor();
   // An address without a project keeps the one that it got, whatever the server would open next.
   await page.waitForRequest((request) => request.headers()["x-board-project"] === SHOP);
-  await page.goto(`${address}/#/items/item-1`);
+  await page.goto(`${address}/?ui=classic#/items/item-1`);
   const item = page.getByRole("heading", { level: 1 });
   await item.waitFor();
   const inShop = (await item.textContent()) ?? "";
@@ -154,8 +154,8 @@ test("the board shows one project with its name, and another one only as a page 
   await header.getByText("docs", { exact: true }).waitFor();
   await page.getByRole("heading", { name: /^Waits for your approval/ }).waitFor();
   assert.equal(await header.getByText("shop", { exact: true }).count(), 0);
-  assert.equal(page.url(), `${address}/?project=${DOCS}#/`);
-  await page.goto(`${address}/?project=${DOCS}#/items/item-1`);
+  assert.equal(page.url(), `${address}/?ui=classic&project=${DOCS}#/`);
+  await page.goto(`${address}/?ui=classic&project=${DOCS}#/items/item-1`);
   await item.filter({ hasText: "Correct the opening hours" }).waitFor();
   assert.equal(
     await page.getByText(inShop, { exact: true }).count(),
@@ -166,7 +166,7 @@ test("the board shows one project with its name, and another one only as a page 
   await page.getByRole("heading", { name: /^Waits for your approval/ }).waitFor();
   assert.ok(asked.length > 3 && asked.every((project) => project === DOCS), JSON.stringify(asked));
 
-  await page.goto(`${address}/?project=another`);
+  await page.goto(`${address}/?ui=classic&project=another`);
   const missing = page.getByRole("alert");
   await missing.getByText("This factory has no project with the ID in the page's address.").waitFor();
   assert.ok(await missing.getByText("No such project").isVisible());
@@ -183,7 +183,7 @@ test("the board shows one project with its name, and another one only as a page 
 test("the list of projects fits a phone and says when it is old", async (t) => {
   const { page, address, card, factory } = await setup(t, { width: 400 });
   await page.locator("header").getByText("shop", { exact: true }).waitFor();
-  await page.goto(`${address}/#/projects`);
+  await page.goto(`${address}/?ui=classic#/projects`);
   await card("docs").waitFor();
   await assertUsable(page, "the list");
   await picture(page, "list-400");
@@ -239,7 +239,7 @@ async function manage(t: TestContext, width: number) {
     await dialog.waitFor({ state: "hidden" });
   };
   await page.locator("header").getByText("shop", { exact: true }).waitFor();
-  await page.goto(`${address}/#/projects`);
+  await page.goto(`${address}/?ui=classic#/projects`);
   const field = (name: string) => page.getByRole("textbox", { name });
   await field("Repository").waitFor();
   await assertUsable(page, "the list");
