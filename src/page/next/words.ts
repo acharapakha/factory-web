@@ -9,15 +9,22 @@ export const stopped = createStopped();
 export function followDrafts(controller: BoardController) {
   let project: string | undefined;
   let before: BoardSnapshot["sent"] = {};
-  // Stopped instructions are forgotten whenever the drafts are.
-  function clear() {
-    words.clear();
+  function clearStopped() {
     stopped.clear();
     before = {};
+  }
+  function clear() {
+    words.clear();
+    clearStopped();
   }
   window.addEventListener("pagehide", clear);
   controller.subscribe(() => {
     const { connection, sent } = controller.getSnapshot();
+    if (connection.state === "failed" && connection.problem === "login_refused") {
+      // The board hides its forms until access returns. Keep drafts tied to the last shown project.
+      clearStopped();
+      return;
+    }
     const id = connection.state === "shown" ? connection.board.projectId : undefined;
     if (project !== id) clear();
     project = id;
