@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Board, createBoardController, scenarioSource } from "../src/page/client.ts";
+import { type Board, createBoardController, type Numbers, scenarioSource } from "../src/page/client.ts";
+import type { Counted } from "../src/page/controller.ts";
 import { decisionsOf } from "../src/page/decisions.ts";
 import { lanesOf } from "../src/page/lanes.ts";
 import {
+  laneCount,
   layouts,
   olderNotice,
   partialLane,
@@ -253,4 +255,93 @@ test("only a decision other than a manual step warns when its ticket is missing"
     { ...approval, item: "here" },
   ];
   assert.deepEqual(unplacedOf(placed, [{ itemId: "here" }]), { warns: false, steps: 0 });
+});
+
+function multiPageBoard() {
+  const at = (minutesAgo: number) => new Date(BASE_NOW - minutesAgo * 60_000).toISOString();
+  const loaded = [
+    itemRow("recent-open", "open-1", "Still running", "running", {
+      stageId: "implement",
+      phase: "in_turn",
+      minutesAgo: 1,
+    }),
+    itemRow("reopened-now", "reopened", "Second pass", "running", {
+      stageId: "implement",
+      phase: "in_turn",
+      minutesAgo: 2,
+    }),
+    itemRow("just-done", key, "Newest delivery", "delivered", { minutesAgo: 3 }),
+    itemRow("earlier-done", key, "First delivery", "closed", { minutesAgo: 40 }),
+    ...Array.from({ length: 5 }, (_, i) =>
+      itemRow(`loaded-${i}`, `done-${i}`, `Delivery ${i}`, "closed", { minutesAgo: i + 4 }),
+    ),
+  ];
+  const attempts: Numbers["attempts"] = [
+    { itemId: "recent-open", ticket: "open-1", startedAt: at(26), status: "running" },
+    { itemId: "reopened-now", ticket: "reopened", startedAt: at(27), status: "running" },
+    // Still running when the full list was read, now delivered on the board.
+    { itemId: "just-done", ticket: key, startedAt: at(28), status: "running" },
+    { itemId: "earlier-done", ticket: key, startedAt: at(65), status: "closed", movedAt: at(40) },
+    { itemId: "reopened-old", ticket: "reopened", startedAt: at(900), status: "delivered", movedAt: at(880) },
+    ...Array.from({ length: 119 }, (_, i) => ({
+      itemId: `all-${i}`,
+      ticket: `done-${i}`,
+      startedAt: at(100 + i * 5),
+      status: i % 2 === 0 ? "closed" : "delivered",
+      movedAt: at(95 + i * 5),
+    })),
+    { itemId: "extra-try", ticket: "done-10", startedAt: at(800), status: "closed", movedAt: at(790) },
+    { itemId: "failed-try", ticket: "done-11", startedAt: at(810), status: "failed", movedAt: at(805) },
+  ];
+  const paged: Board = { ...board, items: loaded, older: true };
+  const read = (extra: Partial<Numbers> = {}, failed = false): Extract<Counted, { state: "read" }> => ({
+    state: "read",
+    numbers: { asOf: at(0), attempts, older: false, spend: null, ...extra },
+    failed,
+  });
+  const count = (numbers: Counted, choices: Record<string, string> = {}, b: Board = paged, fresh = true) => {
+    const all = lanesOf(b, current, BASE_NOW, fresh);
+    const { pages, filtered } = resultsOf(all, choices);
+    return {
+      heading: laneCount("delivered", {
+        all,
+        total: pages.delivered.total,
+        filtered,
+        numbers,
+        now: BASE_NOW,
+        fresh,
+        incomplete: false,
+        unplaced: false,
+      }),
+      more: pages.delivered.more,
+    };
+  };
+  return { at, paged, read, count };
+}
+
+// Why: one page of the board holds only the newest work, while the project can have delivered many pages of tickets.
+test("the delivered heading counts each delivered ticket once across all pages and keeps loaded folding", () => {
+  const { read, count } = multiPageBoard();
+  assert.deepEqual(count(read()), { heading: "120", more: 3 });
+  assert.equal(count(read({ older: true })).heading, "120+");
+  assert.equal(count(read(), { q: "done-" }).heading, "5+");
+});
+
+// Why: the board opens before the full list arrives, and a missing or stale list cannot claim an exact total.
+test("the delivered heading falls back to the loaded lower bound until a current full count is read", () => {
+  const { at, paged, read, count } = multiPageBoard();
+  for (const numbers of [{ state: "closed" }, { state: "loading" }, { state: "unreadable" }] as const) {
+    assert.equal(count(numbers).heading, "6+");
+  }
+  const noneLoaded: Board = { ...paged, items: paged.items.slice(0, 2) };
+  assert.equal(count({ state: "loading" }, {}, noneLoaded).heading, "?");
+  assert.equal(count(read({}, true)).heading, "120+");
+  assert.equal(count(read({ asOf: new Date(BASE_NOW - 60_001).toISOString() })).heading, "120+");
+  const mysterious = read({
+    attempts: [
+      { itemId: "mystery", ticket: "mystery", startedAt: at(950), status: "mystery" },
+      ...read().numbers.attempts,
+    ],
+  });
+  assert.equal(count(mysterious).heading, "120+");
 });
