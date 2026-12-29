@@ -10,15 +10,11 @@ export default function Metrics({
   card,
   state: { itemId, usage, numbers, now },
 }: {
-  controller: BoardController | undefined;
+  controller: BoardController;
   card: Card;
   state: BoardSnapshot;
 }) {
-  useEffect(() => {
-    if (!controller) return;
-    controller.setNumbersOpen(true);
-    return () => controller.setNumbersOpen(false);
-  }, [controller]);
+  useEffect(() => controller.openNumbers(), [controller]);
   const spend = numbers.state === "read" ? numbers.numbers.spend : null;
   const ticket = spend?.tickets.find(({ tries }) => tries.some((attempt) => attempt.itemId === itemId));
   const cost = ticket?.tries.find((attempt) => attempt.itemId === itemId)?.cost;

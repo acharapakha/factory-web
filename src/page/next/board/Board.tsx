@@ -71,14 +71,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const [selected, select] = useState<string>();
   const { pages, matches, query, priority, status, filtered } = resultsOf(all, choices, selected);
   const wantNumbers = !!rows.length && !list && !graph && coverage.work.older && (!state.itemId || !!base.peek);
-  const numbersClosed = state.numbers.state === "closed";
-  useEffect(() => {
-    if (wantNumbers && numbersClosed) controller.setNumbersOpen(true);
-  }, [controller, wantNumbers, numbersClosed]);
-  useEffect(() => {
-    if (!wantNumbers) return;
-    return () => controller.setNumbersOpen(false);
-  }, [controller, wantNumbers]);
+  useEffect(() => (wantNumbers ? controller.openNumbers() : undefined), [controller, wantNumbers]);
   const lane =
     lanes.find((l) => l === choices.lane) ?? (filtered ? lanes.find((l) => pages[l].total) : undefined) ?? "queue";
   const search = useRef<HTMLInputElement>(null);

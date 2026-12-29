@@ -51,7 +51,10 @@ test("the numbers are asked for only while their page is open and in sight, and 
   controller.setVisible(true);
   await flush();
   assert.equal(asked(), hidden + 1);
+  const closeSecond = controller.openNumbers();
   controller.setNumbersOpen(false);
+  assert.equal(controller.getSnapshot().numbers.state, "read");
+  closeSecond();
   await clock.tick(180_000);
   assert.equal(asked(), hidden + 1);
   assert.equal(controller.getSnapshot().numbers.state, "closed");

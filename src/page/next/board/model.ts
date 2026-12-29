@@ -69,7 +69,11 @@ export function partialLane(
   );
 }
 
-const UNFINISHED = new Set([
+const KNOWN_ATTEMPT = new Set([
+  "delivered",
+  "closed",
+  "failed",
+  "cancelled",
   "received",
   "triaging",
   "ready",
@@ -83,48 +87,26 @@ const UNFINISHED = new Set([
 
 function deliveredIn(all: Lanes, { attempts, older }: Numbers) {
   const loaded = new Set<string>();
-  const latest = new Map<string, { readonly at: number; readonly delivered: boolean }>();
+  const delivered = new Set<string>();
   let unknown = false;
-  const take = (key: string, startedAt: string, state: "delivered" | "open" | "lost" | "unknown", shown = false) => {
-    if (state === "unknown") unknown = true;
-    if (state === "lost") return;
-    const at = Date.parse(startedAt);
-    const known = latest.get(key);
-    if (!known || (shown ? at >= known.at : at > known.at)) latest.set(key, { at, delivered: state === "delivered" });
-  };
   for (const row of all.rows) {
     if (row.card) {
       loaded.add(row.card.itemId);
-      const delivered = row.lane === "delivered";
-      const state = delivered
-        ? "delivered"
-        : row.state === "failed" || row.state === "cancelled"
-          ? "lost"
-          : row.group === "unknown"
-            ? "unknown"
-            : "open";
-      take(row.key, row.card.startedAt, state, delivered);
+      if (row.lane === "delivered") delivered.add(row.key);
+      else if (row.group === "unknown") unknown = true;
     }
     for (const card of row.history) {
       loaded.add(card.itemId);
-      take(row.key, card.startedAt, card.state === "delivered" ? "delivered" : "lost");
+      if (card.state === "delivered") delivered.add(row.key);
+      else if (card.state === "unknown") unknown = true;
     }
   }
-  for (const { itemId, ticket, startedAt, status } of attempts) {
+  for (const { itemId, ticket, status } of attempts) {
     if (loaded.has(itemId)) continue;
-    const state =
-      status === "delivered" || status === "closed"
-        ? "delivered"
-        : status === "failed" || status === "cancelled"
-          ? "lost"
-          : UNFINISHED.has(status)
-            ? "open"
-            : "unknown";
-    take(ticket, startedAt, state);
+    if (status === "delivered" || status === "closed") delivered.add(ticket);
+    else if (!KNOWN_ATTEMPT.has(status)) unknown = true;
   }
-  let total = 0;
-  for (const { delivered } of latest.values()) if (delivered) total += 1;
-  return { total, partial: older || unknown };
+  return { total: delivered.size, partial: older || unknown };
 }
 
 const FRESH_NUMBERS_MS = 60_000;
@@ -153,9 +135,9 @@ export function laneCount(
     unplaced: boolean;
   },
 ): string {
-  if (lane === "delivered" && !filtered && all.coverage.work.older && numbers.state === "read") {
+  if (lane === "delivered" && !filtered && all.coverage.work.older && numbers.state === "read" && !numbers.failed) {
     const counted = deliveredIn(all, numbers.numbers);
-    const stale = numbers.failed || now - Date.parse(numbers.numbers.asOf) > FRESH_NUMBERS_MS;
+    const stale = now - Date.parse(numbers.numbers.asOf) > FRESH_NUMBERS_MS;
     return countText(counted.total, !fresh || stale || counted.partial);
   }
   const unknown = all.rows.some((r) => r.group === "unknown");

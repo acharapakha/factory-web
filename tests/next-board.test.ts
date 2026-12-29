@@ -322,26 +322,26 @@ function multiPageBoard() {
 // Why: one page of the board holds only the newest work, while the project can have delivered many pages of tickets.
 test("the delivered heading counts each delivered ticket once across all pages and keeps loaded folding", () => {
   const { read, count } = multiPageBoard();
-  assert.deepEqual(count(read()), { heading: "120", more: 3 });
-  assert.equal(count(read({ older: true })).heading, "120+");
+  assert.deepEqual(count(read()), { heading: "121", more: 3 });
+  assert.equal(count(read({ older: true })).heading, "121+");
   assert.equal(count(read(), { q: "done-" }).heading, "5+");
 });
 
-// Why: the board opens before the full list arrives, and a missing or stale list cannot claim an exact total.
+// Why: the board opens before the full list arrives, and a missing or failed read falls back to what the board loaded.
 test("the delivered heading falls back to the loaded lower bound until a current full count is read", () => {
   const { at, paged, read, count } = multiPageBoard();
-  for (const numbers of [{ state: "closed" }, { state: "loading" }, { state: "unreadable" }] as const) {
+  for (const numbers of [{ state: "closed" }, { state: "loading" }, { state: "unreadable" }, read({}, true)] as const) {
     assert.equal(count(numbers).heading, "6+");
   }
   const noneLoaded: Board = { ...paged, items: paged.items.slice(0, 2) };
   assert.equal(count({ state: "loading" }, {}, noneLoaded).heading, "?");
-  assert.equal(count(read({}, true)).heading, "120+");
-  assert.equal(count(read({ asOf: new Date(BASE_NOW - 60_001).toISOString() })).heading, "120+");
+  assert.equal(count(read({}, true), {}, noneLoaded).heading, "?");
+  assert.equal(count(read({ asOf: new Date(BASE_NOW - 60_001).toISOString() })).heading, "121+");
   const mysterious = read({
     attempts: [
       { itemId: "mystery", ticket: "mystery", startedAt: at(950), status: "mystery" },
       ...read().numbers.attempts,
     ],
   });
-  assert.equal(count(mysterious).heading, "120+");
+  assert.equal(count(mysterious).heading, "121+");
 });
