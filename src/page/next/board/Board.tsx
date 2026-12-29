@@ -15,6 +15,7 @@ import { Icon } from "../ui/Icon.tsx";
 import {
   canStart,
   labels,
+  laneCount,
   layouts,
   names,
   partialLane,
@@ -71,6 +72,11 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
   const { pages, matches, query, priority, status, filtered } = resultsOf(all, choices, selected);
+  useEffect(() => {
+    if (filtered || list || graph) return;
+    controller.setNumbersOpen(true, "board");
+    return () => controller.setNumbersOpen(false, "board");
+  }, [controller, filtered, list, graph]);
   const lane =
     lanes.find((l) => l === choices.lane) ?? (filtered ? lanes.find((l) => pages[l].total) : undefined) ?? "queue";
   const search = useRef<HTMLInputElement>(null);
@@ -356,11 +362,12 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
             {lanes.map((l, index) => {
               const { rows: shown, total } = pages[l];
               const partial = partialLane(l, { coverage, fresh, unknown, incomplete: !!data.incomplete, unplaced });
+              const delivery = l === "delivered" && !filtered ? { numbers: state.numbers, now: state.now } : undefined;
               return (
                 <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
                   <h2 className="row">
                     <i className={`dot-${l}`} />
-                    {names[l]} <span className="count">{partial ? (total ? `${total}+` : "?") : total}</span>
+                    {names[l]} <span className="count">{laneCount(total, partial, delivery)}</span>
                   </h2>
                   <div className="laneBody">
                     {!shown.length && <p>{filtered ? "No loaded matches" : partial ? "None loaded" : "No tickets"}</p>}

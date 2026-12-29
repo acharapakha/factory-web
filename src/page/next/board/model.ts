@@ -4,6 +4,8 @@ import type { Decision } from "../../decisions.ts";
 import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
+import { numbersAreOld } from "../../numbers.ts";
+import { recordedEnd } from "../../periods.ts";
 import { busyFor } from "../../presses.ts";
 import { hasRoom } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
@@ -67,6 +69,22 @@ export function partialLane(
     // Both hold tickets that only the tracker knows of.
     ((lane === "queue" || lane === "progress") && (!coverage.queue?.current || !coverage.queue.complete))
   );
+}
+
+export function laneCount(
+  total: number,
+  partial: boolean,
+  delivery?: { numbers: BoardSnapshot["numbers"]; now: number },
+) {
+  const answer = delivery?.numbers;
+  if (delivery && answer?.state === "read" && !answer.numbers.older && !numbersAreOld(answer, delivery.now)) {
+    const tickets = new Set<string>();
+    for (const attempt of answer.numbers.attempts) {
+      if (recordedEnd(attempt).end === "delivered") tickets.add(attempt.ticket);
+    }
+    return tickets.size;
+  }
+  return partial ? (total ? `${total}+` : "?") : total;
 }
 
 /** Since when the oldest open approval or question of an item waits. */

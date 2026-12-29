@@ -4,6 +4,7 @@ import { type Board, createBoardController, scenarioSource } from "../src/page/c
 import { decisionsOf } from "../src/page/decisions.ts";
 import { lanesOf } from "../src/page/lanes.ts";
 import {
+  laneCount,
   layouts,
   olderNotice,
   partialLane,
@@ -253,4 +254,30 @@ test("only a decision other than a manual step warns when its ticket is missing"
     { ...approval, item: "here" },
   ];
   assert.deepEqual(unplacedOf(placed, [{ itemId: "here" }]), { warns: false, steps: 0 });
+});
+
+// Why: the heading counts delivered tickets across pages, including older deliveries of retried tickets.
+test("the Delivered count uses the complete history and counts each ticket once", () => {
+  const asOf = new Date(BASE_NOW).toISOString();
+  const attempts = [
+    ...Array.from({ length: 116 }, (_, i) => ({
+      itemId: `delivery-${i}`,
+      ticket: `TICKET-${i + 12}`,
+      startedAt: asOf,
+      status: i === 115 ? "closed" : "delivered",
+    })),
+    { itemId: "repeat", ticket: key, startedAt: asOf, status: "delivered" },
+    { itemId: "failure", ticket: "TICKET-999", startedAt: asOf, status: "failed" },
+  ];
+  const numbers = { asOf, attempts, older: false, spend: null };
+  const read = { state: "read", numbers, failed: false } as const;
+  assert.equal(laneCount(8, true, { numbers: read, now: BASE_NOW }), 116);
+  assert.equal(laneCount(8, true, { numbers: { ...read, numbers: { ...numbers, older: true } }, now: BASE_NOW }), "8+");
+});
+
+// Why: while the total is unavailable, the heading can only report the loaded deliveries.
+test("the Delivered count falls back to the loaded number with a plus", () => {
+  for (const state of ["loading", "unreadable"] as const) {
+    assert.equal(laneCount(8, true, { numbers: { state }, now: BASE_NOW }), "8+");
+  }
 });

@@ -122,7 +122,7 @@ export interface BoardController {
   /** Reads a change to its end that was too long to show at once. */
   showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
-  setNumbersOpen(open: boolean): void;
+  setNumbersOpen(open: boolean, view?: "board" | "detail"): void;
   setQueueOpen(open: boolean): void;
   /** A list shares the ticket's transport, deadline and handling of a refused login. */
   readDetail<K extends "step" | "manual" | "research">(
@@ -234,7 +234,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let countedState: Counted = { state: "closed" };
   let cancelNumbers: Cancel | undefined;
   let numbersTimer: TimerHandle | undefined;
-  let numbersOpen = false;
+  const numbersViews = new Set<"board" | "detail">();
   let projects: ProjectList | undefined;
 
   let queueOpen = false;
@@ -570,7 +570,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
     if (!canList() || itemId !== undefined) for (const cancel of listReads) cancel();
 
-    const wantNumbers = board !== undefined && numbersOpen;
+    const wantNumbers = board !== undefined && numbersViews.size > 0;
     if (wantNumbers !== (countedState.state !== "closed")) {
       countedState = { state: wantNumbers ? "loading" : "closed" };
       pollNumbers();
@@ -914,9 +914,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     readProject(projectId, receive) {
       return listRead({ kind: "board", projectId }, receive);
     },
-    setNumbersOpen(open) {
-      if (open === numbersOpen) return;
-      numbersOpen = open;
+    setNumbersOpen(open, view = "detail") {
+      if (open === numbersViews.has(view)) return;
+      if (open) numbersViews.add(view);
+      else numbersViews.delete(view);
       syncEffects();
       notify();
     },
