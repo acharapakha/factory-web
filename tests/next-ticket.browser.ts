@@ -39,6 +39,13 @@ if(mode==="blocked")detail.decidable=false;
 if(mode==="lost")board.approvals.push(openApproval({approvalId:"second",scopeDigest:DIGEST_B}));
 if(["long","refused"].includes(mode))detail.change.lines.push(...Array(100).fill("+more text"));
 const cost={usd:"1.23",unpriced:mode==="exact"||mode==="upper"?0:1,atMost:mode==="upper"||mode==="mixed"};
+const earlier={itemId:"earlier",cost:{usd:"2.00",unpriced:0,atMost:false}};
+const unpriced={itemId:"unpriced",cost:{usd:null,unpriced:1,atMost:false}};
+const ticket={ticket:"TICKET-12",total:cost,tries:[{itemId:"item-1",cost}]};
+if(mode==="retries"){
+ ticket.tries=[earlier,unpriced,{itemId:"item-1",cost:{...cost,unpriced:0}}];
+ ticket.total={usd:"3.23",unpriced:1,atMost:false};
+}
 window.presses=[];
 const source=scenarioSource({now,initial:{board,projects:{state:"older",projectIds:["proj-1"]},
  approvals:{"appr-2":detail,second:sampleApprovalDetail({approvalId:"second",scopeDigest:DIGEST_B})},usage:{"item-1":sampleUsage},
@@ -46,7 +53,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  checkpoints:{"item-1":[visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
  activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
- numbers:{asOf:at,spend:{priceListDate:"2026-01-01",tickets:[{tries:[{itemId:"other",cost:{usd:"99"}},{itemId:"item-1",cost}]}]}}},
+ numbers:{asOf:at,spend:{priceListDate:"2026-01-01",tickets:[ticket]}}},
  intercept:async q=>q.kind==="approval"&&q.whole?{ok:true,at,value:{...detail,change}}:undefined,
  act:async p=>{window.presses.push(p);return mode==="lost"?{state:"unknown"}:mode==="refused"?{state:"refused",code:"voided",reason:"changed"}:{state:"done"}}
 });
@@ -295,6 +302,23 @@ test("the board sends the owner’s reason and confirms irreversible work", asyn
   }
 });
 
+// Why: the ticket price covers its earlier tries and names any missing prices.
+test("ticket metrics show the cost of all tries above the open attempt", async (t) => {
+  const { page, address } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto(`${address}/?case=retries#ticket/item-1/3`);
+    await page.getByText("Prices read at", { exact: false }).waitFor();
+    assert.deepEqual(await page.locator("#panel h2").allInnerTexts(), ["This ticket", "This attempt"]);
+    const text = await page.locator("#panel").innerText();
+    assert.match(
+      text,
+      /This ticket\n3 tries\nEstimated cost\nAt least \$3\.23 at list prices on 2026-01-01\n+1 run without a price/,
+    );
+    assert.match(text, /This attempt[\s\S]*Estimated cost\n\$1\.23 at list prices on 2026-01-01/);
+  }
+});
+
 // Why: the price of some runs cannot cap the whole attempt, and a fallback date isn't a measured end.
 test("the board distinguishes every cost bound and omits unmeasured intervals", async (t) => {
   const { page, open } = await setup(t);
@@ -307,6 +331,7 @@ test("the board distinguishes every cost bound and omits unmeasured intervals", 
     await open(mode, "#ticket/item-1/3");
     await page.getByText("Prices read at", { exact: false }).waitFor();
     const text = await page.locator("#panel").innerText();
+    assert.equal(await page.getByText("Estimated cost", { exact: true }).count(), 1);
     assert.ok(text.includes(`\n${price} at list prices on 2026-01-01`), text);
     assert.equal(text.includes("Start to last step"), mode !== "skew");
   }
