@@ -70,7 +70,8 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
   const { pages, matches, query, priority, status, filtered } = resultsOf(all, choices, selected);
-  const wantNumbers = !!rows.length && !list && !graph && coverage.work.older && (!state.itemId || !!base.peek);
+  const wantNumbers =
+    !!rows.length && !filtered && !list && !graph && coverage.work.older && (!state.itemId || !!base.peek);
   useEffect(() => (wantNumbers ? controller.openNumbers() : undefined), [controller, wantNumbers]);
   const lane =
     lanes.find((l) => l === choices.lane) ?? (filtered ? lanes.find((l) => pages[l].total) : undefined) ?? "queue";

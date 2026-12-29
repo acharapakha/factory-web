@@ -83,14 +83,14 @@ const UNFINISHED = new Set([
   "stopping",
 ]);
 
-function deliveredIn(board: Pick<Board, "asOf" | "items" | "older">, full?: Numbers) {
+function deliveredIn(board: Pick<Board, "asOf" | "items">, full: Numbers) {
   const loaded = board.items.map(({ ticket, status }) => ({
     itemId: status.itemId,
     ticket: ticket.key,
     status: status.status,
   }));
   const [first, second] =
-    full && Date.parse(full.asOf) > Date.parse(board.asOf) ? [loaded, full.attempts] : [full?.attempts ?? [], loaded];
+    Date.parse(full.asOf) > Date.parse(board.asOf) ? [loaded, full.attempts] : [full.attempts, loaded];
   const byId = new Map<string, { ticket: string; status: string }>();
   for (const { itemId, ticket, status } of first) byId.set(itemId, { ticket, status });
   for (const { itemId, ticket, status } of second) {
@@ -104,7 +104,7 @@ function deliveredIn(board: Pick<Board, "asOf" | "items" | "older">, full?: Numb
     else if (!ENDED.has(status) && !UNFINISHED.has(status)) uncertain.push(ticket);
   }
   const unknown = uncertain.some((ticket) => !delivered.has(ticket));
-  return { total: delivered.size, partial: (full ? full.older : board.older) || unknown };
+  return { total: delivered.size, partial: full.older || unknown };
 }
 
 const countText = (total: number, partial: boolean) => (partial ? (total ? `${total}+` : "?") : String(total));
@@ -123,7 +123,7 @@ export function laneCount(
     incomplete,
     unplaced,
   }: {
-    board: Pick<Board, "asOf" | "items" | "older">;
+    board: Pick<Board, "asOf" | "items">;
     all: Lanes;
     total: number;
     filtered: boolean;
@@ -134,11 +134,9 @@ export function laneCount(
     unplaced: boolean;
   },
 ): string {
-  if (lane === "delivered" && !filtered) {
-    const old = numbersAreOld(numbers, now);
-    const full = numbers.state === "read" && !numbers.failed && (board.older || !old) ? numbers.numbers : undefined;
-    const counted = deliveredIn(board, full);
-    return countText(counted.total, !fresh || (!!full && old) || counted.partial);
+  if (lane === "delivered" && !filtered && numbers.state === "read" && !numbersAreOld(numbers, now)) {
+    const counted = deliveredIn(board, numbers.numbers);
+    return countText(counted.total, counted.partial);
   }
   const unknown = all.rows.some((r) => r.group === "unknown");
   return countText(total, partialLane(lane, { coverage: all.coverage, fresh, unknown, incomplete, unplaced }));

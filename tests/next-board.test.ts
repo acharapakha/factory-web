@@ -324,6 +324,7 @@ function multiPageBoard() {
 test("the delivered heading counts each delivered ticket once across all pages and keeps loaded folding", () => {
   const { at, paged, read, count } = multiPageBoard();
   assert.deepEqual(count(read()), { heading: "121", more: 3 });
+  assert.equal(count(read(), {}, paged, false).heading, "121");
   assert.equal(count(read({ older: true })).heading, "121+");
   assert.equal(count(read(), { q: "done-" }).heading, "5+");
   const finishedLater = read({
@@ -332,24 +333,6 @@ test("the delivered heading counts each delivered ticket once across all pages a
     ),
   });
   assert.equal(count(finishedLater, {}, { ...paged, asOf: at(1) }).heading, "122");
-  const singlePage: Board = {
-    ...paged,
-    older: false,
-    items: [...paged.items, itemRow("reopened-old", "reopened", "First pass", "delivered", { minutesAgo: 90 })],
-  };
-  assert.deepEqual(count({ state: "closed" }, {}, singlePage), { heading: "7", more: 3 });
-});
-
-// Why: the board opens before the full list arrives, and a missing or failed read falls back to what the board loaded.
-test("the delivered heading falls back to the loaded lower bound until a current full count is read", () => {
-  const { at, paged, read, count } = multiPageBoard();
-  for (const numbers of [{ state: "closed" }, { state: "loading" }, { state: "unreadable" }, read({}, true)] as const) {
-    assert.equal(count(numbers).heading, "6+");
-  }
-  const noneLoaded: Board = { ...paged, items: paged.items.slice(0, 2) };
-  assert.equal(count({ state: "loading" }, {}, noneLoaded).heading, "?");
-  assert.equal(count(read({}, true), {}, noneLoaded).heading, "?");
-  assert.equal(count(read({ asOf: new Date(BASE_NOW - 60_001).toISOString() })).heading, "121+");
   const mysterious = read({
     attempts: [
       { itemId: "mystery", ticket: "mystery", startedAt: at(950), status: "mystery" },
@@ -357,6 +340,30 @@ test("the delivered heading falls back to the loaded lower bound until a current
     ],
   });
   assert.equal(count(mysterious).heading, "121+");
+});
+
+// Why: the board opens before the full list arrives, and a missing, failed or expired read falls back to what the board loaded.
+test("the delivered heading falls back to the loaded lane count until a current full count is read", () => {
+  const { paged, read, count } = multiPageBoard();
+  const expired = read({ asOf: new Date(BASE_NOW - 60_001).toISOString() });
+  for (const numbers of [
+    { state: "closed" },
+    { state: "loading" },
+    { state: "unreadable" },
+    read({}, true),
+    expired,
+  ] as const) {
+    assert.equal(count(numbers).heading, "6+");
+  }
+  const withFoldedDelivery: Board = {
+    ...paged,
+    items: [...paged.items, itemRow("reopened-old", "reopened", "First pass", "delivered", { minutesAgo: 90 })],
+  };
+  assert.deepEqual(count({ state: "loading" }, {}, withFoldedDelivery), { heading: "6+", more: 3 });
+  assert.deepEqual(count({ state: "closed" }, {}, { ...withFoldedDelivery, older: false }), { heading: "6", more: 3 });
+  const noneLoaded: Board = { ...paged, items: paged.items.slice(0, 2) };
+  assert.equal(count({ state: "loading" }, {}, noneLoaded).heading, "?");
+  assert.equal(count(read({}, true), {}, noneLoaded).heading, "?");
   const runningWithoutDetails: Board = {
     ...paged,
     approvals: null,
@@ -367,5 +374,5 @@ test("the delivered heading falls back to the loaded lower bound until a current
     ],
   };
   assert.equal(count(read(), {}, runningWithoutDetails).heading, "121");
-  assert.equal(count({ state: "closed" }, {}, { ...runningWithoutDetails, older: false }).heading, "6");
+  assert.equal(count({ state: "closed" }, {}, { ...runningWithoutDetails, older: false }).heading, "6+");
 });
