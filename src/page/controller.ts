@@ -63,6 +63,9 @@ export type Counted =
   | { readonly state: "closed" | "loading" | "unreadable" }
   | { readonly state: "read"; readonly numbers: Numbers; readonly failed: boolean };
 
+export const numbersAreOld = (answer: Counted, now: number) =>
+  answer.state === "read" && (answer.failed || now - Date.parse(answer.numbers.asOf) > 60_000);
+
 export interface QueueState {
   /** The last one that arrived. */
   readonly queue?: TicketQueue;

@@ -64,7 +64,7 @@ test("the board has one entry and stays within the first load budget", (t) => {
     ))
       first.add(join("next", file));
   assert.ok(first.size > 2);
-  assert.ok(![...first].some((name) => /(Commands|Results)-/.test(name)));
+  assert.ok(![...first].some((name) => /(Analytics|Commands|Results|facts|live|numbers)-/.test(name)));
   assert.doesNotMatch(html, /\/next\/(Agents|AllProjects|Analytics|Board|Commands|Factory|Ticket|Changes|Metrics)-/);
   let all = 0;
   let zipped = 0;

@@ -1,10 +1,9 @@
 import type { Board, Numbers } from "../../../reads.ts";
-import type { BoardSnapshot, Counted } from "../../controller.ts";
+import { type BoardSnapshot, type Counted, numbersAreOld } from "../../controller.ts";
 import type { Decision } from "../../decisions.ts";
 import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
-import { numbersAreOld } from "../../numbers.ts";
 import { busyFor } from "../../presses.ts";
 import { hasRoom } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
@@ -70,6 +69,7 @@ export function partialLane(
   );
 }
 
+const isDelivered = (status: string) => status === "delivered" || status === "closed";
 const ENDED = new Set(["delivered", "closed", "failed", "cancelled"]);
 const UNFINISHED = new Set([
   "received",
@@ -100,7 +100,7 @@ function deliveredIn(board: Pick<Board, "asOf" | "items">, full: Numbers) {
   const delivered = new Set<string>();
   const uncertain: string[] = [];
   for (const { ticket, status } of byId.values()) {
-    if (status === "delivered" || status === "closed") delivered.add(ticket);
+    if (isDelivered(status)) delivered.add(ticket);
     else if (!ENDED.has(status) && !UNFINISHED.has(status)) uncertain.push(ticket);
   }
   const unknown = uncertain.some((ticket) => !delivered.has(ticket));
@@ -139,7 +139,11 @@ export function laneCount(
     return countText(counted.total, counted.partial);
   }
   const unknown = all.rows.some((r) => r.group === "unknown");
-  return countText(total, partialLane(lane, { coverage: all.coverage, fresh, unknown, incomplete, unplaced }));
+  const count =
+    lane === "delivered" && !filtered
+      ? new Set(board.items.flatMap(({ ticket, status }) => (isDelivered(status.status) ? [ticket.key] : []))).size
+      : total;
+  return countText(count, partialLane(lane, { coverage: all.coverage, fresh, unknown, incomplete, unplaced }));
 }
 
 /** Since when the oldest open approval or question of an item waits. */
