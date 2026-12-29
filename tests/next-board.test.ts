@@ -10,6 +10,7 @@ import {
   resultsOf,
   startOf,
   startWarning,
+  unplacedOf,
   waitOf,
 } from "../src/page/next/board/model.ts";
 import { visitText } from "../src/page/next/overview/visits.ts";
@@ -238,4 +239,18 @@ test("a card waits since its oldest open approval or question", () => {
   const { rows } = decisionsOf(stopped, BASE_NOW, true);
   assert.equal(rows[0]?.kind, "attention");
   assert.equal(waitOf(rows, "asks"), undefined);
+});
+
+// Why: a manual step often has no ticket. A warning for it would mark the whole board as incomplete.
+test("only a decision other than a manual step warns when its ticket is missing", () => {
+  const step = { kind: "Manual step" };
+  const approval = { kind: "Approval" };
+  assert.deepEqual(unplacedOf([step], []), { warns: false, steps: 1 });
+  assert.deepEqual(unplacedOf([approval], []), { warns: true, steps: 0 });
+  assert.deepEqual(unplacedOf([step, approval], []), { warns: true, steps: 1 });
+  const placed = [
+    { ...step, item: "here" },
+    { ...approval, item: "here" },
+  ];
+  assert.deepEqual(unplacedOf(placed, [{ itemId: "here" }]), { warns: false, steps: 0 });
 });

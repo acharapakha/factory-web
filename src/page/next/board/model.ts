@@ -6,6 +6,7 @@ import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
 import { hasRoom } from "../../view.ts";
+import type { Need } from "../overview/summary.ts";
 
 /** The ways to see the board's tickets. `list` is what the address says of the choice. */
 export const layouts = [
@@ -38,6 +39,13 @@ export function olderNotice(shown: number, open: number | undefined): string | u
     return `This board shows the latest ${shown} attempts. Whether older ones are still open is unknown.`;
   const [still, they] = open === 1 ? ["attempt is", "It isn't"] : ["attempts are", "They aren't"];
   return `${open} older ${still} still open. ${they} on this board, which shows the latest ${shown}.`;
+}
+
+/** The decisions with no ticket on the board. Manual steps are only counted, any other one is a warning. */
+export function unplacedOf(needs: readonly Pick<Need, "kind" | "item">[], rows: readonly Pick<LaneRow, "itemId">[]) {
+  const unplaced = needs.filter(({ item }) => !item || !rows.some((r) => r.itemId === item));
+  const steps = unplaced.filter((n) => n.kind === "Manual step").length;
+  return { warns: unplaced.length > steps, steps };
 }
 
 /** Whether a lane may hold more than its number says. */
