@@ -304,6 +304,7 @@ function multiPageBoard() {
     const { pages, filtered } = resultsOf(all, choices);
     return {
       heading: laneCount("delivered", {
+        board: b,
         all,
         total: pages.delivered.total,
         filtered,
@@ -321,10 +322,22 @@ function multiPageBoard() {
 
 // Why: one page of the board holds only the newest work, while the project can have delivered many pages of tickets.
 test("the delivered heading counts each delivered ticket once across all pages and keeps loaded folding", () => {
-  const { read, count } = multiPageBoard();
+  const { at, paged, read, count } = multiPageBoard();
   assert.deepEqual(count(read()), { heading: "121", more: 3 });
   assert.equal(count(read({ older: true })).heading, "121+");
   assert.equal(count(read(), { q: "done-" }).heading, "5+");
+  const finishedLater = read({
+    attempts: read().numbers.attempts.map((a) =>
+      a.itemId === "recent-open" ? { ...a, status: "delivered", movedAt: at(0) } : a,
+    ),
+  });
+  assert.equal(count(finishedLater, {}, { ...paged, asOf: at(1) }).heading, "122");
+  const singlePage: Board = {
+    ...paged,
+    older: false,
+    items: [...paged.items, itemRow("reopened-old", "reopened", "First pass", "delivered", { minutesAgo: 90 })],
+  };
+  assert.deepEqual(count({ state: "closed" }, {}, singlePage), { heading: "7", more: 3 });
 });
 
 // Why: the board opens before the full list arrives, and a missing or failed read falls back to what the board loaded.
@@ -344,4 +357,15 @@ test("the delivered heading falls back to the loaded lower bound until a current
     ],
   });
   assert.equal(count(mysterious).heading, "121+");
+  const runningWithoutDetails: Board = {
+    ...paged,
+    approvals: null,
+    items: [
+      itemRow("recent-open", "open-1", "Shipping", "running", { stageId: "ship" }),
+      itemRow("reopened-now", "reopened", "Starting", "running"),
+      ...paged.items.slice(2),
+    ],
+  };
+  assert.equal(count(read(), {}, runningWithoutDetails).heading, "121");
+  assert.equal(count({ state: "closed" }, {}, { ...runningWithoutDetails, older: false }).heading, "6");
 });

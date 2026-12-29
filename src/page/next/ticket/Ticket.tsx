@@ -301,7 +301,13 @@ export default function Ticket(props: Props) {
                         ) : tab === 2 ? (
                           <Changes {...props} {...{ request, open, link, dock, hold }} file={target.place?.file} />
                         ) : (
-                          card && <Metrics controller={controller} state={state} card={card} />
+                          card && (
+                            <Metrics
+                              controller={page.page === "analytics" && !full ? undefined : controller}
+                              state={state}
+                              card={card}
+                            />
+                          )
                         )}
                       </Suspense>
                     </PageBoundary>

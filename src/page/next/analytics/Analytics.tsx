@@ -202,7 +202,10 @@ export default function Analytics({
   state: BoardSnapshot;
   page: ListRoute;
 }) {
-  useEffect(() => controller.openNumbers(), [controller]);
+  useEffect(() => {
+    controller.setNumbersOpen(true);
+    return () => controller.setNumbersOpen(false);
+  }, [controller]);
   const origin = useRef<HTMLElement | null>(null);
   const drill = page.choices.drill;
   useLayoutEffect(() => {

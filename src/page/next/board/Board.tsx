@@ -357,6 +357,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
             {lanes.map((l, index) => {
               const { rows: shown, total } = pages[l];
               const count = laneCount(l, {
+                board,
                 all,
                 total,
                 filtered,

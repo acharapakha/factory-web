@@ -4,6 +4,7 @@ import type { Decision } from "../../decisions.ts";
 import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
+import { numbersAreOld } from "../../numbers.ts";
 import { busyFor } from "../../presses.ts";
 import { hasRoom } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
@@ -69,11 +70,8 @@ export function partialLane(
   );
 }
 
-const KNOWN_ATTEMPT = new Set([
-  "delivered",
-  "closed",
-  "failed",
-  "cancelled",
+const ENDED = new Set(["delivered", "closed", "failed", "cancelled"]);
+const UNFINISHED = new Set([
   "received",
   "triaging",
   "ready",
@@ -85,37 +83,37 @@ const KNOWN_ATTEMPT = new Set([
   "stopping",
 ]);
 
-function deliveredIn(all: Lanes, { attempts, older }: Numbers) {
-  const loaded = new Set<string>();
+function deliveredIn(board: Pick<Board, "asOf" | "items" | "older">, full?: Numbers) {
+  const loaded = board.items.map(({ ticket, status }) => ({
+    itemId: status.itemId,
+    ticket: ticket.key,
+    status: status.status,
+  }));
+  const [first, second] =
+    full && Date.parse(full.asOf) > Date.parse(board.asOf) ? [loaded, full.attempts] : [full?.attempts ?? [], loaded];
+  const byId = new Map<string, { ticket: string; status: string }>();
+  for (const { itemId, ticket, status } of first) byId.set(itemId, { ticket, status });
+  for (const { itemId, ticket, status } of second) {
+    const previous = byId.get(itemId);
+    if (!previous || !ENDED.has(previous.status) || ENDED.has(status)) byId.set(itemId, { ticket, status });
+  }
   const delivered = new Set<string>();
-  let unknown = false;
-  for (const row of all.rows) {
-    if (row.card) {
-      loaded.add(row.card.itemId);
-      if (row.lane === "delivered") delivered.add(row.key);
-      else if (row.group === "unknown") unknown = true;
-    }
-    for (const card of row.history) {
-      loaded.add(card.itemId);
-      if (card.state === "delivered") delivered.add(row.key);
-      else if (card.state === "unknown") unknown = true;
-    }
-  }
-  for (const { itemId, ticket, status } of attempts) {
-    if (loaded.has(itemId)) continue;
+  const uncertain: string[] = [];
+  for (const { ticket, status } of byId.values()) {
     if (status === "delivered" || status === "closed") delivered.add(ticket);
-    else if (!KNOWN_ATTEMPT.has(status)) unknown = true;
+    else if (!ENDED.has(status) && !UNFINISHED.has(status)) uncertain.push(ticket);
   }
-  return { total: delivered.size, partial: older || unknown };
+  const unknown = uncertain.some((ticket) => !delivered.has(ticket));
+  return { total: delivered.size, partial: (full ? full.older : board.older) || unknown };
 }
 
-const FRESH_NUMBERS_MS = 60_000;
 const countText = (total: number, partial: boolean) => (partial ? (total ? `${total}+` : "?") : String(total));
 
 /** What the heading of a lane says of its total. */
 export function laneCount(
   lane: Lane,
   {
+    board,
     all,
     total,
     filtered,
@@ -125,6 +123,7 @@ export function laneCount(
     incomplete,
     unplaced,
   }: {
+    board: Pick<Board, "asOf" | "items" | "older">;
     all: Lanes;
     total: number;
     filtered: boolean;
@@ -135,10 +134,11 @@ export function laneCount(
     unplaced: boolean;
   },
 ): string {
-  if (lane === "delivered" && !filtered && all.coverage.work.older && numbers.state === "read" && !numbers.failed) {
-    const counted = deliveredIn(all, numbers.numbers);
-    const stale = now - Date.parse(numbers.numbers.asOf) > FRESH_NUMBERS_MS;
-    return countText(counted.total, !fresh || stale || counted.partial);
+  if (lane === "delivered" && !filtered) {
+    const old = numbersAreOld(numbers, now);
+    const full = numbers.state === "read" && !numbers.failed && (board.older || !old) ? numbers.numbers : undefined;
+    const counted = deliveredIn(board, full);
+    return countText(counted.total, !fresh || (!!full && old) || counted.partial);
   }
   const unknown = all.rows.some((r) => r.group === "unknown");
   return countText(total, partialLane(lane, { coverage: all.coverage, fresh, unknown, incomplete, unplaced }));
