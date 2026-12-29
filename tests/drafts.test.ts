@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
+import { createBoardController, scenarioSource } from "../src/page/client.ts";
 import { createDrafts, type Drafts, type DraftTarget } from "../src/page/drafts.ts";
+import { followDrafts, words } from "../src/page/next/words.ts";
+import { fakeClock, sampleBoard } from "./examples.ts";
 
 const sendBack = {
   projectId: "project-1",
@@ -17,6 +21,52 @@ const instruct = {
   revision: "1",
 } as const satisfies DraftTarget;
 const all: readonly DraftTarget[] = [sendBack, reject, instruct];
+
+async function withRefusedLogin(t: TestContext) {
+  const board = { ...sampleBoard(), projectId: instruct.projectId };
+  const source = scenarioSource({ initial: { board } });
+  const controller = createBoardController(source, fakeClock());
+  const page = new EventTarget();
+  Object.defineProperty(globalThis, "window", { value: page, configurable: true });
+  t.after(() => {
+    controller.stop();
+    page.dispatchEvent(new Event("pagehide"));
+    Reflect.deleteProperty(globalThis, "window");
+  });
+  followDrafts(controller);
+  controller.start();
+  await flush();
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+
+  words.put(instruct, "Run the checks");
+  source.update({ board: { ok: false, problem: "login_refused" } });
+  await flush();
+  assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem: "login_refused" });
+  return { board, controller, source };
+}
+
+test("a draft returns when the same project recovers from a refused login", async (t) => {
+  const { board, controller, source } = await withRefusedLogin(t);
+  source.update({ board });
+  await flush();
+  assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board });
+  assert.equal(words.get(instruct), "Run the checks");
+});
+
+test("signing out during a refused login clears the draft", async (t) => {
+  const { controller } = await withRefusedLogin(t);
+  assert.equal(await controller.signOut(), true);
+  assert.equal(words.get(instruct), undefined);
+});
+
+test("opening another project after a refused login clears the draft", async (t) => {
+  const { board, controller, source } = await withRefusedLogin(t);
+  const other = { ...board, projectId: "project-2" };
+  source.update({ board: other });
+  await flush();
+  assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board: other });
+  assert.equal(words.get(instruct), undefined);
+});
 
 const filled = () => {
   const drafts = createDrafts();
