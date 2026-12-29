@@ -25,6 +25,7 @@ import {
   startWarning,
   statuses,
   trackerOf,
+  unplacedOf,
   waitOf,
 } from "./model.ts";
 import { Blockers, Queue } from "./Queue.tsx";
@@ -67,7 +68,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const all = lanesOf(board, state.queue, state.now, fresh);
   const { rows, coverage } = all;
   const unknown = rows.some((r) => r.group === "unknown");
-  const unplaced = data.needs.some(({ item }) => !item || !rows.some((r) => r.itemId === item));
+  const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
   const { pages, matches, query, priority, status, filtered } = resultsOf(all, choices, selected);
   const lane =
@@ -373,6 +374,11 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                       ),
                     )}
                     {pager(pages[l], index)}
+                    {l === "attention" && steps > 0 && (
+                      <a className="link small" href={hashOf(inboxRoute)}>
+                        {steps} manual {steps === 1 ? "step" : "steps"} in the inbox
+                      </a>
+                    )}
                     {l === "delivered" && total > 3 && (
                       <button
                         className="plain muted"
