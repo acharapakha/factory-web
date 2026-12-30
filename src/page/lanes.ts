@@ -4,14 +4,15 @@ import type { QueueState } from "./controller.ts";
 import { evaluateQueue, openElsewhere, type QueueCard, queueBeside, ticketsToDo } from "./queue-view.ts";
 import { type AgentWork, type ApprovalCard, byNewestStart, type Card, failureSettled, viewOf } from "./view.ts";
 
-export type Lane = "queue" | "progress" | "attention" | "delivered";
+export type Lane = "queue" | "progress" | "attention" | "delivered" | "taken_over";
 
 /** The groups of each lane, in the order of their rows. */
 const GROUPS = {
   attention: ["approval", "needs_you", "stuck"],
-  progress: ["waiting", "started_problem", "working", "taken_over"],
+  progress: ["waiting", "started_problem", "working"],
   queue: ["failed", "ready", "was_ready", "blocked", "cancelled", "unknown", "past_failure"],
   delivered: ["delivered"],
+  taken_over: ["taken_over"],
 } as const satisfies Record<Lane, readonly string[]>;
 export type Group = (typeof GROUPS)[Lane][number];
 
@@ -57,6 +58,7 @@ const RECENT = 3;
 export const laneOrder = Object.keys(GROUPS) as Lane[];
 
 function placeOf({ state, agentWork }: Card, asked: boolean): Pick<LaneRow, "lane" | "group"> {
+  if (state === "taken_over") return { lane: state, group: state };
   if (asked) return { lane: "attention", group: "approval" };
   switch (state) {
     case "needs_you":
@@ -64,7 +66,6 @@ function placeOf({ state, agentWork }: Card, asked: boolean): Pick<LaneRow, "lan
       return { lane: "attention", group: state };
     case "working":
       return { lane: "progress", group: agentWork?.state === "idle" ? "waiting" : state };
-    case "taken_over":
     case "waiting":
       return { lane: "progress", group: state };
     case "delivered":

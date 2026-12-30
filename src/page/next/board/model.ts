@@ -16,8 +16,21 @@ export const layouts = [
 ] as const;
 
 // The address keeps its original batch numbers when the columns move.
-export const batchLanes: readonly Lane[] = ["queue", "progress", "attention", "delivered"];
-export const names = { queue: "Queue", progress: "In progress", attention: "Needs you", delivered: "Delivered" };
+export const batchLanes: readonly (Lane | "list")[] = [
+  "queue",
+  "progress",
+  "attention",
+  "delivered",
+  "list",
+  "taken_over",
+];
+export const names = {
+  queue: "Queue",
+  progress: "In progress",
+  attention: "Needs you",
+  delivered: "Delivered",
+  taken_over: looks.taken_over.word,
+};
 export const labels: Record<Group, string> = {
   started_problem: "Outside the factory",
   ready: "Ready",
@@ -123,7 +136,6 @@ export const statuses = {
   stopped: "Stopped",
   failed: "Failed",
   cancelled: "Cancelled",
-  taken_over: looks.taken_over.word,
   unknown: "Unknown",
 } satisfies Record<Filter["status"], string>;
 export const priorities = {
@@ -152,6 +164,7 @@ export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>,
       attention: Number(choices.batch2),
       delivered: Number(choices.batch3),
       list: Number(choices.batch4),
+      taken_over: Number(choices.batch5),
       older: choices.older === "1",
     },
     selected,

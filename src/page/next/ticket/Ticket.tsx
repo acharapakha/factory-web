@@ -7,7 +7,7 @@ import { recordedEnd } from "../../periods.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { WORKING } from "../../run-state.ts";
-import { age, byNewestStart, clock, itemOf } from "../../view.ts";
+import { age, byNewestStart, clock, itemOf, unknownTrackerState } from "../../view.ts";
 import { trackerOf } from "../board/model.ts";
 import { LoadingTab, ticketTabs as labels } from "../Loading.tsx";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
@@ -217,6 +217,7 @@ export default function Ticket(props: Props) {
             </Notice>
           )}
           {board.closed && <Notice>{board.closed}</Notice>}
+          {(card?.state === "taken_over" || record?.end === "taken_over") && <Notice>{unknownTrackerState}</Notice>}
           {card ? (
             <div className="row wrap">
               <span className={`pill ${card.presentation.tone}`}>

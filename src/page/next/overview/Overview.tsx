@@ -5,7 +5,7 @@ import { weekOf } from "../../delivery.ts";
 import { TrackerLink } from "../../parts.tsx";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
-import { age, type Card } from "../../view.ts";
+import { age, type Card, looks, unknownTrackerState } from "../../view.ts";
 import { duration } from "../analytics/time.ts";
 import { trackerOf } from "../board/model.ts";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
@@ -368,6 +368,13 @@ export function Overview({
             <>
               <Section title="Failed today" />
               {attempts(data.failed, true)}
+            </>
+          )}
+          {data.takenOver.length > 0 && (
+            <>
+              <Section title={looks.taken_over.word} />
+              <Notice>{unknownTrackerState}</Notice>
+              {attempts(data.takenOver)}
             </>
           )}
           <Section title="Delivered today" count={deliveries} />

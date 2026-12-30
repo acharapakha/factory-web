@@ -64,17 +64,19 @@ function figures(numbers: Numbers, period: Period, usage: ReturnType<typeof usag
     .filter((r) => times.has(r.attempt.itemId))
     .sort((a, b) => (times.get(b.attempt.itemId) ?? 0) - (times.get(a.attempt.itemId) ?? 0));
   const measured = rows.filter((r) => usage.get(r.attempt.itemId)?.tokens != null);
-  const priced = rows.filter((r) => usage.get(r.attempt.itemId)?.cost.usd != null);
+  const costRows = rows.filter(({ end }) => end !== "taken_over");
+  const priced = costRows.filter((r) => usage.get(r.attempt.itemId)?.cost.usd != null);
   const tokens = measured.reduce((n, r) => n + BigInt(usage.get(r.attempt.itemId)?.tokens ?? 0), 0n);
   const gaps = rows.some((r) => usage.get(r.attempt.itemId)?.gaps);
   const partial = gaps || measured.length !== rows.length;
   const { older, undated, unknown } = stats.coverage;
   const money = sum([
-    ...rows.map((r) => usage.get(r.attempt.itemId)?.cost ?? UNKNOWN_COST),
+    ...costRows.map((r) => usage.get(r.attempt.itemId)?.cost ?? UNKNOWN_COST),
     // An attempt that couldn't be placed can belong to this period, so the sum is only a part.
     ...(older || undated || unknown ? [UNKNOWN_COST] : []),
   ]);
-  const missingPrices = rows.some((r) => usage.get(r.attempt.itemId)?.cost.unpriced) || priced.length !== rows.length;
+  const missingPrices =
+    costRows.some((r) => usage.get(r.attempt.itemId)?.cost.unpriced) || priced.length !== costRows.length;
   const make = (key: string, label: string, rows: readonly Completion[], value = String(rows.length)): Figure => ({
     id: prefix + key,
     label,
