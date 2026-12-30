@@ -330,6 +330,9 @@ test("settings load on demand and the tracker follows the named project, includi
   const main = page.locator("main");
   await main.getByRole("link", { name: "Shop", exact: true }).click();
   await page.getByText(/Linear .*No answer/).waitFor();
+  const setupCard = main.locator("section").filter({ has: page.getByRole("heading", { name: "Setup" }) });
+  assert.deepEqual(await setupCard.locator("dt").allTextContents(), ["Repository", "Linear team", "Agents"]);
+  assert.equal(await setupCard.getByText("The factory doesn't tell the board.", { exact: true }).count(), 3);
   await page.getByText(/New starts open/).waitFor();
   await button("Sync now").click();
   await page.getByText(/Try again at/).waitFor();
@@ -450,6 +453,19 @@ test("the project page saves and closes starts on a phone", async (t) => {
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.getByText("0 of 5 open").waitFor();
   assert.equal(await limit.inputValue(), "7");
+  await page.route(
+    "**/data/actions",
+    async (route) => {
+      await button("Saving…").waitFor();
+      return route.fulfill({ json: { state: "refused", code: "invalid_request" } });
+    },
+    { times: 1 },
+  );
+  await save.click();
+  await page.getByText("Couldn't save start settings for Shop").waitFor();
+  assert.equal(await limit.inputValue(), "7");
+  assert.equal(await button("Manual").getAttribute("aria-pressed"), "true");
+  await button("OK").click();
   answers.push({ state: "done" }, { state: "done" });
   await limit.press("Enter");
   await page.getByText("0 of 7 open").waitFor();
@@ -458,6 +474,14 @@ test("the project page saves and closes starts on a phone", async (t) => {
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.getByText("0 of 8 open").waitFor();
   assert.equal(await limit.inputValue(), "8");
+  await page.route(
+    "**/data/actions",
+    async (route) => {
+      await button("Sending…").waitFor();
+      return route.fallback();
+    },
+    { times: 1 },
+  );
   await button("Close new starts").click();
   await button("Open new starts").waitFor();
   assert.partialDeepStrictEqual(presses, [
@@ -478,6 +502,10 @@ test("the project page saves and closes starts on a phone", async (t) => {
   data.missing = true;
   await page.reload();
   await page.getByText("Starts couldn't be read.").waitFor();
+  data.missing = false;
+  await button("Retry").click();
+  await page.getByText("0 of 8 open").waitFor({ timeout: 3000 });
+  data.missing = true;
   await page.getByRole("link", { name: "All projects" }).click();
   await button("Retry Shop").waitFor();
   data.missing = false;

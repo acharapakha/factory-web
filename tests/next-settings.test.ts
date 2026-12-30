@@ -15,7 +15,8 @@ test("new starts distinguish closure, capacity and a missing policy", () => {
   assert.equal(starts("ready", { ...free, draining: true }), "New starts closed · Draining");
   for (const state of ["paused", "archived"]) assert.equal(starts(state, free), "New starts closed");
   assert.equal(starts("ready"), "Starts couldn't be read");
-  assert.equal(starts("down", free), "Starts couldn't be read");
+  for (const state of ["down", "starting"])
+    assert.equal(starts(state, free), "Nothing starts until the project is ready");
   assert.equal(starts("paused"), "New starts closed");
   assert.equal(policy(free), "Automatic");
   assert.equal(policy({ ...free, mode: "manual" }), "Manual");
@@ -38,7 +39,11 @@ test("tracker reports the last failure and last success separately and only for 
   assert.match(tracker("docs", read, now), /Linear .*No answer at .*1 min ago.*Last reached at .*4 min ago/);
   assert.match(tracker("docs", { ...read, failed: true }, now), /out of date/);
   assert.match(tracker("docs", read, now + 600000), /Old answer/);
-  assert.equal(tracker("shop", read, now), "Tracker status unknown");
+  assert.equal(tracker("shop", read, now), "Tracker couldn't be read");
+  assert.equal(
+    tracker("docs", { ...read, queue: { projectId, asking: false, source: "linear" } }, now),
+    "Linear · Not read yet",
+  );
   assert.equal(tracker("docs", { ...read, queue: { projectId, asking: false } }, now), "No readable tracker");
   assert.match(tracker("docs", { ...read, queue: { projectId, asking: true, source: "linear" } }, now), /Checking/);
 });

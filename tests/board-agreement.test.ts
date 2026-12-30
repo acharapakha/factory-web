@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import cases from "@acharapakha/factory-client/cases/board.json" with { type: "json" };
 import { createClient } from "@acharapakha/factory-client/sdk";
+import { trackerUrl } from "../src/page/queue-rules.ts";
 import { type Blocker, evaluateQueue, type QueueState } from "../src/page/view.ts";
+import type { TicketQueue } from "../src/queue-read.ts";
 
 type QueueInput = Parameters<typeof evaluateQueue>[0];
 type WireList = NonNullable<NonNullable<QueueInput["answer"]>["list"]>;
@@ -53,14 +55,14 @@ const parsed = cases as unknown as {
 // wire-shaped inputs and agree on displayed readiness, active work, blockers, circles, stale/failed states, and URLs.
 test("web production queue display agrees with shared board-cases.json", async (t) => {
   const client = createClient({ baseUrl: "https://factory.example", token: "example", projectId: "proj-1" });
-  let response: QueueInput;
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ projectId: "proj-1", asking: false, ...response }, { headers: { "Cache-Control": "no-store" } }),
-  );
+  let response: TicketQueue;
+  t.mock.method(globalThis, "fetch", async () => Response.json(response, { headers: { "Cache-Control": "no-store" } }));
   assert.ok(parsed.cases.length >= 11 && parsed.malformed.length > 0);
 
   for (const c of [...parsed.cases, ...parsed.malformed]) {
     response = {
+      projectId: "proj-1" as TicketQueue["projectId"],
+      asking: false,
       source: c.source,
       ...(c.queueFailure !== null && { failure: c.queueFailure }),
       answer: {
@@ -83,7 +85,8 @@ test("web production queue display agrees with shared board-cases.json", async (
         assert.equal(new URL(ticket.url).origin, "https://linear.app", c.name);
       }
     }
-    const view = evaluateQueue(valid ? await client.getTicketQueue({ refresh: "when_old" }) : response, {
+    const queue = valid ? await client.getTicketQueue({ refresh: "when_old" }) : response;
+    const view = evaluateQueue(queue, {
       boardFresh: c.boardFresh,
       readAt: Date.parse(c.now),
       failed: c.queueFailed ?? false,
@@ -104,7 +107,7 @@ test("web production queue display agrees with shared board-cases.json", async (
       view.ready.map((card) => ({
         key: card.key,
         state: card.state,
-        url: card.url ?? null,
+        url: trackerUrl(queue, card.key) ?? null,
         done: card.done,
         holdsUp: [...card.holdsUp],
       })),
@@ -115,7 +118,7 @@ test("web production queue display agrees with shared board-cases.json", async (
       view.waiting.map((card) => ({
         key: card.key,
         state: card.state,
-        url: card.url ?? null,
+        url: trackerUrl(queue, card.key) ?? null,
         done: card.done,
         circle: [...card.circle],
         holdsUp: [...card.holdsUp],

@@ -2,9 +2,12 @@ import { lazy, type ReactNode, Suspense, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { weekOf } from "../../delivery.ts";
+import { TrackerLink } from "../../parts.tsx";
+import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
 import { age, type Card } from "../../view.ts";
 import { duration } from "../analytics/time.ts";
+import { trackerOf } from "../board/model.ts";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -117,16 +120,6 @@ function DecisionRow({
     </a>
   ) : (
     <div className="need">{body}</div>
-  );
-}
-
-function Attempts({ cards, base, data }: { cards: readonly Card[]; base: ListRoute; data: Summary }) {
-  return (
-    <div className="surface rows">
-      {cards.map((c) => (
-        <TicketCard key={c.itemId} card={c} base={base} data={data} list />
-      ))}
-    </div>
   );
 }
 
@@ -269,6 +262,21 @@ export function Overview({
   const [selected, inspect] = useState<string>();
   const { work, unknown, today, agents, deliveries, fresh } = data;
   const controls = (card: Card) => runControls(card, state, controller, fresh);
+  const tracker = trackerOf(board, state.queue);
+  function attempts(cards: readonly Card[], list = false) {
+    return (
+      <div className={list ? "surface rows" : "cards"}>
+        {cards.map((card) => {
+          const url = trackerUrl(tracker, card.ticket);
+          return (
+            <TicketCard key={card.itemId} {...{ state, card, base, data, list }}>
+              {url && <TrackerLink url={url} />}
+            </TicketCard>
+          );
+        })}
+      </div>
+    );
+  }
   const week = !inbox && data.fresh && state.connection.state === "shown" && weekOf(state.connection.board);
   return (
     <>
@@ -296,23 +304,11 @@ export function Overview({
               Open board <Icon name="arrow" size={14} />
             </a>
           </Section>
-          {work.length ? (
-            <div className="cards">
-              {work.map((c) => (
-                <TicketCard state={state} card={c} base={base} data={data} key={c.itemId} />
-              ))}
-            </div>
-          ) : (
-            <p>{data.active === "0" ? "No active runs" : "Active work is unknown."}</p>
-          )}
+          {work.length ? attempts(work) : <p>{data.active === "0" ? "No active runs" : "Active work is unknown."}</p>}
           {unknown.length > 0 && (
             <>
               <Section title="State unknown" count={String(unknown.length)} />
-              <div className="cards">
-                {unknown.map((c) => (
-                  <TicketCard state={state} card={c} base={base} data={data} key={c.itemId} />
-                ))}
-              </div>
+              {attempts(unknown)}
             </>
           )}
           {week && (
@@ -330,12 +326,12 @@ export function Overview({
           {data.failed.length > 0 && (
             <>
               <Section title="Failed today" />
-              <Attempts cards={data.failed} base={base} data={data} />
+              {attempts(data.failed, true)}
             </>
           )}
           <Section title="Delivered today" count={deliveries} />
           {today.length ? (
-            <Attempts cards={today} base={base} data={data} />
+            attempts(today, true)
           ) : (
             <p>{deliveries === "0" ? "Nothing delivered yet." : "Today’s deliveries are unknown."}</p>
           )}

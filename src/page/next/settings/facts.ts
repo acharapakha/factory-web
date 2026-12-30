@@ -9,8 +9,9 @@ export const unreadableStarts = "Starts couldn't be read";
 
 export function starts(state: ProjectRow["state"] | undefined, admission?: Admission) {
   if (state === "paused" || state === "archived") return "New starts closed";
-  if (admission?.draining) return "New starts closed · Draining";
-  if (!admission || (state !== undefined && state !== "ready")) return unreadableStarts;
+  if (!admission) return unreadableStarts;
+  if (state !== undefined && state !== "ready") return "Nothing starts until the project is ready";
+  if (admission.draining) return "New starts closed · Draining";
   return admission.activeItemIds.length >= admission.maxOpen ? "No room for new starts" : "New starts open";
 }
 
@@ -26,16 +27,16 @@ export const when = (at: string, now: number) => `${clock(at)} (${age(at, now)})
 
 export function tracker(projectId: string, { queue, readAt, failed }: QueueState, now: number) {
   if (!queue || queue.projectId !== projectId)
-    return !failed && !queue ? "Checking tracker…" : "Tracker status unknown";
+    return !failed && !queue ? "Checking tracker…" : "Tracker couldn't be read";
   const { asking, source, answer, failure } = queue;
   const old = failed || readAt === undefined || now - readAt > 60_000;
-  if (!source) return old ? "Tracker status unknown" : "No readable tracker";
+  if (!source) return old ? "Tracker couldn't be read" : "No readable tracker";
   const messages = [trackerName(source)];
   if (old) messages.push("Status out of date");
   if (asking && !old) messages.push("Checking…");
   if (failure) messages.push(`No answer at ${when(failure.at, now)}. ${failureText(failure.reason)}`);
   if (answer)
     messages.push(`${isAnswerOld(answer.at, now) ? "Old answer" : "Last reached"} at ${when(answer.at, now)}`);
-  if (!answer && !failure && !asking) messages.push("Last contact unknown");
+  if (!answer && !failure && !asking) messages.push("Not read yet");
   return messages.join(" · ");
 }

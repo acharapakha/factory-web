@@ -45,6 +45,20 @@
 .rows > :last-child {
   border: 0;
 }
+.attempt {
+  display: inherit;
+  flex: 1;
+  flex-direction: inherit;
+  align-items: inherit;
+  gap: inherit;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.card > .link {
+  align-self: flex-start;
+  padding-left: 0;
+}
+.rows > :has(.attempt:hover),
 .rows > a:hover {
   background: var(--soft);
 }
@@ -94,7 +108,8 @@
   border-color: light-dark(#b9bdcc, #71768b);
 }
 .need > .small,
-.ticketrow > .small {
+.ticketrow > .small,
+.attempt > .small {
   font-size: var(--text-xs);
   line-height: var(--line-xs);
   font-weight: var(--regular);
@@ -282,7 +297,8 @@
     padding: 4px 8px;
   }
   .need .button svg,
-  .ticketrow > .small {
+  .ticketrow > .small,
+  .attempt > .small {
     display: none;
   }
   .rows > .ticketrow {
@@ -290,6 +306,10 @@
     grid-template-columns: auto 1fr auto;
     gap: 6px;
     padding: 12px;
+  }
+  .ticketrow > .link {
+    grid-column: 1 / -1;
+    justify-self: end;
   }
   .ticketrow strong {
     grid-row: 2;

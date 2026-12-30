@@ -67,8 +67,12 @@
   position: relative;
 }
 .factory h2:focus,
+.projectSettings h2:focus,
 .section h2[tabindex="-1"]:focus {
   outline: none;
+}
+.projectSettings .link {
+  margin-left: -8px;
 }
 .projectSettings h3 {
   margin: 0;

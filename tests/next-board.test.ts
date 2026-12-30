@@ -12,12 +12,15 @@ import {
   resultsOf,
   startOf,
   startWarning,
+  trackerOf,
   unplacedOf,
   waitOf,
 } from "../src/page/next/board/model.ts";
 import { visitText } from "../src/page/next/overview/visits.ts";
 import { actionKey, type Sent } from "../src/page/presses.ts";
+import { trackerUrl } from "../src/page/queue-rules.ts";
 import { hashOf, routeOf } from "../src/page/routes.ts";
+import { queueLinks } from "../src/queue-read.ts";
 import { BASE_NOW, fakeClock, itemRow, openApproval, sampleBoard, sampleQueue, visit } from "./examples.ts";
 
 const key = "TICKET-12";
@@ -44,6 +47,33 @@ function start(b = board, q = current, sent: Record<string, Sent> = {}, fresh = 
   assert.ok(row);
   return startOf(row, b, { queue: q, sent }, coverage, fresh);
 }
+
+test("a started ticket keeps its tracker link after leaving the queue without becoming ready again", () => {
+  const remember = queueLinks(board.projectId);
+  const q = structuredClone(current);
+  q.queue.answer.list.tickets = [{ ...ready, state: "started" }];
+  const running = { ...board, items: [itemRow("active", key, "Work", "running")] };
+  assert.equal(lanesOf(running, q, BASE_NOW, true).rows[0]?.tracker, undefined);
+  assert.equal(trackerUrl(remember(q.queue), key), ready.url);
+  q.queue.answer.list.tickets = [];
+  const empty = { ...q, queue: remember(q.queue) };
+  const finished = { ...board, items: [itemRow("active", key, "Work", "closed")] };
+  const delivered = lanesOf(finished, empty, BASE_NOW, true).delivered[0];
+  assert.equal(trackerUrl(trackerOf(finished, empty), delivered?.key), ready.url);
+  assert.equal(lanesOf(board, empty, BASE_NOW, true).rows.length, 0);
+  assert.equal(trackerUrl(trackerOf({ ...board, projectId: "other" }, empty), key), undefined);
+  assert.equal(trackerUrl(q.queue, key), undefined);
+  q.queue.answer.list.tickets = [{ ...ready, url: "https://example.org/untrusted" }];
+  assert.equal(trackerUrl(remember(q.queue), key), undefined);
+});
+
+test("a tracker address reassigned to another key stops linking the old ticket", () => {
+  const remember = queueLinks(board.projectId);
+  remember(current.queue);
+  const renamed = remember(queue);
+  assert.equal(trackerUrl(renamed, key), undefined);
+  assert.equal(trackerUrl(renamed, ticket.key), ready.url);
+});
 
 // Why: a ready ticket can lose its place while confirmation is open.
 test("board starts require fresh answers, capacity and a free press", () => {

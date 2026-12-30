@@ -59,6 +59,10 @@ export type Starts =
   | { readonly kind: "close_starts" | "open_starts"; readonly projectId: string };
 export type ControlProject = Lifecycle | Starts;
 export type ProjectAction = AddProject | ControlProject;
+/**
+ * Each revision or digest names exactly what the page showed, so the factory can refuse it once that has changed.
+ * Changes to starts name the project without a revision.
+ */
 export type Action = TicketAction | ProjectAction;
 
 /** One press of a button. The same ID again is the same press, so the factory carries it out once. */

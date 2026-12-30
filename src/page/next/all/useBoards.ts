@@ -7,7 +7,7 @@ export function useBoards({
   controller,
   choices,
   current,
-  state: { connection, itemId },
+  state: { connection },
 }: {
   controller: BoardController;
   state: BoardSnapshot;
@@ -19,12 +19,12 @@ export function useBoards({
   useLayoutEffect(() => {
     const ids = choices.map((p) => p.id).filter((id) => id !== current);
     function update() {
-      follow(document.hidden || itemId ? [] : ids);
+      follow(document.hidden ? [] : ids);
     }
     update();
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
-  }, [choices, current, follow, itemId]);
+  }, [choices, current, follow]);
   useLayoutEffect(() => () => follow([]), [follow]);
   const answers = new Map(others);
   if (current) answers.set(current, connection.state === "shown" && !connection.problem ? connection.board : null);

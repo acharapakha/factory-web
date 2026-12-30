@@ -1,6 +1,6 @@
 import * as words from "@acharapakha/factory-client/words";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { Starts } from "../../../actions.ts";
+import type { ControlProject, Starts } from "../../../actions.ts";
 import type { Admission, Board } from "../../../reads.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import { canAsk } from "../../project-presses.ts";
@@ -15,24 +15,37 @@ import { capacity, github, policy, starts, tracker, when } from "./facts.ts";
 import { ControlResult, ListStatus, Pill } from "./Status.tsx";
 
 function StartSettings({
-  admission,
-  operations,
+  board,
+  retry,
+  sending,
   disabled,
   change,
   status,
   projectId,
 }: {
-  admission: Admission;
-  operations: Board["operations"];
+  board: Board | undefined;
+  retry: () => void;
+  sending: ControlProject["kind"] | undefined;
   disabled: boolean;
   change: (action: Starts) => void;
   status: string;
   projectId: string;
 }) {
   const [draft, edit] = useState<{ mode: Admission["mode"]; limit: string }>();
+  if (!board?.admission)
+    return (
+      <div className="row wrap">
+        <p>Starts couldn't be read.</p>
+        <button type="button" onClick={retry}>
+          Retry
+        </button>
+      </div>
+    );
+  const { admission, operations } = board;
   const { mode, limit } = draft ?? { mode: admission.mode, limit: String(admission.maxOpen) };
   const maxOpen = Number(limit);
   const changed = mode !== admission.mode || maxOpen !== admission.maxOpen;
+  if (draft && !changed) edit(undefined);
   const valid = Number.isInteger(maxOpen) && maxOpen >= 1 && maxOpen <= 2147483647;
   const { draining } = admission;
   const editable = operations?.includes("SetAdmission");
@@ -59,7 +72,6 @@ function StartSettings({
             event.preventDefault();
             if (disabled || !valid || !changed) return;
             change({ kind: "set_starts", projectId, mode, maxOpen });
-            edit(undefined);
           }}
         >
           <dl>
@@ -94,7 +106,7 @@ function StartSettings({
                 onChange={(event) => edit({ mode, limit: event.target.value })}
               />
               <button type="submit" className="primary" disabled={disabled || !changed || !valid}>
-                Save
+                {sending === "set_starts" ? "Saving…" : "Save"}
               </button>
             </dd>
           </dl>
@@ -107,7 +119,11 @@ function StartSettings({
             disabled={disabled}
             onClick={() => change({ kind: draining ? "open_starts" : "close_starts", projectId })}
           >
-            {draining ? "Open new starts" : "Close new starts"}
+            {sending === "open_starts" || sending === "close_starts"
+              ? "Sending…"
+              : draining
+                ? "Open new starts"
+                : "Close new starts"}
           </button>
           <p>Work under way goes on and the mode and limit stay the same.</p>
         </div>
@@ -127,6 +143,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const name = row?.name ?? (current || "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
+  const missing = <span className="muted">The factory doesn't tell the board.</span>;
   const action = row && controlOf(row);
   const stops = action?.kind === "stop_project";
   const verb = stops ? "Stop project" : "Start project";
@@ -173,29 +190,47 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
       )}
       <ControlResult {...{ projects, snapshot, heading }} />
       <section className="surface pad stack">
-        <h2>Repository</h2>
-        {repository ? (
-          <dl>
-            <dt>{url ? "GitHub" : "Name"}</dt>
-            <dd>
-              {url ? (
-                <a className="purple" href={url}>
-                  {repository}
-                </a>
-              ) : (
-                repository
-              )}
-            </dd>
-          </dl>
-        ) : (
-          <p>The factory doesn't tell the board which repository this is.</p>
+        <h2>Setup</h2>
+        <dl>
+          <dt>Repository</dt>
+          <dd>
+            {url ? (
+              <a className="purple" href={url}>
+                {repository}
+              </a>
+            ) : (
+              (repository ?? missing)
+            )}
+          </dd>
+          <dt>Linear team</dt>
+          <dd>{linearTeam ?? missing}</dd>
+          {!setup && (
+            <>
+              <dt>Agents</dt>
+              <dd>{missing}</dd>
+            </>
+          )}
+        </dl>
+        {setup && (
+          <>
+            <h3>When it was added</h3>
+            <dl>
+              <dt>Model</dt>
+              <dd>{setup.model}</dd>
+              <dt>Effort</dt>
+              <dd>{setup.effort}</dd>
+              <dt>Kind of work</dt>
+              <dd>{setup.workType}</dd>
+              <dt>Base branch</dt>
+              <dd>{setup.baseBranch}</dd>
+            </dl>
+            <p className="muted">The factory doesn't tell the board the order of its agents.</p>
+          </>
         )}
       </section>
       <section className="surface pad stack">
         <h2>Tracker</h2>
         <dl>
-          <dt>Linear team</dt>
-          <dd>{linearTeam ?? "The factory doesn't tell the board which Linear team this project uses."}</dd>
           <dt>Status</dt>
           <dd>{board ? tracker(current, queue, now) : "Tracker couldn't be read."}</dd>
           {source && (
@@ -213,38 +248,15 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
       </section>
       <section className="surface pad stack">
         <h2>Starts</h2>
-        {board?.admission ? (
-          <StartSettings
-            admission={board.admission}
-            status={starts(row?.state, board.admission)}
-            operations={board.operations}
-            projectId={current}
-            disabled={!fresh || old || !row || !canOpen(row) || !canAsk(control)}
-            change={(action) => projects.changeStarts(action, name)}
-          />
-        ) : (
-          <p>Starts couldn't be read.</p>
-        )}
-      </section>
-      <section className="surface pad stack">
-        <h2>Agents</h2>
-        {setup ? (
-          <>
-            <h3>When it was added</h3>
-            <dl>
-              <dt>Model</dt>
-              <dd>{setup.model}</dd>
-              <dt>Effort</dt>
-              <dd>{setup.effort}</dd>
-              <dt>Kind of work</dt>
-              <dd>{setup.workType}</dd>
-              <dt>Base branch</dt>
-              <dd>{setup.baseBranch}</dd>
-            </dl>
-          </>
-        ) : (
-          <p>The factory doesn't tell the board which agents this project uses, or in what order.</p>
-        )}
+        <StartSettings
+          board={board}
+          retry={controller.refresh}
+          sending={control.state === "sending" ? control.press.action.kind : undefined}
+          status={starts(row?.state, board?.admission)}
+          projectId={current}
+          disabled={!fresh || old || !row || !canOpen(row) || !canAsk(control)}
+          change={(action) => projects.changeStarts(action, name)}
+        />
       </section>
       {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}
       {action && (

@@ -86,7 +86,7 @@ function Facts({
   return (
     <div className="row wrap">
       <p>{facts.filter(Boolean).join(" · ")}</p>
-      {(!admission || total === "?" || status === unreadableStarts) && again}
+      {(!admission || total === "?") && again}
     </div>
   );
 }

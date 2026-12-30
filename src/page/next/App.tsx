@@ -40,8 +40,13 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
   const settings = page.page === "settings";
-  const queue = onBoard || page.section === "project";
-  useEffect(() => controller.setQueueOpen(queue), [controller, queue]);
+  const overview = page.page === "overview" && page.choices.all !== "1" && !missing;
+  const wantQueue =
+    onBoard ||
+    page.section === "project" ||
+    !!target ||
+    (overview && connection.state === "shown" && !!connection.board.items.length);
+  useEffect(() => controller.setQueueOpen(wantQueue), [controller, wantQueue]);
   const choices = options(list, page.page);
   // Keep the result through the first board answer, only for this visit to the page.
   const [settingUp, keepSetup] = useState<typeof page>();
