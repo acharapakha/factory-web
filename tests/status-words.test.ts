@@ -88,6 +88,10 @@ function boardOf(facts: Facts): Board {
 }
 
 // Why: both take their words from one place, but the board could still give it other facts or another time.
+// The client gives its times in UTC and the board where the browser is. The tests of a card hold the times themselves.
+const untimed = (text: string | undefined) =>
+  text?.replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC|(\d{1,2} [A-Z][a-z]+( \d{4})?, )?\d\d:\d\d(?! UTC)/g, "<time>");
+
 test("the board uses the client’s words except for what follows a failed check", () => {
   assert.ok(status.length > 0);
   for (const { facts, now: says, next } of status) {
@@ -98,11 +102,11 @@ test("the board uses the client’s words except for what follows a failed check
     const listed =
       view.approvals[0]?.card ?? [...view.look, ...view.failed, ...view.underWay, ...view.ended, ...view.unknown][0];
     assert.ok(card && listed, example);
-    assert.equal(card.says, says, example);
-    assert.equal(listed.says, says, example);
+    assert.equal(untimed(card.says), untimed(says), example);
+    assert.equal(listed.says, card.says, example);
     if (card.state === "waiting" && facts.waitsFor?.reason?.split(":")[0] === "ci_failed") {
       assert.match(card.next ?? "", /may rerun the check once or send the change back to the agent/, example);
-    } else assert.equal(card.next, next, example);
+    } else assert.equal(untimed(card.next), untimed(next), example);
     const phases = facts.tasks?.map(({ phase }) => phase) ?? [];
     // The list leaves the second line out where it is no news. Whoever lets a stopped run go on must know what is lost.
     if (listed.next !== undefined || (phases[0] === "stopped" && !facts.openApprovals))

@@ -96,7 +96,9 @@ const STOP =
 
 /** What became of a press, and what it means to stop waiting for it wherever that is possible. */
 export function outcomeText(told: Told, now: number): string {
-  const text = stateText(told, now);
+  const { outcome, request } = told;
+  const pending = outcome === "sending" || outcome.state === "accepted";
+  const text = [stateText(told, now), pending && request && REQUEST[request]].filter(Boolean).join(" ");
   return mayStop(told, now) ? `${text} ${STOP}` : text;
 }
 

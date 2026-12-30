@@ -3,9 +3,17 @@ import type { Visits } from "../../../reads.ts";
 import type { BoardSnapshot } from "../../controller.ts";
 import { hashOf } from "../../routes.ts";
 import { segmentsOf } from "../../segments.ts";
-import { type AgentWork, age, type Card, type StatusPresentation, waitingForAgent } from "../../view.ts";
+import {
+  type AgentWork,
+  age,
+  type Card,
+  isPaused,
+  retryText,
+  type StatusPresentation,
+  waitingForAgent,
+} from "../../view.ts";
 import type { ListRoute } from "../navigation.ts";
-import { AgentWorkStatus } from "../ticket/AgentWork.tsx";
+import { AgentWorkStatus, UNKNOWN_WORK } from "../ticket/AgentWork.tsx";
 import { Tooltip } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import type { Summary } from "./summary.ts";
@@ -60,8 +68,16 @@ export function TicketCard({
   );
   const stage = path?.parts.find((part) => part.current)?.part.name;
   const waiting = waitingForAgent(work);
-  const delay = card?.state === "waiting" && !(work?.state === "idle" && work.retryAt) && card.next;
-  const note = card?.saying ? `Agent · “${card.saying}”` : (card?.note ?? (!waiting && !delay && card?.says));
+  // The factory goes on by itself, so one line is enough. The ticket and the tooltip hold the rest.
+  const retry = work?.state === "idle" && work.retryAt && retryText(work.retryAt);
+  // With task records left out, only a wait that the factory names is certain. That one has a next line.
+  const unknownWait = work?.state === "unknown" && card?.state === "waiting" && card.next;
+  const wait =
+    card && ["waiting", "working"].includes(card.state) && !isPaused(card) && (work?.state === "idle" || unknownWait)
+      ? [retry, card.says].filter(Boolean).join(" ")
+      : undefined;
+  const delay = !wait && !retry && card?.state === "waiting" && card.next;
+  const note = card?.saying ? `Agent · “${card.saying}”` : (card?.note ?? (!waiting && !wait && !delay && card?.says));
   const steps = path?.parts
     .map(({ part, word, visits }) => `${part.name} · ${word}${visitText(visits, path.read)}`)
     .join("\n");
@@ -158,6 +174,9 @@ export function TicketCard({
           id={id}
           text={[
             note,
+            wait,
+            unknownWait && UNKNOWN_WORK,
+            wait && card.next && card.next !== retry && `Next · ${card.next}`,
             steps ?? "Path unknown",
             path?.again && "Returned for another pass.",
             path?.partial && "What follows is unknown.",
@@ -173,7 +192,8 @@ export function TicketCard({
     <>
       {face}
       {decision && <span className="agentWork">{decision}</span>}
-      {work && !(decision && work.state === "idle") && <AgentWorkStatus work={work} />}
+      {wait && !decision && <span className="agentWork wait">{wait}</span>}
+      {work && !wait && !(decision && work.state === "idle") && <AgentWorkStatus work={work} />}
       {delay && (
         <span className="agentWork">
           {work?.state !== "idle" && `${card.says} `}
