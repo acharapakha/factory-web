@@ -364,10 +364,10 @@ test("settings load on demand and the tracker follows the named project, includi
   data.partial = true;
   // Becoming visible asks again for every active read, including the tracker if it was left running.
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  const unknown = main.getByText("0 of 3 open · Waiting count couldn't be read");
+  const unknown = main.getByText("0 of 3 open · Waiting count unknown");
   const reason = "Incomplete information about approvals. More decisions may be waiting.";
   await unknown.getByTitle(reason).hover();
-  assert.ok((await unknown.ariaSnapshot()).includes(`Waiting count couldn't be read. ${reason}`));
+  assert.ok((await unknown.ariaSnapshot()).includes(`Waiting count unknown. ${reason}`));
   assert.ok(!loaded.some((url) => url.endsWith("/data/queue")));
   await main.getByRole("link", { name: "Docs", exact: true }).click();
   await page.waitForURL(`${base}?project=docs#settings/project`);
@@ -409,7 +409,7 @@ test("Settings keeps engine order and retries one project from an old System lin
   data.docsWork = true;
   const shopFacts = main.getByText("0 of 3 open · 0 waiting for you · Automatic · New starts open");
   const docsFacts = main
-    .getByText("2 of 8 open · at least 1 waiting for you")
+    .getByText("2 of 8 open · Waiting count unknown")
     .filter({ hasText: " · Manual · New starts closed" });
   // A missing board can't display the peek, so there is no ticket to close before reading the list.
   await page.goto(`${base}?project=missing#settings?peek=item-1`);
@@ -428,9 +428,8 @@ test("Settings keeps engine order and retries one project from an old System lin
     assert.equal(await shopFacts.locator("[title]").count(), 0);
     const reason = "2 open tickets aren't loaded.";
     await docsFacts.getByTitle(reason).hover();
-    assert.ok((await docsFacts.ariaSnapshot()).includes(`at least 1 waiting for you. ${reason}`));
-    // Why: a lower bound is an answer, so the row needs no retry.
-    assert.equal(await button("Retry Docs").count(), 0);
+    assert.ok((await docsFacts.ariaSnapshot()).includes(`Waiting count unknown. ${reason}`));
+    await button("Retry Docs").waitFor();
     assert.equal(await page.getByRole("link", { name: "System" }).count(), 0);
     assert.equal(await main.getByRole("button", { name: /Stop project/ }).count(), 0);
     assert.deepEqual(await main.getByRole("link").allInnerTexts(), ["Shop", "Open", "Docs", "Open"]);
@@ -444,7 +443,7 @@ test("Settings keeps engine order and retries one project from an old System lin
   await page.reload();
   await main.getByText("This project couldn't be read.").waitFor();
   await explained(main, "Open count unknown", "The board couldn't be read.");
-  await explained(main, "Waiting count couldn't be read", "The board couldn't be read.");
+  await explained(main, "Waiting count unknown", "The board couldn't be read.");
   await docsFacts.waitFor();
   data.unavailable = "";
   await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry Shop").click()]);
