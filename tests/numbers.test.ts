@@ -6,7 +6,7 @@ import projectSpend from "@acharapakha/factory-client/examples/usage/ProjectSpen
 import workList from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import waiting from "@acharapakha/factory-client/examples/work/WorkStatus/waiting.json" with { type: "json" };
 import { type Cost, createBoardController, type Numbers, scenarioSource } from "../src/page/client.ts";
-import { attemptCost, numbersAreOld } from "../src/page/numbers.ts";
+import { attemptCost, numbersAreOld, ticketCost } from "../src/page/numbers.ts";
 import { boardReads } from "../src/reads.ts";
 import { BASE_NOW, fakeClock, sampleBoard } from "./examples.ts";
 
@@ -55,6 +55,42 @@ test("the numbers are asked for only while their page is open and in sight, and 
   await clock.tick(180_000);
   assert.equal(asked(), hidden + 1);
   assert.equal(controller.getSnapshot().numbers.state, "closed");
+});
+
+// Why: a ticket opened over Overview shows costs too, and closing it must not take them from Overview.
+test("the numbers stay for a view that still shows them when another one closes", async () => {
+  const source = scenarioSource({ initial: { board: sampleBoard(), numbers: numbers([]) }, now: BASE_NOW });
+  const controller = createBoardController(source, fakeClock());
+  controller.start();
+  controller.setNumbersOpen(true);
+  await flush();
+  controller.setNumbersOpen(true);
+  controller.setNumbersOpen(false);
+  assert.equal(controller.getSnapshot().numbers.state, "read");
+  controller.setNumbersOpen(false);
+  assert.equal(controller.getSnapshot().numbers.state, "closed");
+});
+
+// Why: an unknown cost must never look like zero, and a bound says nothing without its reason.
+test("a delivered ticket shows what all its tries cost, or why that isn't known", () => {
+  const costOf = (total: Cost, count = 1, itemId = "item-0") => {
+    const tries = Array.from({ length: count }, (_, i) => ({ itemId: `item-${i}`, cost: cost("1.00") }));
+    const unlinked = [{ itemId: "alone", cost: cost("0.40") }];
+    const spend = { priceListDate: "2030-01-01", unlinked, tickets: [{ ticket: "TICKET-12", total, tries }] };
+    return ticketCost(numbers([], { spend }), itemId);
+  };
+  assert.equal(costOf(cost("4.20")), "Est. cost $4.20");
+  assert.equal(costOf(cost("4.20"), 3), "Est. cost $4.20 for 3 tries");
+  assert.equal(costOf(cost("4.20", { unpriced: 2 })), "Est. cost at least $4.20 · 2 runs without a price");
+  assert.equal(costOf(cost("4.20", { atMost: true })), "Est. cost at most $4.20 · A higher rate may have been counted");
+  assert.equal(
+    costOf(cost("4.20", { atMost: true, unpriced: 1 })),
+    "Est. cost about $4.20 · 1 run without a price · A higher rate may have been counted",
+  );
+  assert.equal(costOf(cost(null, { unpriced: 1 })), "Cost unknown · No run has a price");
+  assert.equal(costOf(cost("4.20"), 1, "alone"), "Est. cost $0.40");
+  assert.equal(costOf(cost("4.20"), 1, "missing"), "Cost unknown · Not in the spending report");
+  assert.equal(ticketCost(numbers([]), "item-0"), "Cost unknown · Prices unavailable");
 });
 
 // A second tab can start with a shared answer, then return while another read is still pending.

@@ -71,6 +71,13 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     ]);
     const delivered = main.locator(".section").filter({ hasText: "Delivered today" });
     assert.equal(await delivered.locator(".count").innerText(), "2");
+    // Why: the board reads no costs of other projects, and each ticket must say so itself.
+    for (const name of ["home", "portal"])
+      await main
+        .locator("a.ticketrow")
+        .filter({ hasText: `Shipped ${name}` })
+        .getByText("Cost unknown here · Open the project to see it")
+        .waitFor();
     const decisions = main.locator(".section").filter({ hasText: "Needs you" }).locator(".count");
     assert.equal(await decisions.innerText(), "unknown");
     assert.equal(await decisions.getAttribute("title"), reason);
