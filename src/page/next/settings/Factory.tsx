@@ -98,13 +98,7 @@ export default function Factory({ projects, snapshot, state, first, total, secti
     });
   }
   const addButton = (
-    <button
-      type="button"
-      className={empty ? "primary" : ""}
-      data-palette="Add project"
-      onClick={add}
-      disabled={!!blocked}
-    >
+    <button type="button" className={empty ? "primary" : ""} onClick={add} disabled={!!blocked}>
       <span aria-hidden="true">＋</span>Add project
     </button>
   );
@@ -297,7 +291,6 @@ export default function Factory({ projects, snapshot, state, first, total, secti
                   key={action.revision}
                   disabled={!!blocked || !!pending || !(canAsk(control) || control.state === "asking")}
                   aria-label={`${verb} project ${name}`}
-                  data-palette=""
                   onClick={() => projects.ask(action, name)}
                 >
                   {sending ? "Sending…" : `${verb} project`}

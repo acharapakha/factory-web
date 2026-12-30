@@ -1,20 +1,19 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Attempt, Board } from "../../../reads.ts";
 import type { Decisions } from "../../decisions.ts";
-import { lanesOf } from "../../lanes.ts";
 import { endWord } from "../../numbers.ts";
 import { PROBLEMS, PullRequest, TrackerLink } from "../../parts.tsx";
 import { recordedEnd } from "../../periods.ts";
-import { actionKey } from "../../presses.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { WORKING } from "../../run-state.ts";
 import { age, agentBadge, byNewestStart, clock, itemOf, looks } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
-import { canStart, trackerOf } from "../board/model.ts";
+import { trackerOf } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
 import { caughtUp, type Need, nextNeed, type Summary } from "../overview/summary.ts";
 import { Tools } from "../shell/Tools.tsx";
+import { canRestart, type Wish } from "../shell/ticket-commands.ts";
 import { PageBoundary } from "../ui/Boundary.tsx";
 import { IconButton, moveTab, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -33,6 +32,7 @@ const Metrics = lazy(() => import("./Metrics.tsx"));
 const Chat = lazy(() => import("./Chat.tsx"));
 const labels = ["Activity", "Live", "Changes", "Metrics", "Chat"];
 interface Props extends Controls {
+  setWish: (wish?: Wish) => void;
   board: Board;
   historical: Attempt | undefined;
   rows: Decisions["rows"];
@@ -73,13 +73,8 @@ export default function Ticket(props: Props) {
   const { historical } = props;
   const url = trackerUrl(trackerOf(board, state.queue), card?.ticket ?? historical?.ticket);
   const record = historical && recordedEnd(historical);
-  // A peek over the board must respect the same tracker answer as its row.
-  let allowStart = true;
-  if (page.page === "board" && card && (card.start || state.sent[actionKey({ kind: "start", ticket: card.ticket })])) {
-    const { rows, coverage } = lanesOf(board, state.queue, state.now, fresh);
-    const row = rows.find((r) => r.itemId === itemId);
-    allowStart = !!row && canStart(row, board, state.queue, coverage);
-  }
+  const onBoard = page.page === "board";
+  const allowStart = !card || canRestart(state, card, onBoard, fresh);
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [dock, attach] = useState<HTMLElement | null>(null);
@@ -189,7 +184,17 @@ export default function Ticket(props: Props) {
             <span className="muted grow">
               {name} / <bdi>{card?.ticket ?? historical?.ticket ?? itemId}</bdi>
             </span>
-            <Tools key={location.hash} state={state} name="Ticket" />
+            <Tools
+              key={location.hash}
+              state={state}
+              name="Ticket"
+              ticket={card?.ticket ?? historical?.ticket ?? itemId}
+              setWish={(wish) => {
+                if (tab === 4 && wish?.action.kind === "instruct") navigate(address({ name: itemId, tab: 0 }));
+                props.setWish(wish);
+              }}
+              onBoard={onBoard}
+            />
             {full && fresh && (
               <span className="live">
                 <i className="health" />
@@ -214,7 +219,7 @@ export default function Ticket(props: Props) {
             <Notice>
               {problem && PROBLEMS[problem]} Out of date · Last read {age(board.asOf, state.now)}. You can still inspect
               the ticket. Actions are paused.
-              <button type="button" data-palette="Refresh board" onClick={controller.refresh}>
+              <button type="button" onClick={controller.refresh}>
                 Refresh
               </button>
             </Notice>

@@ -644,18 +644,3 @@ test("blocked Results still tells each start and updates a lost answer on receip
   await page.getByText(/Start failed .*refused/).waitFor();
   assert.equal((await presses(page)).length, 2);
 });
-
-// Why: the same tracker control switches to a different palette command after a failed sync.
-test("a palette entry expires when Sync changes to Retry", async (t) => {
-  const { page, url, button } = await setup(t);
-  await page.goto(`${url}#board`);
-  await button("Sync Linear").waitFor();
-  await page.keyboard.press("Control+k");
-  await page.locator(".palette input:focus").fill("Sync Linear");
-  await page.locator(".palette button:enabled").waitFor();
-  await change(page, "old");
-  await page.locator(".palette button:disabled").waitFor();
-  await page.keyboard.press("Enter");
-  await page.locator(".palette input:focus").waitFor();
-  await page.locator('[data-palette="Retry queue sync"]').waitFor();
-});

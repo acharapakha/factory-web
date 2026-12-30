@@ -332,25 +332,3 @@ test("settings load on demand and system follows the named project, including an
   assert.equal(await page.getByRole("link", { name: "Open Docs" }).getAttribute("href"), "/?project=docs");
   await fits();
 });
-
-// Why: the project button survives the poll, but its label and action can reverse.
-test("a palette entry for Stop expires when the same button becomes Start", async (t) => {
-  const rows: ProjectRow[] = [shop, docs];
-  const { page, base, button, presses } = await setup(t, 1280, rows);
-  await page.goto(`${base}#settings`);
-  await button("Stop project Docs").waitFor();
-  await page.keyboard.press("Control+k");
-  await page.locator(".palette input:focus").fill("Stop project Docs");
-  const selected = page.getByRole("option", { name: "Stop project Docs" });
-  await selected.waitFor();
-  assert.ok(await selected.isEnabled());
-  // Keep the node and revision so only the label gives away the change.
-  rows[1] = { ...docs, state: "paused" };
-  await page.locator('#entry-docs [aria-label="Start project Docs"]').waitFor();
-  await page.locator(".palette button:disabled").waitFor();
-  assert.ok(await selected.isDisabled());
-  await page.keyboard.press("Enter");
-  await page.locator(".palette input:focus").waitFor();
-  assert.equal(await page.getByText("Start this project?").count(), 0);
-  assert.deepEqual(presses, []);
-});

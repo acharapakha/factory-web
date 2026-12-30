@@ -303,3 +303,20 @@ aside > .projects,
     gap: 4px;
   }
 }
+kbd {
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  min-width: 23px;
+  text-align: center;
+  white-space: nowrap;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .commandButton kbd {
+    display: none;
+  }
+}

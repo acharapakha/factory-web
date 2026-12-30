@@ -2,7 +2,7 @@ import { type Command, type Context, type Prefix, type Scope, shortcutOf } from 
 
 const editor = "input,textarea,select,[contenteditable],[role=textbox]";
 
-export function available(node: HTMLElement) {
+function available(node: HTMLElement) {
   return (
     node.isConnected &&
     !node.matches(":disabled,[aria-disabled=true]") &&

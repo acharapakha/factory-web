@@ -1,18 +1,25 @@
-import { useEffect, useReducer, useState } from "react";
-import type { TicketAction } from "../../../actions.ts";
+import { useEffect, useLayoutEffect, useReducer, useState } from "react";
 import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { DraftTarget } from "../../drafts.ts";
 import { busyFor } from "../../presses.ts";
 import type { Card } from "../../view.ts";
+import { type Pending, type RunAction, runDisabled, writerFor } from "../shell/ticket-commands.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { stopped } from "../words.ts";
 import { useDraft } from "./Draft.tsx";
 import { TicketStops } from "./Stop.tsx";
 
-export type Controls = { controller: BoardController; state: BoardSnapshot; fresh: boolean; itemId: string };
-export type RunAction = Extract<TicketAction, { kind: "resume" | "cancel" | "start" }>;
+export type { RunAction };
+
+export type Controls = {
+  controller: BoardController;
+  state: BoardSnapshot;
+  fresh: boolean;
+  itemId: string;
+  pending?: Pending | undefined;
+};
 
 export function TakeOver({ ticket, status, ...props }: Controls & { ticket: string; status: string }) {
   const { controller, state, fresh, itemId } = props;
@@ -27,7 +34,7 @@ export function TakeOver({ ticket, status, ...props }: Controls & { ticket: stri
   const disabled = !fresh || busyFor(state.sent, itemId)(action);
   return (
     <>
-      <button type="button" disabled={disabled} data-palette={`Take over · ${ticket}`} onClick={() => ask(true)}>
+      <button type="button" disabled={disabled} onClick={() => ask(true)}>
         Take over
       </button>
       {asked && (
@@ -69,7 +76,7 @@ export function WorkDock({
   } = props;
   const { start, ...rest } = found;
   const card = allowStart ? found : rest;
-  const writer = card.state !== "taken_over" && told.state === "read" && told.talk.writer;
+  const writer = writerFor(props.state, card);
   const connection = props.state.connection;
   const instruction = writer && ({ kind: "instruct", itemId, ...writer } as const);
   const target =
@@ -77,6 +84,13 @@ export function WorkDock({
   // Keep the conversation that owned the field when the owner began typing.
   const [editing, edit] = useState<DraftTarget>();
   const { text, write, controls, field, previous } = useDraft(props.state, target, editing, () => edit(target));
+  const { pending } = props;
+  useLayoutEffect(() => {
+    if (pending?.action.kind === "instruct") {
+      pending.take();
+      field.current?.focus();
+    }
+  }, [pending, field]);
   const action = instruction && { ...instruction, text };
   const busy = busyFor(sent, itemId);
   const [, dismissed] = useReducer((n) => n + 1, 0);
@@ -173,6 +187,14 @@ export function WorkDock({
 
 export function RunControls({ card, ...props }: Controls & { card: Card }) {
   const [asked, ask] = useState<RunAction>();
+  const { pending } = props;
+  useLayoutEffect(() => {
+    const action = pending?.action;
+    if (action?.kind === "resume" || action?.kind === "start" || action?.kind === "cancel") {
+      pending?.take();
+      ask(action);
+    }
+  }, [pending]);
   return (
     <>
       <RunButtons {...props} card={card} ask={ask} />
@@ -184,15 +206,13 @@ export function RunControls({ card, ...props }: Controls & { card: Card }) {
 export function RunButtons({
   ask,
   card,
-  state: { sent },
+  state,
   fresh,
-  itemId,
   runId,
 }: Controls & { card: Card; runId?: string | null | undefined; ask: (action: RunAction) => void }) {
-  const { ticket, cancel, start, way } = card;
+  const { cancel, start, way } = card;
   // A ticket can offer to resume one specific run. Only that run's row gets its button.
   const resume = runId === undefined || !card.resume?.runId || card.resume.runId === runId ? card.resume : undefined;
-  const busy = busyFor(sent, itemId);
   return (
     <>
       {(resume || start || cancel) && (
@@ -201,9 +221,7 @@ export function RunButtons({
             <button
               type="button"
               className="primary"
-              disabled={!fresh || busy(resume)}
-              data-action={JSON.stringify(resume)}
-              data-palette={`Resume · ${ticket}`}
+              disabled={runDisabled(state, fresh, resume)}
               onClick={() => ask(resume)}
             >
               Resume
@@ -213,8 +231,7 @@ export function RunButtons({
             <button
               type="button"
               className="primary"
-              disabled={!fresh || busyFor(sent, ticket)(start)}
-              data-palette={`Start again · ${ticket}`}
+              disabled={runDisabled(state, fresh, start)}
               onClick={() => ask(start)}
             >
               Start again
@@ -224,9 +241,7 @@ export function RunButtons({
             <button
               type="button"
               className="red"
-              disabled={!fresh || busy(cancel)}
-              data-action={JSON.stringify(cancel)}
-              data-palette={`Cancel run · ${ticket}`}
+              disabled={runDisabled(state, fresh, cancel)}
               onClick={() => ask(cancel)}
             >
               Cancel run
