@@ -452,9 +452,15 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
       if (action.kind === "open_folder") {
         const runs = runClient(client);
         if (!runs) throw new Refused("unsupported");
+        type Input = Parameters<typeof runs.openRunFolder>[0];
         const { itemId, runId } = action;
         const { requestId, answer } = await runs.openRunFolder(
-          { requestId: given, targetProjectId: login.projectId, itemId, runId },
+          {
+            requestId: given,
+            targetProjectId: login.projectId as Input["targetProjectId"],
+            itemId: itemId as Input["itemId"],
+            runId: runId as NonNullable<Input["runId"]>,
+          },
           call,
         );
         if (requestId !== given) return { state: "unknown" };
