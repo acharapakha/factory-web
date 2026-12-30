@@ -17,35 +17,35 @@ export function watchBoards(
   clock: Clock = realClock,
 ) {
   const answers = new Map<string, Board | null>();
-  const ready = new Set<string>();
+  const ready = new Map<string, boolean>();
   const active = new Map<string, () => void>();
   const timers = new Map<string, TimerHandle>();
   function pump() {
-    for (const id of ready) {
+    for (const [id, manual] of ready) {
       if (active.size >= 3) break;
       ready.delete(id);
       active.set(
         id,
-        read(id, (result) => {
-          active.delete(id);
-          answers.set(id, result.ok && result.value.projectId === id ? result.value : null);
-          timers.set(
-            id,
-            clock.setTimeout(() => {
-              timers.delete(id);
-              ready.add(id);
-              pump();
-            }, BOARD_EVERY_MS),
-          );
-          publish(new Map(answers));
-          pump();
-        }),
+        read(
+          id,
+          (result) => {
+            active.delete(id);
+            answers.set(id, result.ok && result.value.projectId === id ? result.value : null);
+            timers.set(
+              id,
+              clock.setTimeout(() => retry(id, false), BOARD_EVERY_MS),
+            );
+            publish(new Map(answers));
+            pump();
+          },
+          manual,
+        ),
       );
     }
   }
-  return (ids: readonly string[]) => {
+  function follow(ids: readonly string[]) {
     const wanted = new Set(ids);
-    for (const id of ready) if (!wanted.has(id)) ready.delete(id);
+    for (const id of ready.keys()) if (!wanted.has(id)) ready.delete(id);
     for (const [id, cancel] of active)
       if (!wanted.has(id)) {
         cancel();
@@ -59,9 +59,18 @@ export function watchBoards(
     const size = answers.size;
     for (const id of answers.keys()) if (!wanted.has(id)) answers.delete(id);
     if (size !== answers.size) publish(new Map(answers));
-    for (const id of wanted) if (!active.has(id) && !timers.has(id)) ready.add(id);
+    for (const id of wanted) if (!active.has(id) && !timers.has(id) && !ready.has(id)) ready.set(id, false);
     pump();
-  };
+  }
+  function retry(id: string, manual = true) {
+    const timer = timers.get(id);
+    if (timer === undefined) return;
+    clock.clearTimeout(timer);
+    timers.delete(id);
+    ready.set(id, manual);
+    pump();
+  }
+  return { follow, retry };
 }
 
 // Keep the identity of every project through counting. Item, approval and run IDs are local.

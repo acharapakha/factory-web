@@ -688,7 +688,7 @@ test("keys work at once after a choice in the palette", async (t) => {
 // Why: Escape should let the owner leave the field and still read the ticket.
 test("Escape leaves the instruction before it leaves the ticket", async (t) => {
   const { page, open, press } = await setup(t);
-  for (const hash of ["ticket/item-1/0", "overview?peek=item-1"]) {
+  for (const hash of ["ticket/item-1/0", "overview?peek=item-1", "settings/project?peek=item-1"]) {
     await open(hash);
     const field = page.locator(".instruction textarea");
     await field.fill("Stay here");
@@ -697,6 +697,7 @@ test("Escape leaves the instruction before it leaves the ticket", async (t) => {
     assert.equal(await field.inputValue(), "Stay here");
     await press("Escape");
     await page.locator(".ticket").waitFor({ state: "detached" });
+    if (hash.includes("?peek")) assert.equal(new URL(page.url()).hash, `#${hash.split("?")[0]}`);
   }
 });
 
@@ -714,7 +715,6 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
     ["i", "inbox"],
     ["a", "agents"],
     ["s", "settings"],
-    ["y", "system"],
     ["o", "overview"],
     ["n", "analytics"],
     ["b", "board"],
@@ -727,7 +727,7 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
   await page.locator(".palette input:focus").waitFor();
   const field = page.locator(".palette input:focus");
   assert.equal(await page.getByRole("group", { name: "Pages" }).count(), 0);
-  for (const name of ["Overview", "Inbox", "Board", "Agents", "Analytics", "System", "Settings"]) {
+  for (const name of ["Overview", "Inbox", "Board", "Agents", "Analytics", "Settings"]) {
     await field.fill(name);
     await page.getByRole("group", { name: "Pages" }).getByText(name, { exact: true }).waitFor();
   }

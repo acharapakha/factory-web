@@ -1,0 +1,107 @@
+import * as words from "@acharapakha/factory-client/words";
+import type { RefObject } from "react";
+import type { ProjectRow } from "../../../projects.ts";
+import type { Admission } from "../../../reads.ts";
+import { PROBLEMS } from "../../parts.tsx";
+import { controlNotice, isOld, markOf } from "../../project-words.ts";
+import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
+import { Count } from "../ui/Count.tsx";
+import { Notice } from "../ui/controls.tsx";
+import {
+  missingState,
+  oldList,
+  refreshing,
+  starts,
+  unknownStarts,
+  unreadableStarts,
+  unreported,
+  when,
+} from "./facts.ts";
+
+const focus = (node: HTMLElement | null) => node?.focus();
+const unknownState = "The board doesn't recognize this project state.";
+const tone = (mark: string) =>
+  mark === "ready" ? "green" : mark === "failed" ? "red" : mark === "working" ? "blue" : "orange";
+
+export function unknownFact(text: string, reason: string) {
+  return (
+    <Count inline="text" value="?" reason={reason}>
+      {text}
+    </Count>
+  );
+}
+
+export function Pill({ row, old, pending }: { row: ProjectRow | undefined; old: boolean; pending: boolean }) {
+  const label = pending ? "Refreshing…" : row ? words.projectLook(row.state) : "State unavailable";
+  const missing = !row ? missingState : label === "Unknown" ? unknownState : undefined;
+  const reason = pending ? refreshing : old ? oldList : missing;
+  return (
+    <span className={`pill ${row && !old && !pending ? tone(markOf(row)) : "orange"}`} role="status">
+      <i />
+      {reason ? unknownFact(label, reason) : label}
+    </span>
+  );
+}
+
+export function startStatus(row: ProjectRow | undefined, admission: Admission | undefined, unavailable?: string) {
+  if (unavailable) return unknownFact(unreadableStarts, unavailable);
+  const status = starts(row?.state, admission);
+  if (status === unreadableStarts) return unknownFact(status, unreported);
+  if (status === unknownStarts) return unknownFact(status, unknownState);
+  return status;
+}
+
+export function ListStatus({
+  snapshot,
+  now,
+  connected,
+}: {
+  snapshot: ProjectsSnapshot;
+  now: number;
+  connected?: boolean;
+}) {
+  const { list, at, problem } = snapshot;
+  if (isOld(snapshot, now))
+    return (
+      <Notice>
+        {list && at && <strong>Old project list from {when(at, now)}.</strong>}
+        {problem && PROBLEMS[problem]} Project controls are unavailable. This page retries automatically.
+      </Notice>
+    );
+  if (!list) return <p role="status">Asking the factory…</p>;
+  return connected && at && list.state !== "not_for_login" ? (
+    <p className="small lastRead">Connected · Last read at {when(at, now)}</p>
+  ) : null;
+}
+
+export function ControlResult({
+  projects,
+  snapshot,
+  heading,
+}: {
+  projects: ProjectsStore;
+  snapshot: ProjectsSnapshot;
+  heading: RefObject<HTMLElement | null>;
+}) {
+  const { control } = snapshot;
+  const result = controlNotice(control);
+  return (
+    result && (
+      <div className="surface pad stack" role="status" tabIndex={-1} ref={focus}>
+        <strong className={result.tone === "bad" ? "red" : ""}>{result.title}</strong>
+        <p>{result.text}</p>
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              projects.leaveControl();
+              heading.current?.focus();
+            }}
+          >
+            {control.state === "unknown" ? "Stop waiting" : "OK"}
+          </button>
+        </div>
+      </div>
+    )
+  );
+}

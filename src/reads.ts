@@ -995,9 +995,9 @@ export function boardReads(
     return asked.answer;
   }
 
-  const board = (): Promise<Board> => {
+  const board = (retryBoard = false): Promise<Board> => {
     // However long the factory takes, all tabs together ask it one question at a time.
-    if (last && (!last.over || (!retry && performance.now() - last.at <= keepMs))) return last.answer;
+    if (last && (!last.over || (!retryBoard && !retry && performance.now() - last.at <= keepMs))) return last.answer;
     const asked = { answer: ask(), at: performance.now(), over: false };
     const end = () => {
       asked.over = true;
