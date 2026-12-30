@@ -62,7 +62,17 @@ export type SignInResult = { readonly ok: true } | { readonly ok: false; readonl
 /** Sign-out takes effect immediately. Other changes prompt a refresh. */
 export type ChangeHint = "board" | "queue" | "all" | "signed_out";
 
+/** Values already known for one run. Opening will be a ticket press when the client supports it. */
+export type RunActions = { readonly attachCommand?: string } & (
+  | { readonly canOpen: false }
+  | {
+      readonly canOpen: true;
+      open(): Promise<{ variant: "opened"; warning?: string | null } | { variant: "refused"; reason: string }>;
+    }
+);
+
 export interface FactorySource {
+  readonly runActions?: (target: { projectId: string; itemId: string; runId: string }) => RunActions | undefined;
   read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>>;
   /** Carries out one press. The same press again counts once. */
   act(press: Press, signal: AbortSignal): Promise<Outcome>;

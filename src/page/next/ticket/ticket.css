@@ -398,3 +398,23 @@
   list-style: decimal;
   padding-inline-start: 24px;
 }
+
+.runTools {
+  display: grid;
+  gap: 4px;
+}
+.runTools input {
+  flex: 1 1 20rem;
+}
+/* Keep the editor button in place while the copy button says Copied. */
+.runTools .copyCommand {
+  min-width: min(100%, 12.5em);
+}
+@media (max-width: 480px) {
+  .runTools strong {
+    flex-basis: 100%;
+  }
+}
+.runTools [role="status"]:empty {
+  display: none;
+}

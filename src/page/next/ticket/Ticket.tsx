@@ -6,6 +6,7 @@ import { PROBLEMS, PullRequest } from "../../parts.tsx";
 import { recordedEnd } from "../../periods.ts";
 import { actionKey } from "../../presses.ts";
 import { hashOf, type Tab } from "../../routes.ts";
+import { WORKING } from "../../run-state.ts";
 import { age, agentBadge, byNewestStart, clock, itemOf, looks } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
 import { canStart } from "../board/model.ts";
@@ -19,6 +20,7 @@ import { Results } from "../ui/Results.tsx";
 import { Timeline, Visits } from "./Activity.tsx";
 import { AgentWorkStatus } from "./AgentWork.tsx";
 import { type Controls, Remarks, WorkDock } from "./Dock.tsx";
+import { RunTools } from "./RunTools.tsx";
 import "./ticket.css";
 
 const Live = lazy(() => import("./Live.tsx"));
@@ -43,6 +45,15 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId, inbox } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
+  function agentControls(runId: string, name: string) {
+    const { live } = state;
+    const current = live.state === "read" && live.activity.runId === runId ? live.activity : undefined;
+    if (current && !WORKING.includes(current.phase)) return;
+    const actions = controller.runActions?.({ projectId: board.projectId, itemId, runId });
+    if (!actions?.attachCommand?.trim() && !actions?.canOpen) return;
+    const role = live.state === "read" && !live.old && current?.role;
+    return <RunTools label={role ? `${name} · ${role}` : name} actions={actions} />;
+  }
   const attempts = card
     ? board.items
         .filter((row) => row.ticket.key === card.ticket && row.status.itemId !== itemId)
@@ -221,7 +232,7 @@ export default function Ticket(props: Props) {
               )}
             </Notice>
           )}
-          {card?.agentWork && <AgentWorkStatus work={card.agentWork} />}
+          {card?.agentWork && <AgentWorkStatus work={card.agentWork} controls={agentControls} />}
           <Results
             {...props}
             allowStart={() => allowStart}

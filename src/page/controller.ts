@@ -106,6 +106,7 @@ export interface Clock {
 }
 
 export interface BoardController {
+  readonly runActions: FactorySource["runActions"];
   subscribe(listener: () => void): () => void;
   getSnapshot(): BoardSnapshot;
   start(): void;
@@ -815,6 +816,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   }
 
   return {
+    runActions: source.runActions,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
