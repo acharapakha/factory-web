@@ -150,20 +150,13 @@ export function currentWait({ status, progress }: Row) {
   return wait;
 }
 
-function expired({ reason, progress }: Row, now: number) {
-  const wait = progress.waitsFor?.kind;
-  return (
-    (!wait || wait === "checks" || wait === "code_host") &&
-    reason.ciWaitUntil !== undefined &&
-    Date.parse(reason.ciWaitUntil) <= now
-  );
-}
-
 /** Which part of the board an item belongs to. The words themselves come from the terminal. */
 function stateOf(row: Row, now: number, openApprovals: number | null, asked: boolean | null): State {
-  const { status, progress } = row;
+  const { status, progress, reason } = row;
   const wait = currentWait(row)?.kind;
   if (wait === "workflow_missing") return "stuck";
+  const over = reason.ciWaitUntil !== undefined && Date.parse(reason.ciWaitUntil) <= now;
+  if (status.status === "running" && over && (wait === "checks" || wait === "code_host")) return "stuck";
   if (openApprovals || (asked && !OVER.includes(status.status))) return "needs_you";
   switch (status.status) {
     case "received":
@@ -190,10 +183,10 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
     default:
       return "unknown";
   }
-  // Only an explicit stop needs a person. A reason or a deadline alone never says that.
-  if (wait) return wait === "resume" ? "needs_you" : "waiting";
+  if (wait) return wait === "resume" || wait === "approval" ? "needs_you" : "waiting";
   if (isMerged(progress)) return "working";
-  if (expired(row, now) || retryOf(row)) return "waiting";
+  if (over) return "stuck";
+  if (retryOf(row)) return "waiting";
   if (!status.stage) return "unknown";
   if (status.stage.stageId === "ship") return openApprovals === null ? "unknown" : "working";
   const task = agentTask(status);
@@ -246,6 +239,8 @@ export const hasRoom = ({ items, admission, closed }: Board): boolean =>
 const askedOn = ({ questions, partialQuestions }: Board, itemId: string): boolean | null =>
   (questions ?? partialQuestions)?.some((question) => question.itemId === itemId) || (questions ? false : null);
 
+export const heldApprovalNext = "Make the approval valid again or cancel this run.";
+
 function cardOf(row: Row, board: Board, now: number, openApprovals: number | null, on: "list" | "item" | "old"): Card {
   const { ticket, status, progress, reason } = row;
   const asked = askedOn(board, status.itemId);
@@ -282,17 +277,20 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     } else if (wait === "main_repair") {
       says = "A check failed on the target branch after the merge.";
       next = "The factory waits for the repair to merge and pass its checks.";
-    } else if (wait === "approval") {
-      says = "The automatic approval no longer applies.";
-      next = "The factory holds the merge and checks the approval again.";
-    } else if (expired(row, now)) {
-      next = "Waiting for the factory to report what happened next.";
-    } else if (wait === "checks" && why?.split(":")[0] === "ci_failed") {
-      const until = reason.ciWaitUntil ? ` until ${minute(reason.ciWaitUntil)}` : "";
-      next = `The factory waits${until} for a new run. If the check still fails, it may send the change back to the agent.`;
+    } else if (wait === "checks") {
+      const [code, ...names] = why?.split(":") ?? [];
+      if (code === "ci_failed") next = "The factory may rerun the check once or send the change back to the agent.";
+      if (code === "ci_return") {
+        says = `A check on the pull request failed${names.length ? `: ${names.join(", ")}` : ""}.`;
+        next = "The factory is sending the failed check back to the agent.";
+      }
     }
   } else if (openApprovals && way !== "workflow_missing") way = undefined;
-  else if (!asked && state === "needs_you" && status.status === "running" && wait === "resume" && way !== "resume") {
+  else if (!asked && status.status === "running" && wait === "approval") {
+    says = "The approval no longer applies.";
+    next = heldApprovalNext;
+    way = "end";
+  } else if (!asked && state === "needs_you" && status.status === "running" && wait === "resume" && way !== "resume") {
     // The full run list can include a stopped run omitted from the tasks on this page.
     says = "The agent's run was stopped. It doesn't go on by itself.";
     next = stoppedNext;
@@ -301,7 +299,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     note = "It can't be answered here or in the terminal.";
   }
   // An old answer must never say nobody is needed. Keep the warning about losing work on resume.
-  const important = state === "stuck" || state === "needs_you" || !!wait || !!retry || expired(row, now);
+  const important = state === "stuck" || state === "needs_you" || !!wait || !!retry;
   const showNext =
     on === "item" || way === "resume" || (on === "list" && important && !note && way !== "workflow_missing");
   const { pullRequest: pull } = progress;
@@ -384,12 +382,10 @@ export const isFresh = ({ board, problem }: { readonly board: Board; readonly pr
 /** Whether this page can't tell the state of the work, also when a question or a request stands for it. */
 export const untold = (row: Row, now: number): boolean => stateOf(row, now, 0, false) === "unknown";
 
-/** A stop or elapsed deadline can still matter alongside a real decision. */
+/** Work that would still be stuck or stopped if its questions and requests were out of the way. */
 export function stoppedReason(row: Row, board: Board, now: number): string | undefined {
   const card = cardOf(row, { ...board, questions: [] }, now, 0, "list");
-  return card.state === "stuck" || card.way === "resume" || (card.state === "waiting" && expired(row, now))
-    ? card.says
-    : undefined;
+  return card.state === "stuck" || card.way === "resume" ? card.says : undefined;
 }
 
 export type Obstacle = "old" | "no_decision" | "unread" | "left_out" | "binary";

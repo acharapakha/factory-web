@@ -135,15 +135,15 @@ test("a failed check and a wait that is over keep their own words", () => {
   assert.equal(failed?.state, "waiting");
   assert.equal(failed.way, undefined);
   assert.equal(failed.says, "A check on the pull request failed: build.");
-  assert.match(failed.next ?? "", /waits until 2030-01-01 11:00 UTC for a new run.*back to the agent/);
+  assert.match(failed.next ?? "", /may rerun the check once or send the change back to the agent/);
   const over = card("checks", "ci_failed:build", new Date(NOW).toISOString());
-  assert.equal(over?.state, "waiting");
+  assert.equal(over?.state, "stuck");
   assert.match(over.says, /was over at 2030-01-01 10:00 UTC\. Nothing newer is recorded\./);
   assert.doesNotMatch(over.next ?? "", /rerun/);
 });
 
 // The deadline can pass between polls, before the server clears the wait.
-test("an elapsed deadline alone does not prove a stop", () => {
+test("every expired check or code host wait is stuck", () => {
   for (const told of [
     card("checks", undefined, EARLIER),
     card("checks", "ci_check_missing:build", EARLIER),
@@ -151,9 +151,9 @@ test("an elapsed deadline alone does not prove a stop", () => {
     card("checks", "ci_never_started", EARLIER),
     card("code_host", undefined, EARLIER),
   ]) {
-    assert.equal(told?.state, "waiting");
+    assert.equal(told?.state, "stuck");
     assert.match(told.says, /was over at 2030-01-01 09:00 UTC/);
-    assert.match(told.next ?? "", /Waiting for the factory to report/);
+    assert.match(told.next ?? "", /check that the factory's worker runs/);
   }
 });
 
@@ -167,7 +167,7 @@ test("an open approval cannot extend a rerun window", () => {
   const view = viewOf(answer, NOW);
   assert.equal(view.look.length, 0);
   for (const told of [view.approvals[0]?.card, itemOf(answer, row.status.itemId, NOW).card]) {
-    assert.equal(told?.state, "needs_you");
+    assert.equal(told?.state, "stuck");
     assert.match(told.says, /Nothing newer is recorded/);
     assert.doesNotMatch(told.next ?? "", /rerun/);
   }
@@ -215,10 +215,7 @@ test("an old board keeps the attention count and item status at the time of the 
     assert.equal(item.card?.says, itemOf(answer, listed.itemId, NOW).card?.says);
     assert.deepEqual(item.card, listed);
   }
-  assert.deepEqual(
-    viewOf(answer, later).look.map((card) => card.itemId),
-    [start.status.itemId],
-  );
+  assert.equal(viewOf(answer, later).look.length, 2);
 });
 
 /** The card of an item that has ended, with only what the words of an end are made of. */

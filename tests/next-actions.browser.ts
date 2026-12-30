@@ -136,7 +136,7 @@ test("a failed check stays in progress and a stopped run can resume right in the
     await open(width, "");
     await change("checks");
     const card = page.locator(".card").filter({ hasText: "Try the export" });
-    await card.getByText(/waits until .* UTC for a new run/).waitFor();
+    await card.getByText(/may rerun the check once/).waitFor();
     assert.match(await card.innerText(), /failed: build/);
     assert.equal(await page.locator(".need").filter({ hasText: "Try the export" }).count(), 0);
     await fits();

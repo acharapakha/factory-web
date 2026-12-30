@@ -66,7 +66,6 @@ test("the overview preserves separate requests, risk and quoted questions on the
   const approvals = [
     openApproval({
       approvalId: "ordinary",
-      stepActions: ["vcs.push"],
       critical: { state: "not_critical" },
       createdAt: "2029-01-01T10:00:00Z",
     }),
@@ -77,7 +76,7 @@ test("the overview preserves separate requests, risk and quoted questions on the
       critical: { state: "unknown" },
       createdAt: board.asOf,
     }),
-    openApproval({ stepActions: ["vcs.push", "vcs.pull_request.merge"] }),
+    openApproval(),
   ];
   const data = summary(
     {
@@ -101,9 +100,9 @@ test("the overview preserves separate requests, risk and quoted questions on the
   assert.deepEqual(
     data.needs.map((n) => n.reason),
     [
-      "Decide whether to merge this change.",
-      "Decide in the terminal whether to approve this change.",
-      "Decide whether to push this change.",
+      "Yours to decide: whether this change is approved. Owner only. A revert does not bring the data back. In db/2.sql.",
+      "Yours to decide: whether this change is approved.",
+      "Yours to decide: whether this change is approved.",
       "Answer the agent’s question in the terminal.",
       "Answer the agent’s question in the terminal.",
       "Do this step and report the result in the terminal.",
@@ -116,6 +115,25 @@ test("the overview preserves separate requests, risk and quoted questions on the
     ["item-1"],
   );
   assert.equal(data.work[0]?.path?.parts[0]?.state, "now");
+});
+
+// Why: a row has room for one file, and must not hide that the rule found more.
+test("a critical row names the first file and counts the others once", () => {
+  const reasonOf = (...found: [subjects: string[], subjectCount: number][]) => {
+    const hits = found.map(([subjects, subjectCount]) => ({
+      rule: "stored_data",
+      reason: "A revert does not bring the data back.",
+      subjects,
+      subjectCount,
+    }));
+    const approvals = [openApproval({ critical: { state: "critical", hits } })];
+    return summary({ ...board, approvals }, BASE_NOW, true).needs[0]?.reason ?? "";
+  };
+  const three: [string[], number] = [["db/2.sql", "db/3.sql", "db/4.sql"], 3];
+  assert.match(reasonOf(three), /In db\/2\.sql and 2 more\./);
+  assert.match(reasonOf(three, [["db/2.sql"], 1]), /and 2 more\./);
+  assert.match(reasonOf([["db/2.sql"], 60]), /and 59 more\./);
+  assert.doesNotMatch(reasonOf([[], 0]), / In |more/);
 });
 
 test("a stopped run asks the owner to resume or cancel it", () => {

@@ -81,7 +81,7 @@ function boardOf(facts: Facts): Board {
 }
 
 // Why: both take their words from one place, but the board could still give it other facts or another time.
-test("the board uses the client’s words except for what follows a failed check or an elapsed wait", () => {
+test("the board uses the client’s words except for what follows a failed check", () => {
   assert.ok(status.length > 0);
   for (const { facts, now: says, next } of status) {
     const example = JSON.stringify(facts);
@@ -93,11 +93,8 @@ test("the board uses the client’s words except for what follows a failed check
     assert.ok(card && listed, example);
     assert.equal(card.says, says, example);
     assert.equal(listed.says, says, example);
-    if (card.state === "waiting" && facts.waitUntil && Date.parse(facts.waitUntil) <= NOW) {
-      assert.match(card.next ?? "", /Waiting for the factory to report/, example);
-    } else if (facts.waitsFor?.reason?.split(":")[0] === "ci_failed") {
-      assert.match(card.next ?? "", /factory waits.*for a new run.*back to the agent/, example);
-      assert.doesNotMatch(card.next ?? "", /rerun|you/i, example);
+    if (card.state === "waiting" && facts.waitsFor?.reason?.split(":")[0] === "ci_failed") {
+      assert.match(card.next ?? "", /may rerun the check once or send the change back to the agent/, example);
     } else assert.equal(card.next, next, example);
     const phases = facts.tasks?.map(({ phase }) => phase) ?? [];
     // The list leaves the second line out where it is no news. Whoever lets a stopped run go on must know what is lost.
@@ -120,7 +117,7 @@ test("every wait has the same place on the board, in the inbox and on the ticket
     run_slot: "waiting",
     checks: "waiting",
     code_host: "waiting",
-    approval: "waiting",
+    approval: "needs_you",
     main_repair: "waiting",
     from_a_newer_factory: "waiting",
   };
@@ -145,23 +142,52 @@ test("every wait has the same place on the board, in the inbox and on the ticket
   }
 });
 
-test("a failed check never asks for a decision, even between the deadline and the next poll", () => {
-  for (const waitUntil of [undefined, now, new Date(NOW + 60_000).toISOString()]) {
+test("a held approval offers only cancellation unless a request is open", () => {
+  const facts = { status: "running", stage: "ship", waitsFor: { kind: "approval" } };
+  const held = summary(boardOf({ ...facts, openApprovals: 0 }), NOW, true).needs[0];
+  assert.match(held?.reason ?? "", /approval.*cancel this run/);
+  assert.deepEqual(held?.card?.cancel, { kind: "cancel", itemId: "item", revision: "1" });
+  assert.equal(held?.card?.resume, undefined);
+  const pending = boardOf({ ...facts, openApprovals: 1 });
+  assert.equal(summary(pending, NOW, true).needs[0]?.request, 1);
+  assert.equal(itemOf(pending, "item", NOW).card?.cancel, undefined);
+});
+
+test("a failed check can be rerun or sent back without a decision", () => {
+  for (const reason of ["ci_failed:build", "ci_return", "ci_return:build:lint"]) {
     const board = boardOf({
       status: "running",
       stage: "ship",
-      waitsFor: { kind: "checks", reason: "ci_failed:build" },
-      ...(waitUntil && { waitUntil }),
+      waitsFor: { kind: "checks", reason },
+      waitUntil: new Date(NOW + 60_000).toISOString(),
       openApprovals: 0,
     });
     const { total, work } = summary(board, NOW, true);
     assert.equal(total, "0");
     assert.equal(work[0]?.state, "waiting");
+    assert.match(work[0]?.says ?? "", /failed/);
     assert.equal(work[0]?.resume, undefined);
-    assert.equal(work[0]?.next?.includes("until"), !!waitUntil && waitUntil !== now);
-    const approval = openApproval({ itemId: "item" });
-    const pending = { ...board, approvals: [approval] };
+    if (reason.startsWith("ci_return"))
+      assert.equal(work[0]?.next, "The factory is sending the failed check back to the agent.");
+    else assert.match(work[0]?.next ?? "", /may rerun the check once/);
+    const pending = { ...board, approvals: [openApproval({ itemId: "item" })] };
     assert.equal(summary(pending, NOW, true).total, "1");
-    assert.doesNotMatch(itemOf(pending, "item", NOW).card?.next ?? "", /rerun/);
+    assert.doesNotMatch(itemOf(pending, "item", NOW).card?.next ?? "", /rerun|back to the agent/);
+  }
+});
+
+test("expired checks and code host waits need attention", () => {
+  for (const kind of ["checks", "code_host", undefined]) {
+    const board = boardOf({
+      status: "running",
+      stage: "ship",
+      ...(kind && { waitsFor: { kind } }),
+      waitUntil: now,
+      openApprovals: 0,
+    });
+    const { needs, work } = summary(board, NOW, true);
+    assert.equal(work.length, 0);
+    assert.equal(needs[0]?.card?.state, "stuck");
+    assert.match(needs[0]?.reason ?? "", /worker/);
   }
 });

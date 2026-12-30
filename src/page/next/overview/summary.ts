@@ -1,9 +1,17 @@
 import type { TicketAction } from "../../../actions.ts";
-import type { Board } from "../../../reads.ts";
+import type { Board, Critical } from "../../../reads.ts";
 import { decisionsOf } from "../../decisions.ts";
 import { openElsewhere } from "../../queue-view.ts";
 import { PREPARING, runsOf } from "../../runs.ts";
-import { type ApprovalCard, type Card, sameDay, untold, viewOf, waitingForAgent } from "../../view.ts";
+import {
+  type ApprovalCard,
+  type Card,
+  heldApprovalNext,
+  sameDay,
+  untold,
+  viewOf,
+  waitingForAgent,
+} from "../../view.ts";
 
 export interface Need {
   id: string;
@@ -53,7 +61,9 @@ export const caughtUp = (
   taken: ReadonlySet<string>,
 ): boolean => total !== "?" && !total.endsWith("+") && needs.every((n) => n.decides && taken.has(n.decides));
 
-function attention(card: Card, status: string | undefined) {
+function attention(card: Card, row: Board["items"][number] | undefined) {
+  const status = row?.status.status;
+  if (status === "running" && row?.progress.waitsFor?.kind === "approval") return heldApprovalNext;
   if (card.way === "workflow_missing") return "Check the missing workflow before deciding whether to end this item.";
   if (status === "paused") return "Decide whether to resume this paused ticket.";
   if (card.way === "resume")
@@ -67,18 +77,23 @@ function attention(card: Card, status: string | undefined) {
   return "Decide whether to wait for the agent or cancel this run.";
 }
 
+/** The reasons of the rules and the first file they found, with a count of the others. */
+function found({ hits }: Extract<Critical, { state: "critical" }>): string {
+  const reasons = [...new Set(hits.map((hit) => hit.reason))].join(" ");
+  const files = new Set(hits.flatMap((hit) => hit.subjects));
+  const [first] = files;
+  if (first === undefined) return reasons;
+  // A hit lists only its first files, and two rules can find the same ones.
+  const more = Math.max(files.size, ...hits.map((hit) => hit.subjectCount)) - 1;
+  return `${reasons} In ${first}${more ? ` and ${more} more` : ""}.`;
+}
+
 function request(
   id: string,
   request: number,
   at: string | undefined,
-  { itemId, card, title, critical, decidable, stepActions }: ApprovalCard,
+  { itemId, card, title, critical }: ApprovalCard,
 ): Need {
-  const verb = stepActions?.includes("vcs.pull_request.merge")
-    ? "merge"
-    : stepActions?.length && stepActions.every((action) => action === "vcs.push")
-      ? "push"
-      : "approve";
-  const where = itemId && decidable ? "" : " in the terminal";
   return {
     id,
     request,
@@ -92,7 +107,13 @@ function request(
           ? "Approval (risk unknown)"
           : "Approval",
     at,
-    reason: `Decide${where} whether to ${verb} this change.`,
+    reason: [
+      "Yours to decide: whether this change is approved.",
+      critical.state === "critical" && `Owner only. ${found(critical)}`,
+      !itemId && "Decide in the terminal.",
+    ]
+      .filter(Boolean)
+      .join(" "),
   };
 }
 
@@ -163,9 +184,9 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
         };
       }
       default: {
-        const status = board.items.find((r) => r.status.itemId === item)?.status;
+        const itemRow = board.items.find((r) => r.status.itemId === item);
         if (row.record.direction) {
-          const revision = status?.revision;
+          const revision = itemRow?.status.revision;
           return {
             ...common,
             decides: revision === undefined ? undefined : `direction ${item} ${revision}`,
@@ -182,7 +203,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
           title: row.record.title || row.record.ticket,
           card: row.record,
           kind: row.record.way === "resume" ? "Stopped" : "Needs attention",
-          reason: attention(row.record, status?.status),
+          reason: attention(row.record, itemRow),
         };
       }
     }

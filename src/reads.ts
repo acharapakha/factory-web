@@ -22,7 +22,6 @@ export type Critical =
   | { readonly state: "unknown" };
 export interface OpenApproval {
   readonly approvalId: string;
-  readonly stepActions?: readonly string[];
   readonly itemId?: string;
   readonly title: string;
   readonly createdAt: string;
@@ -490,7 +489,6 @@ export function boardReads(
       if (critical.state !== "unknown") seen.set(`${view.scope.approvalId} ${view.scope.scopeDigest}`, critical);
       open.push({
         approvalId: view.scope.approvalId,
-        stepActions: view.scope.steps.map(({ action }) => action),
         ...(thread?.itemId !== undefined && { itemId: thread.itemId }),
         title: shorten(view.title),
         createdAt,
