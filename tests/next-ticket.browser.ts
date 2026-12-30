@@ -24,6 +24,14 @@ if(mode==="stopped"){
  row.progress.waitsFor={kind:"resume"};
  row.status.tasks.items[0].run.phase="stopped";
 }
+if(mode==="silent")board.agentSignals=[{runId:"run-item-1",silent:true,lastActiveAt:new Date(now-180000).toISOString()}];
+if(mode==="retry")row.reason.endReason="round_retry:"+(now+600000)+":sent_back";
+if(mode==="retry")row.status.tasks.items=[];
+if(mode==="ended"){
+ const ended=itemRow("ended","TICKET-12","Ended work","failed",{stageId:"ship",traversalSeq:3,endReason:"merge_conflict"});
+ ended.status.workTypeId="ticket_with_review";
+ board.items.push(ended);
+}
 if(mode==="questions")board.questions=[1,2].map(sequence=>({
  itemId:"paused",pipelineId:"pipeline",runId:"writer",revision:"1",id:"question-"+sequence,
  sequence,text:"Which file "+sequence+"?",openedAt:at,waitUntil:at,options:[]
@@ -75,7 +83,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  approvals:{"appr-2":detail,second:sampleApprovalDetail({approvalId:"second",scopeDigest:DIGEST_B})},usage:{"item-1":sampleUsage},
  chat:{"item-1":{state:"idle",turns:[]}},
  reviews:{"item-2":review},
- checkpoints:{"item-1":[visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
+ checkpoints:{"item-1":[...(mode==="repeats"?[visit("zero","implement","earlier",[[30,"Writing the export"]],20,now),visit("ship","ship","shipper",[[15,"Preparing the change"]],10,now)]:[]),visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
  activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
  numbers:{attempts:[],asOf:at,older:false,spend:{priceListDate:"2026-01-01",tickets:[ticket]}}},
@@ -91,7 +99,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
    publish("answering");
    return {state:"done",turnId:id};
   }
-  return mode==="lost"?{state:"unknown"}:mode==="refused"?{state:"refused",code:"voided",reason:"changed"}:{state:"done"}}
+  return mode==="accepted"?{state:"accepted"}:mode==="lost"?{state:"unknown"}:mode==="refused"?{state:"refused",code:"voided",reason:"changed"}:{state:"done"}}
 });
 window.reads=source.reads;
 window.update=kind=>{
@@ -113,6 +121,7 @@ window.update=kind=>{
   source.update({board:next});
  }
  if(kind==="receipt")source.update({receipts:{[window.presses[0].commandId]:{state:"done"}},board:{...board,approvals:[]}});
+ if(kind==="decided")source.update({board:{...board,approvals:[]}});
  if(kind==="old")source.update({board:{...board,asOf:new Date(now-90000).toISOString()}});
  if(kind==="fresh")source.update({board});
  if(kind==="replace")source.update({board:{...board,approvals:[openApproval({scopeDigest:DIGEST_B})]},approvals:{"appr-2":sampleApprovalDetail({scopeDigest:DIGEST_B})}});
@@ -432,6 +441,83 @@ test("approval requires verified whole evidence and keeps file paths out of hist
   assert.deepEqual(await presses(page), []);
   await page.getByRole("tab", { name: "Activity" }).click();
   await page.getByText(/Check the migration/).waitFor();
+});
+
+// Why: the owner reads the state once. The same sentence in three places looks like three pieces of news.
+test("a stopped, a silent and a running ticket say no sentence twice", async (t) => {
+  const { page, open } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 840 });
+    for (const [mode, item, says] of [
+      ["stopped", "item-1", "It doesn't go on by itself."],
+      ["ended", "ended", undefined],
+      ["silent", "item-1", "The agent has gone quiet."],
+      ["running", "item-1", "An agent is working on"],
+      ["retry", "item-1", "The change was sent back."],
+    ] as const)
+      for (const hash of [`#overview?peek=${item}&tab=0`, `#ticket/${item}/0`, `#ticket/${item}/3`]) {
+        await open(mode, hash);
+        const ticket = page.locator(".ticket");
+        await ticket.getByRole("heading", { name: "Run timeline" }).waitFor();
+        const text = await ticket.innerText();
+        const sentences = text.split(/\n|(?<=[.?!]) /).filter((line) => /^\S+ .*[.?!]$/.test(line.trim()));
+        const twice = sentences.filter((line, i) => sentences.indexOf(line) !== i);
+        assert.deepEqual(twice, [], `${mode} ${hash}`);
+        if (says) assert.ok(text.indexOf(says) >= 0 && text.indexOf(says) < text.indexOf("Activity"), text);
+      }
+  }
+});
+
+// Why: each repeat belongs to its stage, and a visit that no single part can claim must not get lost.
+test("one list holds the stages with their repeats and the steps told in each", async (t) => {
+  const { page, open } = await setup(t);
+  for (const hash of ["#overview?peek=item-1&tab=0", "#ticket/item-1/0"]) {
+    await open("repeats", hash);
+    const list = page.locator(".ticket .stream");
+    await list.getByText(/Visited again/).waitFor();
+    assert.equal(await list.count(), 1);
+    const write = list.locator(".visit").filter({ hasText: "Visited again (2 visits)" });
+    assert.match(await write.innerText(), /^Write[\s\S]*“Writing the export”[\s\S]*Agent now · “Reading <script>”/);
+    const ship = list.locator(".visit").filter({ hasText: "Preparing the change" });
+    assert.match(await ship.innerText(), /^Ship/);
+  }
+});
+
+// Why: a warning right after the owner's own answer reads as if the answer had failed.
+test("only a request that somebody else settled is warned about", async (t) => {
+  const { page, open } = await setup(t);
+  await open("plain");
+  await page.locator('[data-key="a"]').click();
+  await page.locator(".modal .primary").click();
+  await page
+    .locator(".results")
+    .getByText(/^Approved\./)
+    .waitFor();
+  await update(page, "decided");
+  await page.locator(".review").waitFor({ state: "detached" });
+  assert.equal(await page.locator(".requestChanged").count(), 0);
+  assert.equal(
+    await page
+      .locator(".results")
+      .getByText(/^Approved\./)
+      .count(),
+    1,
+  );
+  // An answer that is still under way settles nothing, so its own result tells that the request is gone.
+  await open("accepted");
+  await page.locator('[data-key="a"]').click();
+  await page.locator(".modal .primary").click();
+  const pending = page.locator(".results").getByText(/^The factory has your approval, but has not carried it out yet/);
+  await pending.waitFor();
+  assert.doesNotMatch(await pending.innerText(), /no longer waits/);
+  await update(page, "decided");
+  await page.locator(".review").waitFor({ state: "detached" });
+  assert.match(await pending.innerText(), /The request no longer waits\.$/);
+  assert.equal(await page.locator(".requestChanged").count(), 0);
+  await open("others");
+  await page.locator(".review").waitFor();
+  await update(page, "decided");
+  await page.locator(".requestChanged").getByText("The request no longer waits.").waitFor();
 });
 
 // Why: a lost answer cannot become a second command or a choice of two other answers.

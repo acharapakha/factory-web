@@ -32,7 +32,7 @@ export type RequestNow = "waits" | "changed" | "gone" | "unknown";
 export interface Sent extends Known {
   /** Whether the very same press may be sent once more. */
   readonly again: boolean;
-  /** For a decision that can't be sent again. */
+  /** For a decision that can't be sent again, or whose request went before the factory settled it. */
   readonly request?: RequestNow;
 }
 
@@ -173,7 +173,10 @@ export function shown(
   const seen = { board: connection.board, fresh: isFresh(connection, now), detailOf };
   return Object.fromEntries(
     Object.entries(presses).map(([key, known]): [string, Sent] => {
-      if (known.outcome === "sending" || known.outcome.state !== "unknown") return [key, { ...known, again: false }];
+      if (known.outcome === "sending" || known.outcome.state !== "unknown") {
+        const gone = isOpen(known) && "approvalId" in known.action && requestNow(known.action, seen) === "gone";
+        return [key, { ...known, again: false, ...(gone && { request: "gone" }) }];
+      }
       // These controls belong to a particular run or a detail outside the board. Only a receipt can settle them here.
       if (["stop", "report", "direction", "answer"].includes(known.action.kind))
         return [key, { ...known, again: false }];

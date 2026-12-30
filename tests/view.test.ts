@@ -6,6 +6,8 @@ import { segmentsOf } from "../src/page/segments.ts";
 import { itemOf, viewOf } from "../src/page/view.ts";
 import { itemRow, sampleBoard, sampleQueue } from "./examples.ts";
 
+// The sentences name the browser's own time, and a machine in UTC would not show the difference.
+process.env.TZ = "Europe/Berlin";
 const NOW = Date.parse("2030-01-01T10:00:00Z");
 const LATER = "2030-01-01T11:00:00Z";
 const EARLIER = "2030-01-01T09:00:00Z";
@@ -120,14 +122,11 @@ test("a card says which check is missing, and until when the factory waits", () 
   ] as const) {
     const told = card("checks", reason, LATER);
     assert.deepEqual([told?.state, told?.says], ["waiting", waits + detail]);
-    assert.match(
-      told?.next ?? "",
-      /If they are not green by 2030-01-01 11:00 UTC, nothing is merged and the item ends\./,
-    );
+    assert.match(told?.next ?? "", /If they are not green by 1 Jan 2030, 12:00, nothing is merged and the item ends\./);
   }
   const host = card("code_host", undefined, LATER);
   assert.equal(host?.state, "waiting");
-  assert.match(host.next ?? "", /the factory asks again until 2030-01-01 11:00 UTC/);
+  assert.match(host.next ?? "", /the factory asks again until 1 Jan 2030, 12:00/);
   assert.equal(
     card("checks", "ci_check_missing:test: unit")?.says,
     `${waits} A check that the merge needs has not passed yet: test: unit.`,
@@ -162,7 +161,7 @@ test("a failed check and a wait that is over keep their own words", () => {
   assert.match(failed.next ?? "", /may rerun the check once or send the change back to the agent/);
   const over = card("checks", "ci_failed:build", new Date(NOW).toISOString());
   assert.equal(over?.state, "stuck");
-  assert.match(over.says, /was over at 2030-01-01 10:00 UTC\. Nothing newer is recorded\./);
+  assert.match(over.says, /was over at 1 Jan 2030, 11:00\. Nothing newer is recorded\./);
   assert.doesNotMatch(over.next ?? "", /rerun/);
 });
 
@@ -176,7 +175,7 @@ test("every expired check or code host wait is stuck", () => {
     card("code_host", undefined, EARLIER),
   ]) {
     assert.equal(told?.state, "stuck");
-    assert.match(told.says, /was over at 2030-01-01 09:00 UTC/);
+    assert.match(told.says, /was over at 1 Jan 2030, 10:00/);
     assert.match(told.next ?? "", /check that the factory's worker runs/);
   }
 });
@@ -204,7 +203,7 @@ test("a scheduled retry shows its time and waits for the factory", () => {
   row.reason.endReason = `round_retry:${Date.parse(LATER)}:sent_back`;
   const item = itemOf(board, row.status.itemId, NOW).card;
   assert.equal(item?.state, "waiting");
-  assert.match(item.next ?? "", /11:00 UTC/);
+  assert.match(item.next ?? "", /^The factory retries at 1 Jan 2030, 12:00\.$/);
   assert.equal(item.resume, undefined);
   const view = viewOf(board, NOW);
   assert.equal(view.look.length, 0);

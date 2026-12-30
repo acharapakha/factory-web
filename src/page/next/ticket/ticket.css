@@ -79,9 +79,8 @@
 .ticket .shortcut {
   font: inherit;
   font-size: var(--text-xs);
-}
-.dock .shortcut {
   border: 1px solid currentColor;
+  border-bottom-width: 2px;
   border-radius: var(--radius-sm);
   padding: 0 4px;
 }
@@ -112,7 +111,7 @@
   align-items: start;
 }
 @media (min-width: 1001px) {
-  .full .ticketgrid {
+  .full .ticketgrid:has(> .stream) {
     grid-template-columns: 1.45fr 1fr;
     gap: 20px;
   }

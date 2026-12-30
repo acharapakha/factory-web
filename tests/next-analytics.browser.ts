@@ -125,7 +125,7 @@ test("analytics opens exact chart contributors and returns to them from the tick
     await ticket.waitFor();
     assert.equal(await ticket.locator("h1").innerText(), title);
     assert.match(await ticket.locator(".crumb").innerText(), /TICKET-12/);
-    assert.match(await ticket.innerText(), /failed · 2030-01-15 12:00 UTC/);
+    assert.match(await ticket.innerText(), /failed · 04:00$/m);
     assert.doesNotMatch(await ticket.innerText(), /state is unknown/);
     assert.equal(await page.title(), "TICKET-12 · Factory");
   }
