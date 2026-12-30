@@ -5,9 +5,7 @@
 
 # Factory board
 
-The board of a [factory](https://github.com/acharapakha/factory) in the browser: what waits for a decision, what is under way, what has ended, and the exact change of each approval. The factory itself, called the engine here, lives in its own repository and works without the board.
-
-The board defines fifteen presses. Twelve concern tickets. The owner can approve, reject or send back a change, start, resume, cancel or take over work, instruct an agent, stop a run, report a manual step, decide a direction or ask in the ticket chat. The current client doesn't support ticket chat. The other three presses add, stop or start a project.
+The board of a [factory](https://github.com/acharapakha/factory) in the browser: what waits for a decision, what is under way, what has ended, and the exact change of each approval. The owner decides there, too: approve, reject or send back a change, start, resume or cancel a ticket, and tell its agent something. The factory itself, called the engine here, lives in its own repository and works without the board.
 
 - `src/main.ts`, `server.ts`, `sessions.ts`, `reads.ts`, `actions.ts`: a small server of its own. It alone holds the factory's login, asks the engine over HTTP and opens the page only with a one-time code.
 - `src/page/next/` contains the React page, its styles and its local font. The controller, reads and rules it uses live in `src/page/`. The page asks only this server.

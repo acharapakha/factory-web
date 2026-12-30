@@ -17,6 +17,7 @@ import type {
   Talk,
   Visits,
 } from "../reads.ts";
+import type { RunActions } from "../run-actions.ts";
 
 /** `offline`: the board's own server does not answer. `no_project`: the page's address names one that isn't there. */
 export type Problem = ReadProblem | "offline" | "no_project";
@@ -25,7 +26,7 @@ export type ReadFailure = Problem | "signed_out";
 export type ReadQuery =
   | { readonly kind: "board"; readonly projectId?: string; readonly retry?: boolean }
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
-  | { readonly kind: "step" | "manual" | "research" | "chat"; readonly id: string }
+  | { readonly kind: "step" | "manual" | "research" | "run-actions" | "chat"; readonly id: string }
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
   /** Without a project it is about the one that the page shows. */
@@ -43,6 +44,7 @@ export interface ReadValues {
   readonly manual: Pick<Board, "steps" | "partialSteps">;
   readonly step: Step;
   readonly research: Research;
+  readonly "run-actions": RunActions;
   readonly chat: Chat;
   readonly usage: ItemUsage;
   readonly talk: Talk;

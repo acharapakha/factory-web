@@ -8,6 +8,7 @@ import { recordedEnd } from "../../periods.ts";
 import { actionKey } from "../../presses.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf, type Tab } from "../../routes.ts";
+import { WORKING } from "../../run-state.ts";
 import { age, agentBadge, byNewestStart, clock, itemOf, looks } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
 import { canStart, trackerOf } from "../board/model.ts";
@@ -21,6 +22,7 @@ import { Results } from "../ui/Results.tsx";
 import { Timeline, Visits } from "./Activity.tsx";
 import { AgentWorkStatus } from "./AgentWork.tsx";
 import { type Controls, Remarks, TakeOver, WorkDock } from "./Dock.tsx";
+import { RunTools } from "./RunTools.tsx";
 import "./ticket.css";
 
 const Live = lazy(() => import("./Live.tsx"));
@@ -46,6 +48,21 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId, inbox } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
+  function agentControls(runId: string, name: string) {
+    const { live } = state;
+    const current = live.state === "read" && live.activity.runId === runId ? live.activity : undefined;
+    if (!board.runTools || (current && !WORKING.includes(current.phase))) return;
+    const role = live.state === "read" && !live.old && current?.role;
+    return (
+      <RunTools
+        label={role ? `${name} · ${role}` : name}
+        controller={controller}
+        itemId={itemId}
+        runId={runId}
+        asOf={board.asOf}
+      />
+    );
+  }
   const attempts = card
     ? board.items
         .filter((row) => row.ticket.key === card.ticket && row.status.itemId !== itemId)
@@ -232,7 +249,7 @@ export default function Ticket(props: Props) {
               {url && <TrackerLink url={url} />}
             </Notice>
           )}
-          {card?.agentWork && <AgentWorkStatus work={card.agentWork} />}
+          {card?.agentWork && <AgentWorkStatus work={card.agentWork} controls={agentControls} />}
           <Results
             {...props}
             allowStart={() => allowStart}

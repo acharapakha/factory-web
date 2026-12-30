@@ -1,11 +1,11 @@
 // External store and polling controller for the web board. Runs without React or a browser DOM.
 
-import type { TicketAction as Action, Press as AnyPress } from "../actions.ts";
+import type { TicketAction as Action, Press as AnyPress, Outcome } from "../actions.ts";
 import type { ProjectList, ProjectRow } from "../projects.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, Review, Talk } from "../reads.ts";
 import { type CheckpointsRead, checkpointReads } from "./checkpoint-reads.ts";
-import { isId } from "./ids.ts";
+import { isId, newId } from "./ids.ts";
 import {
   actionKey,
   answered,
@@ -106,6 +106,7 @@ export interface Clock {
 }
 
 export interface BoardController {
+  openFolder(itemId: string, runId: string): Promise<Outcome>;
   subscribe(listener: () => void): () => void;
   getSnapshot(): BoardSnapshot;
   start(): void;
@@ -129,7 +130,7 @@ export interface BoardController {
   setNumbersOpen(open: boolean): void;
   setQueueOpen(open: boolean): void;
   /** A list shares the ticket's transport, deadline and handling of a refused login. */
-  readDetail<K extends "step" | "manual" | "research" | "chat">(
+  readDetail<K extends "step" | "manual" | "research" | "run-actions" | "chat">(
     query: { kind: K; id: string },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
@@ -816,6 +817,15 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   }
 
   return {
+    async openFolder(itemId, runId) {
+      const { signal } = session;
+      const action = { kind: "open_folder", itemId, runId } as const;
+      const outcome = await source
+        .act({ commandId: newId(), action }, AbortSignal.any([signal, AbortSignal.timeout(ACT_WITHIN_MS)]))
+        .catch((): Outcome => ({ state: "unknown" }));
+      if (!signal.aborted && outcome.state === "refused" && outcome.code === "signed_out") reset("signed_out");
+      return outcome;
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => {

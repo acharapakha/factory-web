@@ -1,0 +1,79 @@
+import { useEffect, useState } from "react";
+import type { BoardController } from "../../controller.ts";
+import { useDetail } from "../ui/detail.ts";
+
+function selectCommand(field: HTMLInputElement | null) {
+  field?.focus();
+  field?.select();
+}
+
+function CopyCommand({ command }: { command: string }) {
+  const [state, set] = useState<"ready" | "copying" | "copied" | "manual">("ready");
+  useEffect(() => {
+    if (state !== "copied") return;
+    const timer = setTimeout(() => set("ready"), 2000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  async function copy() {
+    if (state === "copying") return;
+    set("copying");
+    try {
+      await navigator.clipboard.writeText(command);
+      set("copied");
+    } catch {
+      set("manual");
+    }
+  }
+  return (
+    <>
+      <button type="button" className="copyCommand" onClick={copy} aria-live="polite">
+        {state === "copied" ? "Copied" : "Copy attach command"}
+      </button>
+      {state === "manual" && <input ref={selectCommand} aria-label="attach command" readOnly value={command} />}
+    </>
+  );
+}
+
+interface Props {
+  label: string;
+  controller: BoardController;
+  itemId: string;
+  runId: string;
+  asOf: string;
+}
+
+export function RunTools({ label, controller, itemId, runId, asOf }: Props) {
+  const actions = useDetail(controller, "run-actions", runId, asOf);
+  const [opening, setOpening] = useState(false);
+  const [message, show] = useState<string>();
+  async function open() {
+    if (!actions?.canOpen || opening) return;
+    setOpening(true);
+    show(undefined);
+    const answer = await controller.openFolder(itemId, runId);
+    setOpening(false);
+    if (answer.state === "done" && answer.opened) {
+      show(`Opened in ${answer.opened.editor}. ${answer.opened.warning}`);
+    } else if (answer.state === "refused") {
+      show(answer.reason ?? "The factory refused to open the folder.");
+    } else show("Couldn’t confirm whether the folder opened.");
+  }
+  const command = actions?.attachCommand?.trim() ? actions.attachCommand : undefined;
+  if (!command && !actions?.attachHidden && !actions?.canOpen && !message && !opening) return <strong>{label}</strong>;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: the agent line accepts phrasing content only, so no fieldset
+    <span role="group" aria-label={label} className="runTools">
+      <span className="row wrap">
+        <strong>{label}</strong>
+        {command && <CopyCommand key={command} command={command} />}
+        {actions?.canOpen && (
+          <button type="button" aria-disabled={opening} onClick={open}>
+            Open run folder
+          </button>
+        )}
+      </span>
+      {actions?.attachHidden && <span>The board can’t show the attach command without changing it.</span>}
+      <span role="status">{message}</span>
+    </span>
+  );
+}
