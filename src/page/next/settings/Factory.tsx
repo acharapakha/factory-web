@@ -82,7 +82,7 @@ function Facts({
         {admission ? capacity(admission) : unknownFact("Open count unknown", unavailable ?? unreported)}
         {" · "}
         <Count inline="text" value={total} reason={reason}>
-          {total === "?" ? "Waiting count couldn't be read" : `${countText(total)} waiting for you`}
+          {total === "?" ? "Waiting count unknown" : `${countText(total)} waiting for you`}
         </Count>
         {" · "}
         {admission ? policy(admission) : unknownFact("Start mode unknown", unavailable ?? unreported)}

@@ -12,7 +12,7 @@ import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.
 import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { agentCount, count, countText, type Need, type Summary } from "./summary.ts";
+import { type Need, noDeliveries, type Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
@@ -43,9 +43,13 @@ export function AgentLink({ agents, href }: { agents: string; href: string }) {
     <div className="pulse">
       <a className="link" href={href} aria-description={countReason(agents)}>
         <Icon name="agents" />
-        <Count inline="link" value={agents}>
-          {agentCount(agents)}
-        </Count>
+        {agents === "?" ? (
+          <span>
+            Agent count <Count inline="link" value={agents} />
+          </span>
+        ) : (
+          `${agents} ${agents === "1" ? "agent" : "agents"}`
+        )}
       </a>
     </div>
   );
@@ -154,15 +158,15 @@ export function Decisions({
 }) {
   const { needs, total } = data;
   const scope = base.choices.all === "1" ? { all: "1" } : {};
-  const partial = total === "?" || total.endsWith("+");
   const kind = base.choices.kind ?? "";
   const oldest = base.choices.oldest === "1";
   function filter(kind: string, byAge = oldest) {
     navigate(hashOf({ ...inboxRoute, choices: { ...scope, ...(kind && { kind }), ...(byAge && { oldest: "1" }) } }));
   }
-  const kinds = [...new Set(needs.map((n) => n.kind))];
+  const kinds = Map.groupBy(needs, (n) => n.kind);
+  if (kind && !kinds.has(kind)) kinds.set(kind, []);
   const showFilters = needs.length > 5 || needs.some((n) => n.at && data.now - Date.parse(n.at) >= 3600000);
-  const shown = inbox ? needs.filter((n) => !kind || n.kind === kind) : needs.slice(0, 3);
+  const shown = inbox ? (kinds.get(kind) ?? needs) : needs.slice(0, 3);
   return (
     <>
       <Section title="Needs you" count={total}>
@@ -172,11 +176,7 @@ export function Decisions({
           )
         ) : (
           <a className="link" href={hashOf({ ...inboxRoute, choices: scope })}>
-            {needs.length > 3 && total !== "?"
-              ? partial
-                ? `View inbox · ${countText(total)}`
-                : `View all ${total}`
-              : "View inbox"}
+            {needs.length > 3 && total !== "?" ? `View all ${total}` : "View inbox"}
             <Icon name="arrow" size={14} />
           </a>
         )}
@@ -189,14 +189,9 @@ export function Decisions({
         <div className="row wrap tools">
           <select aria-label="Decision type" value={kind} onChange={(e) => filter(e.target.value)}>
             <option value="">All decisions</option>
-            {kind && !kinds.includes(kind) && (
-              <option value={kind}>
-                {kind} · {countText(count(0, partial))}
-              </option>
-            )}
-            {kinds.map((k) => (
+            {Array.from(kinds, ([k, rows]) => (
               <option key={k} value={k}>
-                {k} · {total === "?" ? "unknown" : countText(count(needs.filter((n) => n.kind === k).length, partial))}
+                {k} · {rows.length}
               </option>
             ))}
           </select>
@@ -219,7 +214,7 @@ export function Decisions({
           ))}
         </div>
       ) : kind ? (
-        <p>{partial ? "No matches in the answers available." : "No matching decisions."}</p>
+        <p>{total === "?" ? "No matches in the answers available." : "No matching decisions."}</p>
       ) : total === "0" ? (
         <p className="green">✓ All caught up</p>
       ) : (
@@ -342,11 +337,7 @@ export function Overview({
             </>
           )}
           <Section title="Delivered today" count={deliveries} />
-          {today.length ? (
-            attempts(today, true)
-          ) : (
-            <p>{deliveries === "0" ? "Nothing delivered yet." : "Today’s deliveries are unknown."}</p>
-          )}
+          {today.length ? attempts(today, true) : <p>{noDeliveries(data.deliveriesComplete)}</p>}
         </>
       )}
     </>

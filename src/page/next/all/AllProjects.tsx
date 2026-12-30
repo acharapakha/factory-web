@@ -7,6 +7,7 @@ import { hashOf } from "../../routes.ts";
 import { automated, phaseName } from "../agents/phase.ts";
 import { type ListRoute, overview } from "../navigation.ts";
 import { AgentLink, Decisions, Section } from "../overview/Overview.tsx";
+import { noDeliveries } from "../overview/summary.ts";
 import { TicketCard } from "../overview/TicketCard.tsx";
 import type { Options } from "../shell/Scope.tsx";
 import { Count, countReason } from "../ui/Count.tsx";
@@ -45,7 +46,7 @@ function Counts({ data }: { data: Counts }) {
         <Count inline="total" value={data.agents} /> at work
       </span>
       <span>
-        <Count inline="total" value={data.total} /> {data.total === "1" || data.total === "1+" ? "needs" : "need"} you
+        <Count inline="total" value={data.total} /> {data.total === "1" ? "needs" : "need"} you
       </span>
       <span>
         <Count inline="total" value={data.deliveries} /> delivered today
@@ -91,13 +92,7 @@ export default function AllProjects(props: Props) {
           <div className={list ? "surface rows" : "cards"}>{rows}</div>
         ) : (
           <p>
-            {total === "0"
-              ? list
-                ? "Nothing delivered yet."
-                : "No active runs"
-              : list
-                ? "Today’s deliveries are unknown."
-                : "Active work is unknown."}
+            {list ? noDeliveries(all.deliveriesComplete) : total === "0" ? "No active runs" : "Active work is unknown."}
           </p>
         )}
       </>

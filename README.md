@@ -23,7 +23,7 @@ pnpm factory:board install
 
 It starts with the factory, at `http://factory.localhost:8093`. Overview opens at `/`. The board (`#board`) and inbox (`#inbox`) keep their filters in the address. Choose All projects in Overview, Inbox or Agents to see work across the factory.
 
-Settings (`#settings`) offers System, Light and Dark and lists projects in the factory’s order. Each row shows its own open tickets, waiting count and start policy. "At least" marks a minimum. Retry asks just that project again. Old `#system` and `#/projects` links still open Settings.
+Settings (`#settings`) offers System, Light and Dark and lists projects in the factory’s order. Each row shows its own open tickets, waiting count and start policy. Retry asks just that project again. Old `#system` and `#/projects` links still open Settings.
 
 Choose a project’s name to open its settings (`/?project=<id>#settings/project`). Open goes to its Overview. The project page shows the repository, tracker, last sync and initial agent setup when available. Sync now asks the tracker for an update. Starts shows the number of open tickets against the limit, whether starts are automatic or manual and whether new starts are open or closed. These facts are read-only. Stop project and Start project ask for confirmation at the foot of the page.
 

@@ -11,20 +11,19 @@ import { hashOf } from "../../routes.ts";
 import { isPaused } from "../../view.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
-import { count, type Summary } from "../overview/summary.ts";
+import type { Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
 import type { Pending } from "../shell/ticket-commands.ts";
 import { PageBoundary } from "../ui/Boundary.tsx";
-import { Count } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   batchLanes,
   canStart,
   labels,
-  laneCount,
   layouts,
   names,
+  openTicketsReason,
   priorities,
   resultsOf,
   startButton,
@@ -74,12 +73,12 @@ export default function BoardPage({ board, data, base, state, controller, pendin
 
   const all = lanesOf(board, state.queue, state.now, fresh);
   const { rows, coverage } = all;
+  const unknown = rows.some((row) => row.group === "unknown");
+  const incompleteQueue = coverage.queue?.current && !coverage.queue.complete;
+  const missing = openTicketsReason(coverage.work.older, coverage.work.openElsewhere);
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
   const { pages, matches, folded, query, priority, status, filtered } = resultsOf(all, choices, selected);
-  const wantNumbers =
-    !!rows.length && !filtered && !list && !graph && coverage.work.older && (!state.itemId || !!base.peek);
-  useEffect(() => (wantNumbers ? controller.openNumbers() : undefined), [controller, wantNumbers]);
   const lane =
     laneOrder.find((l) => l === choices.lane) ??
     laneOrder.find((l) => matches.some((row) => row.lane === l)) ??
@@ -396,29 +395,20 @@ export default function BoardPage({ board, data, base, state, controller, pendin
           <div className="lanes">
             {laneOrder.map((l) => {
               const { rows: shown, total } = pages[l];
-              const { total: known, reason } = laneCount(l, {
-                board,
-                all,
-                matches,
-                filtered,
-                priority,
-                numbers: state.numbers,
-                now: state.now,
-                fresh,
-                incomplete: !!data.incomplete,
-                unplaced,
-              });
-              const value = count(known, !!reason);
+              const n = total + (l === "queue" ? folded.length : 0);
+              const label = `${n} shown`;
               return (
                 <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
                   <h2 className="row">
                     <i className={`dot-${l}`} />
-                    {names[l]} <Count value={value} reason={reason} />
+                    {names[l]}
+                    <span className="count" title={label} aria-hidden="true">
+                      {n}
+                    </span>
+                    <span className="visuallyHidden">{label}</span>
                   </h2>
                   <div className="laneBody">
-                    {!total && !(l === "queue" && past) && (
-                      <p>{filtered ? "No loaded matches" : value === "0" ? "No tickets" : "None loaded"}</p>
-                    )}
+                    {!n && <p>{filtered ? "No loaded matches" : "None loaded"}</p>}
                     {Array.from(
                       Map.groupBy(shown, (r) => r.group),
                       ([group, items]) => (
@@ -449,6 +439,13 @@ export default function BoardPage({ board, data, base, state, controller, pendin
                         {older ? "Show newest" : `Show older · ${pages.delivered.more}`}
                       </button>
                     )}
+                    {l !== "delivered" && missing && <p>{missing}</p>}
+                    {(l === "delivered" || l === "queue") && board.older && <p>Older attempts aren't loaded.</p>}
+                    {incompleteQueue && (priority || l === "queue" || l === "progress") && (
+                      <p>The tracker's list isn't complete.</p>
+                    )}
+                    {l === "attention" && data.incomplete && <p>Some decisions may be missing.</p>}
+                    {(l === "progress" || l === "delivered") && unknown && <p>Some tickets have an unknown state.</p>}
                   </div>
                 </section>
               );

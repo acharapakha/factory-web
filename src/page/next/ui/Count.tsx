@@ -3,7 +3,7 @@ import { countText } from "../overview/summary.ts";
 const missing = "Not everything could be read, so there may be more.";
 
 export function countReason(...values: string[]) {
-  return values.some((value) => countText(value) !== value) ? missing : undefined;
+  return values.includes("?") ? missing : undefined;
 }
 
 export function Count({
