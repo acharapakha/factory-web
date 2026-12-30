@@ -2,7 +2,6 @@
 import { useEffect, useRef } from "react";
 import type { LaneRow } from "../../lanes.ts";
 import { segmentsOf } from "../../segments.ts";
-import { isPaused } from "../../view.ts";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { type Colors, draw, type PlacedCard } from "./draw.ts";
@@ -17,11 +16,11 @@ const MARGIN = 24;
 const CLICK = 5;
 const STEP = 1.25;
 const LEGEND = {
-  green: "Ready",
-  blue: "In progress",
-  orange: "Needs you",
-  red: "Blocked or failed",
-  grey: "Waiting, paused, delivered or unknown",
+  green: "Ready or delivered",
+  blue: "Working or taken over",
+  orange: "Silent or stopped",
+  red: "Failed, stuck or critical approval",
+  grey: "Waiting or other states",
 };
 
 interface Scene {
@@ -72,7 +71,7 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement) {
       tones: {
         green: tone("green"),
         blue: tone("blue"),
-        amber: tone("orange"),
+        orange: tone("orange"),
         red: tone("red"),
         grey: tone("grey"),
       },
@@ -231,7 +230,7 @@ export default function GraphView({
 }) {
   const { nodes, edges } = graphOf(rows, tickets, shown);
   const { places, lines } = layoutOf({ nodes, edges });
-  const cards = nodes.flatMap(({ key, title, state, row }): PlacedCard | [] => {
+  const cards = nodes.flatMap(({ key, title, row, presentation }): PlacedCard | [] => {
     const place = places.get(key);
     const steps = segmentsOf(row?.card?.path)?.parts.map(({ part, current }) =>
       current && row?.agentWork?.state === "working" ? "current" : part.state,
@@ -241,8 +240,7 @@ export default function GraphView({
           ...place,
           key,
           ...(title !== undefined && { title }),
-          state,
-          paused: isPaused(row?.card),
+          ...(presentation && { presentation }),
           ...(steps && { steps }),
         }
       : [];

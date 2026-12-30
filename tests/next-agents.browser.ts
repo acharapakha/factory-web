@@ -117,7 +117,7 @@ test("Agents opens Live, quotes the checkpoint and confirms the displayed revisi
   await page.getByRole("link", { name: "Agents", exact: true }).click();
   await page.getByText(/Activity unavailable/).waitFor();
   await page.getByText(/Changes a file/).waitFor();
-  await page.getByText("Silent · 40s since signal").waitFor();
+  await page.getByText("Signal overdue · 40s since signal").waitFor();
   const silent = page.locator(".section .pill").getByTitle("Not everything could be read, so there may be more.");
   assert.equal(await silent.innerText(), "unknown");
   const workers = page.locator(".worker");
@@ -140,11 +140,11 @@ test("Agents opens Live, quotes the checkpoint and confirms the displayed revisi
     "Turn 2",
     "Changes a file",
     "Preparing",
-    "Checks",
-    "Code host",
-    "Free place",
+    "Waiting for checks",
+    "Waiting for code host",
+    "Waiting for a slot",
     "Stopped",
-    "Waiting for input",
+    "Needs you",
     "Held work",
     "10 / 12 tickets open",
     "New starts open",
@@ -197,7 +197,7 @@ test("Agents keeps the question modal and checks the original row and revision",
   const { address, page, presses, closed, update } = await setup(t);
   await page.goto(`${address}/?case=changing#agents`);
   const workers = page.locator(".worker");
-  await workers.first().getByText("Silent · 40s since signal").waitFor();
+  await workers.first().getByText("Signal overdue · 40s since signal").waitFor();
   const writer = workers.filter({ hasText: "Keep export fast" });
   const cancel = writer.getByRole("button", { name: "Cancel run" });
   const modal = page.locator("dialog:modal");
@@ -210,7 +210,7 @@ test("Agents keeps the question modal and checks the original row and revision",
   await cancel.click();
   await modal.getByText(/Unmerged work/).waitFor();
   await update("silent");
-  await workers.first().getByText("Silent · 55s since signal").waitFor();
+  await workers.first().getByText("Signal overdue · 55s since signal").waitFor();
   await modal.getByRole("button", { name: "Cancel run" }).waitFor();
   await update("revision");
   await changed();
@@ -261,8 +261,8 @@ test("Agents bounds activity reads and stops when hidden, stale or left", async 
   };
   await page.goto(`${address}/?case=ten#agents`);
   await page.waitForFunction(() => new Set((window as unknown as Scenario).calls).size === 10);
-  await page.getByText("Silent · 55s since signal").waitFor();
-  await page.getByText("Silent · 40s since signal").waitFor();
+  await page.getByText("Signal overdue · 55s since signal").waitFor();
+  await page.getByText("Signal overdue · 40s since signal").waitFor();
   assert.match(await page.locator(".worker").first().innerText(), /Make keyboard focus visible/);
   assert.ok(await page.evaluate(() => (window as unknown as Scenario).peak <= 6));
   const hide = (value: boolean) =>

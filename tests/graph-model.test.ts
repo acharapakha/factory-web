@@ -67,6 +67,25 @@ test("a chain gives one arrow for each step", () => {
   for (const node of result.nodes) assert.equal(node.row?.key, node.key);
 });
 
+// Why: tracker-only rows carry the same state words and tones to the canvas as to the Board.
+test("graph nodes show the state of tracker-only board rows", () => {
+  const tickets = [
+    ticket("EX-1"),
+    ticket("EX-2", ["EX-1"]),
+    ticket("EX-3", [], { state: "started", dependsOn: [{ key: "EX-1", state: "cancelled" }] }),
+  ];
+  const presentations = (result: Graph) =>
+    Object.fromEntries(result.nodes.map(({ key, presentation }) => [key, presentation]));
+  assert.deepEqual(presentations(graph(tickets)), {
+    "EX-1": { word: "Ready", tone: "green" },
+    "EX-2": { word: "Blocked", tone: "grey" },
+    "EX-3": { word: "Outside the factory", tone: "grey" },
+  });
+  assert.deepEqual(presentations(graph([ticket("EX-1")], [], { readAt: BASE_NOW - 60_000 })), {
+    "EX-1": { word: "Previously ready", tone: "grey" },
+  });
+});
+
 test("two blockers give two arrows, and one that is named twice gives one", () => {
   const result = graph([ticket("EX-1"), ticket("EX-2"), ticket("EX-3", ["EX-1", "EX-2", "EX-1"])]);
   assert.equal(result.nodes.length, 3);

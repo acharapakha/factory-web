@@ -7,7 +7,7 @@ import { recordedEnd } from "../../periods.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { WORKING } from "../../run-state.ts";
-import { age, agentBadge, byNewestStart, clock, itemOf, looks } from "../../view.ts";
+import { age, byNewestStart, clock, itemOf } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
 import { trackerOf } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
@@ -143,14 +143,6 @@ export default function Ticket(props: Props) {
       });
     }
   });
-  const color =
-    card?.state === "delivered"
-      ? "green"
-      : card?.state === "taken_over" || (card?.state === "working" && card.agentWork?.state === "working")
-        ? "blue"
-        : card?.state === "failed"
-          ? "red"
-          : "orange";
   const status = card && (
     <div className={["stuck", "failed"].includes(card.state) ? "surface pad reason" : ""}>
       {card.says}
@@ -228,9 +220,9 @@ export default function Ticket(props: Props) {
           {board.closed && <Notice>{board.closed}</Notice>}
           {card ? (
             <div className="row wrap">
-              <span className={`pill ${color}`}>
+              <span className={`pill ${card.presentation.tone}`}>
                 <i />
-                {agentBadge(card) ?? looks[card.state].word}
+                {card.presentation.word}
               </span>
               <span className="small">Started {clock(card.startedAt)}</span>
               {card.at && (
