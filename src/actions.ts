@@ -1,6 +1,7 @@
 // What the owner can do on the board, each as one command of the factory's API.
 import { randomUUID } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
+import { chatClient } from "./chat.ts";
 
 /** What the owner does with the work of one project. */
 export type TicketAction =
@@ -12,6 +13,7 @@ export type TicketAction =
       readonly text: string;
     }
   | { readonly kind: "start"; readonly ticket: string }
+  | { readonly kind: "ask"; readonly itemId: string; readonly text: string }
   | { readonly kind: "take_over"; readonly itemId: string }
   | { readonly kind: "stop"; readonly itemId: string; readonly runId: string }
   | {
@@ -67,7 +69,13 @@ interface Handover {
   readonly command: string;
 }
 export type Outcome =
-  | { readonly state: "done"; readonly itemId?: string; readonly already?: true; readonly handover?: Handover }
+  | {
+      readonly state: "done";
+      readonly itemId?: string;
+      readonly turnId?: string;
+      readonly already?: true;
+      readonly handover?: Handover;
+    }
   /** The factory has stored it, and its worker still has to carry it out. */
   | { readonly state: "accepted" }
   /**
@@ -122,6 +130,7 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   },
   resume: { itemId: id, revision: id, runId: maybe(id) },
   cancel: { itemId: id, revision: id, reason: maybe(text) },
+  ask: { itemId: id, text: (v) => text(v) && v.length <= 4096 },
   instruct: { itemId: id, runId: id, revision: id, text },
   add_project: { repository: typed, linearTeam: typed, name: maybe(typed) },
   stop_project: { projectId: id, revision: id },
@@ -153,6 +162,7 @@ const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project">, string
   direction: "SubmitDirection",
   resume: "ResumeWork",
   cancel: "CancelWork",
+  ask: "AskTicket",
   instruct: "SubmitSteer",
   stop_project: "ControlProjectLifecycle",
   start_project: "ControlProjectLifecycle",
@@ -206,6 +216,7 @@ export function outcomeOf({ operationName, disposition, decline, resultingRef }:
       receipt: true,
     };
   }
+  if (operationName === OPERATIONS.ask && resultingRef) return { state: "done", turnId: resultingRef.id };
   if (operationName !== OPERATIONS.start || !resultingRef) return { state: "done" };
   return { state: "done", itemId: resultingRef.id, ...(resultingRef.kind === "running_item" && { already: true }) };
 }
@@ -283,30 +294,30 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     return client.controlProjectLifecycle(command, call);
   }
 
+  async function requireOperations(...needed: string[]) {
+    const available = await client.getProjectCapabilities(call).catch(() => undefined);
+    if (!available || available.projectId !== login.projectId) throw new Refused("not_sent");
+    if (!needed.every((op) => available.operations.includes(op))) throw new Refused("unsupported");
+  }
+
   async function send(
     commandId: Receipt["commandId"],
     action: Exclude<Action, AddProject>,
     onHandover: (details: Handover) => void,
   ): Promise<Receipt> {
-    if (
-      action.kind === "stop" ||
-      action.kind === "report" ||
-      action.kind === "direction" ||
-      action.kind === "take_over"
-    ) {
-      const available = await client.getProjectCapabilities(call).catch(() => undefined);
-      if (!available || available.projectId !== login.projectId) throw new Refused("not_sent");
-      const needed =
-        action.kind === "report"
-          ? ["ListHumanSteps", "GetHumanStepDetails"]
-          : action.kind === "direction"
-            ? ["GetResearchResult"]
-            : [];
-      if (![...needed, OPERATIONS[action.kind]].every((op) => available.operations.includes(op)))
-        throw new Refused("unsupported");
-    }
     switch (action.kind) {
+      case "ask": {
+        const chat = chatClient(client);
+        if (!chat) throw new Refused("unsupported");
+        await requireOperations("GetTicketChat", OPERATIONS.ask);
+        return chat.askTicket(
+          action.itemId,
+          { commandId, schemaId: "urn:factory:human-desk:AskTicket:1", payload: { text: action.text } },
+          call,
+        );
+      }
       case "take_over":
+        await requireOperations(OPERATIONS.take_over);
         if (!canTakeOver(client)) throw new Refused("unsupported");
         return client.takeOverWork(
           action.itemId,
@@ -314,6 +325,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
           { timeoutMs: 180_000, onHandover },
         );
       case "stop":
+        await requireOperations(OPERATIONS.stop);
         return client.stopWork(
           action.itemId,
           {
@@ -324,6 +336,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
           call,
         );
       case "report":
+        await requireOperations("ListHumanSteps", "GetHumanStepDetails", OPERATIONS.report);
         return client.humanReport(
           action.stepId,
           {
@@ -335,6 +348,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
           call,
         );
       case "direction":
+        await requireOperations("GetResearchResult", OPERATIONS.direction);
         return client.submitDirection(
           action.itemId,
           {

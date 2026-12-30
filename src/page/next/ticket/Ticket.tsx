@@ -27,7 +27,8 @@ const TicketSteps = lazy(async () => ({ default: (await import("../overview/Manu
 const Research = lazy(() => import("./Research.tsx"));
 const Changes = lazy(() => import("./Changes.tsx"));
 const Metrics = lazy(() => import("./Metrics.tsx"));
-const labels = ["Activity", "Live", "Changes", "Metrics"];
+const Chat = lazy(() => import("./Chat.tsx"));
+const labels = ["Activity", "Live", "Changes", "Metrics", "Chat"];
 interface Props extends Controls {
   setWish: (wish?: Wish) => void;
   board: Board;
@@ -69,6 +70,7 @@ export default function Ticket(props: Props) {
   const [writing, hold] = useState(false);
   if (open.length || writing) tabs.push(2);
   if (card && (card.at || (state.usage.state === "read" && state.usage.usage.quantitiesByUnit.length))) tabs.push(3);
+  if (card && board.operations?.includes("GetTicketChat") && board.operations.includes("AskTicket")) tabs.push(4);
   const tab = tabs.includes(target.tab) ? target.tab : tabs[0];
   const request = target.place?.request ?? 1;
   function address(t: Target) {
@@ -331,6 +333,8 @@ export default function Ticket(props: Props) {
                           </>
                         ) : tab === 1 ? (
                           <Live live={state.live} />
+                        ) : tab === 4 ? (
+                          <Chat {...props} />
                         ) : tab === 2 ? (
                           <Changes {...props} {...{ request, open, link, dock, hold }} file={target.place?.file} />
                         ) : (
@@ -353,7 +357,7 @@ export default function Ticket(props: Props) {
         </div>
       </div>
       <footer ref={attach} className="dock stack">
-        {card && <WorkDock {...props} allowStart={allowStart} card={card} />}
+        {card && <WorkDock {...props} chat={tab === 4} allowStart={allowStart} card={card} />}
         {(statusOfItem || historical) && (
           <TakeOver
             {...props}

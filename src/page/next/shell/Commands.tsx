@@ -27,6 +27,7 @@ const names: Partial<Record<Command, string>> = {
   "tab-live": "Live",
   "tab-changes": "Changes",
   "tab-metrics": "Metrics",
+  "tab-chat": "Chat",
   instruct: "Write an instruction",
   back: "Back",
   "send-back": "Send back…",
