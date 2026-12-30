@@ -410,7 +410,7 @@ test("Settings keeps engine order and retries one project from an old System lin
   const main = page.locator("main");
   data.docsWork = true;
   const shopFacts = main.getByText("0 of 3 open · 0 waiting for you · Automatic · New starts open");
-  const docsFacts = main.getByText("2 of 8 open · 1+ waiting for you · Manual · New starts closed");
+  const docsFacts = main.getByText("2 of 8 open · at least 1 waiting for you · Manual · New starts closed");
   // Why: a ticket cancels the other project's read. Closing it must start that read again.
   await page.goto(`${base}#settings?peek=item-1`);
   await shopFacts.waitFor();

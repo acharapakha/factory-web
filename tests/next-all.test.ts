@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createBoardController } from "../src/page/controller.ts";
 import { liveSource } from "../src/page/live-source.ts";
 import { together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
+import { countText } from "../src/page/next/overview/summary.ts";
 import { hashOf, routeOf } from "../src/page/routes.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { ProjectRow } from "../src/projects.ts";
@@ -76,6 +77,7 @@ test("matching runs, requests and deliveries count separately and only fresh boa
   }
   const gaps = together(choices, new Map([["proj-1", { ...board, approvals: null, older: true }]]), BASE_NOW, false);
   assert.deepEqual([gaps.total, gaps.agents, gaps.deliveries], ["?", "1+", "1+"]);
+  assert.deepEqual([gaps.total, gaps.agents, gaps.deliveries].map(countText), ["unknown", "at least 1", "at least 1"]);
   assert.equal(gaps.projects[1]?.problem, "Loading…");
   assert.equal(together(choices, answers, BASE_NOW, true).total, "2+");
   assert.equal(together(choices, new Map(), BASE_NOW, false).total, "?");

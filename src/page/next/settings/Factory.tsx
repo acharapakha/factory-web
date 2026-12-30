@@ -19,7 +19,7 @@ import {
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
 import { isFresh } from "../../view.ts";
 import { useBoards } from "../all/useBoards.ts";
-import { summary } from "../overview/summary.ts";
+import { countText, summary } from "../overview/summary.ts";
 import type { Options } from "../shell/Scope.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -80,7 +80,7 @@ function Facts({
   const status = old ? unreadableStarts : starts(row?.state, admission);
   const facts = [
     admission && capacity(admission),
-    total === "?" ? "Waiting count couldn't be read" : `${total} waiting for you`,
+    total === "?" ? "Waiting count couldn't be read" : `${countText(total)} waiting for you`,
     admission && policy(admission),
     status,
     !admission && status !== unreadableStarts && unreadableStarts,

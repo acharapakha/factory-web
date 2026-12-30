@@ -9,10 +9,11 @@ import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { type AutomatedWait, type HeldItem, type RunRow, WORKING } from "../../runs.ts";
 import { type Card, itemOf, looks } from "../../view.ts";
-import type { Summary } from "../overview/summary.ts";
+import { count, countText, type Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
 import { type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
 import { StopAgent } from "../ticket/Stop.tsx";
+import { Count } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
@@ -199,6 +200,7 @@ export default function Agents(props: Props) {
   const [question, ask] = useState<Question>();
   const live = useActivity(props);
   const { rows: workers, stale } = agentsOf(runs, live);
+  const silent = count(stale.known, !stale.complete);
   const stopping = runs.other.filter((run) => run.phase === "stopping" && run.taskState === "running");
   const { admission } = board;
   const policyKnown =
@@ -241,11 +243,12 @@ export default function Agents(props: Props) {
         ))}
       <div className="section">
         <h2>{fresh ? "Running agents" : "Last reported agents"}</h2>
-        <span className="count">{agents}</span>
+        <Count value={agents} />
         {stale.known > 0 && (
           <span className="pill orange">
-            {stale.known}
-            {stale.complete ? "" : "+"} silent
+            <Count inline="text" value={silent}>
+              {`${countText(silent)} silent`}
+            </Count>
           </span>
         )}
         <span className="grow" />
@@ -322,7 +325,9 @@ export default function Agents(props: Props) {
           <Icon name="cube" />
         </span>
         <strong className="grow">{name}</strong>
-        <span>{agents === "?" ? "Agent count unknown" : `${agents} running`}</span>
+        <Count inline="text" value={agents}>
+          {agents === "?" ? "Agent count unknown" : `${countText(agents)} running`}
+        </Count>
         <span>
           {fresh && admission
             ? `${admission.activeItemIds.length} / ${admission.maxOpen} tickets open`

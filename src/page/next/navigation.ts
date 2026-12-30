@@ -97,11 +97,9 @@ export function useNavigation(controller: BoardController) {
               : rows.find((a) => a.getAttribute("href") === origin)) ??
               rows[Math.max(0, Math.min(index, rows.length - 1))]);
           scrollTo(0, returning ? (y ?? 0) : 0);
-          // A row chosen since goes before the saved one.
-          if (row && !rows.includes(kept as HTMLAnchorElement))
-            row.focus({ preventScroll: row.getAttribute("href") === origin });
-          // The scroll must not take the focused element out of sight.
-          else if (kept) kept.scrollIntoView({ block: "nearest" });
+          // Keep the new focus in sight even when it moved to a control outside the rows.
+          if (kept) kept.scrollIntoView({ block: "nearest" });
+          else if (row) row.focus({ preventScroll: row.getAttribute("href") === origin });
           else document.querySelector<HTMLElement>("header h1")?.focus({ preventScroll: true });
         });
         cancel = () => {

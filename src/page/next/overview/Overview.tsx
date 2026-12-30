@@ -9,9 +9,10 @@ import { age, type Card } from "../../view.ts";
 import { duration } from "../analytics/time.ts";
 import { trackerOf } from "../board/model.ts";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
+import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import type { Need, Summary } from "./summary.ts";
+import { agentCount, count, countText, type Need, type Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
@@ -30,9 +31,22 @@ export function Section({ title, count, children }: { title: string; count?: str
   return (
     <div className="section">
       <h2>{title}</h2>
-      {count && <span className="count">{count}</span>}
+      {count && <Count value={count} />}
       <span className="grow" />
       {children}
+    </div>
+  );
+}
+
+export function AgentLink({ agents, href }: { agents: string; href: string }) {
+  return (
+    <div className="pulse">
+      <a className="link" href={href} aria-description={countReason(agents)}>
+        <Icon name="agents" />
+        <Count inline="link" value={agents}>
+          {agentCount(agents)}
+        </Count>
+      </a>
     </div>
   );
 }
@@ -158,7 +172,11 @@ export function Decisions({
           )
         ) : (
           <a className="link" href={hashOf({ ...inboxRoute, choices: scope })}>
-            {needs.length > 3 && total !== "?" ? `View all ${total}` : "View inbox"}
+            {needs.length > 3 && total !== "?"
+              ? partial
+                ? `View inbox · ${countText(total)}`
+                : `View all ${total}`
+              : "View inbox"}
             <Icon name="arrow" size={14} />
           </a>
         )}
@@ -173,13 +191,12 @@ export function Decisions({
             <option value="">All decisions</option>
             {kind && !kinds.includes(kind) && (
               <option value={kind}>
-                {kind} · {partial ? "?" : "0"}
+                {kind} · {countText(count(0, partial))}
               </option>
             )}
             {kinds.map((k) => (
               <option key={k} value={k}>
-                {k} · {needs.filter((n) => n.kind === k).length}
-                {partial && "+"}
+                {k} · {total === "?" ? "unknown" : countText(count(needs.filter((n) => n.kind === k).length, partial))}
               </option>
             ))}
           </select>
@@ -293,12 +310,7 @@ export function Overview({
       </Decisions>
       {!inbox && (
         <>
-          <div className="pulse">
-            <a className="link" href="#agents">
-              <Icon name="agents" />
-              {agents === "?" ? "Agent count unknown" : `${agents} ${agents === "1" ? "agent" : "agents"}`}
-            </a>
-          </div>
+          <AgentLink agents={agents} href="#agents" />
           <Section title="In progress" count={data.active}>
             <a className="link" href={hashOf(boardRoute)}>
               Open board <Icon name="arrow" size={14} />

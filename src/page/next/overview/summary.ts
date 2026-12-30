@@ -118,6 +118,16 @@ export function count(n: number, partial: boolean) {
   return partial ? (n ? `${n}+` : "?") : String(n);
 }
 
+export function countText(value: string) {
+  if (value === "?") return "unknown";
+  return value.endsWith("+") ? `at least ${value.slice(0, -1)}` : value;
+}
+
+export function agentCount(value: string) {
+  if (value === "?") return "Agent count unknown";
+  return `${countText(value)} ${value === "1" || value === "1+" ? "agent" : "agents"}`;
+}
+
 export function summary(board: Board, clock: number, fresh: boolean, oldest = false) {
   const view = viewOf(board, clock, fresh);
   const { rows, total, counts } = decisionsOf(board, clock, fresh, oldest ? "oldest" : "critical", view);

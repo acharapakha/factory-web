@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/mark-dark.svg">
+  <img src="assets/mark-light.svg" width="64" alt="Factory mark: three blocks that form an F">
+</picture>
+
 # Factory board
 
 The board of a [factory](https://github.com/acharapakha/factory) in the browser: what waits for a decision, what is under way, what has ended, and the exact change of each approval. The owner decides there, too: approve, reject or send back a change, start, resume or cancel a ticket, and tell its agent something. The factory itself, called the engine here, lives in its own repository and works without the board.
@@ -18,7 +23,7 @@ pnpm factory:board install
 
 It starts with the factory, at `http://factory.localhost:8093`. Overview opens at `/`. The board (`#board`) and inbox (`#inbox`) keep their filters in the address. Choose All projects in Overview, Inbox or Agents to see work across the factory.
 
-Settings (`#settings`) offers System, Light and Dark and lists projects in the factory’s order. Each row shows its own open tickets, waiting count and start policy. A + marks a minimum. Retry asks just that project again. Old `#system` and `#/projects` links still open Settings.
+Settings (`#settings`) offers System, Light and Dark and lists projects in the factory’s order. Each row shows its own open tickets, waiting count and start policy. "At least" marks a minimum. Retry asks just that project again. Old `#system` and `#/projects` links still open Settings.
 
 Choose a project’s name to open its settings (`/?project=<id>#settings/project`). Open goes to its Overview. The project page shows the repository, tracker, last sync and initial agent setup when available. You can sync the tracker, switch between automatic and manual starts, set the open ticket limit, or close and reopen new starts without interrupting work. Stop project and Start project ask for confirmation at the foot of the page.
 
