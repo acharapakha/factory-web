@@ -431,7 +431,7 @@
 .runTools input {
   flex: 1 1 20rem;
 }
-/* Keep the editor button in place while the copy button says Copied. */
+/* Keep the Open run folder button in place while the copy button says Copied. */
 .runTools .copyCommand {
   min-width: min(100%, 12.5em);
 }

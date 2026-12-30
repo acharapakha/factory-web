@@ -56,7 +56,7 @@ export type ControlProject = {
 export type ProjectAction = AddProject | ControlProject;
 /** Everything here names exactly what the page showed, so the factory can refuse it once that has changed. */
 export type Action = TicketAction | ProjectAction | OpenFolder;
-/** Opening a local editor has an immediate answer and no command receipt. */
+/** Opening a run’s folder locally has an immediate answer and no command receipt. */
 type OpenFolder = { readonly kind: "open_folder"; readonly itemId: string; readonly runId: string };
 
 /** One press of a button. The same ID again is the same press, so the factory carries it out once. */

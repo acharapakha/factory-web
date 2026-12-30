@@ -56,7 +56,7 @@ export function RunTools({ label, controller, itemId, runId, asOf }: Props) {
       show(`Opened in ${answer.opened.editor}. ${answer.opened.warning}`);
     } else if (answer.state === "refused") {
       show(answer.reason ?? "The factory refused to open the folder.");
-    } else show("Couldn’t confirm whether the editor opened.");
+    } else show("Couldn’t confirm whether the folder opened.");
   }
   const command = actions?.attachCommand?.trim() ? actions.attachCommand : undefined;
   if (!command && !actions?.attachHidden && !actions?.canOpen && !message && !opening) return <strong>{label}</strong>;
