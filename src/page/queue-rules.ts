@@ -2,12 +2,15 @@
 import type { TicketQueue } from "../queue-read.ts";
 import type { QueueState as QueueRead } from "./controller.ts";
 
+export const isQueueReadOld = ({ failed, readAt }: QueueRead, now: number) =>
+  failed || readAt === undefined || now - readAt > 60_000;
+
 export function syncTiming(projectId: string, state: QueueRead, now: number) {
   const tracker = state.queue?.projectId === projectId ? state.queue : undefined;
   const later = state.refreshFrom ?? tracker?.refreshFrom;
   return {
     source: tracker?.source,
-    busy: state.refreshing || (!state.failed && !!tracker?.asking),
+    busy: state.refreshing || (!!tracker?.asking && !isQueueReadOld(state, now)),
     later: later && Date.parse(later) > now ? later : undefined,
   };
 }

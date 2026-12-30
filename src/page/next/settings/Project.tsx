@@ -22,8 +22,10 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const admission = fresh ? board?.admission : undefined;
+  const unreported = "The board didn't report capacity or start mode.";
+  const reason = !board ? "The board couldn't be read." : fresh ? unreported : "The board answer is old.";
   const unknown = (
-    <Count inline="text" value="?" reason={board ? "The board answer is old." : "The board couldn't be read."}>
+    <Count inline="text" value="?" reason={reason}>
       Unknown
     </Count>
   );
@@ -161,7 +163,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
         <dl>
           <dt>Status</dt>
           <dd>{board ? tracker(current, queue, now) : "Tracker couldn't be read."}</dd>
-          {source && (
+          {(source || queue.failed) && (
             <>
               <dt>Tickets</dt>
               <dd className="row wrap">
@@ -170,7 +172,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
                   aria-disabled={syncDisabled}
                   onClick={syncDisabled ? undefined : controller.refreshQueue}
                 >
-                  {busy ? "Syncing…" : "Sync now"}
+                  {busy ? "Syncing…" : queue.failed ? "Retry" : "Sync now"}
                 </button>
                 {later && !busy && <span>Try again at {clock(later)}</span>}
               </dd>
@@ -180,18 +182,15 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
       </section>
       <section className="surface pad stack" id="starts" ref={startsSection} tabIndex={-1}>
         <h2>Starts</h2>
-        {fresh && !admission ? (
-          <p id="missingStarts">{unreadableStarts}.</p>
-        ) : (
-          <dl>
-            <dt>Tickets</dt>
-            <dd>{admission ? capacity(admission) : unknown}</dd>
-            <dt>Mode</dt>
-            <dd>{admission ? policy(admission) : unknown}</dd>
-            <dt>Status</dt>
-            <dd>{fresh ? status : unknown}</dd>
-          </dl>
-        )}
+        {fresh && !admission && <p id="missingStarts">{unreported}</p>}
+        <dl>
+          <dt>Tickets</dt>
+          <dd>{admission ? capacity(admission) : unknown}</dd>
+          <dt>Mode</dt>
+          <dd>{admission ? policy(admission) : unknown}</dd>
+          <dt>Status</dt>
+          <dd>{fresh ? status : unknown}</dd>
+        </dl>
       </section>
       {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}
       {action && (

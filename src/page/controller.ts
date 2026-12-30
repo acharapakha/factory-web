@@ -346,19 +346,14 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   }
 
   // Other projects may still answer even when the selected board is unavailable.
-  const canList = () => connection.state === "shown" || (connection.state === "failed" && !refused);
+  const canList = () =>
+    (connection.state === "shown" && itemId === undefined) || (connection.state === "failed" && !refused);
 
   function listRead<Q extends Extract<ReadQuery, { kind: "board" | "activity" }>>(
     query: Q,
     receive: (result: ReadResult<Q["kind"], Problem>) => void,
   ): Cancel {
-    if (
-      !started ||
-      !visible ||
-      itemId !== undefined ||
-      !canList() ||
-      (query.kind === "activity" && connection.state !== "shown")
-    )
+    if (!started || !visible || !canList() || (query.kind === "activity" && connection.state !== "shown"))
       return () => {};
     const stop = read(query, (answer) => {
       listReads.delete(cancel);
@@ -575,7 +570,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function syncEffects() {
     const board = connection.state === "shown" ? connection.board : undefined;
 
-    if (!canList() || itemId !== undefined) for (const cancel of listReads) cancel();
+    if (!canList()) for (const cancel of listReads) cancel();
 
     const wantNumbers = board !== undefined && numbersReaders.size > 0;
     if (wantNumbers !== (countedState.state !== "closed")) {

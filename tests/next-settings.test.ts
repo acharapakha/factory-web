@@ -16,8 +16,9 @@ test("new starts distinguish closure, capacity and a missing policy", () => {
   assert.equal(starts("ready", { ...free, draining: true }), "New starts closed · Draining");
   for (const state of ["paused", "archived"]) assert.equal(starts(state, free), "New starts closed");
   assert.equal(starts("ready"), "Starts couldn't be read");
-  for (const state of ["down", "starting"])
+  for (const state of ["checking", "setting_up", "starting", "down", "refused"])
     assert.equal(starts(state, free), "Nothing starts until the project is ready");
+  assert.equal(starts("unfamiliar", free), "Start status unknown");
   assert.equal(starts("paused"), "New starts closed");
   assert.equal(policy(free), "Automatic");
   assert.equal(policy({ ...free, mode: "manual" }), "Manual");
@@ -50,6 +51,10 @@ test("tracker reports the last failure and last success separately and only for 
   assert.match(tracker("docs", asking, now), /Checking/);
   // Why: a failed read leaves the last answer in place. Its old "asking" mustn't prevent a retry.
   assert.ok(syncTiming("docs", asking, now).busy);
+  const later = now + 60_001;
+  assert.match(tracker("docs", asking, later), /Status out of date/);
+  assert.ok(!syncTiming("docs", asking, later).busy);
+  assert.ok(syncTiming("docs", { ...asking, refreshing: true }, later).busy);
   const failed = { ...asking, failed: true };
   assert.ok(!syncTiming("docs", failed, now).busy);
   assert.ok(syncTiming("docs", { ...failed, refreshing: true }, now).busy);

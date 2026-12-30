@@ -406,6 +406,10 @@ test("Settings keeps engine order and retries one project from an old System lin
   const docsFacts = main
     .getByText("2 of 8 open · at least 1 waiting for you")
     .filter({ hasText: " · Manual · New starts closed" });
+  // A missing board can't display the peek, so there is no ticket to close before reading the list.
+  await page.goto(`${base}?project=missing#settings?peek=item-1`);
+  await shopFacts.waitFor();
+  await docsFacts.waitFor();
   // Why: a ticket cancels the other project's read. Closing it must start that read again.
   await page.goto(`${base}#settings?peek=item-1`);
   await shopFacts.waitFor();
@@ -495,7 +499,7 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
   );
   data.missing = true;
   await page.reload();
-  await page.getByText("Starts couldn't be read.").waitFor();
+  await starts.getByText("Starts couldn't be read").waitFor();
   data.missing = false;
   await button("Retry").press("Enter");
   await page.getByText("0 of 3 open").waitFor({ timeout: 3000 });
@@ -509,8 +513,27 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
 });
 
 test("archived projects stay readable with new starts closed", async (t) => {
-  const { page, base } = await setup(t, 1280, [{ ...shop, state: "archived" }]);
+  const { page, base, data } = await setup(t, 1280, [{ ...shop, state: "archived" }]);
   await page.goto(`${base}#settings/project`);
   await page.getByText("New starts closed", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /^(Stop|Start) project/ }).count(), 0);
+  data.missing = true;
+  await page.reload();
+  const starts = page.locator("#starts");
+  await starts.getByText("New starts closed").waitFor();
+  await page.locator("#missingStarts").waitFor();
+  const unknown = starts.locator(`dd [title="The board didn't report capacity or start mode."]`);
+  assert.deepEqual(await unknown.allTextContents(), ["Unknown", "Unknown"]);
+});
+
+// Why: a failed first read leaves the tracker unknown. Only a successful answer can rule it out.
+test("the project can retry an unreadable queue until the factory reports no tracker", async (t) => {
+  const { page, base, button } = await setup(t, 400, [shop]);
+  await page.route("**/data/queue", (route) => route.abort());
+  await page.route("**/data/queue/now", (route) => route.fulfill({ json: { projectId: "shop", asking: false } }));
+  await page.goto(`${base}?project=shop#settings/project`);
+  await page.getByText("Tracker couldn't be read").waitFor();
+  await Promise.all([page.waitForRequest("**/data/queue/now"), button("Retry").click()]);
+  await page.getByText("No readable tracker").waitFor();
+  assert.equal(await page.getByRole("button", { name: /^(Retry|Sync now|Syncing…)$/ }).count(), 0);
 });

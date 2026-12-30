@@ -16,16 +16,17 @@ export function useBoards({
 }) {
   const [others, publish] = useState<Answers>(new Map());
   const { follow, retry } = useMemo(() => watchBoards(controller.readProject, publish), [controller]);
+  const ticketOpen = connection.state === "shown" && itemId !== undefined;
   useLayoutEffect(() => {
     const ids = choices.map((p) => p.id).filter((id) => id !== current);
     function update() {
       // Opening a ticket cancels list reads in the controller. Forget them here too so they restart on close.
-      follow(document.hidden || itemId !== undefined ? [] : ids);
+      follow(document.hidden || ticketOpen ? [] : ids);
     }
     update();
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
-  }, [choices, current, follow, itemId]);
+  }, [choices, current, follow, ticketOpen]);
   useLayoutEffect(() => () => follow([]), [follow]);
   const answers = new Map(others);
   if (current) answers.set(current, connection.state === "shown" && !connection.problem ? connection.board : null);
