@@ -9,7 +9,7 @@ import { hashOf, type Tab } from "../../routes.ts";
 import { WORKING } from "../../run-state.ts";
 import { age, byNewestStart, clock, itemOf } from "../../view.ts";
 import { trackerOf } from "../board/model.ts";
-import { LoadingTab } from "../Loading.tsx";
+import { LoadingTab, ticketTabs as labels } from "../Loading.tsx";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
 import { caughtUp, type Need, nextNeed, type Summary } from "../overview/summary.ts";
 import { Tools } from "../shell/Tools.tsx";
@@ -32,7 +32,6 @@ const Research = lazy(() => import("./Research.tsx"));
 const Changes = lazy(() => import("./Changes.tsx"));
 const Metrics = lazy(() => import("./Metrics.tsx"));
 const Chat = lazy(() => import("./Chat.tsx"));
-const labels = ["Activity", "Live", "Changes", "Metrics", "Chat"];
 interface Props extends Controls {
   setWish: (wish?: Wish) => void;
   board: Board;

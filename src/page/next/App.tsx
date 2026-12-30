@@ -7,7 +7,7 @@ import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
-import { LoadingPage, LoadingTab } from "./Loading.tsx";
+import { LoadingPage, LoadingTab, ticketTabs } from "./Loading.tsx";
 import { boardRoute, closeTicket, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
@@ -87,8 +87,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const historical = found ?? (fromList && kept?.itemId === itemId ? kept : undefined);
   if (kept !== historical) keep(historical);
   const ticket =
-    target &&
-    (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? target.name);
+    target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? "Ticket");
   useEffect(() => {
     document.title = allowed || loading ? `${ticket ?? title} · Factory` : "Factory";
   }, [allowed, loading, title, ticket]);
@@ -113,10 +112,17 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const scope = all ? "?all=1" : "";
   const menu = <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />;
   const outline = <LoadingPage page={page} />;
-  const ticketOutline = (
+  const ticketOutline = target && (
     <div className="stack openingTicket">
       <Skeleton shape="bars" count={4} />
-      <LoadingTab tab={target?.tab ?? 0} />
+      <div className="tabs wrap" role="tablist" aria-label="Ticket">
+        {ticketTabs.slice(0, 4).map((label, tab) => (
+          <button type="button" className="plain" key={label} role="tab" aria-selected={target.tab === tab} disabled>
+            {label}
+          </button>
+        ))}
+      </div>
+      <LoadingTab tab={target.tab} />
     </div>
   );
   const openingTicket =

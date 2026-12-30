@@ -42,10 +42,25 @@ export function LoadingPage({ page: { page, choices, section } }: { page: ListRo
           <Skeleton shape="control" />
           <Skeleton shape="control" />
           <Skeleton shape="control" />
+          <Skeleton />
+          <span className="grow" />
+          <div className="switch">
+            <Skeleton shape="control" />
+            <Skeleton shape="control" />
+            <Skeleton shape="control" />
+          </div>
         </div>
-        <div className="admission">
-          <Skeleton shape="bars" count={2} />
+        <div className="row wrap admission small">
+          <Skeleton />
+          <span>By priority, then oldest first</span>
+          <span className="grow" />
+          <Skeleton shape="control" />
         </div>
+        {choices.list !== "1" && choices.list !== "2" && (
+          <div className="laneChoice">
+            <Skeleton shape="control" />
+          </div>
+        )}
         <LoadingBoard choices={choices} />
       </div>
     );
@@ -105,6 +120,8 @@ export function LoadingBoard({ choices }: { choices: ListRoute["choices"] }) {
     </div>
   );
 }
+
+export const ticketTabs = ["Activity", "Live", "Changes", "Metrics", "Chat"];
 
 export function LoadingTab({ tab }: { tab: Tab }) {
   if (tab === 3)

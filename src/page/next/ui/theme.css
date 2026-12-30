@@ -608,6 +608,14 @@ html:has(dialog[open]) {
   background: var(--faint);
   border-radius: var(--radius-sm);
 }
+.openingTicket .tabs {
+  margin: 0;
+  pointer-events: none;
+}
+.openingTicket .tabs button[aria-selected="true"] {
+  border-bottom: 2px solid currentColor;
+  opacity: 1;
+}
 .modal:has(> .openingTicket) {
   inset: 0 0 0 auto;
   width: min(630px, 100%);

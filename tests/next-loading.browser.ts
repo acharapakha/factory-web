@@ -5,10 +5,10 @@ import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
 import {scenarioSource} from "./scenario-source.ts";
-import {sampleBoard} from "../../tests/examples.ts";
+import {sampleBoard,sampleQueue} from "../../tests/examples.ts";
 const board=sampleBoard({approvals:[]});
 const source=scenarioSource({
- initial:{board:{...board,items:board.items.slice(0,1)}},
+ initial:{board:{...board,items:board.items.slice(0,1)},queue:sampleQueue({at:board.asOf})},
  intercept:async q=>{
   if(q.kind!=="board")return;
   window.dispatchEvent(new Event("reading"));
@@ -71,6 +71,47 @@ test("Overview reserves rows and cards until the board answers", async (t) => {
     await page.evaluate(() => window.dispatchEvent(new Event("answer")));
     await page.getByText("No active runs").waitFor();
     assert.equal(await page.locator("main .skeleton").count(), 0);
+    await page.close();
+  }
+});
+
+test("a ticket address gives the tab but no ticket name before the board answers", async (t) => {
+  const address = await scenarioPage(t, SOURCE);
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.goto(`${address}/#ticket/item-1/3`);
+  await page.locator(".openingTicket").waitFor();
+  assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "Ticket");
+  assert.equal(await page.title(), "Ticket · Factory");
+  assert.deepEqual(await page.getByRole("tab", { disabled: true }).allTextContents(), [
+    "Activity",
+    "Live",
+    "Changes",
+    "Metrics",
+  ]);
+  assert.equal(await page.getByRole("tab", { selected: true }).innerText(), "Metrics");
+  await page.evaluate(() => window.dispatchEvent(new Event("answer")));
+  await page.getByRole("heading", { name: "Keep export fast" }).waitFor();
+  assert.ok(await page.getByRole("tab", { name: "Metrics", selected: true }).isEnabled());
+});
+
+test("Board reserves the toolbar and lane picker before the board answers", async (t) => {
+  const address = await scenarioPage(t, SOURCE);
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  for (const width of [1280, 400]) {
+    const page = await browser.newPage({ viewport: { width, height: 840 } });
+    page.setDefaultTimeout(4000);
+    await page.goto(`${address}/#board?lane=attention`);
+    const heading = page.getByRole("heading", { name: /Needs you/ });
+    await heading.waitFor();
+    const top = (await heading.boundingBox())?.y;
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.evaluate(() => window.dispatchEvent(new Event("answer")));
+    await page.getByRole("button", { name: /Sync Linear/ }).waitFor();
+    assert.equal((await heading.boundingBox())?.y, top);
     await page.close();
   }
 });
