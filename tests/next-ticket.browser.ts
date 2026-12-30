@@ -139,10 +139,10 @@ const presses = (page: Page) =>
 
 test("Chat follows one conversation through an answer and a failed follow-up", async (t) => {
   const { page, open } = await setup(t);
-  await open("plain", "#ticket/item-1/4");
-  assert.equal(await page.getByRole("tab", { name: "Chat" }).count(), 0);
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 720 });
+    await open("plain", "#ticket/item-1/4");
+    assert.equal(await page.getByRole("tab", { name: "Chat" }).count(), 0);
     await open("chat", "#overview?peek=item-1");
     await page.keyboard.press("5");
     const field = page.getByRole("textbox", { name: "Question" });

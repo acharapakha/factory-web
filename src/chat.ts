@@ -31,7 +31,7 @@ interface ChatClient {
   ): Promise<Receipt>;
 }
 
-// Return the released client here once it provides both operations.
-export function chatClient(_client: Client): ChatClient | undefined {
-  return undefined;
+export function chatClient(client: Client & Partial<ChatClient>): ChatClient | undefined {
+  if (typeof client.getTicketChat !== "function" || typeof client.askTicket !== "function") return undefined;
+  return client as ChatClient;
 }
