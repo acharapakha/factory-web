@@ -15,9 +15,9 @@ import { Icon } from "../ui/Icon.tsx";
 import {
   canStart,
   labels,
+  laneCount,
   layouts,
   names,
-  partialLane,
   priorities,
   resultsOf,
   startButton,
@@ -67,10 +67,12 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
 
   const all = lanesOf(board, state.queue, state.now, fresh);
   const { rows, coverage } = all;
-  const unknown = rows.some((r) => r.group === "unknown");
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
   const { pages, matches, query, priority, status, filtered } = resultsOf(all, choices, selected);
+  const wantNumbers =
+    !!rows.length && !filtered && !list && !graph && coverage.work.older && (!state.itemId || !!base.peek);
+  useEffect(() => (wantNumbers ? controller.openNumbers() : undefined), [controller, wantNumbers]);
   const lane =
     lanes.find((l) => l === choices.lane) ?? (filtered ? lanes.find((l) => pages[l].total) : undefined) ?? "queue";
   const search = useRef<HTMLInputElement>(null);
@@ -355,15 +357,27 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           <div className="lanes">
             {lanes.map((l, index) => {
               const { rows: shown, total } = pages[l];
-              const partial = partialLane(l, { coverage, fresh, unknown, incomplete: !!data.incomplete, unplaced });
+              const count = laneCount(l, {
+                board,
+                all,
+                total,
+                filtered,
+                numbers: state.numbers,
+                now: state.now,
+                fresh,
+                incomplete: !!data.incomplete,
+                unplaced,
+              });
               return (
                 <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
                   <h2 className="row">
                     <i className={`dot-${l}`} />
-                    {names[l]} <span className="count">{partial ? (total ? `${total}+` : "?") : total}</span>
+                    {names[l]} <span className="count">{count}</span>
                   </h2>
                   <div className="laneBody">
-                    {!shown.length && <p>{filtered ? "No loaded matches" : partial ? "None loaded" : "No tickets"}</p>}
+                    {!shown.length && (
+                      <p>{filtered ? "No loaded matches" : count === "0" ? "No tickets" : "None loaded"}</p>
+                    )}
                     {Array.from(
                       Map.groupBy(shown, (r) => r.group),
                       ([group, items]) => (

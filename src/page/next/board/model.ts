@@ -1,5 +1,5 @@
-import type { Board } from "../../../reads.ts";
-import type { BoardSnapshot } from "../../controller.ts";
+import type { Board, Numbers } from "../../../reads.ts";
+import { type BoardSnapshot, type Counted, numbersAreOld } from "../../controller.ts";
 import type { Decision } from "../../decisions.ts";
 import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
@@ -67,6 +67,83 @@ export function partialLane(
     // Both hold tickets that only the tracker knows of.
     ((lane === "queue" || lane === "progress") && (!coverage.queue?.current || !coverage.queue.complete))
   );
+}
+
+const isDelivered = (status: string) => status === "delivered" || status === "closed";
+const ENDED = new Set(["delivered", "closed", "failed", "cancelled"]);
+const UNFINISHED = new Set([
+  "received",
+  "triaging",
+  "ready",
+  "awaiting_type",
+  "running",
+  "paused",
+  "parked_migration",
+  "parked_runtime",
+  "stopping",
+]);
+
+function deliveredIn(board: Pick<Board, "asOf" | "items">, full: Numbers) {
+  const loaded = board.items.map(({ ticket, status }) => ({
+    itemId: status.itemId,
+    ticket: ticket.key,
+    status: status.status,
+  }));
+  const [first, second] =
+    Date.parse(full.asOf) > Date.parse(board.asOf) ? [loaded, full.attempts] : [full.attempts, loaded];
+  const byId = new Map<string, { ticket: string; status: string }>();
+  for (const { itemId, ticket, status } of first) byId.set(itemId, { ticket, status });
+  for (const { itemId, ticket, status } of second) {
+    const previous = byId.get(itemId);
+    if (!previous || !ENDED.has(previous.status) || ENDED.has(status)) byId.set(itemId, { ticket, status });
+  }
+  const delivered = new Set<string>();
+  const uncertain: string[] = [];
+  for (const { ticket, status } of byId.values()) {
+    if (isDelivered(status)) delivered.add(ticket);
+    else if (!ENDED.has(status) && !UNFINISHED.has(status)) uncertain.push(ticket);
+  }
+  const unknown = uncertain.some((ticket) => !delivered.has(ticket));
+  return { total: delivered.size, partial: full.older || unknown };
+}
+
+const countText = (total: number, partial: boolean) => (partial ? (total ? `${total}+` : "?") : String(total));
+
+/** What the heading of a lane says of its total. */
+export function laneCount(
+  lane: Lane,
+  {
+    board,
+    all,
+    total,
+    filtered,
+    numbers,
+    now,
+    fresh,
+    incomplete,
+    unplaced,
+  }: {
+    board: Pick<Board, "asOf" | "items">;
+    all: Lanes;
+    total: number;
+    filtered: boolean;
+    numbers: Counted;
+    now: number;
+    fresh: boolean;
+    incomplete: boolean;
+    unplaced: boolean;
+  },
+): string {
+  if (lane === "delivered" && !filtered && numbers.state === "read" && !numbersAreOld(numbers, now)) {
+    const counted = deliveredIn(board, numbers.numbers);
+    return countText(counted.total, counted.partial);
+  }
+  const unknown = all.rows.some((r) => r.group === "unknown");
+  const count =
+    lane === "delivered" && !filtered
+      ? new Set(board.items.flatMap(({ ticket, status }) => (isDelivered(status.status) ? [ticket.key] : []))).size
+      : total;
+  return countText(count, partialLane(lane, { coverage: all.coverage, fresh, unknown, incomplete, unplaced }));
 }
 
 /** Since when the oldest open approval or question of an item waits. */

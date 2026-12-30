@@ -1,10 +1,8 @@
 // What the numbers of a project say. Pure, so it can be tested without a browser.
 import { reasonText } from "@acharapakha/factory-client/words";
 import type { Attempt, Cost } from "../reads.ts";
-import type { Counted } from "./controller.ts";
 
-export const numbersAreOld = (answer: Counted, now: number) =>
-  answer.state === "read" && (answer.failed || now - Date.parse(answer.numbers.asOf) > 60_000);
+export { numbersAreOld } from "./controller.ts";
 
 export const ENDS = ["delivered", "failed", "cancelled"] as const;
 export interface Money {
