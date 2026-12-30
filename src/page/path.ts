@@ -126,13 +126,14 @@ function shipping({ row, card, open, inboxRead, fresh }: Facts, firstPass: boole
       },
       ...[push, checks, merge].map(rest),
     ];
-  if (wait === "checks") {
+  if (wait === "checks" || wait === "code_host") {
     const state = card.state === "needs_you" || card.state === "stuck" ? card.state : "now";
     const until = reason.ciWaitUntil;
+    const proof = sent ?? (wait === "checks" ? "The factory waits for the checks on it." : undefined);
     return [
-      ...given(sent ?? "The factory waits for the checks on it."),
+      ...(proof ? given(proof) : []),
       {
-        name: checks,
+        name: wait === "code_host" ? "Code host" : checks,
         state,
         says: card.says,
         ...(until !== undefined && { when: { word: "Waits until", at: until } }),
@@ -140,9 +141,7 @@ function shipping({ row, card, open, inboxRead, fresh }: Facts, firstPass: boole
       rest(merge),
     ];
   }
-  const checksUnknown =
-    wait === "code_host" ? "The code host can't be read at the moment." : "Nothing is recorded about them now.";
-  if (sent) return [...given(sent), unknown(checks, checksUnknown), rest(merge)];
+  if (sent) return [...given(sent), unknown(checks, "Nothing is recorded about them now."), rest(merge)];
   return [
     unknown(
       approval,
@@ -256,13 +255,14 @@ const WORDS: Readonly<Record<PartState, { readonly word: string; readonly old: s
 /** The part that the ticket is in, or ended in. */
 const isHere = (state: PartState) => ["now", "needs_you", "stuck", "ended"].includes(state);
 /** An old answer never says how something is now. */
-export const wordOf = (state: PartState, fresh: boolean) => WORDS[state][fresh ? "word" : "old"];
+export const wordOf = (part: Part, fresh: boolean) =>
+  part === REVIEWED ? "Unconfirmed" : WORDS[part.state][fresh ? "word" : "old"];
 
 /** The whole path in one line, for the bar on a card. */
 export function pathLine({ parts, again, partial, fresh }: Path): string {
   const count = parts.filter(({ state }) => state === "done").length;
   const at = parts.find(({ state }) => isHere(state)) ?? parts.find(({ state }) => state === "unknown");
-  const where = at && `${at.name}: ${wordOf(at.state, fresh).toLowerCase()}`;
+  const where = at && `${at.name}: ${wordOf(at, fresh).toLowerCase()}`;
   const many = partial ? "what follows is unknown" : `${count} of ${parts.length} parts done`;
   return [where, many, again && "again after a return"].filter(Boolean).join(" · ");
 }

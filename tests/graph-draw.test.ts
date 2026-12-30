@@ -77,6 +77,8 @@ test("each state has its colour on the stripe, the tint and the word", () => {
   const states = [
     ["ready", "green", "Ready"],
     ["working", "blue", "Working"],
+    ["waiting", "grey", "Waiting"],
+    ["code_host", "grey", "Waiting for code host"],
     ["owner", "amber", "Needs you"],
     ["blocked", "red", "Blocked"],
     ["failed", "red", "Failed"],
