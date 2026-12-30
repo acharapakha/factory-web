@@ -76,15 +76,17 @@ export function TicketCard({
       ? "red"
       : waiting
         ? "orange"
-        : card?.state === "delivered" || label === "Ready"
-          ? "green"
-          : card?.state !== "working" || work?.state === "unknown"
-            ? "orange"
-            : stage === "Review"
-              ? "purple"
-              : stage === "Write"
-                ? "blue"
-                : "teal";
+        : card?.state === "taken_over"
+          ? "blue"
+          : card?.state === "delivered" || label === "Ready"
+            ? "green"
+            : card?.state !== "working" || work?.state === "unknown"
+              ? "orange"
+              : stage === "Review"
+                ? "purple"
+                : stage === "Write"
+                  ? "blue"
+                  : "teal";
   const key = (
     <>
       <span className="pi">

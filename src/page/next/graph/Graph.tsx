@@ -17,7 +17,7 @@ const CLICK = 5;
 const STEP = 1.25;
 const LEGEND = {
   green: "Ready",
-  blue: "Working",
+  blue: "In progress",
   orange: "Needs you",
   red: "Blocked or failed",
   grey: "Delivered or unknown",

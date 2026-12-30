@@ -5,7 +5,7 @@ import type { Group, LaneRow } from "../../lanes.ts";
 type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
 
 /** `owner`: waits for the owner. */
-export type NodeState = "ready" | "working" | "owner" | "blocked" | "failed" | "unknown" | "delivered";
+export type NodeState = "ready" | "working" | "taken_over" | "owner" | "blocked" | "failed" | "unknown" | "delivered";
 
 export interface GraphNode {
   readonly key: string;
@@ -38,6 +38,7 @@ const UNDER_WAY: Partial<Record<Group, NodeState>> = {
   needs_you: "owner",
   stuck: "owner",
   waiting: "unknown",
+  taken_over: "taken_over",
   delivered: "delivered",
 };
 

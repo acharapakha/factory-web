@@ -8,7 +8,7 @@ import { hashOf } from "../../routes.ts";
 import { age, clock, hasRoom } from "../../view.ts";
 import { boardRoute, type ListRoute } from "../navigation.ts";
 import { Notice } from "../ui/controls.tsx";
-import { batchLanes, olderNotice, trackerOf } from "./model.ts";
+import { batchLanes, labels, olderNotice, trackerOf } from "./model.ts";
 
 export function Queue({
   board,
@@ -141,7 +141,7 @@ export function Blockers({ row, rows, base }: { row: LaneRow; rows: readonly Lan
             ) : (
               b.key
             )}{" "}
-            · {b.says}
+            · {target?.state === "taken_over" ? labels.taken_over : b.says}
           </div>
         );
       })}

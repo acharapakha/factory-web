@@ -9,7 +9,7 @@ export type Lane = "queue" | "progress" | "attention" | "delivered";
 /** The groups of each lane, in the order of their rows. */
 const GROUPS = {
   attention: ["approval", "needs_you", "stuck"],
-  progress: ["waiting", "started_problem", "working"],
+  progress: ["waiting", "started_problem", "working", "taken_over"],
   queue: ["failed", "ready", "was_ready", "blocked", "cancelled", "unknown", "past_failure"],
   delivered: ["delivered"],
 } as const satisfies Record<Lane, readonly string[]>;
@@ -64,6 +64,7 @@ function placeOf({ state, agentWork }: Card, asked: boolean): Pick<LaneRow, "lan
       return { lane: "attention", group: state };
     case "working":
       return { lane: "progress", group: agentWork?.state === "idle" ? "waiting" : state };
+    case "taken_over":
     case "waiting":
       return { lane: "progress", group: state };
     case "delivered":
@@ -125,9 +126,8 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
     const record = records.get(card.itemId);
     const approvals = requests.get(card.itemId) ?? [];
     const started = ticketOfKey.get(key)?.state === "started";
-    const agentWork =
-      card.agentWork ??
-      (card.state !== "delivered" && started && cards.every(({ agentWork }) => !agentWork) ? noAttempt : undefined);
+    const outside = started && card.state !== "delivered" && card.state !== "taken_over";
+    const agentWork = card.agentWork ?? (outside && cards.every(({ agentWork }) => !agentWork) ? noAttempt : undefined);
     const place = placeOf(card, approvals.length > 0);
     const group = place.group === "failed" && failureSettled(card, toDo) ? "past_failure" : place.group;
     const folded = !started && (group === "past_failure" || group === "cancelled");

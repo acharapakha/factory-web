@@ -5,7 +5,7 @@ import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
-import { hasRoom } from "../../view.ts";
+import { ENDED, hasRoom, looks } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
 
 /** The ways to see the board's tickets. `list` is what the address says of the choice. */
@@ -26,6 +26,7 @@ export const labels: Record<Group, string> = {
   failed: "Failed",
   past_failure: "Earlier failure",
   cancelled: "Cancelled",
+  taken_over: looks.taken_over.word,
   unknown: "State unknown",
   working: "Working",
   waiting: "Waiting",
@@ -73,7 +74,6 @@ export function partialLane(
 }
 
 const isDelivered = (status: string) => status === "delivered" || status === "closed";
-const ENDED = new Set(["delivered", "closed", "failed", "cancelled"]);
 const UNFINISHED = new Set([
   "received",
   "triaging",
@@ -98,13 +98,13 @@ function deliveredIn(board: Pick<Board, "asOf" | "items">, full: Numbers) {
   for (const { itemId, ticket, status } of first) byId.set(itemId, { ticket, status });
   for (const { itemId, ticket, status } of second) {
     const previous = byId.get(itemId);
-    if (!previous || !ENDED.has(previous.status) || ENDED.has(status)) byId.set(itemId, { ticket, status });
+    if (!previous || !ENDED.includes(previous.status) || ENDED.includes(status)) byId.set(itemId, { ticket, status });
   }
   const delivered = new Set<string>();
   const uncertain: string[] = [];
   for (const { ticket, status } of byId.values()) {
     if (isDelivered(status)) delivered.add(ticket);
-    else if (!ENDED.has(status) && !UNFINISHED.has(status)) uncertain.push(ticket);
+    else if (!ENDED.includes(status) && !UNFINISHED.has(status)) uncertain.push(ticket);
   }
   const unknown = uncertain.some((ticket) => !delivered.has(ticket));
   return { total: delivered.size, partial: full.older || unknown };
@@ -175,6 +175,7 @@ function queueAllows(board: Board, queue: BoardSnapshot["queue"], coverage: Lane
 
 export function canStart(row: LaneRow, board: Board, queue: BoardSnapshot["queue"], coverage: Lanes["coverage"]) {
   return (
+    row.state !== "taken_over" &&
     hasRoom(board) &&
     queueAllows(board, queue, coverage) &&
     (!row.tracker || row.tracker.state === "ready") &&
@@ -208,6 +209,7 @@ export const statuses = {
   stopped: "Stopped",
   failed: "Failed",
   cancelled: "Cancelled",
+  taken_over: looks.taken_over.word,
   unknown: "Unknown",
 } satisfies Record<Filter["status"], string>;
 export const priorities = {

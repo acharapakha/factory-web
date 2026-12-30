@@ -3,12 +3,12 @@
 import {
   acceptMissingReason,
   agentTask,
+  looks as clientLooks,
+  statusSentence as clientSentence,
   isMerged,
   lateStart,
   minute,
   reasonText,
-  type State,
-  statusSentence,
   stoppedNext,
 } from "@acharapakha/factory-client/words";
 import type { TicketAction as Action } from "../actions.ts";
@@ -18,7 +18,14 @@ import { isId } from "./ids.ts";
 import { type Path, pathOf } from "./path.ts";
 import { ASKING, knownTasks, WORKING } from "./run-state.ts";
 
-export { looks, type State } from "@acharapakha/factory-client/words";
+// The released client reads open statuses before it has words for them.
+export const looks = { ...clientLooks, taken_over: { word: "Taken over", mark: "↗" } };
+export type State = keyof typeof looks;
+
+const statusSentence: typeof clientSentence = (facts, now) =>
+  facts.work.status === "taken_over" && !("taken_over" in clientLooks)
+    ? { now: "You’re continuing this work outside the factory.", next: "" }
+    : clientSentence(facts, now);
 
 type Row = Board["items"][number];
 
@@ -74,7 +81,7 @@ export function agentBadge({ state, agentWork }: Card) {
 
 function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boolean): AgentWork | undefined {
   const { status, tasks } = row.status;
-  if (["delivered", "closed", "failed", "cancelled"].includes(status)) return;
+  if (ENDED.includes(status)) return;
   if (!fresh || status === "unknown") return { state: "unknown" };
   if (status === "running" && tasks.variant === "known") {
     const runs = new Map(
@@ -144,6 +151,7 @@ export interface View {
 
 /** A merge can overtake a wait for delivery. A repair starts after the merge. */
 export function currentWait({ status, progress }: Row) {
+  if (status.status === "taken_over") return;
   const wait = progress.waitsFor;
   if (wait?.kind === "workflow_missing") return wait;
   if (OVER.includes(status.status) || (isMerged(progress) && wait?.kind !== "main_repair")) return;
@@ -153,6 +161,7 @@ export function currentWait({ status, progress }: Row) {
 /** Which part of the board an item belongs to. The words themselves come from the terminal. */
 function stateOf(row: Row, now: number, openApprovals: number | null, asked: boolean | null): State {
   const { status, progress, reason } = row;
+  if (status.status === "taken_over") return "taken_over";
   const wait = currentWait(row)?.kind;
   if (wait === "workflow_missing") return "stuck";
   const over = reason.ciWaitUntil !== undefined && Date.parse(reason.ciWaitUntil) <= now;
@@ -226,14 +235,14 @@ function cancelOf({ status, progress }: Row, openApprovals: number | null, missi
   return { kind: "cancel", itemId, revision };
 }
 
-/** After these an item takes no place any more. */
+/** After these the ticket can be started again. */
 export const FREE: readonly string[] = ["closed", "failed", "cancelled"];
 /** Whether the factory takes another start. Without its answer about that, only when no item is open. */
 export const hasRoom = ({ items, admission, closed }: Board): boolean =>
   closed === undefined &&
   (admission
     ? !admission.draining && admission.activeItemIds.length < admission.maxOpen
-    : items.every(({ status }) => FREE.includes(status.status)));
+    : items.every(({ status }) => status.status === "taken_over" || FREE.includes(status.status)));
 
 /** Whether the writer of an item asks something. Null when that can't be read. */
 const askedOn = ({ questions, partialQuestions }: Board, itemId: string): boolean | null =>
@@ -327,7 +336,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     ...(ticket.title !== undefined && { title: ticket.title }),
     state,
     says,
-    ...(showNext && { next }),
+    ...(showNext && next && { next }),
     ...(note && { note }),
     ...(way && { way }),
     ...(at !== undefined && { at }),
@@ -403,7 +412,8 @@ export function obstacle(
   return change.binaryFiles > 0 ? "binary" : undefined;
 }
 
-export const OVER: readonly string[] = ["stopping", "delivered", "closed", "failed", "cancelled"];
+export const ENDED = ["delivered", "taken_over", ...FREE];
+export const OVER: readonly string[] = ["stopping", ...ENDED];
 /** The approvals that still wait. One of an item that ends or has ended is only not cleared away yet. */
 export function waiting({ items, approvals }: Board): readonly OpenApproval[] {
   const over = new Set<string>(items.flatMap(({ status }) => (OVER.includes(status.status) ? [status.itemId] : [])));
@@ -439,7 +449,7 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   if (!row) return { now, open, reviewed: false };
   const count = approvalCount(board, open.length);
   const card = withPath(cardOf(row, board, now, count, fresh ? "item" : "old"), row, open, board, now, fresh);
-  const question = board.questions?.find((each) => each.itemId === itemId);
+  const question = card.state !== "taken_over" && board.questions?.find((each) => each.itemId === itemId);
   const { pullRequest: pull } = row.progress;
   const { stage, workTypeId } = row.status;
   const run = runOf(row);
@@ -533,7 +543,7 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): 
     approvals: open,
     look: of("stuck", "needs_you"),
     failed: rest.filter(failedToday),
-    underWay: of("working", "waiting"),
+    underWay: of("working", "waiting", "taken_over"),
     unknown: of("unknown"),
     // The one that ended last comes first. One without a time is last.
     ended: of("delivered", "failed", "cancelled")

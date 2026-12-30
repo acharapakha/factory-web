@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import capabilities from "@acharapakha/factory-client/examples/projects/ProjectCapabilities/available.json" with {
+  type: "json",
+};
+import work from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import type { Board, TicketQueue } from "../src/page/client.ts";
 import type { QueueState } from "../src/page/controller.ts";
 import { type Lane, type LaneRow, type Lanes, lanesOf } from "../src/page/lanes.ts";
 import { startOf } from "../src/page/next/board/model.ts";
 import { graphOf } from "../src/page/next/graph/model.ts";
+import { summary } from "../src/page/next/overview/summary.ts";
+import { hasRoom, looks } from "../src/page/view.ts";
+import { boardReads } from "../src/reads.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
 type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
@@ -52,6 +59,33 @@ function only(result: Lanes, key: string): LaneRow {
   return row;
 }
 const place = ({ lane, group }: LaneRow): [Lane, string] => [lane, group];
+
+test("the released client reads a takeover even when the queue and approval still say otherwise", async (t) => {
+  const { projectId, items } = work.value;
+  const [item] = items;
+  assert.ok(item);
+  const taken = { ...item, status: { ...item.status, status: "taken_over" } };
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input);
+    if (pathname.endsWith("/work")) return Response.json({ projectId, items: [taken] });
+    if (pathname.endsWith("/capabilities"))
+      return Response.json({ ...capabilities.value, operations: ["TakeOverWork"] });
+    return new Response("", { status: 500 });
+  });
+  const reads = boardReads({ projectId, baseUrl: "http://127.0.0.1:1", token: "synthetic" }, 0);
+  const result = await reads.board();
+  assert.deepEqual(result.operations, []);
+  const board = boardOf(result.items, { approvals: [openApproval({ itemId: item.status.itemId })] });
+  const { work: progress, needs, runs } = summary(board, BASE_NOW, true);
+  assert.deepEqual([progress[0]?.state, needs.length, runs.running.length, hasRoom(board)], ["taken_over", 0, 0, true]);
+  const { key } = item.ticket;
+  const row = only(lanes(board, answered(queueWith([ticket(key)]))), key);
+  assert.deepEqual(place(row), ["progress", "taken_over"]);
+  assert.equal(looks[row.card?.state ?? "unknown"].word, "Taken over");
+  assert.equal(row.tracker, undefined);
+  assert.equal(row.card?.start, undefined);
+  assert.equal(graphOf([row], []).nodes[0]?.state, "taken_over");
+});
 
 test("ready work that already runs stands once, and its dependent sees it in progress", () => {
   const board = boardOf([
