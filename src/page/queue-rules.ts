@@ -15,7 +15,6 @@ export interface Blocker {
   readonly says: string;
 }
 export interface QueueCard extends Pick<Ticket, "key" | "title" | "priority" | "createdAt"> {
-  readonly url?: string;
   readonly state: QueueState;
   /** What it waits for, without what is done. */
   readonly blockers: readonly Blocker[];
@@ -100,15 +99,14 @@ function allBefore(start: string, known: ReadonlyMap<string, Ticket>): ReadonlyS
 }
 
 /** The factory supplies the order and marks its own work as started, even after a ticket is renamed. */
-export function queueOf({ tickets, complete, backlog }: List, source: string, current: boolean): QueueView {
+export function queueOf({ tickets, complete, backlog }: List, current: boolean): QueueView {
   const known = new Map(tickets.map((ticket) => [ticket.key, ticket]));
   const before = new Map(tickets.map(({ key }) => [key, allBefore(key, known)]));
   const cards: QueueCard[] = [];
   const startedIssues: QueueCard[] = [];
   let inProgress = 0;
-  for (const { key, title, priority, createdAt, url, ready, dependsOn, state } of tickets) {
+  for (const { key, title, priority, createdAt, ready, dependsOn, state } of tickets) {
     const blockers = dependsOn.filter(({ state }) => state !== "closed").map((each) => blockerOf(each, known, current));
-    const link = linkOf(source, url);
     const circle = before.get(key)?.has(key)
       ? tickets.map((other) => other.key).filter((other) => before.get(key)?.has(other) && before.get(other)?.has(key))
       : [];
@@ -124,7 +122,6 @@ export function queueOf({ tickets, complete, backlog }: List, source: string, cu
       title,
       priority,
       createdAt,
-      ...(link !== undefined && { url: link }),
       state: isReady ? (current ? "ready" : "was_ready") : look ? "look" : "waiting",
       blockers,
       circle,
@@ -167,5 +164,5 @@ export function evaluateQueue(
   if (queue.source === undefined || queue.answer === undefined) return undefined;
   const fresh = readAt !== undefined && now - readAt < 60_000;
   const current = boardFresh && fresh && !failed && queue.failure === undefined && !isAnswerOld(queue.answer.at, now);
-  return queueOf(queue.answer.list, queue.source, current);
+  return queueOf(queue.answer.list, current);
 }

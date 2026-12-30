@@ -14,8 +14,9 @@ export function queueLinks(projectId: string) {
     source = queue.source;
     if (!source || !queue.answer) return queue;
     const { tickets } = queue.answer.list;
-    const current = new Set(tickets.map(({ key }) => key));
-    const previousLinks = links.filter(({ key }) => !current.has(key)).slice(0, 500);
+    const keys = new Set(tickets.map(({ key }) => key));
+    const urls = new Set(tickets.map(({ url }) => url));
+    const previousLinks = links.filter(({ key, url }) => !keys.has(key) && !urls.has(url)).slice(0, 500);
     links = [...tickets.map(({ key, url }) => ({ key, url })), ...previousLinks];
     return previousLinks.length ? { ...queue, previousLinks } : queue;
   };

@@ -67,6 +67,14 @@ test("a started ticket keeps its tracker link after leaving the queue without be
   assert.equal(trackerUrl(remember(q.queue), key), undefined);
 });
 
+test("a tracker address reassigned to another key stops linking the old ticket", () => {
+  const remember = queueLinks(board.projectId);
+  remember(current.queue);
+  const renamed = remember(queue);
+  assert.equal(trackerUrl(renamed, key), undefined);
+  assert.equal(trackerUrl(renamed, ticket.key), ready.url);
+});
+
 // Why: a ready ticket can lose its place while confirmation is open.
 test("board starts require fresh answers, capacity and a free press", () => {
   assert.deepEqual(start(), action);
