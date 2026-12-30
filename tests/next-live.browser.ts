@@ -221,8 +221,8 @@ test("only the owner's own search moves Live, and scrolling to the end follows a
   }
 });
 
-// Why: a growing box can move the page, then a full box can move the line under the reader's mouse.
-test("Live keeps a selection in place across updates and follows again at the end", async (t) => {
+// Why: the selected line can leave the rolling window before the reader finishes copying it.
+test("Live keeps selected lines and resumes following on clearing the selection or releasing the mouse", async (t) => {
   const address = await scenarioPage(t, SOURCE.replace("length:48", "length:2"));
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
@@ -233,31 +233,35 @@ test("Live keeps a selection in place across updates and follows again at the en
     const box = page.getByRole("region", { name: "Agent output" });
     const line = box.locator('[data-line="2"] bdi');
     const top = () => line.evaluate((el) => el.getBoundingClientRect().top);
-    const more = async (last: number) => {
-      await page.evaluate("for(let i=0;i<4;i++)more()");
-      await box.getByText(new RegExp(`Line ${last} sample`)).waitFor();
+    const jump = page.getByRole("button", { name: /Jump to latest/ });
+    const followed = async (last: number) => {
+      await box.locator(`[data-line="${last}"]`).waitFor();
+      assert.ok(await box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2));
+      assert.equal(await jump.count(), 0);
     };
     await line.selectText();
     const before = await top();
-    for (const last of [6, 10, 14]) {
-      await more(last);
+    for (const count of [48, 96]) {
+      await page.evaluate("for(let i=0;i<24;i++)more()");
+      await jump.getByText(`${count} new lines`).waitFor();
       assert.equal(await page.evaluate(() => getSelection()?.toString()), "“Line 2”");
       assert.ok(Math.abs((await top()) - before) < 2);
     }
-    await box.evaluate((el) => {
-      getSelection()?.removeAllRanges();
-      el.scrollTop = el.scrollHeight;
-    });
-    await page.getByRole("button", { name: /Jump to latest/ }).waitFor({ state: "hidden" });
-    await more(18);
-    assert.ok(await box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2));
-    // The mouse is down, but the drag hasn't selected any text yet.
-    await box.locator('[data-line="18"]').hover();
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    await followed(50);
+    assert.equal(await line.count(), 0);
+    // Let the box grow again with the mouse down, before the drag selects text.
+    await page.reload();
+    await line.hover();
     await page.mouse.down();
     const held = await box.evaluate((el) => el.scrollTop);
-    await more(22);
+    await page.evaluate("for(let i=0;i<12;i++)more()");
+    await jump.getByText("24 new lines").waitFor();
     assert.equal(await box.evaluate((el) => el.scrollTop), held);
     await page.mouse.up();
+    await followed(14);
+    await page.evaluate("more()");
+    await followed(15);
     await page.close();
   }
 });

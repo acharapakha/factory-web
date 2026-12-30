@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Live as LiveState } from "../../controller.ts";
 import { findIn, hitAfter, moveHit } from "../../find.ts";
-import { selecting, useFollow } from "../../follow.ts";
+import { useFollow } from "../../follow.ts";
 import { liveOf } from "../../live.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type Answer, advance, type Line, outputOf } from "./output.ts";
@@ -58,21 +58,24 @@ function Output({ live }: { live: Answer }) {
   const turn = JSON.stringify([runId, generation, live.activity.turn]);
   const [kept, keep] = useState({ turn, said });
   const [paused, pause] = useState<ReturnType<typeof advance>>();
+  const [selected, freeze] = useState<readonly Line[]>();
   /** A hit is being read, so its place stays, also at the end. */
   const [held, hold] = useState(false);
   const [atEnd, end] = useState(true);
   if (kept.turn !== turn) {
     keep({ turn, said });
     pause(undefined);
+    freeze(undefined);
     hold(false);
   } else if (said !== null && said !== kept.said) keep({ turn, said });
   const { head, activityNote, note, lines } = useMemo(
     () => outputOf(live, kept.turn === turn ? kept.said : undefined),
     [live, kept, turn],
   );
-  const { query, search, found, current, select } = useSearch(turn, lines);
+  const shown = selected ?? lines;
+  const { query, search, found, current, select } = useSearch(turn, shown);
   const { hits, pieces } = found;
-  const { ref, onScroll } = useFollow(turn, lines, held);
+  const { ref, onScroll } = useFollow(turn, shown, held);
   useKeyboard(ref);
   /** Where the page stood when the newest line was last put in sight. */
   const placed = useRef<number>(undefined);
@@ -82,18 +85,39 @@ function Output({ live }: { live: Answer }) {
   const left = useRef(0);
   /** Known at once, while `paused` waits for the next drawing. */
   const follows = useRef(true);
+  // Keep the same DOM lines from mouse down through copying, even after they leave the rolling window.
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    let down = false;
+    const update = (event: Event) => {
+      if (event.type === "mousedown") down = true;
+      if (event.type === "mouseup") down = false;
+      const selection = window.getSelection();
+      const inside = selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(box);
+      freeze(down || inside ? shown : undefined);
+    };
+    box.addEventListener("mousedown", update);
+    document.addEventListener("mouseup", update);
+    document.addEventListener("selectionchange", update);
+    return () => {
+      box.removeEventListener("mousedown", update);
+      document.removeEventListener("mouseup", update);
+      document.removeEventListener("selectionchange", update);
+    };
+  }, [ref, shown]);
   // Lines that go can leave nothing to scroll, and then no scroll event comes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only new lines change the count
   useLayoutEffect(() => {
     pause((before) => before && advance(lines, before));
     settle(held);
-  }, [lines]);
+  }, [lines, selected]);
   // A cached tab can mount inside a dialog that hasn't opened yet.
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
     const size = new ResizeObserver(() => {
-      if (!follows.current || selecting(box)) return;
+      if (!follows.current) return;
       box.scrollTop = box.scrollHeight;
       // A short window can have the newest line below its edge. A reader who scrolled the page keeps their place.
       const page = box.closest(".reading");
@@ -109,7 +133,7 @@ function Output({ live }: { live: Answer }) {
     const there = onScroll();
     left.current = ref.current?.scrollTop ?? 0;
     end(there);
-    follows.current = there && !held;
+    follows.current = there && !held && !selected;
     if (follows.current) pause(undefined);
     else pause((before) => before ?? advance(lines));
   }
@@ -121,6 +145,7 @@ function Output({ live }: { live: Answer }) {
   function latest() {
     const box = ref.current;
     if (!box) return;
+    if (selected) window.getSelection()?.removeAllRanges();
     box.scrollTop = box.scrollHeight;
     box.focus({ preventScroll: true });
     hold(false);
@@ -212,7 +237,7 @@ function Output({ live }: { live: Answer }) {
         onScroll={scrolled}
       >
         <ol>
-          {lines.map(({ key, at, cut, state }) => (
+          {shown.map(({ key, at, cut, state }) => (
             <li key={key} data-line={key} data-action={state}>
               <span className="liveAt">{at ?? "—"}</span>
               <div>

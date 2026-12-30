@@ -51,9 +51,8 @@ const isStale = (signal: Signal) =>
 const isSettled = (signal: Signal) =>
   signal.state === "read" && (signal.freshness !== "absent" || OVER.includes(signal.phase));
 
-/** Ages are measured at different poll times. Order by the signal itself, unknown last. */
-const lastSignal = (signal: Signal) =>
-  "ageMs" in signal && signal.ageMs !== undefined ? Date.parse(signal.asOf) - signal.ageMs : Infinity;
+/** Below every known age, which is never negative. */
+const ageRank = (signal: Signal) => ("ageMs" in signal ? (signal.ageMs ?? -1) : -1);
 
 export function agentsOf(runs: Runs, live: ReadonlyMap<string, Live>): Agents {
   const all = runs.running.map((run): AgentRow => {
@@ -61,7 +60,7 @@ export function agentsOf(runs: Runs, live: ReadonlyMap<string, Live>): Agents {
     const over = signal.state === "read" && OVER.includes(signal.phase);
     return { ...run, ...(over && { phase: signal.phase }), signal };
   });
-  const stale = all.filter(({ signal }) => isStale(signal)).sort((a, b) => lastSignal(a.signal) - lastSignal(b.signal));
+  const stale = all.filter(({ signal }) => isStale(signal)).sort((a, b) => ageRank(b.signal) - ageRank(a.signal));
   return {
     rows: [...stale, ...all.filter(({ signal }) => !isStale(signal))],
     stale: {
