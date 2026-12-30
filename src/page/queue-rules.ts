@@ -55,6 +55,14 @@ function linkOf(source: string, url: string): string | undefined {
   return origin !== undefined && URL.canParse(url) && new URL(url).origin === origin ? url : undefined;
 }
 
+/** Started tickets can have an address even when they have no queue card. */
+export function trackerUrl(queue: TicketQueue | undefined, key: string | undefined) {
+  if (!queue?.source || !key) return;
+  const ticket =
+    queue.answer?.list.tickets.find((t) => t.key === key) ?? queue.previousLinks?.find((t) => t.key === key);
+  return ticket && linkOf(queue.source, ticket.url);
+}
+
 const isContradictory = (ticket: Ticket): boolean =>
   ticket.ready !== ticket.dependsOn.every(({ state }) => state === "closed");
 

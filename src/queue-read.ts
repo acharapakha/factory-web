@@ -1,6 +1,25 @@
 import type { createClient } from "@acharapakha/factory-client/sdk";
 
-export type TicketQueue = Awaited<ReturnType<ReturnType<typeof createClient>["getTicketQueue"]>>;
+type Answer = Awaited<ReturnType<ReturnType<typeof createClient>["getTicketQueue"]>>;
+type Link = { key: string; url: string };
+export type TicketQueue = Answer & { readonly previousLinks?: readonly Link[] };
+
+/** Keep addresses apart from the queue. An earlier ticket says nothing about what can start now. */
+export function queueLinks(projectId: string) {
+  let source: string | undefined;
+  let links: Link[] = [];
+  return (queue: Answer): TicketQueue => {
+    if (queue.projectId !== projectId) return queue;
+    if (source !== queue.source) links = [];
+    source = queue.source;
+    if (!source || !queue.answer) return queue;
+    const { tickets } = queue.answer.list;
+    const current = new Set(tickets.map(({ key }) => key));
+    const previousLinks = links.filter(({ key }) => !current.has(key)).slice(0, 500);
+    links = [...tickets.map(({ key, url }) => ({ key, url })), ...previousLinks];
+    return previousLinks.length ? { ...queue, previousLinks } : queue;
+  };
+}
 
 /** The factory answers after 20 seconds, even while the tracker still thinks. */
 const WITHIN_MS = 25_000;

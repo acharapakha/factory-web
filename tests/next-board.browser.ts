@@ -359,6 +359,26 @@ test("a changed title, key or group withdraws confirmation even when the row can
   assert.deepEqual(await presses(page), []);
 });
 
+test("the board, list, peek and direct ticket share the started ticket's tracker link", async (t) => {
+  const { page, button, url } = await setup(t);
+  const link = (parent: string) => page.locator(parent).getByRole("link", { name: /Tracker/ });
+  const row = ':has(a.face[href*="peek=last"])';
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${url}?restart&width=${width}#board?lane=queue`);
+    const card = link(`.card${row}`);
+    await card.waitFor();
+    const href = await card.getAttribute("href");
+    assert.ok(href);
+    await button("List").click();
+    assert.equal(await link(`.ticketrow${row}`).getAttribute("href"), href);
+    await page.locator('a.face[href*="peek=last"]').click();
+    assert.equal(await link(".peek").getAttribute("href"), href);
+    await page.goto(`${url}?restart&direct#ticket/last/0`);
+    assert.equal(await link(".full").getAttribute("href"), href);
+  }
+});
+
 // Why: a tracker can still show the factory's own attempt, or offer a cancelled ticket again.
 test("a failed row and its peek wait for sync and a ready cancellation can restart", async (t) => {
   const { page, button, url, detached } = await setup(t);

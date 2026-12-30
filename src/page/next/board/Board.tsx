@@ -4,7 +4,9 @@ import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { RowPage } from "../../filters.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { type Lane, type LaneRow, laneOrder, lanesOf } from "../../lanes.ts";
+import { TrackerLink } from "../../parts.tsx";
 import type { Sent } from "../../presses.ts";
+import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
@@ -139,7 +141,9 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
     asked &&
     rows.find((r) => r.id === asked.id && r.key === asked.key && r.title === asked.title && r.group === asked.group);
   const action = found && startOf(found, board, state, coverage, fresh);
+  const tracker = trackerOf(board, state.queue);
   function entry(row: LaneRow) {
+    const url = trackerUrl(tracker, row.key);
     // A busy button still takes up its space in the row.
     const start = startButton(row, board, state, coverage, fresh);
     const needs = row.lane === "attention" ? data.needs.filter((n) => n.item === row.itemId) : [];
@@ -169,14 +173,10 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           {stopped && <div className="stack runActions">{runControls(stopped, state, controller, fresh)}</div>}
           {warning && <span className="small blockers">{warning}</span>}
           <Blockers row={row} rows={rows} base={base} />
-          {(start || row.tracker?.url || (!list && row.priority)) && (
+          {(start || url || (!list && row.priority)) && (
             <div className="row wrap extras">
               {!list && row.priority && <Priority value={row.priority} />}
-              {row.tracker?.url && (
-                <a href={row.tracker.url} target="_blank" rel="noreferrer" className="link">
-                  Tracker ↗
-                </a>
-              )}
+              {url && <TrackerLink url={url} />}
               {start && (
                 <button
                   type="button"
@@ -215,7 +215,6 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       {folded.map(entry)}
     </details>
   );
-  const tracker = trackerOf(board, state.queue);
   const tickets = tracker?.answer?.list.tickets;
   const content = (
     <div className="projectBoard" {...place} onFocusCapture={(e) => select(e.target.closest(".entryRow")?.id)}>
