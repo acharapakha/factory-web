@@ -5,7 +5,9 @@
 
 # Factory board
 
-The board of a [factory](https://github.com/acharapakha/factory) in the browser: what waits for a decision, what is under way, what has ended, and the exact change of each approval. The owner decides there, too: approve, reject or send back a change, start, resume or cancel a ticket, and tell its agent something. The factory itself, called the engine here, lives in its own repository and works without the board.
+The board of a [factory](https://github.com/acharapakha/factory) in the browser: what waits for a decision, what is under way, what has ended, and the exact change of each approval. The factory itself, called the engine here, lives in its own repository and works without the board.
+
+The board defines fifteen presses. Twelve concern tickets. The owner can approve, reject or send back a change, start, resume, cancel or take over work, instruct an agent, stop a run, report a manual step, decide a direction or ask in the ticket chat. The current client doesn't support ticket chat. The other three presses add, stop or start a project.
 
 - `src/main.ts`, `server.ts`, `sessions.ts`, `reads.ts`, `actions.ts`: a small server of its own. It alone holds the factory's login, asks the engine over HTTP and opens the page only with a one-time code.
 - `src/page/next/` contains the React page, its styles and its local font. The controller, reads and rules it uses live in `src/page/`. The page asks only this server.
@@ -25,7 +27,7 @@ It starts with the factory, at `http://factory.localhost:8093`. Overview opens a
 
 Settings (`#settings`) offers System, Light and Dark and lists projects in the factory’s order. Each row shows its own open tickets, waiting count and start policy. "At least" marks a minimum. Retry asks just that project again. Old `#system` and `#/projects` links still open Settings.
 
-Choose a project’s name to open its settings (`/?project=<id>#settings/project`). Open goes to its Overview. The project page shows the repository, tracker, last sync and initial agent setup when available. You can sync the tracker, switch between automatic and manual starts, set the open ticket limit, or close and reopen new starts without interrupting work. Stop project and Start project ask for confirmation at the foot of the page.
+Choose a project’s name to open its settings (`/?project=<id>#settings/project`). Open goes to its Overview. The project page shows the repository, tracker, last sync and initial agent setup when available. Sync now asks the tracker for an update. Starts shows the number of open tickets against the limit, whether starts are automatic or manual and whether new starts are open or closed. These facts are read-only. Stop project and Start project ask for confirmation at the foot of the page.
 
 The engine's README under `deploy/local` says how to sign in and how to go back to an earlier version.
 

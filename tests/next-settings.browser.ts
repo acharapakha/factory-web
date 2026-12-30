@@ -38,10 +38,6 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     failed: false,
     partial: false,
     unavailable: "",
-    mode: "auto",
-    maxOpen: 3,
-    draining: false,
-    operations: ["SetAdmission", "DrainAdmission"],
     missing: false,
     docsWork: false,
   };
@@ -51,13 +47,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     const projectId = request.headers()["x-board-project"] ?? rows[0]?.projectId ?? "shop";
     if (path === "/data/projects") return data.failed ? route.abort() : route.fulfill({ json: data.list });
     if (path === "/data/actions") {
-      const press = request.postDataJSON();
-      presses.push(press);
-      if (answers.length && press.kind === "set_starts") {
-        data.mode = press.mode;
-        data.maxOpen = press.maxOpen;
-      }
-      if (answers.length && press.kind === "close_starts") data.draining = true;
+      presses.push(request.postDataJSON());
       return route.fulfill({ json: answers.shift() ?? { state: "unknown" } });
     }
     if (path.startsWith("/data/receipts/")) {
@@ -89,14 +79,13 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
         allApprovals: !data.partial,
         questions: [],
         steps: work ? [{ stepId: "step-1", goal: "Check", createdAt: new Date().toISOString(), waitingCount: 1 }] : [],
-        operations: data.operations,
         admission: data.missing
           ? undefined
           : {
-              maxOpen: projectId === "shop" ? data.maxOpen : 8,
+              maxOpen: projectId === "shop" ? 3 : 8,
               activeItemIds: work ? ["one", "two"] : [],
-              mode: projectId === "shop" ? data.mode : "manual",
-              draining: projectId === "docs" || data.draining,
+              mode: projectId === "shop" ? "auto" : "manual",
+              draining: projectId === "docs",
             },
       },
     });
@@ -265,18 +254,18 @@ test("a project press stays with its revision and receipt through list changes",
   answers.push({ state: "done" });
   await start.click();
   const sent = page.waitForResponse((r) => r.url().endsWith("/data/actions"));
-  await button("Start").press("Enter");
+  await button("Start").click();
   await detached();
   await sent;
   assert.partialDeepStrictEqual(presses[1], { kind: "start_project", projectId: "docs", revision: "four" });
   rows[1] = docs;
   answers.push({ state: "done" });
-  await page.locator('main [aria-label="Stop project Docs"]:focus').waitFor();
   await stop.click();
   // Why: the last ready row can't say how starts stand after Stop until a new list arrives.
   data.failed = true;
   await button("Stop").click();
   await detached();
+  await page.locator("#entry-docs:focus").waitFor();
   await page.getByText(/Old project list/).waitFor();
   await page.locator("dd").filter({ hasText: "Refreshing…" }).waitFor();
   assert.ok(await stop.isDisabled());
@@ -455,9 +444,9 @@ test("Settings keeps engine order and retries one project from an old System lin
   );
 });
 
-// Why: the name must work from the keyboard, and a policy change must neither stop the project nor change its drain.
-test("the project page saves and closes starts on a phone", async (t) => {
-  const { page, base, button, presses, answers, fits, data } = await setup(t, 400, [
+// Why: an ordinary failed refresh leaves an earlier board in memory. It cannot say how tickets start now.
+test("the project page shows only fresh starts and keeps focus after Retry on a phone", async (t) => {
+  const { page, base, button, fits, data } = await setup(t, 400, [
     {
       ...shop,
       repository: "acme/shop",
@@ -479,146 +468,48 @@ test("the project page saves and closes starts on a phone", async (t) => {
     "https://github.com/acme/shop",
   );
   await page.getByText("When it was added").waitFor();
-  const limit = page.getByLabel("Open tickets at most");
-  const save = button("Save");
-  assert.ok(await save.isDisabled());
-  for (const value of ["0", "1.5", "2147483648"]) {
-    await limit.fill(value);
-    assert.ok(await save.isDisabled());
-  }
-  await button("Manual").click();
-  await limit.fill("7");
-  data.maxOpen = 5;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.getByText("0 of 5 open").waitFor();
-  assert.equal(await limit.inputValue(), "7");
-  await page.route(
-    "**/data/actions",
-    async (route) => {
-      await button("Saving…").waitFor();
-      return route.fulfill({ json: { state: "refused", code: "invalid_request" } });
-    },
-    { times: 1 },
-  );
-  await save.click();
-  await page.getByText("Couldn't save start settings for Shop").waitFor();
-  assert.equal(await limit.inputValue(), "7");
-  assert.equal(await button("Manual").getAttribute("aria-pressed"), "true");
-  await button("OK").click();
-  answers.push({ state: "done" }, { state: "done" });
-  // Why: an earlier read can finish after Save succeeds. Enter must wait for the next board.
-  const close = button("Close new starts");
-  const earlier = Promise.withResolvers<void>();
-  const saved = Promise.withResolvers<void>();
-  const first = page.waitForRequest("**/data/board");
-  let reads = 0;
-  await page.route(
-    "**/data/board",
-    async (route) => {
-      await (++reads === 1 ? earlier : saved).promise;
-      return route.fallback();
-    },
-    { times: 2 },
-  );
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await first;
-  const next = page.waitForRequest("**/data/board");
-  await save.press("Enter");
-  await save.and(page.locator(":focus")).waitFor();
-  earlier.resolve();
-  await next;
-  assert.ok(await save.isDisabled());
-  assert.ok(await close.isDisabled());
-  await page.keyboard.press("Enter");
-  await limit.press("Enter");
-  saved.resolve();
-  await page.getByText("0 of 7 open").waitFor();
-  assert.ok(await save.isDisabled());
-  data.maxOpen = 8;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.getByText("0 of 8 open").waitFor();
-  assert.equal(await limit.inputValue(), "8");
-  await page.route(
-    "**/data/actions",
-    async (route) => {
-      await button("Sending…").waitFor();
-      return route.fallback();
-    },
-    { times: 1 },
-  );
-  // Why: if the first board after the change fails, the next good board must free the controls.
+  const starts = page.locator("#starts");
+  const facts = starts.locator("dd");
+  assert.deepEqual(await facts.allInnerTexts(), ["0 of 3 open", "Automatic", "New starts open"]);
+  assert.equal(await starts.locator("button, input, select").count(), 0);
   data.unavailable = "shop";
-  await close.click();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.getByText(/Old board answer/).waitFor();
-  const tickets = page.locator("#starts dd").first();
-  const reason = "Waiting for the new start settings.";
-  assert.equal(await tickets.getByTitle(reason).innerText(), "Unknown");
-  assert.ok((await tickets.ariaSnapshot()).includes(`Unknown. ${reason}`));
-  assert.ok(await close.isDisabled());
-  assert.equal(await page.getByText("New starts open").count(), 0);
-  assert.equal(await page.getByText("0 of 8 open").count(), 0);
-  assert.ok(await close.evaluate((node) => node === document.activeElement));
+  const reason = "The board answer is old.";
+  assert.equal(await facts.count(), 3);
+  for (const fact of await facts.all()) {
+    await fact.getByTitle(reason).hover();
+    assert.equal(await fact.getByTitle(reason).innerText(), "Unknown");
+    assert.ok((await fact.ariaSnapshot()).includes(`Unknown. ${reason}`));
+  }
+  assert.doesNotMatch(await starts.innerText(), /0 of 3 open|Automatic|New starts open/);
   data.unavailable = "";
-  await button("Retry").press("Enter");
-  await button("Open new starts").waitFor();
+  await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry").press("Enter")]);
+  await starts.getByText("New starts open").waitFor({ timeout: 3000 });
   await page.locator("main h2:focus").filter({ hasText: "Shop" }).waitFor({ timeout: 1000 });
-  assert.ok(await button("Open new starts").isEnabled());
-  assert.partialDeepStrictEqual(presses, [
-    { kind: "set_starts", projectId: "shop", mode: "manual", maxOpen: 7 },
-    { kind: "close_starts", projectId: "shop" },
-  ]);
-  assert.equal(presses.length, 2);
   await fits();
   assert.deepEqual(
     (await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id),
     [],
   );
-  data.operations = [];
-  await page.reload();
-  await page.getByText("Manual", { exact: true }).waitFor();
-  assert.equal(await limit.count(), 0);
-  assert.equal(await button("Open new starts").count(), 0);
   data.missing = true;
   await page.reload();
   await page.getByText("Starts couldn't be read.").waitFor();
   data.missing = false;
   await button("Retry").press("Enter");
-  await page.getByText("0 of 8 open").waitFor({ timeout: 3000 });
+  await page.getByText("0 of 3 open").waitFor({ timeout: 3000 });
   await page.locator("section:focus").filter({ hasText: "Starts" }).waitFor({ timeout: 1000 });
   data.missing = true;
   await page.getByRole("link", { name: "All projects" }).click();
   await button("Retry Shop").waitFor();
   data.missing = false;
   await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry Shop").click()]);
-  await page.getByText(/0 of 8 open/).waitFor({ timeout: 3000 });
+  await page.getByText(/0 of 3 open/).waitFor({ timeout: 3000 });
 });
 
-// Why: another tab can change the untouched field while this page holds an edit.
-test("Save combines each edit with the latest policy", async (t) => {
-  const { page, base, button, data, answers, presses } = await setup(t, 1280, [shop]);
-  await page.goto(`${base}#settings/project`);
-  const limit = page.getByLabel("Open tickets at most");
-  await limit.fill("7");
-  data.mode = "manual";
-  data.maxOpen = 5;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.getByText("0 of 5 open").waitFor();
-  answers.push({ state: "done" }, { state: "done" });
-  await button("Save").click();
-  await page.getByText("0 of 7 open").waitFor();
-  assert.equal(presses[0]?.mode, "manual");
-  await button("Automatic").click();
-  data.maxOpen = 8;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.getByText("0 of 8 open").waitFor();
-  await Promise.all([page.waitForResponse("**/data/actions"), button("Save").click()]);
-  assert.equal(presses[1]?.maxOpen, 8);
-});
-
-test("archived settings stay readable even if the board still offers writes", async (t) => {
-  const { page, base, button } = await setup(t, 1280, [{ ...shop, state: "archived" }]);
+test("archived projects stay readable with new starts closed", async (t) => {
+  const { page, base } = await setup(t, 1280, [{ ...shop, state: "archived" }]);
   await page.goto(`${base}#settings/project`);
   await page.getByText("New starts closed", { exact: true }).waitFor();
-  assert.equal(await button("Save").count(), 0);
-  assert.equal(await button("Close new starts").count(), 0);
+  assert.equal(await page.getByRole("button", { name: /^(Stop|Start) project/ }).count(), 0);
 });

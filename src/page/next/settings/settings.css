@@ -93,16 +93,6 @@
 .projectSettings dd {
   margin: 0;
 }
-.projectSettings .switch {
-  width: fit-content;
-}
-.projectSettings input {
-  width: 10em;
-}
-.projectSettings .drain {
-  border-top: 1px solid var(--faint);
-  padding-top: 12px;
-}
 .projectSettings .lifecycle {
   margin-top: 16px;
 }

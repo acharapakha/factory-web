@@ -110,13 +110,13 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
   }
 
   /**
-   * Carries out a press of the page that shows the project `shown`. A project control names its own project, which has to
+   * Carries out a press of the page that shows the project `shown`. A stop or a start names its own project, which has to
    * be one that the factory lists, as for every read. An addition is about none. Undefined without such a project.
    */
   async function act(press: Press, shown?: string): Promise<Outcome | undefined> {
     const { action } = press;
     if (action.kind === "add_project") return addition(press).finally(forget);
-    const isControl = "projectId" in action;
+    const isControl = action.kind === "stop_project" || action.kind === "start_project";
     let project: Project | undefined;
     try {
       project = await open(isControl ? action.projectId : shown);

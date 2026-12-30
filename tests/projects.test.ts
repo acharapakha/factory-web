@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { json } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import applied from "@acharapakha/factory-client/examples/commands/CommandReceipt/applied.json" with { type: "json" };
 import draining from "@acharapakha/factory-client/examples/intake/Admission/draining.json" with { type: "json" };
 import { type AddProject, type ControlProject, type Outcome, type Press, pressIn } from "../src/actions.ts";
 import { addingAnswered, addingListed, controlAnswered } from "../src/page/project-presses.ts";
@@ -29,7 +28,6 @@ import { createProjectsStore } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { ReadQuery } from "../src/page/source.ts";
 import { boardProjects, type ProjectRow } from "../src/projects.ts";
-
 import { serveBoard } from "../src/server.ts";
 import { sessions } from "../src/sessions.ts";
 import { freePort } from "./start-board.ts";
@@ -232,7 +230,6 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   const store = createProjectsStore(source, {
     setProjects: () => {},
     refresh: () => {},
-    startsChanged: () => {},
     refusedElsewhere: (problem) => {
       refusals.push(problem);
       store.run("off");
@@ -415,7 +412,6 @@ async function managed(t: TestContext) {
   const store = createProjectsStore(source, {
     setProjects: () => {},
     refresh: () => heard.push("refresh"),
-    startsChanged: () => heard.push("starts"),
     refusedElsewhere: (problem, query) => {
       heard.push(problem);
       about.push(query);
@@ -711,72 +707,6 @@ test("only the four initial agent settings leave the server", async (t) => {
       : { acceptsProjects: true, projects: [{ ...project, found }] },
   );
   assert.deepEqual(await boardProjects(login, 0).list(), { state: "listed", rows: [{ ...project, setup }] });
-});
-
-// Why: changing starts needs a fresh list and one receipt, even with no launcher or lifecycle revision.
-test("start settings go straight to the project and wait only for their own receipt", async (t) => {
-  const { store, source, list, sent, next, later, control, jump, heard } = await managed(t);
-  source.update({ projects: { ...list, closedBecause: "launcher_gone", rows: [row({ projectId: DOCS })] } });
-  await later(5000);
-  next.answer = Promise.resolve({ state: "unknown" });
-  const action = { kind: "close_starts", projectId: DOCS } as const;
-  store.changeStarts(action, "docs");
-  store.changeStarts(action, "docs");
-  await later(0);
-  assert.equal(sent.length, 1);
-  assert.match(controlNotice(control())?.title ?? "", /close new starts for docs/);
-  const press = sent[0];
-  assert.ok(press);
-  source.update({ receipts: { [press.commandId]: { state: "done" } } });
-  await later(5000);
-  assert.deepEqual([control().state, heard, store.getSnapshot().awaitingList], ["none", ["starts"], []]);
-  source.update({ projects: { ...list, rows: [row({ projectId: DOCS, state: "archived" })] } });
-  await later(5000);
-  store.changeStarts(action, "docs");
-  assert.equal(sent.length, 1);
-  jump(61000);
-  store.changeStarts(action, "docs");
-  assert.equal(sent.length, 1);
-  assert.match(controlNotice(control())?.text ?? "", /list is old/);
-});
-
-// Why: the command may take effect after a board was requested, even after its answer was cached.
-test("a successful admission receipt retires both finished and pending boards", async (t) => {
-  const held = Promise.withResolvers<void>();
-  const started = Promise.withResolvers<void>();
-  let reads = 0;
-  const { login } = await factory(t, async (path) => {
-    if (path.endsWith("/work")) return { projectId: "proj-1", items: [] };
-    if (path.endsWith("/commands/cmd-1"))
-      return {
-        ...applied.value,
-        operationName: "DrainAdmission",
-        originalSchemaId: "urn:factory:intake:DrainAdmission:1",
-        resultingRef: { ...applied.value.resultingRef, kind: "admission", schemaId: "urn:factory:intake:Admission:1" },
-      };
-    if (!path.endsWith("/admission")) return;
-    const drainingNow = ++reads > 2;
-    if (reads === 2) {
-      started.resolve();
-      await held.promise;
-    }
-    return { ...draining.value, draining: drainingNow };
-  });
-  const project = await boardProjects({ ...login, projectId: "proj-1" }, 4000).open();
-  assert.ok(project);
-  const { board, receipt } = project.reads;
-  assert.equal((await board()).admission?.draining, false);
-  assert.deepEqual(await receipt("cmd-1"), { state: "done" });
-  const earlier = board();
-  await Promise.race([earlier, started.promise]);
-  assert.equal(reads, 2);
-  const retry = board(true);
-  await receipt("cmd-1");
-  const later = board();
-  held.resolve();
-  assert.equal((await retry).admission?.draining, false, "Retry shares the read in progress");
-  assert.equal((await later).admission?.draining, true);
-  assert.equal(reads, 3);
 });
 
 // Why: a page retry must reach the engine before the four-second cache expires.

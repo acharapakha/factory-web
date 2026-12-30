@@ -137,8 +137,7 @@ button:hover,
 button:active {
   background: var(--soft);
 }
-button:disabled,
-button[aria-disabled="true"] {
+button:disabled {
   opacity: 0.6;
   cursor: default;
 }

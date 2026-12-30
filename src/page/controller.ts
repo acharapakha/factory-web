@@ -29,20 +29,12 @@ import { itemNamed, itemOf } from "./view.ts";
 
 type Press = AnyPress<Action>;
 
-export const WAITING_FOR_STARTS = "Waiting for the new start settings.";
-
 export type Connection =
   | { readonly state: "loading" }
   | { readonly state: "signed_out"; readonly ended?: true }
   | { readonly state: "failed"; readonly problem: Problem }
   /** With a problem, the board is the last one that arrived. */
-  | {
-      readonly state: "shown";
-      readonly board: Board;
-      readonly problem?: Problem;
-      /** Keeps the disabled form in place while the board waits for the new policy. */
-      readonly previousAdmission?: Board["admission"];
-    };
+  | { readonly state: "shown"; readonly board: Board; readonly problem?: Problem };
 
 /** What an approval asks. While it is not `read`, the controller asks again by itself. */
 export type Asked =
@@ -149,7 +141,6 @@ export interface BoardController {
   /** Reads the board anew, because something else has changed what it says. */
   refresh(): void;
   retryBoard(): void;
-  startsChanged(): void;
   /**
    * A read about all projects was refused: their list, or a receipt that names its project. The board has the same login
    * and the same session, so it ends here, too, and comes back only once that read succeeds.
@@ -777,9 +768,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         if (pressesOf !== result.value.projectId) presses = {};
         pressesOf = result.value.projectId;
         presses = boardRead(presses, before, result.value);
-        // An incomplete board cannot reopen starts after a confirmed change.
-        const closed = connection.state === "shown" && !result.value.admission && connection.board.closed;
-        connection = { state: "shown", board: closed ? { ...result.value, closed } : result.value };
+        connection = { state: "shown", board: result.value };
         itemId = itemNamed(result.value, itemId);
         readReceipts();
       } else {
@@ -885,7 +874,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     },
     act(action, about) {
       if (connection.state !== "shown") return;
-      if (action.kind === "start" && (connection.board.closed || connection.board.admission?.draining)) return;
       const before = presses[actionKey(action)];
       if (before && (isOpen(before) || isStarted(before))) return;
       const press = { commandId: newCommandId(), action };
@@ -991,19 +979,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     },
     refresh: pollBoardSoon,
     retryBoard: () => pollBoard(true),
-    startsChanged() {
-      if (connection.state !== "shown") return;
-      // Only a board asked for after the change can replace the settings still on the page.
-      clearBoardPoll();
-      const { admission, ...board } = connection.board;
-      connection = {
-        ...connection,
-        previousAdmission: admission,
-        board: { ...board, closed: WAITING_FOR_STARTS },
-      };
-      notify();
-      pollBoard();
-    },
     refusedElsewhere(problem, query) {
       if (!started || connection.state === "signed_out") return;
       if (problem === "signed_out") reset("signed_out");

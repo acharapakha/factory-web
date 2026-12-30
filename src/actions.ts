@@ -47,25 +47,13 @@ export type AddProject = {
   readonly name?: string;
 };
 /** The revision is the one that the page showed. */
-export type Lifecycle = {
+export type ControlProject = {
   readonly kind: "stop_project" | "start_project";
   readonly projectId: string;
   readonly revision: string;
 };
-export type Starts =
-  | {
-      readonly kind: "set_starts";
-      readonly projectId: string;
-      readonly mode: "auto" | "manual";
-      readonly maxOpen: number;
-    }
-  | { readonly kind: "close_starts" | "open_starts"; readonly projectId: string };
-export type ControlProject = Lifecycle | Starts;
 export type ProjectAction = AddProject | ControlProject;
-/**
- * Each revision or digest names exactly what the page showed, so the factory can refuse it once that has changed.
- * Changes to starts name the project without a revision.
- */
+/** Everything here names exactly what the page showed, so the factory can refuse it once that has changed. */
 export type Action = TicketAction | ProjectAction;
 
 /** One press of a button. The same ID again is the same press, so the factory carries it out once. */
@@ -147,13 +135,6 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   add_project: { repository: typed, linearTeam: typed, name: maybe(typed) },
   stop_project: { projectId: id, revision: id },
   start_project: { projectId: id, revision: id },
-  set_starts: {
-    projectId: id,
-    mode: (v) => v === "auto" || v === "manual",
-    maxOpen: (v) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 2147483647,
-  },
-  close_starts: { projectId: id },
-  open_starts: { projectId: id },
 };
 
 /** The press in a request, or undefined if it holds anything but the known fields in their form. */
@@ -185,9 +166,6 @@ const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project">, string
   instruct: "SubmitSteer",
   stop_project: "ControlProjectLifecycle",
   start_project: "ControlProjectLifecycle",
-  set_starts: "SetAdmission",
-  close_starts: "DrainAdmission",
-  open_starts: "DrainAdmission",
 };
 /** With these the factory may have stored the command, or may still be at it. */
 const UNSURE = ["POLICY_STORE_UNAVAILABLE"];
@@ -306,42 +284,14 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   }
 
   async function control(commandId: Receipt["commandId"], action: ControlProject): Promise<Receipt> {
-    function ask(client: Client) {
-      switch (action.kind) {
-        case "set_starts":
-          return client.setAdmission(
-            {
-              commandId,
-              schemaId: "urn:factory:intake:SetAdmission:1",
-              payload: { mode: action.mode, maxOpen: action.maxOpen },
-            },
-            call,
-          );
-        case "close_starts":
-        case "open_starts":
-          return client.drainAdmission(
-            {
-              commandId,
-              schemaId: "urn:factory:intake:DrainAdmission:1",
-              payload: { draining: action.kind === "close_starts" },
-            },
-            call,
-          );
-        case "stop_project":
-        case "start_project":
-          return client.controlProjectLifecycle(
-            {
-              commandId,
-              schemaId: "urn:factory:projects:ProjectLifecycleCommand:1",
-              expectedRevision: action.revision,
-              payload: { variant: action.kind === "stop_project" ? "suspend" : "resume" },
-            },
-            call,
-          );
-      }
-    }
-    if (await isUnfit(ask)) throw new Refused("invalid_request");
-    return ask(client);
+    const command = {
+      commandId,
+      schemaId: "urn:factory:projects:ProjectLifecycleCommand:1",
+      expectedRevision: action.revision,
+      payload: { variant: action.kind === "stop_project" ? "suspend" : "resume" },
+    } satisfies Parameters<Client["controlProjectLifecycle"]>[0];
+    if (await isUnfit((dry) => dry.controlProjectLifecycle(command))) throw new Refused("invalid_request");
+    return client.controlProjectLifecycle(command, call);
   }
 
   async function requireOperations(...needed: string[]) {
@@ -467,11 +417,6 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
           call,
         );
       }
-      case "set_starts":
-      case "close_starts":
-      case "open_starts":
-        await requireOperations(OPERATIONS[action.kind]);
-        return control(commandId, action);
       case "stop_project":
       case "start_project":
         return control(commandId, action);

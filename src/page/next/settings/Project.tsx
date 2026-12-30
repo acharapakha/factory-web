@@ -1,12 +1,9 @@
 import * as words from "@acharapakha/factory-client/words";
-import { useLayoutEffect, useRef, useState } from "react";
-import type { ControlProject, Starts } from "../../../actions.ts";
-import type { Admission, Board } from "../../../reads.ts";
-import { WAITING_FOR_STARTS } from "../../controller.ts";
+import { useLayoutEffect, useRef } from "react";
 import { useKeptPlace } from "../../kept-place.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import { canAsk } from "../../project-presses.ts";
-import { canChangeStarts, canOpen, controlOf, hasNoControl, isOld, NO_CONTROL } from "../../project-words.ts";
+import { canOpen, controlOf, hasNoControl, isOld, NO_CONTROL, unready } from "../../project-words.ts";
 import { syncTiming } from "../../queue-rules.ts";
 import { clock, isFresh } from "../../view.ts";
 import { Count } from "../ui/Count.tsx";
@@ -17,152 +14,19 @@ import type { ProjectProps } from "./Factory.tsx";
 import { capacity, github, policy, starts, tracker, unreadableStarts, when } from "./facts.ts";
 import { ControlResult, ListStatus, Pill } from "./Status.tsx";
 
-function StartSettings({
-  admission: current,
-  previous,
-  operations,
-  retry,
-  sending,
-  disabled,
-  change,
-  status,
-  projectId,
-}: {
-  admission: Admission | undefined;
-  previous: Admission | undefined;
-  operations: Board["operations"];
-  retry: () => void;
-  sending: ControlProject["kind"] | undefined;
-  disabled: boolean;
-  change: (action: Starts) => void;
-  status: string;
-  projectId: string;
-}) {
-  const [editedMode, setMode] = useState<Admission["mode"]>();
-  const [editedLimit, setLimit] = useState<string>();
-  const admission = current ?? previous;
-  if (!admission)
-    return (
-      <div className="row wrap">
-        <p>Starts couldn't be read.</p>
-        <button type="button" onClick={retry}>
-          Retry
-        </button>
-      </div>
-    );
-  const mode = editedMode ?? admission.mode;
-  const limit = editedLimit ?? String(admission.maxOpen);
-  const maxOpen = Number(limit);
-  const changed = mode !== admission.mode || maxOpen !== admission.maxOpen;
-  if (editedMode === admission.mode) setMode(undefined);
-  if (editedLimit !== undefined && maxOpen === admission.maxOpen) setLimit(undefined);
-  const valid = Number.isInteger(maxOpen) && maxOpen >= 1 && maxOpen <= 2147483647;
-  const { draining } = admission;
-  const editable = operations?.includes("SetAdmission");
-  return (
-    <>
-      <dl>
-        <dt>Tickets</dt>
-        <dd>
-          {current ? (
-            capacity(current)
-          ) : (
-            <Count inline="text" value="?" reason={WAITING_FOR_STARTS}>
-              Unknown
-            </Count>
-          )}
-        </dd>
-        <dt>Status</dt>
-        <dd>{status}</dd>
-        {!editable && current && (
-          <>
-            <dt>Mode</dt>
-            <dd>{policy(admission)}</dd>
-            <dt>Open tickets at most</dt>
-            <dd>{admission.maxOpen}</dd>
-          </>
-        )}
-      </dl>
-      {editable && (
-        <form
-          className="stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (disabled || !valid || !changed) return;
-            change({ kind: "set_starts", projectId, mode, maxOpen });
-          }}
-        >
-          <dl>
-            <dt>Mode</dt>
-            <dd>
-              <div className="switch">
-                {(["auto", "manual"] as const).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={mode === value}
-                    onClick={() => {
-                      if (mode !== value) setMode(value);
-                    }}
-                  >
-                    {value === "auto" ? "Automatic" : "Manual"}
-                  </button>
-                ))}
-              </div>
-            </dd>
-            <dt>
-              <label htmlFor="maxOpen">Open tickets at most</label>
-            </dt>
-            <dd className="row wrap">
-              <input
-                type="number"
-                id="maxOpen"
-                min="1"
-                max="2147483647"
-                required
-                value={limit}
-                onChange={(event) => setLimit(event.target.value)}
-              />
-              <button
-                type="submit"
-                className="primary"
-                disabled={!valid}
-                aria-disabled={disabled || !changed || undefined}
-              >
-                {sending === "set_starts" ? "Saving…" : "Save"}
-              </button>
-            </dd>
-          </dl>
-        </form>
-      )}
-      {operations?.includes("DrainAdmission") && (
-        <div className="row wrap drain">
-          <button
-            type="button"
-            aria-disabled={disabled}
-            onClick={() => {
-              if (!disabled) change({ kind: draining ? "open_starts" : "close_starts", projectId });
-            }}
-          >
-            {sending === "open_starts" || sending === "close_starts"
-              ? "Sending…"
-              : draining
-                ? "Open new starts"
-                : "Close new starts"}
-          </button>
-          <p>Work under way goes on and the mode and limit stay the same.</p>
-        </div>
-      )}
-    </>
-  );
-}
+const focus = (node: HTMLElement | null) => node?.focus();
 
 export function Project({ projects, controller, snapshot, current, state }: ProjectProps) {
   const { connection, now, queue } = state;
   const { control, list, awaitingList } = snapshot;
   const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
-  const previous = connection.state === "shown" ? connection.previousAdmission : undefined;
+  const admission = fresh ? board?.admission : undefined;
+  const unknown = (
+    <Count inline="text" value="?" reason={board ? "The board answer is old." : "The board couldn't be read."}>
+      Unknown
+    </Count>
+  );
   const old = isOld(snapshot, now);
   const pending = awaitingList.includes(current);
   const row = list?.state === "listed" ? list.rows.find((r) => r.projectId === current) : undefined;
@@ -171,19 +35,26 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const url = repository && github(repository);
   const missing = <span className="muted">The factory doesn't tell the board.</span>;
   const action = row && controlOf(row);
-  const stops = action?.kind === "stop_project";
-  const verb = stops ? "Stop project" : "Start project";
+  const verb = action?.kind === "stop_project" ? "Stop project" : "Start project";
+  const stops = control.state === "asking" && control.action.kind === "stop_project";
+  const sending = control.state === "sending" && control.press.action.projectId === current;
   const closed = list?.state === "listed" ? list.closedBecause : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
-  const place = useKeptPlace("#starts, #retryBoard", heading);
+  const place = useKeptPlace("#retryBoard, .lifecycle", heading);
+  const startsSection = useRef<HTMLElement>(null);
+  const retryStarts = useKeptPlace("#retryStarts", startsSection);
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
     scrollTo(0, 0);
     return () => projects.answer(false);
   }, [projects]);
   const { busy, later, source } = syncTiming(current, queue, now);
-  const syncDisabled = busy || !!later;
-  const controlDisabled = !!closed || old || pending || !(canAsk(control) || control.state === "asking");
+  const blocked = unready(snapshot, now);
+  const status = pending
+    ? "Refreshing…"
+    : old || (!row && list?.state !== "older")
+      ? unreadableStarts
+      : starts(row?.state, admission);
   const back = (
     <div>
       <a href="#settings" className="link">
@@ -200,6 +71,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
           Project not found
         </h2>
         <Notice>{PROBLEMS.no_project}</Notice>
+        <ControlResult {...{ projects, snapshot, heading }} />
       </div>
     );
   return (
@@ -220,7 +92,20 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
       {row && !pending && (row.state !== "ready" || row.problem) && <p>{words.projectText(row, closed)}</p>}
       <ListStatus {...{ snapshot, now }} />
       {fresh && board ? (
-        <p className="small">Board updated at {when(board.asOf, now)}</p>
+        <div className="row wrap">
+          <p className="small">Board updated at {when(board.asOf, now)}</p>
+          {!admission && (
+            <button
+              type="button"
+              id="retryStarts"
+              aria-describedby="missingStarts"
+              onClick={controller.retryBoard}
+              {...retryStarts}
+            >
+              Retry
+            </button>
+          )}
+        </div>
       ) : (
         <Notice>
           {"problem" in connection && connection.problem && PROBLEMS[connection.problem]}{" "}
@@ -279,11 +164,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
             <>
               <dt>Tickets</dt>
               <dd className="row wrap">
-                <button
-                  type="button"
-                  aria-disabled={syncDisabled}
-                  onClick={syncDisabled ? undefined : controller.refreshQueue}
-                >
+                <button type="button" disabled={busy || !!later} onClick={controller.refreshQueue}>
                   {busy ? "Syncing…" : "Sync now"}
                 </button>
                 {later && !busy && <span>Try again at {clock(later)}</span>}
@@ -292,32 +173,32 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
           )}
         </dl>
       </section>
-      <section className="surface pad stack" id="starts" tabIndex={-1}>
+      <section className="surface pad stack" id="starts" ref={startsSection} tabIndex={-1}>
         <h2>Starts</h2>
-        <StartSettings
-          admission={board?.admission}
-          previous={previous}
-          operations={row && canChangeStarts(row) ? board?.operations : undefined}
-          retry={controller.retryBoard}
-          sending={control.state === "sending" ? control.press.action.kind : undefined}
-          status={
-            pending || previous
-              ? "Refreshing…"
-              : old || (!row && list?.state !== "older")
-                ? unreadableStarts
-                : starts(row?.state, board?.admission)
-          }
-          projectId={current}
-          disabled={!fresh || !board?.admission || old || !canAsk(control)}
-          change={(action) => projects.changeStarts(action, name)}
-        />
+        {fresh && !admission ? (
+          <p id="missingStarts">{unreadableStarts}.</p>
+        ) : (
+          <dl>
+            <dt>Tickets</dt>
+            <dd>{admission ? capacity(admission) : unknown}</dd>
+            <dt>Mode</dt>
+            <dd>{admission ? policy(admission) : unknown}</dd>
+            <dt>Status</dt>
+            <dd>{fresh ? status : unknown}</dd>
+          </dl>
+        )}
       </section>
       {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}
       {action && (
-        <section className="surface pad stack lifecycle">
+        <section
+          className="surface pad stack lifecycle"
+          id={`entry-${current}`}
+          tabIndex={-1}
+          ref={sending ? focus : undefined}
+        >
           <h2>{verb}</h2>
           <p>
-            {stops
+            {action.kind === "stop_project"
               ? "The project stays readable but starts no tickets until you start it again."
               : "The project's programs start and tickets can start again."}
           </p>
@@ -325,14 +206,13 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
           <div>
             <button
               type="button"
-              data-action={action.revision}
-              className={stops ? "red" : ""}
-              aria-disabled={controlDisabled}
+              key={action.revision}
+              disabled={!!blocked || pending || !(canAsk(control) || control.state === "asking")}
               aria-label={`${verb} ${name}`}
               data-palette=""
-              onClick={controlDisabled ? undefined : () => projects.ask(action, name)}
+              onClick={() => projects.ask(action, name)}
             >
-              {control.state === "sending" && "revision" in control.press.action ? "Sending…" : verb}
+              {sending ? "Sending…" : verb}
             </button>
           </div>
         </section>

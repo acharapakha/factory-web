@@ -7,7 +7,7 @@ import type { Outcome, Press } from "../src/actions.ts";
 import { againLabel, outcomeText } from "../src/page/action-words.ts";
 import { createBoardController, type ReadResult, scenarioSource } from "../src/page/client.ts";
 import { mayStop } from "../src/page/presses.ts";
-import { evaluateQueue, hasRoom, queueOf } from "../src/page/view.ts";
+import { evaluateQueue, queueOf } from "../src/page/view.ts";
 import type { ProjectRow } from "../src/projects.ts";
 import {
   BASE_NOW,
@@ -729,31 +729,6 @@ test("one press is one command, and only a lost answer is asked about with the s
   await settle({ state: "done" });
   press();
   assert.notEqual(presses[2]?.commandId, presses[0]?.commandId);
-});
-
-// Why: even an empty board would normally allow a start without a policy.
-test("a confirmed change holds ticket starts until the new policy arrives", async (t) => {
-  const admission = { mode: "auto" as const, maxOpen: 3, draining: false, activeItemIds: [] };
-  const board = { ...sampleBoard(), items: [], admission };
-  const { controller, presses, hold, source } = await pressed(t, { board });
-  const next = Promise.withResolvers<void>();
-  hold(next.promise);
-  controller.startsChanged();
-  const { connection } = controller.getSnapshot();
-  assert.ok(connection.state === "shown");
-  assert.equal(connection.board.admission, undefined);
-  assert.ok(!hasRoom(connection.board));
-  controller.act({ kind: "start", ticket: "TICKET-12" }, "TICKET-12");
-  assert.equal(presses.length, 0);
-  source.update({ board: { ...sampleBoard(), items: [] } }, false);
-  next.resolve();
-  await flush();
-  const partial = controller.getSnapshot().connection;
-  assert.ok(partial.state === "shown" && !hasRoom(partial.board));
-  source.update({ board: { ...board, admission: { ...admission, draining: true } } });
-  await flush();
-  const after = controller.getSnapshot().connection;
-  assert.ok(after.state === "shown" && after.board.admission?.draining);
 });
 
 test("a stopped project checks a lost start by receipt and sends no repeat", async (t) => {

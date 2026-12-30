@@ -1,6 +1,6 @@
 // What the page of all projects says. The client's shared words come first, so the terminal and the apps say the same.
 import { projectRefusal, projectText } from "@acharapakha/factory-client/words";
-import type { AddField, AddProject, ControlProject, Lifecycle, Outcome } from "../actions.ts";
+import type { AddField, AddProject, ControlProject, Outcome } from "../actions.ts";
 import type { ProjectList, ProjectRow } from "../projects.ts";
 import type { Adding, Controlling, Outdated } from "./project-presses.ts";
 
@@ -21,10 +21,8 @@ export const markOf = ({ state }: ProjectRow): string =>
 export const canOpen = ({ projectId, state }: ProjectRow): boolean =>
   projectId !== undefined && ["ready", "down", "paused", "archived"].includes(state);
 
-export const canChangeStarts = (row: ProjectRow): boolean => canOpen(row) && row.state !== "archived";
-
 /** What can be done with it now. A list without its revision comes from a factory that can't do it. */
-export function controlOf({ projectId, revision, state }: ProjectRow): Lifecycle | undefined {
+export function controlOf({ projectId, revision, state }: ProjectRow): ControlProject | undefined {
   if (projectId === undefined || revision === undefined) return undefined;
   if (state === "ready" || state === "down") return { kind: "stop_project", projectId, revision };
   return state === "paused" ? { kind: "start_project", projectId, revision } : undefined;
@@ -99,7 +97,7 @@ interface Listed {
 export const oldAt = (at: string) => Date.parse(at) + OLD_MS + 1;
 export const isOld = ({ at, problem }: Listed, now: number): boolean =>
   problem !== undefined || (at !== undefined && now >= oldAt(at));
-/** Why the launcher cannot take a request now. */
+/** Why nothing about any project can be sent now. */
 export function unready(listed: Listed, now: number): "old" | "closed" | undefined {
   if (isOld(listed, now) || listed.list?.state !== "listed") return "old";
   return listed.list.closedBecause === undefined ? undefined : "closed";
@@ -107,10 +105,8 @@ export function unready(listed: Listed, now: number): "old" | "closed" | undefin
 /** Why the list no longer says what a question was about. Undefined while its answer may be sent. */
 export function outdated(action: ControlProject, listed: Listed, now: number): Outdated | undefined {
   const why = unready(listed, now);
-  if (listed.list?.state !== "listed" || why === "old") return "old";
+  if (why || listed.list?.state !== "listed") return why;
   const row = listed.list.rows.find(({ projectId }) => projectId === action.projectId);
-  if (!("revision" in action)) return row && canChangeStarts(row) ? undefined : "changed";
-  if (why) return why;
   const offered = row && controlOf(row);
   return offered?.kind === action.kind && offered.revision === action.revision ? undefined : "changed";
 }
@@ -175,27 +171,9 @@ export function addingNotice(adding: Adding): Notice | undefined {
         : { tone: "bad", title: "Outcome unknown", text: ADD_LOST };
   }
 }
-const changes = {
-  set_starts: "save start settings",
-  close_starts: "close new starts",
-  open_starts: "open new starts",
-};
-
 export function controlNotice(control: Controlling): Notice | undefined {
   if (control.state === "refused") {
     const { name, press, why } = control;
-    if (!("revision" in press.action))
-      return {
-        tone: "bad",
-        title: `Couldn't ${changes[press.action.kind]} for ${name}`,
-        text:
-          UNSENT[why.code] ??
-          (why.code === "unsupported"
-            ? "This factory doesn't offer that change."
-            : why.code === "invalid_request"
-              ? "Check the start mode and ticket limit."
-              : "The factory refused the change."),
-      };
     const stop = press.action.kind === "stop_project";
     const ticket = /^open_item:(.+)$/.exec(why.reason ?? "")?.[1];
     return {
@@ -207,21 +185,15 @@ export function controlNotice(control: Controlling): Notice | undefined {
   if (control.state === "outdated")
     return { tone: "bad", title: `The question about ${control.name} is closed`, text: OUTDATED[control.why] };
   if (control.state !== "unknown") return undefined;
-  const { action } = control.press;
-  const about = "revision" in action ? `about ${control.name}` : `to ${changes[action.kind]} for ${control.name}`;
   const stopWaiting = "If you stop waiting, that doesn't take it back: the factory may still do it.";
   if (control.stored)
     return {
       tone: "good",
-      title: `The factory has the request ${about}`,
+      title: `The factory has the request about ${control.name}`,
       text: `It hasn't carried it out yet. This page goes on asking. ${stopWaiting}`,
     };
   const text = `The answer was lost. Nobody knows yet whether it was done. This page goes on asking. ${stopWaiting}`;
-  return {
-    tone: "bad",
-    title: "revision" in action ? `No answer ${about}` : `No answer to the request ${about}`,
-    text,
-  };
+  return { tone: "bad", title: `No answer about ${control.name}`, text };
 }
 
 /** Why the board of this project offers no start of a ticket. */

@@ -621,8 +621,6 @@ export function boardReads(
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
     if (reply?.projectId !== projectId) return {};
     const used = [
-      "SetAdmission",
-      "DrainAdmission",
       ...(canTakeOver(client) ? ["TakeOverWork"] : []),
       "StopWork",
       "ListHumanSteps",
@@ -838,11 +836,6 @@ export function boardReads(
     }
   }
 
-  /** Also detach a read begun before the change, even if it has yet to answer. */
-  function forget() {
-    last = undefined;
-  }
-
   /** What became of one press. `unknown` when the factory has none with this ID, or none of the board. */
   async function receipt(commandId: string): Promise<Outcome> {
     try {
@@ -852,10 +845,7 @@ export function boardReads(
           throw error;
         },
       );
-      if (!stored) return { state: "unknown" };
-      const outcome = outcomeOf(stored);
-      if (outcome.state === "done" && ["SetAdmission", "DrainAdmission"].includes(stored.operationName)) forget();
-      return outcome;
+      return stored ? outcomeOf(stored) : { state: "unknown" };
     } catch (error) {
       return failed(error);
     }
@@ -1011,7 +1001,10 @@ export function boardReads(
     chat,
     talk,
     receipt,
-    forget,
+    /** After a command the kept answer is no longer how it is now. */
+    forget() {
+      last = undefined;
+    },
     review,
     checkpoints,
     activity,
