@@ -262,7 +262,7 @@ test("the board shows one project with its name, and another one only as a page 
   const first = page.waitForRequest((r) => r.headers()["x-board-project"] === SHOP);
   await signIn();
   await first;
-  const title = page.locator(".ticket h1");
+  const title = page.locator(".ticket .paper h1");
   const original = await title.innerText();
   await page
     .locator(".ticket .crumb")

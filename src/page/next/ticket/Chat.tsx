@@ -40,6 +40,7 @@ export default function Chat({ controller, board, state, itemId, fresh }: Contro
     <>
       <p className="muted small">Ask about this ticket across all attempts. The chat agent can’t change the work.</p>
       <section {...follow} role="log" aria-label="Conversation" className="stack chat">
+        {chat.turns.length === 0 && !pending && <p>No messages yet.</p>}
         {chat.turns.map(({ id, question, answer, failure, sources }) => (
           <div className="stack surface pad" key={id} data-line={id}>
             <p>

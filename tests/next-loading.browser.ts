@@ -7,13 +7,16 @@ const SOURCE = `
 import {scenarioSource} from "./scenario-source.ts";
 import {sampleBoard,sampleQueue} from "../../tests/examples.ts";
 const board=sampleBoard({approvals:[]});
+const slowQueue=location.hash.startsWith("#board");
 const source=scenarioSource({
- initial:{board:{...board,items:board.items.slice(0,1)},queue:sampleQueue({at:board.asOf})},
+ signInCode:location.search==="?signed-out"?"ABCD-EFGH":undefined,
+ initial:{board:{...board,items:slowQueue?[]:board.items.slice(0,1)},queue:sampleQueue({at:board.asOf})},
  intercept:async q=>{
+  if(slowQueue&&q.kind==="queue")await new Promise(resolve=>window.addEventListener("queue",resolve,{once:true}));
   if(q.kind!=="board")return;
   window.dispatchEvent(new Event("reading"));
   await new Promise(resolve=>window.addEventListener("answer",resolve,{once:true}));
-  if(location.search)return {ok:false,problem:"no_answer"};
+  if(location.search==="?fail")return {ok:false,problem:"no_answer"};
  }
 });
 window.addEventListener("refresh",()=>source.update({board:{...board,items:[]}}));
@@ -75,6 +78,23 @@ test("Overview reserves rows and cards until the board answers", async (t) => {
   }
 });
 
+test("mobile navigation opened during the first read stays closed after signing in", async (t) => {
+  const address = await scenarioPage(t, SOURCE);
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 400, height: 840 } });
+  page.setDefaultTimeout(4000);
+  await page.goto(`${address}/?signed-out`);
+  const menu = page.getByRole("button", { name: "Open navigation" });
+  await menu.click();
+  await page.locator("dialog.mobile").waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("answer")));
+  await page.getByLabel("One-time code").fill("ABCD-EFGH");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await menu.waitFor();
+  assert.equal(await page.locator("dialog.mobile").count(), 0);
+});
+
 test("a ticket address gives the tab but no ticket name before the board answers", async (t) => {
   const address = await scenarioPage(t, SOURCE);
   const browser = await chromium.launch({ channel: "chrome" });
@@ -92,8 +112,10 @@ test("a ticket address gives the tab but no ticket name before the board answers
     "Metrics",
   ]);
   assert.equal(await page.getByRole("tab", { selected: true }).innerText(), "Metrics");
+  const status = await page.locator("dialog .loadingStatus").elementHandle();
   await page.evaluate(() => window.dispatchEvent(new Event("answer")));
   await page.getByRole("heading", { name: "Keep export fast" }).waitFor();
+  assert.ok(await status.evaluate((node) => node.isConnected));
   assert.ok(await page.getByRole("tab", { name: "Metrics", selected: true }).isEnabled());
 });
 
@@ -110,6 +132,9 @@ test("Board reserves the toolbar and lane picker before the board answers", asyn
     const top = (await heading.boundingBox())?.y;
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.evaluate(() => window.dispatchEvent(new Event("answer")));
+    await page.getByLabel("Search tickets").waitFor();
+    if (width === 400) await page.locator(".laneChoice .skeleton").waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("queue")));
     await page.getByRole("button", { name: /Sync Linear/ }).waitFor();
     assert.equal((await heading.boundingBox())?.y, top);
     await page.close();

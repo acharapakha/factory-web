@@ -142,41 +142,20 @@ function Details({ stepId, ...props }: Props & { stepId: string }) {
   );
 }
 
-export default function Manual({
-  selected,
-  close,
-  ...props
-}: Props & { selected: string | undefined; close: () => void }) {
-  const { state, board } = props;
+export default function Manual({ selected, ...props }: Props & { selected: string }) {
+  const { board } = props;
   const waiting = (board.steps ?? board.partialSteps)?.some((s) => s.stepId === selected);
-  const reports = Object.values(state.sent).filter((p) => p.action.kind === "report" && p.about.startsWith("step "));
   return (
-    <>
-      {reports.map(
-        (p) =>
-          p.about !== `step ${selected}` && (
-            <div key={p.commandId}>
-              <Results {...props} itemId={p.about} />
-            </div>
-          ),
+    <div className="stack">
+      <Results {...props} itemId={`step ${selected}`} />
+      {waiting && board.operations?.includes("ListHumanSteps") && board.operations.includes("GetHumanStepDetails") ? (
+        <Details key={selected} {...props} stepId={selected} />
+      ) : board.steps && !waiting ? (
+        <p>{over}</p>
+      ) : (
+        <Notice>This step can’t be confirmed here. Check or report it in the terminal.</Notice>
       )}
-      {selected && (
-        <Dialog title="Manual step" close={close}>
-          <div className="stack">
-            <Results {...props} itemId={`step ${selected}`} />
-            {waiting &&
-            board.operations?.includes("ListHumanSteps") &&
-            board.operations.includes("GetHumanStepDetails") ? (
-              <Details key={selected} {...props} stepId={selected} />
-            ) : board.steps && !waiting ? (
-              <p>{over}</p>
-            ) : (
-              <Notice>This step can’t be confirmed here. Check or report it in the terminal.</Notice>
-            )}
-          </div>
-        </Dialog>
-      )}
-    </>
+    </div>
   );
 }
 

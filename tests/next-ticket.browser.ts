@@ -141,7 +141,7 @@ async function setup(t: TestContext) {
   t.after(() => assert.deepEqual(errors, []));
   const open = async (mode: string, hash = "#overview?peek=item-2&tab=2") => {
     await page.goto(`${address}/?case=${mode}${hash}`);
-    await page.locator(".ticket h1").waitFor();
+    await page.locator(".ticket .paper h1").waitFor();
   };
   return { page, open, address };
 }
@@ -175,9 +175,12 @@ test("Chat follows one conversation through an answer and a failed follow-up", a
     const field = page.getByRole("textbox", { name: "Question" });
     const ask = page.getByRole("button", { name: "Ask", exact: true });
     const pending = page.getByText("The agent is answering…");
+    const empty = page.getByText("No messages yet.");
+    await empty.waitFor();
     await field.fill("What is waiting?");
     await field.press("Control+Enter");
     await pending.waitFor();
+    assert.equal(await empty.count(), 0);
     await field.fill("Why?");
     assert.ok(await ask.isDisabled());
     await field.press("Meta+Enter");

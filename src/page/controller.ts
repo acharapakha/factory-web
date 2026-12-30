@@ -212,6 +212,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
   let usageItem: string | undefined;
   let usageStep: string | undefined;
+  let askedUsageStep: string | undefined;
   let cancelUsage: Cancel | undefined;
   let reviewState: Review | undefined;
   let cancelReview: Cancel | undefined;
@@ -565,6 +566,18 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     }
   }
 
+  // A step can change faster than usage answers. Finish the read, then catch up to the latest step.
+  function pollUsage() {
+    if (!started || !visible || cancelUsage || !usageItem || !usageStep || usageStep === askedUsageStep) return;
+    askedUsageStep = usageStep;
+    cancelUsage = read({ kind: "usage", itemId: usageItem }, (result) => {
+      cancelUsage = undefined;
+      usageState = result.ok ? { state: "read", usage: result.value, at: result.at } : { state: "unreadable" };
+      pollUsage();
+      notify();
+    });
+  }
+
   /** Reconciles item usage, open approval reads, and queue polling with the current screen and board. */
   function syncEffects() {
     const board = connection.state === "shown" ? connection.board : undefined;
@@ -596,6 +609,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       cancelTalk?.();
       cancelTalk = undefined;
       told = { state: "loading" };
+      cancelUsage?.();
+      cancelUsage = undefined;
+      askedUsageStep = undefined;
+      usageState = { state: "loading" };
     }
 
     const step = itemView?.step;
@@ -605,29 +622,16 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       cancelReview?.();
       cancelReview = undefined;
       reviewState = undefined;
-    }
-    // A page out of sight asks nothing. What it missed is asked for when it is seen again.
-    if (another && (visible || validItem === undefined)) {
-      cancelUsage?.();
-      cancelUsage = undefined;
-      if (validItem !== usageItem || step === undefined || usageState.state !== "read")
-        usageState = { state: "loading" };
       usageItem = validItem;
-      usageStep = step;
-      if (validItem !== undefined && step !== undefined && started) {
-        cancelUsage = read({ kind: "usage", itemId: validItem }, (result) => {
-          cancelUsage = undefined;
-          usageState = result.ok ? { state: "read", usage: result.value, at: result.at } : { state: "unreadable" };
+      usageStep = visible ? step : undefined;
+      if (started && visible && validItem !== undefined && itemView?.reviewed)
+        cancelReview = read({ kind: "review", itemId: validItem }, (result) => {
+          cancelReview = undefined;
+          reviewState = result.ok ? result.value : undefined;
           notify();
         });
-        if (itemView?.reviewed)
-          cancelReview = read({ kind: "review", itemId: validItem }, (result) => {
-            cancelReview = undefined;
-            reviewState = result.ok ? result.value : undefined;
-            notify();
-          });
-      }
     }
+    pollUsage();
 
     if (itemView?.run !== liveRun) {
       liveRun = itemView?.run;

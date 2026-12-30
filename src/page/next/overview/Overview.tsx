@@ -301,30 +301,32 @@ export function Overview({
     );
   }
   const week = !inbox && data.fresh && state.connection.state === "shown" && weekOf(state.connection.board);
-  const costs = !inbox && (!!week || today.length > 0);
   useEffect(() => {
-    if (!costs) return;
+    if (inbox) return;
     controller.setNumbersOpen(true);
     return () => controller.setNumbersOpen(false);
-  }, [controller, costs]);
+  }, [controller, inbox]);
   return (
     <>
       <Decisions {...{ data, base, inbox, inspect, controls }}>
         <RunResults {...{ board, state, controller, fresh }} />
-        {!state.itemId && (selected || Object.values(state.sent).some((p) => p.action.kind === "report")) && (
-          <Suspense
-            fallback={
-              selected ? (
-                <Dialog title="Manual step" close={() => inspect(undefined)}>
-                  <Skeleton shape="panel" />
-                </Dialog>
-              ) : (
-                <Skeleton shape="rows" />
-              )
-            }
-          >
-            <Manual {...{ controller, state, board, selected }} fresh={data.fresh} close={() => inspect(undefined)} />
-          </Suspense>
+        {!state.itemId &&
+          Object.values(state.sent).map(
+            (p) =>
+              p.action.kind === "report" &&
+              p.about.startsWith("step ") &&
+              p.about !== `step ${selected}` && (
+                <Suspense key={p.commandId} fallback={<Skeleton shape="rows" />}>
+                  <Results {...{ controller, state, fresh }} itemId={p.about} />
+                </Suspense>
+              ),
+          )}
+        {!state.itemId && selected && (
+          <Dialog title="Manual step" close={() => inspect(undefined)}>
+            <Suspense fallback={<Skeleton shape="panel" />}>
+              <Manual {...{ controller, state, board, selected, fresh }} />
+            </Suspense>
+          </Dialog>
         )}
         {inbox && !board.operations?.includes("ListHumanSteps") && (
           <Notice>Check and report manual steps in the terminal.</Notice>

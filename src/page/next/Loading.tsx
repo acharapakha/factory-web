@@ -56,11 +56,6 @@ export function LoadingPage({ page: { page, choices, section } }: { page: ListRo
           <span className="grow" />
           <Skeleton shape="control" />
         </div>
-        {choices.list !== "1" && choices.list !== "2" && (
-          <div className="laneChoice">
-            <Skeleton shape="control" />
-          </div>
-        )}
         <LoadingBoard choices={choices} />
       </div>
     );
@@ -107,17 +102,22 @@ export function LoadingBoard({ choices }: { choices: ListRoute["choices"] }) {
   ) : choices.list === "2" ? (
     <Skeleton shape="cards" count={6} />
   ) : (
-    <div className="lanes">
-      {laneOrder.map((lane) => (
-        <section className="lane" data-selected={lane === selected} key={lane}>
-          <h2 className="row">
-            <i className={`dot-${lane}`} />
-            {names[lane]}
-          </h2>
-          <Skeleton shape="panel" />
-        </section>
-      ))}
-    </div>
+    <>
+      <div className="laneChoice">
+        <Skeleton shape="control" />
+      </div>
+      <div className="lanes">
+        {laneOrder.map((lane) => (
+          <section className="lane" data-selected={lane === selected} key={lane}>
+            <h2 className="row">
+              <i className={`dot-${lane}`} />
+              {names[lane]}
+            </h2>
+            <Skeleton shape="panel" />
+          </section>
+        ))}
+      </div>
+    </>
   );
 }
 

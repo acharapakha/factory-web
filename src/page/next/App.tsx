@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import mark from "/assets/mark-light.svg";
 import type { Attempt } from "../../reads.ts";
 import type { BoardController } from "../controller.ts";
@@ -28,6 +37,36 @@ const Agents = lazy(() => import("./agents/Agents.tsx"));
 const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
+
+function TicketDialog({ full, children }: { full: boolean; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (full) el.show();
+    else el.showModal();
+    (el.querySelector<HTMLElement>(".results:not(:empty)") ?? el.querySelector<HTMLElement>("#ticketTitle"))?.focus({
+      preventScroll: true,
+    });
+    return () => el.close();
+  }, [full]);
+  return (
+    <dialog
+      ref={dialog}
+      className={full ? "ticket full" : "ticket peek"}
+      aria-labelledby="ticketTitle"
+      closedby={full ? "none" : "any"}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        closeTicket();
+      }}
+    >
+      <LoadingStatus />
+      {children}
+    </dialog>
+  );
+}
 
 export function App({ controller, projects }: { controller: BoardController; projects: ProjectsStore }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
@@ -91,7 +130,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
   useEffect(() => {
     document.title = allowed || loading ? `${ticket ?? title} · Factory` : "Factory";
   }, [allowed, loading, title, ticket]);
-  if (connection.state === "signed_out") return <SignIn controller={controller} ended={!!connection.ended} />;
+  if (connection.state === "signed_out") {
+    if (mobile) open(false);
+    return <SignIn controller={controller} ended={!!connection.ended} />;
+  }
   if (connection.state === "failed" && connection.problem === "login_refused")
     return (
       <main className="alone">
@@ -112,8 +154,16 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const scope = all ? "?all=1" : "";
   const menu = <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />;
   const outline = <LoadingPage page={page} />;
+  const Heading = full ? "h1" : "h2";
   const ticketOutline = target && (
     <div className="stack openingTicket">
+      <div className="row">
+        {full && menu}
+        <Heading className="grow" id="ticketTitle" tabIndex={-1}>
+          {ticket}
+        </Heading>
+        {!full && <IconButton command="back" label="Close" icon="close" click={closeTicket} />}
+      </div>
       <Skeleton shape="bars" count={4} />
       <div className="tabs wrap" role="tablist" aria-label="Ticket">
         {ticketTabs.slice(0, 4).map((label, tab) => (
@@ -125,21 +175,6 @@ export function App({ controller, projects }: { controller: BoardController; pro
       <LoadingTab tab={target.tab} />
     </div>
   );
-  const openingTicket =
-    target &&
-    (full ? (
-      <div className="workspace">
-        <header>
-          {menu}
-          <h1>{ticket}</h1>
-        </header>
-        <main>{ticketOutline}</main>
-      </div>
-    ) : (
-      <Dialog title={ticket ?? "Ticket"} close={closeTicket}>
-        {ticketOutline}
-      </Dialog>
-    ));
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
@@ -344,8 +379,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             )}
           </main>
         </div>
-        {loading && openingTicket}
-        {board && data && target && itemId && (
+        {target && (loading || (board && data && itemId)) && (
           <PageBoundary
             address={location.hash}
             fallback={
@@ -368,16 +402,22 @@ export function App({ controller, projects }: { controller: BoardController; pro
               )
             }
           >
-            <Suspense fallback={openingTicket}>
-              <Ticket
-                rows={data.rows}
-                inbox={data}
-                key={JSON.stringify([current, itemId])}
-                pending={pending}
-                setWish={setWish}
-                {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
-              />
-            </Suspense>
+            <TicketDialog full={full}>
+              {board && data && itemId ? (
+                <Suspense fallback={ticketOutline}>
+                  <Ticket
+                    rows={data.rows}
+                    inbox={data}
+                    key={JSON.stringify([current, itemId])}
+                    pending={pending}
+                    setWish={setWish}
+                    {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
+                  />
+                </Suspense>
+              ) : (
+                ticketOutline
+              )}
+            </TicketDialog>
           </PageBoundary>
         )}
       </PageBoundary>

@@ -353,7 +353,42 @@ test("controller reads usage only on an open item, once per step, and clears it 
   await clock.tick(15_000);
   assert.equal(source.reads.filter((q) => q.kind === "usage").length, 2, "failed usage read is not retried");
 
+  duringRefresh.length = 0;
+  source.update({ board: sampleBoard({ revision2: "3" }), usage: { "item-2": sampleUsage } });
+  await flush();
+  assert.deepEqual(duringRefresh[0], { state: "unreadable" });
+  assert.equal(controller.getSnapshot().usage.state, "read");
+
   controller.stop();
+});
+
+test("slow usage settles before one read for the newest step, keeping a failure visible until recovery", async (t) => {
+  const first = Promise.withResolvers<ReadResult<"usage">>();
+  const next = Promise.withResolvers<ReadResult<"usage">>();
+  const pending = [first, next];
+  const source = scenarioSource({
+    initial: { board: sampleBoard() },
+    intercept: async ({ kind }) => (kind === "usage" ? pending.shift()?.promise : undefined),
+  });
+  const controller = createBoardController(source, fakeClock());
+  t.after(() => controller.stop());
+  controller.setItemId("item-2");
+  controller.start();
+  await flush();
+  for (const revision2 of ["2", "3"]) {
+    source.update({ board: sampleBoard({ revision2 }) });
+    await flush();
+  }
+  const reads = () => source.reads.filter((q) => q.kind === "usage").length;
+  assert.equal(reads(), 1);
+  first.resolve({ ok: false, problem: "no_answer" });
+  await flush();
+  assert.equal(reads(), 2);
+  assert.equal(controller.getSnapshot().usage.state, "unreadable");
+  next.resolve({ ok: true, value: sampleUsage, at: new Date(BASE_NOW).toISOString() });
+  await flush();
+  assert.equal(controller.getSnapshot().usage.state, "read");
+  assert.equal(reads(), 2);
 });
 
 // Why: queue polling belongs to the board, slows down to 10s (2s while asking), stops when hidden or on an item, and aborts in-flight reads on manual refresh.

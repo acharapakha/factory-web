@@ -11,12 +11,11 @@ export default function Metrics({
   card,
   state: { itemId, usage, numbers, now },
 }: {
-  controller: BoardController | undefined;
+  controller: BoardController;
   card: Card;
   state: BoardSnapshot;
 }) {
   useEffect(() => {
-    if (!controller) return;
     controller.setNumbersOpen(true);
     return () => controller.setNumbersOpen(false);
   }, [controller]);

@@ -195,8 +195,20 @@ test("Inbox reports only the manual step revision that was read", async (t) => {
   const { page, presses, change, button, confirm, open, fits } = await setup(t, expected);
   for (const width of [1280, 400]) {
     await open(width, "inbox");
+    const chunk = Promise.withResolvers<void>();
+    await page.route(
+      "**/next/Manual-*.js",
+      async (route) => {
+        await chunk.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await page.getByRole("button", { name: /Connect account/ }).click();
+    const status = await page.locator("dialog .loadingStatus").elementHandle();
+    chunk.resolve();
     await page.locator("code").filter({ hasText: "check  account" }).first().waitFor();
+    assert.ok(await status.evaluate((node) => node.isConnected));
     await page.getByText(/<b>Try again/).waitFor();
     await button("Done").click();
     await change("revision");

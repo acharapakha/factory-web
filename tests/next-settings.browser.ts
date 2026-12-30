@@ -138,7 +138,7 @@ test("a failed page or ticket load keeps navigation and never repeats a press", 
     assert.equal(presses.length, ticket ? 1 : 0);
     await page.unroute(pattern);
     await Promise.all([page.waitForRequest((request) => request.isNavigationRequest()), button("Reload").click()]);
-    if (ticket) await page.locator(".ticket h1").waitFor();
+    if (ticket) await page.locator(".ticket .paper h1").waitFor();
     else {
       await page.getByText("New starts open").waitFor();
       await page.locator("main").getByRole("link", { name: "Shop", exact: true }).click();
