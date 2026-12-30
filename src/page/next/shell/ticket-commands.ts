@@ -17,7 +17,9 @@ export interface TicketCommand {
   disabled?: boolean;
 }
 
-export type Wish = { itemId: string; action: WishAction };
+export type Ticket = { key: string; itemId?: string };
+export type Wish = { ticket: Ticket; action: WishAction };
+export type Pending = { action: WishAction; take: () => void };
 
 export function canRestart(state: BoardSnapshot, card: Card, onBoard: boolean, fresh: boolean) {
   const open = card.itemId === state.itemId;
@@ -57,11 +59,17 @@ export function stopButton({ sent }: BoardSnapshot, fresh: boolean, { itemId, ru
   return { action, stopping, label, disabled: !!stopping || !fresh || busyFor(sent, itemId)(action) };
 }
 
-export function ticketCommands(state: BoardSnapshot, itemId: string, onBoard: boolean): TicketCommand[] {
+export function ticketCommands(state: BoardSnapshot, { key, itemId }: Ticket, onBoard: boolean): TicketCommand[] {
   const { connection, now } = state;
   if (connection.state !== "shown") return [];
   const fresh = isFresh(connection, now);
   const { board } = connection;
+  if (!itemId) {
+    const { rows, coverage } = lanesOf(board, state.queue, now, fresh);
+    const row = rows.find((r) => !r.itemId && r.key === key);
+    const action = row && startOf(row, board, state, coverage, fresh);
+    return action ? [{ label: "Start…", action }] : [];
+  }
   const { card, open } = itemOf(board, itemId, now, fresh);
   const rows: TicketCommand[] = [];
   if (open.length) rows.push({ label: "Review the change…", action: { kind: "review" } });

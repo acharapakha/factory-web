@@ -137,6 +137,18 @@ const presses = (page: Page) =>
     () => (window as unknown as { presses: { commandId: string; action: Record<string, string> }[] }).presses,
   );
 
+test("Tell the agent leaves Chat and focuses the instruction without sending it", async (t) => {
+  const { page, open } = await setup(t);
+  await open("chat", "#overview?peek=item-1&tab=4");
+  await page.getByRole("textbox", { name: "Question" }).waitFor();
+  await page.keyboard.press("Control+k");
+  await page.locator(".palette input:focus").fill("tell the agent");
+  await page.keyboard.press("Enter");
+  await page.getByRole("tab", { name: "Activity", selected: true }).waitFor();
+  await page.locator(".instruction textarea:focus").waitFor();
+  assert.deepEqual(await presses(page), []);
+});
+
 test("Chat follows one conversation through an answer and a failed follow-up", async (t) => {
   const { page, open } = await setup(t);
   for (const width of [1280, 400]) {
@@ -683,11 +695,6 @@ test("a palette action expires when its run changes under the same name", async 
   const field = page.locator(".palette input:focus");
   await field.waitFor();
   const option = page.getByRole("option", { name: "Cancel run…", exact: true });
-  assert.equal(await option.count(), 0);
-  await field.fill("ca");
-  assert.equal(await option.count(), 0);
-  await field.fill("can");
-  await option.waitFor();
   await field.fill("Cancel run");
   await option.waitFor();
   assert.ok(await option.isEnabled());

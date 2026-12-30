@@ -10,18 +10,14 @@ const now=Date.now(), asOf=new Date(now).toISOString();
 const board=sampleBoard({asOf});
 board.admission={mode:"manual",activeItemIds:["item-1","item-2"],maxOpen:6,draining:false};
 board.items[2].ticket.title="Start <b>tags</b> 12";
-board.items[3].ticket.title="Update docs for board";
-const projects={state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Storefront"},{projectId:"docs",name:"Docs",state:"paused"},{projectId:"docs-site",name:"Docs-site",state:"ready"}]};
+const projects={state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Storefront"},{projectId:"docs",name:"Docs",state:"paused"}]};
 const queue=sampleQueue({at:asOf});
-queue.answer.list.tickets[0].key="TICKET-12";
 const talk=(revision,runId="writer")=>({"item-1":{writer:{runId,revision},remarks:[]}});
 if (mode==="stop") {
-  board.items[2].ticket.title="Check tags";
   board.items[0].ticket.key="TICKET-12";
-  queue.answer.list.tickets[0].key+="3";
   board.operations=["StopWork"];
-}
-if (mode==="approval") board.items[1].ticket.key="TICKET-12";
+} else if (mode==="approval") board.items[1].ticket.key="TICKET-12";
+else queue.answer.list.tickets[0].key="TICKET-12";
 let delay=false, answer;
 window.presses=[];
 const source=scenarioSource({now,initial:{board,queue,projects,talk:talk("1"),approvals:{"appr-2":sampleApprovalDetail()}},
@@ -229,8 +225,6 @@ test("commands group loaded destinations, move, announce and restore focus", asy
     .getByText(/Keep export fast/)
     .waitFor();
   assert.equal(await page.getByRole("group", { name: "Projects" }).count(), 0);
-  await field.fill("doc");
-  await page.getByRole("group", { name: "Projects" }).getByText("Docs · Stopped").waitFor();
   const before = requests.length;
   await field.fill("missing text");
   await page.locator(".palette [role=status]").filter({ hasText: "Nothing matches. Try a ticket" }).waitFor();
@@ -250,58 +244,28 @@ test("commands group loaded destinations, move, announce and restore focus", asy
   assert.equal(new URL(page.url()).hash, "#ticket/item-1/0");
 });
 
-// Why: a running ticket's number and key can both be prefixes of a different ticket ready to start.
-test("naming a ticket excludes another ticket's Start button", async (t) => {
-  const { page, open, press } = await setup(t, "stop");
-  await open("board");
-  await page.getByRole("button", { name: /^Start TICKET-12/ }).waitFor();
-  await press("Control+k");
-  for (const query of ["12 start", "TICKET-12 start"]) {
-    await page.locator(".palette input:focus").fill(query);
-    assert.match(await page.locator(".palette [role=option]").innerText(), /^Open TICKET-12 ·/);
-  }
-});
-
-// Why: a state can obscure an exact name, and arrows must follow the visible groups.
-test("exact destinations come before title matches, prefixes stay after them", async (t) => {
-  const { page, open, press } = await setup(t);
-  await open("overview");
-  await page.locator("aside .projects").getByText("Docs · Stopped").waitFor();
-  await press("Control+k");
-  const field = page.locator(".palette input:focus");
-  const selected = page.locator(".palette [aria-selected=true]");
-  await field.fill("doc");
-  assert.match(await selected.innerText(), /Update docs for board/);
-  await field.fill("docs");
-  assert.equal(await selected.innerText(), "Docs · Stopped");
-  await press("ArrowDown");
-  assert.equal(await selected.innerText(), "Docs-site");
-  await press("ArrowDown");
-  assert.match(await selected.innerText(), /Update docs for board/);
-  await field.fill("board");
-  await press("Enter");
-  await page.waitForURL((url) => url.hash === "#board");
-});
-
 // Why: a ticket without an attempt has no page of its own, so the board's question must open and nothing may be sent.
 test("the palette opens the real start question", async (t) => {
-  const { page, open, press, presses } = await setup(t);
+  const { page, open, press, presses, change } = await setup(t);
   const fetched: string[] = [];
   page.on("request", (r) => fetched.push(r.url()));
   await open("board");
   await page.getByRole("button", { name: "Start TICKET-12", exact: true }).waitFor();
   assert.ok(!fetched.some((url) => /\/next\/(Commands|Results|live|facts)-/.test(url)));
+  await page.locator('aside a[href="#overview"]').click();
+  await page.locator("a.need").first().waitFor();
   await press("Control+k");
-  const field = page.locator(".palette input:focus");
-  const options = page.locator(".palette [role=option]");
-  // The number is also in a title. It names the ticket first, and finds the title when that ticket has no such row.
-  await field.fill("tags 12");
-  assert.match(await options.innerText(), /<b>tags<\/b> 12/);
-  await field.fill("12 start");
-  assert.equal(await options.innerText(), "Start TICKET-12");
+  await page.locator(".palette input:focus").fill("12 start");
   await press("Enter");
-  await page.getByText("Confirm start").waitFor();
+  await page.getByRole("dialog", { name: "Start TICKET-12?" }).getByText("Confirm start").waitFor();
+  assert.equal(new URL(page.url()).hash, "#board?list=1&q=TICKET-12");
   await dismiss(page);
+  await press("Control+k");
+  await page.locator(".palette input:focus").fill("12 start");
+  await change("old");
+  await page.locator(".palette button:disabled").waitFor();
+  await press("Enter");
+  await page.locator(".palette input:focus").waitFor();
   assert.deepEqual(await presses(), []);
 });
 
@@ -782,7 +746,11 @@ test("12 stop opens the existing question without stopping work", async (t) => {
     await dismiss(page);
     await page.locator(".ticket .commandButton").click();
     await page.locator(".modal").getByText("TICKET-12", { exact: true }).waitFor();
-    await page.locator(".palette input:focus").fill("steer");
+    await page.locator(".palette input:focus").fill("12 s");
+    await press("Enter");
+    await page.locator(".palette input:focus").waitFor();
+    await press("ArrowDown");
+    await page.getByRole("option", { name: "Tell the agent…", selected: true }).waitFor();
     await press("Enter");
     await page.locator(".instruction textarea:focus").waitFor();
     assert.deepEqual(await presses(), []);

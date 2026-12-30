@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { RowPage } from "../../filters.ts";
@@ -13,6 +13,7 @@ import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
 import { count, type Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
+import type { Pending } from "../shell/ticket-commands.ts";
 import { PageBoundary } from "../ui/Boundary.tsx";
 import { Count } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
@@ -45,6 +46,7 @@ interface Props {
   base: ListRoute;
   state: BoardSnapshot;
   controller: BoardController;
+  pending: Pending | undefined;
 }
 
 // Keep a plain answer available even if the chunk with the full receipts fails to load.
@@ -62,7 +64,7 @@ function startAnswer(outcome: Sent["outcome"]) {
   }
 }
 
-export default function BoardPage({ board, data, base, state, controller }: Props) {
+export default function BoardPage({ board, data, base, state, controller, pending }: Props) {
   const { fresh } = data;
   const { choices } = base;
   const layout = layouts.find((l) => l.list === choices.list) ?? layouts[0];
@@ -86,6 +88,13 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const typing = useRef(false);
 
   const [asked, ask] = useState<LaneRow>();
+  useLayoutEffect(() => {
+    const action = pending?.action;
+    if (action?.kind === "start") {
+      pending?.take();
+      ask(rows.find((row) => row.key === action.ticket));
+    }
+  }, [pending, rows]);
   const top = useRef<HTMLDivElement>(null);
   const place = useKeptPlace(".entryRow", top);
   useEffect(() => {
@@ -184,7 +193,6 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                   type="button"
                   key={JSON.stringify([row.title, row.group])}
                   disabled={start.disabled}
-                  data-palette={row.card ? undefined : ""}
                   aria-label={`${startLabel} ${row.key}`}
                   onClick={() => ask(row)}
                 >

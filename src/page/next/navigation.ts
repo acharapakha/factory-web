@@ -69,7 +69,11 @@ export function useNavigation(controller: BoardController) {
   const state = wish && controller.getSnapshot();
   const onBoard = route.page.page === "board";
   const valid =
-    wish && state && state.itemId === wish.itemId && offered(ticketCommands(state, wish.itemId, onBoard), wish.action);
+    wish &&
+    state &&
+    state.itemId === wish.ticket.itemId &&
+    (wish.ticket.itemId || (onBoard && route.page.choices.q === wish.ticket.key)) &&
+    offered(ticketCommands(state, wish.ticket, onBoard), wish.action);
   if (wish && !valid) setWish(undefined);
   useLayoutEffect(() => {
     history.scrollRestoration = "manual";

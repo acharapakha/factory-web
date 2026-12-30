@@ -189,7 +189,10 @@ export default function Ticket(props: Props) {
               state={state}
               name="Ticket"
               ticket={card?.ticket ?? historical?.ticket ?? itemId}
-              setWish={props.setWish}
+              setWish={(wish) => {
+                if (tab === 4 && wish?.action.kind === "instruct") navigate(address({ name: itemId, tab: 0 }));
+                props.setWish(wish);
+              }}
               onBoard={onBoard}
             />
             {full && fresh && (
@@ -216,7 +219,7 @@ export default function Ticket(props: Props) {
             <Notice>
               {problem && PROBLEMS[problem]} Out of date · Last read {age(board.asOf, state.now)}. You can still inspect
               the ticket. Actions are paused.
-              <button type="button" data-palette="Refresh board" onClick={controller.refresh}>
+              <button type="button" onClick={controller.refresh}>
                 Refresh
               </button>
             </Notice>

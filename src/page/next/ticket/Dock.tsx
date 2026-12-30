@@ -4,7 +4,7 @@ import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { DraftTarget } from "../../drafts.ts";
 import { busyFor } from "../../presses.ts";
 import type { Card } from "../../view.ts";
-import { type RunAction, runDisabled, type Wish, writerFor } from "../shell/ticket-commands.ts";
+import { type Pending, type RunAction, runDisabled, writerFor } from "../shell/ticket-commands.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { stopped } from "../words.ts";
@@ -18,7 +18,7 @@ export type Controls = {
   state: BoardSnapshot;
   fresh: boolean;
   itemId: string;
-  pending?: { action: Wish["action"]; take: () => void } | undefined;
+  pending?: Pending | undefined;
 };
 
 export function TakeOver({ ticket, status, ...props }: Controls & { ticket: string; status: string }) {

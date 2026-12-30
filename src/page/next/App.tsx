@@ -266,7 +266,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               <Notice>
                 {connection.problem && PROBLEMS[connection.problem]}{" "}
                 {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
-                <button type="button" data-palette="Refresh board" onClick={controller.refresh}>
+                <button type="button" onClick={controller.refresh}>
                   Refresh
                 </button>
               </Notice>
@@ -295,7 +295,12 @@ export function App({ controller, projects }: { controller: BoardController; pro
               </Suspense>
             ) : onBoard && !global && board && data ? (
               <Suspense fallback={<p role="status">Opening board…</p>}>
-                <BoardPage key={board.projectId} {...{ board, data, controller, state }} base={page} />
+                <BoardPage
+                  key={board.projectId}
+                  {...{ board, data, controller, state }}
+                  pending={target ? undefined : pending}
+                  base={page}
+                />
               </Suspense>
             ) : (
               !global &&
