@@ -20,9 +20,9 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
 window.opened=[];
 if(!location.search)source.runActions=target=>{
  const open=async()=>{window.opened.push(target);return {variant:"refused",reason:"The folder is unavailable."}};
- if(target.runId==="second")return {canOpen:false,attachCommand:"tmux attach -r -t second"};
+ if(target.runId==="second")return {canOpen:false,attachCommand:"factory --project proj-1 attach 'second'"};
  if(target.runId==="third")return {canOpen:true,open};
- return {canOpen:true,open,attachCommand:"tmux attach -r -t first"};
+ return {canOpen:true,open,attachCommand:"factory --project proj-1 attach 'run-item-1'"};
 };
 Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
  if(window.copied)throw new Error("Copy denied");
@@ -41,7 +41,7 @@ test("ticket tools follow each working agent and leave the exact command selecte
     const page = await browser.newPage({ viewport: { width, height: 760 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(6000);
     const ticket = page.locator(".ticket");
-    const copy = ticket.getByRole("button", { name: "Copy tmux command" });
+    const copy = ticket.getByRole("button", { name: "Copy attach command" });
     const open = ticket.getByRole("button", { name: "Open in editor" });
     await page.goto(`${address}/?today#ticket/item-1/0`);
     await ticket.getByText(/Agent 2/).waitFor();
@@ -49,18 +49,19 @@ test("ticket tools follow each working agent and leave the exact command selecte
 
     await page.goto(`${address}/#ticket/item-1/0`);
     const first = ticket.getByRole("group", { name: "Agent 1 · writer" });
-    await first.getByText("Read-only view. Detach with Ctrl-b d.").waitFor();
+    await first.getByRole("button", { name: "Copy attach command" }).waitFor();
+    assert.doesNotMatch(await ticket.innerText(), /read-only|tmux|Ctrl-b/i);
     assert.equal(await copy.count(), 2);
     assert.equal(await open.count(), 2);
     const third = ticket.getByRole("group", { name: "Agent 3" });
     assert.equal(await third.getByRole("button", { name: "Open in editor" }).count(), 1);
-    assert.doesNotMatch(await third.innerText(), /tmux|Detach/);
+    assert.equal(await third.getByRole("button", { name: "Copy attach command" }).count(), 0);
     await page.keyboard.press("Tab");
     assert.ok(await copy.first().evaluate((el) => el === document.activeElement));
     await page.keyboard.press("Enter");
     await first.getByRole("button", { name: "Copied" }).waitFor();
-    assert.equal(await page.evaluate("window.copied"), "tmux attach -r -t first");
-    await first.getByRole("button", { name: "Copy tmux command" }).waitFor();
+    assert.equal(await page.evaluate("window.copied"), "factory --project proj-1 attach 'run-item-1'");
+    await first.getByRole("button", { name: "Copy attach command" }).waitFor();
     await page.keyboard.press("Tab");
     assert.ok(await open.first().evaluate((el) => el === document.activeElement));
     await page.keyboard.press("Space");
@@ -70,8 +71,8 @@ test("ticket tools follow each working agent and leave the exact command selecte
     ]);
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
-    const field = ticket.getByRole("group", { name: "Agent 2" }).getByRole("textbox", { name: "tmux command" });
-    assert.equal(await field.inputValue(), "tmux attach -r -t second");
+    const field = ticket.getByRole("group", { name: "Agent 2" }).getByRole("textbox", { name: "attach command" });
+    assert.equal(await field.inputValue(), "factory --project proj-1 attach 'second'");
     assert.ok(
       await field.evaluate(
         (el: HTMLInputElement) =>

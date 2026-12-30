@@ -26,9 +26,9 @@ function CopyCommand({ command }: { command: string }) {
   return (
     <>
       <button type="button" className="copyCommand" onClick={copy} aria-live="polite">
-        {state === "copied" ? "Copied" : "Copy tmux command"}
+        {state === "copied" ? "Copied" : "Copy attach command"}
       </button>
-      {state === "manual" && <input ref={selectCommand} aria-label="tmux command" readOnly value={command} />}
+      {state === "manual" && <input ref={selectCommand} aria-label="attach command" readOnly value={command} />}
     </>
   );
 }
@@ -62,7 +62,6 @@ export function RunTools({ label, actions }: { label: string; actions: RunAction
           </button>
         )}
       </span>
-      {command && <span className="muted">Read-only view. Detach with Ctrl-b d.</span>}
       <span role="status">{message}</span>
     </span>
   );
