@@ -265,12 +265,13 @@ test("a project press stays with its revision and receipt through list changes",
   answers.push({ state: "done" });
   await start.click();
   const sent = page.waitForResponse((r) => r.url().endsWith("/data/actions"));
-  await button("Start").click();
+  await button("Start").press("Enter");
   await detached();
   await sent;
   assert.partialDeepStrictEqual(presses[1], { kind: "start_project", projectId: "docs", revision: "four" });
   rows[1] = docs;
   answers.push({ state: "done" });
+  await page.locator('main [aria-label="Stop project Docs"]:focus').waitFor();
   await stop.click();
   await button("Stop").click();
   await detached();
@@ -357,6 +358,9 @@ test("settings load on demand and the tracker follows the named project, includi
   assert.equal(await button("Stop project Shop").count(), 0);
   assert.equal(await page.getByRole("link", { name: "Open Docs" }).getAttribute("href"), "/?project=docs");
   await fits();
+  await page.goto(`${base}?project=missing#settings/project`);
+  await main.getByRole("heading", { name: "Project not found" }).waitFor();
+  assert.deepEqual(await main.locator("a, button, section").allInnerTexts(), ["All projects"]);
 });
 
 // Why: the project button survives the poll, but its label and action can reverse.

@@ -105,7 +105,12 @@ function StartSettings({
                 value={limit}
                 onChange={(event) => edit({ mode, limit: event.target.value })}
               />
-              <button type="submit" className="primary" disabled={disabled || !changed || !valid}>
+              <button
+                type="submit"
+                className="primary"
+                disabled={!valid}
+                aria-disabled={disabled || !changed || undefined}
+              >
                 {sending === "set_starts" ? "Saving…" : "Save"}
               </button>
             </dd>
@@ -116,8 +121,10 @@ function StartSettings({
         <div className="row wrap drain">
           <button
             type="button"
-            disabled={disabled}
-            onClick={() => change({ kind: draining ? "open_starts" : "close_starts", projectId })}
+            aria-disabled={disabled}
+            onClick={() => {
+              if (!disabled) change({ kind: draining ? "open_starts" : "close_starts", projectId });
+            }}
           >
             {sending === "open_starts" || sending === "close_starts"
               ? "Sending…"
@@ -155,14 +162,29 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
     return () => projects.answer(false);
   }, [projects]);
   const { busy, later, source } = syncTiming(current, queue, now);
+  const syncDisabled = busy || !!later;
+  const controlDisabled = !!closed || old || pending || !(canAsk(control) || control.state === "asking");
+  const back = (
+    <div>
+      <a href="#settings" className="link">
+        <Icon name="back" />
+        All projects
+      </a>
+    </div>
+  );
+  if ("problem" in connection && connection.problem === "no_project")
+    return (
+      <div className="projectSettings stack">
+        {back}
+        <h2 ref={heading} tabIndex={-1}>
+          Project not found
+        </h2>
+        <Notice>{PROBLEMS.no_project}</Notice>
+      </div>
+    );
   return (
     <div className="projectSettings stack">
-      <div>
-        <a href="#settings" className="link">
-          <Icon name="back" />
-          All projects
-        </a>
-      </div>
+      {back}
       <div className="row wrap">
         <h2 ref={heading} tabIndex={-1}>
           {name}
@@ -237,7 +259,11 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
             <>
               <dt>Tickets</dt>
               <dd className="row wrap">
-                <button type="button" disabled={busy || !!later} onClick={controller.refreshQueue}>
+                <button
+                  type="button"
+                  aria-disabled={syncDisabled}
+                  onClick={syncDisabled ? undefined : controller.refreshQueue}
+                >
                   {busy ? "Syncing…" : "Sync now"}
                 </button>
                 {later && !busy && <span>Try again at {clock(later)}</span>}
@@ -271,12 +297,12 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
           <div>
             <button
               type="button"
-              key={action.revision}
+              data-action={action.revision}
               className={stops ? "red" : ""}
-              disabled={!!closed || old || pending || !(canAsk(control) || control.state === "asking")}
+              aria-disabled={controlDisabled}
               aria-label={`${verb} ${name}`}
               data-palette=""
-              onClick={() => projects.ask(action, name)}
+              onClick={controlDisabled ? undefined : () => projects.ask(action, name)}
             >
               {control.state === "sending" && "revision" in control.press.action ? "Sending…" : verb}
             </button>
