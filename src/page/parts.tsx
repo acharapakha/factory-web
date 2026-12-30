@@ -13,6 +13,14 @@ export const PROBLEMS: Readonly<Record<Problem, string>> = {
     "The factory no longer accepts the board's login. Stop pnpm factory:up and start it again: that gives it a new one.",
 };
 
+export function TrackerLink({ url }: { url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="link">
+      Tracker ↗
+    </a>
+  );
+}
+
 export function PullRequest({ pullRequest }: Pick<Card, "pullRequest">) {
   if (!pullRequest) return null;
   const text = `Pull request ${pullRequest.label}`;

@@ -121,7 +121,7 @@ test("ticket routes keep the list, focus and live text on both screens", async (
   for (const width of [400, 1280]) {
     await page.setViewportSize({ width, height: 620 });
     await page.goto(`${address}/#overview`);
-    const card = page.locator(".card").first();
+    const card = page.locator(".card a.attempt").first();
     await card.focus();
     const y = await page.evaluate(() => scrollY);
     await page.keyboard.press("Enter");
@@ -150,7 +150,7 @@ test("ticket routes keep the list, focus and live text on both screens", async (
     await page.getByRole("button", { name: "Discard draft" }).click();
     await page.locator(".peek h1").focus();
     await page.keyboard.press("Escape");
-    await page.locator(".card:focus").waitFor();
+    await page.locator(".card a.attempt:focus").waitFor();
     assert.equal(await page.evaluate(() => scrollY), y);
   }
 });

@@ -171,7 +171,7 @@ test("the board leaves old and incomplete answers uncertain and clears every vie
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await page.goto(`${address}/`);
-  const card = page.locator(".card").first();
+  const card = page.locator(".card a.attempt").first();
   await card.focus();
   await page.getByRole("tooltip").filter({ hasText: "Write · Now" }).waitFor();
   await card.hover();
