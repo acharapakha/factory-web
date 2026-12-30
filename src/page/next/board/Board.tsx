@@ -73,6 +73,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
 
   const all = lanesOf(board, state.queue, state.now, fresh);
   const { rows, coverage } = all;
+  const unknown = rows.some((row) => row.group === "unknown");
   const incompleteQueue = coverage.queue?.current && !coverage.queue.complete;
   const missing = openTicketsReason(coverage.work.older, coverage.work.openElsewhere);
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
@@ -443,6 +444,8 @@ export default function BoardPage({ board, data, base, state, controller, pendin
                     {incompleteQueue && (priority || l === "queue" || l === "progress") && (
                       <p>The tracker's list isn't complete.</p>
                     )}
+                    {l === "attention" && data.incomplete && <p>Some decisions may be missing.</p>}
+                    {(l === "progress" || l === "delivered") && unknown && <p>Some tickets have an unknown state.</p>}
                   </div>
                 </section>
               );

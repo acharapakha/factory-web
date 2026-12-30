@@ -455,12 +455,25 @@ test("an unknown state and a decision without a ticket leave empty lanes at zero
   await page.goto(`${url}#board`);
   await button("Start TICKET-12").waitFor();
   const lane = (name: string) => page.getByRole("region", { name });
+  const decisions = "Some decisions may be missing.";
+  const tickets = "Some tickets have an unknown state.";
+  assert.equal(await page.getByText(decisions).count(), 0);
+  assert.equal(await page.getByText(tickets).count(), 0);
   await change(page, "unknown");
   await lane("Needs you").getByText("Approval (risk unknown)").waitFor();
   const progress = lane("In progress");
   assert.equal(await progress.locator(".count").innerText(), "0");
   assert.equal(await progress.locator(".count").getAttribute("title"), "0 shown");
   await progress.getByRole("heading", { name: "In progress 0 shown", exact: true }).waitFor();
+  const state = page.getByLabel("State", { exact: true });
+  for (const filter of ["all", "delivered"]) {
+    await state.selectOption(filter);
+    await lane("Needs you").getByText(decisions).waitFor();
+    await progress.getByText(tickets).waitFor();
+    await lane("Delivered").getByText(tickets).waitFor();
+    assert.equal(await page.getByText(tickets).count(), 2);
+  }
+  await state.selectOption("all");
   await change(page, "older");
   await page.getByText("Capacity and start mode unknown").waitFor();
   assert.equal(await page.locator(".lane").getByText("Older tickets may still be open.").count(), 3);
