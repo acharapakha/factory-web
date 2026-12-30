@@ -734,7 +734,7 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
 });
 
 // Why: the board has no Stop button for this run. Choosing it must still ask on the right ticket.
-test("12 stop opens the existing question without stopping work", async (t) => {
+test("stop search opens the existing question without stopping work", async (t) => {
   const { page, open, press, presses } = await setup(t, "stop");
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 800 });
@@ -744,8 +744,14 @@ test("12 stop opens the existing question without stopping work", async (t) => {
     assert.equal(await button.locator("kbd").isVisible(), width === 1280);
     await button.click();
     await page.getByRole("dialog", { name: "Find or do" }).waitFor();
-    await page.locator(".palette input:focus").fill("12 stop");
+    const field = page.locator(".palette input:focus");
     const stop = page.getByRole("option", { name: "Stop agent…" });
+    await field.fill("stop");
+    await page.getByRole("group", { name: "TICKET-12 · Keep export fast" }).getByRole("option").waitFor();
+    assert.equal(await page.getByRole("option").count(), 1);
+    await field.fill("stop missing");
+    await page.getByText("No tickets match this command right now.").waitFor();
+    await field.fill("stop export");
     await stop.waitFor();
     assert.equal(await stop.getAttribute("aria-selected"), "true");
     if (width === 400) assert.ok(await stop.evaluate((el) => el.clientHeight >= 44));
