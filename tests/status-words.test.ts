@@ -159,16 +159,21 @@ test("every wait has the same place on the board, in the inbox and on the ticket
 
 // The step is done at the factory's own computer, so the board can only name it.
 test("a plan whose tickets can't all be created says what to do and offers no button for it", () => {
-  const board = boardOf({
+  const facts = {
     status: "running",
     waitsFor: { kind: "plan_publication", reason: "3:5:confirm_absent:fourth" },
     tasks: [],
     openApprovals: 0,
-  });
+  };
+  const board = boardOf(facts);
   const { card } = itemOf(board, "item", NOW);
   assert.match(card?.says ?? "", /3 of 5 tickets created/);
   assert.match(card?.next ?? "", /Check the tracker for fourth/);
-  assert.deepEqual([card?.way, card?.resume], [undefined, undefined]);
+  const question = { itemId: "item", id: "q-1", pipelineId: "p", runId: "run", revision: "1", sequence: 1 };
+  const questions = [{ ...question, openedAt: now, text: "Which one?", options: [], waitUntil: now }];
+  const asked = itemOf({ ...board, questions }, "item", NOW).card;
+  assert.equal(asked?.state, "needs_you");
+  for (const one of [card, asked]) assert.deepEqual([one?.way, one?.resume], [undefined, undefined]);
 });
 
 test("a held approval offers only cancellation unless a request is open", () => {
