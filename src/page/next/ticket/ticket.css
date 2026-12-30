@@ -376,12 +376,6 @@
 .objections li + li {
   margin-top: 8px;
 }
-.review:not(:has(details[open])) .objections p {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 .review .warn {
   font-size: var(--text-sm);
   line-height: var(--line-sm);

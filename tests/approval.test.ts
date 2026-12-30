@@ -24,7 +24,6 @@ test("every critical rule has a plain sentence and an unfamiliar one keeps its o
     "changed_after_red_check",
     "earlier_answer_unknown",
     "sent_back",
-    "open_question",
     "owner_answer",
     "unknown_finding",
     "review_objection",
@@ -34,14 +33,7 @@ test("every critical rule has a plain sentence and an unfamiliar one keeps its o
     assert.notEqual(reasons[0], "Original reason.", rule);
   }
   // These rules have different causes under one code. Only the engine knows which one it was.
-  for (const rule of [
-    "taken_back",
-    "private_text",
-    "missing_review",
-    "ticket_command",
-    "open_finding",
-    "future_rule",
-  ]) {
+  for (const rule of ["taken_back", "missing_review", "ticket_command", "open_finding", "future_rule"]) {
     const critical = {
       state: "critical",
       hits: [hit("review_objection"), hit(rule, "Read this before approving.")],
@@ -66,7 +58,7 @@ test("objections follow the named review and exact change, including a proven jo
   };
   const matched = explainApproval(detail, review);
   assert.deepEqual(matched.objections, review.reasons);
-  assert.equal(matched.note, "Reviewer: “Check both files.” (a.ts, b.ts)");
+  assert.equal(matched.note, 'The reviewer wrote "Check both files." ("a.ts", "b.ts")');
   for (const other of [
     { runId: "later" },
     { headRevision: "older" },
@@ -78,6 +70,41 @@ test("objections follow the named review and exact change, including a proven jo
   const { review: _review, ...unlinked } = detail;
   assert.equal(explainApproval(unlinked, review).note, "");
   const joined = { ...detail, review: { runId: "review", joined: true } };
-  assert.equal(explainApproval(joined, { ...review, headRevision: "older" }).note, matched.note);
-  assert.equal(explainApproval({ ...detail, critical: { state: "unknown" } }, review).note, "");
+  const earlier = explainApproval(joined, { ...review, headRevision: "older" });
+  assert.match(earlier.reasons[0] ?? "", /earlier commit.*reviewed or retested/);
+  assert.match(earlier.note, /^The reviewer of the earlier commit.*Check both files/);
+  const unknown = explainApproval({ ...detail, critical: { state: "unknown" } }, review);
+  assert.equal(unknown.note, matched.note);
+  assert.ok(unknown.objected);
+  assert.match(unknown.reasons.join(" "), /can’t verify why/);
+});
+
+// Why: the card can correct the stored reasons and report a join even without review evidence.
+test("only routine card lines go under Technical details", () => {
+  const warnings = [
+    "You decide whether to merge a published change with private text.",
+    "The target branch moved. The agents have not retested this commit.",
+    "MAKE A CRITICAL CHANGE. Review each reason below.",
+    "  The agent had asked a question. It is closed now.",
+    "The published change contains a private path.",
+    '  file "sample.txt"',
+    "Checks now: failed.",
+    "A new warning.",
+  ];
+  const routine = ["Files changed: 1", '  modified "sample.txt"'];
+  const summary = explainApproval(
+    sampleApprovalDetail({
+      critical: { state: "critical", hits: [hit("open_question"), hit("private_text")] },
+      would: [...warnings, ...routine],
+    }),
+  );
+  assert.deepEqual(summary.points, warnings);
+  assert.deepEqual(summary.routine, routine);
+  assert.deepEqual(summary.reasons, []);
+  const missing = explainApproval(
+    sampleApprovalDetail({
+      critical: { state: "critical", hits: [{ ...hit("missing_review"), subjects: ["joined"], subjectCount: 1 }] },
+    }),
+  );
+  assert.match(missing.reasons[0] ?? "", /reviewed or retested/);
 });

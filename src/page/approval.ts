@@ -1,3 +1,4 @@
+import { fileCountPoint, quoted, warningsIn } from "@acharapakha/factory-client/words";
 import type { ApprovalDetail, Review } from "../reads.ts";
 
 // Keep the factory's sentence where one rule covers several different decisions, and for every new rule.
@@ -25,8 +26,6 @@ function sentence(rule: string, reason: string): string {
       return "The factory can’t tell whether you refused this change before.";
     case "sent_back":
       return "You sent this back earlier and need to check whether the agent followed your instructions.";
-    case "open_question":
-      return "Check whether the agent’s question still needs an answer.";
     case "owner_answer":
       return "Check that the change follows the answers you gave the agent.";
     case "unknown_finding":
@@ -36,22 +35,24 @@ function sentence(rule: string, reason: string): string {
   }
 }
 
-export function explainApproval({ critical, change, review }: ApprovalDetail, last?: Review) {
+export function explainApproval({ critical, change, review, would }: ApprovalDetail, last?: Review) {
   const hits = critical.state === "critical" ? critical.hits : [];
-  const objected = hits.some(({ rule }) => rule === "review_objection");
   // A later review can have the very same diff. Only a named review can speak for this request.
   const objections =
-    objected &&
     last?.variant === "answered" &&
     last.answer === "ask_owner" &&
-    review?.runId === last.runId &&
+    review &&
+    review.runId === last.runId &&
     change.state === "shown" &&
     (review.joined || (last.headRevision === change.commit && last.diffDigest === change.digest))
       ? last.reasons
       : [];
-  const joined =
-    review?.joined || hits.some(({ rule, subjects }) => rule === "missing_review" && subjects[0] === "joined");
+  const objected = objections.length > 0 || hits.some(({ rule }) => rule === "review_objection");
   const reasons = new Set<string>();
+  if (review?.joined)
+    reasons.add(
+      "The review covers the earlier commit. The joined commit hasn’t been reviewed or retested by the agents.",
+    );
   if (objected) {
     const count = objections.length;
     reasons.add(
@@ -62,17 +63,29 @@ export function explainApproval({ critical, change, review }: ApprovalDetail, la
           : `The reviewer has ${count} open objections.`,
     );
   }
-  for (const { rule, reason } of hits) {
-    if (rule === "review_objection") continue;
-    if (rule === "missing_review" && joined) reasons.add("The reviewer hasn’t checked this version.");
+  for (const { rule, reason, subjects } of hits) {
+    // The card knows whether the question closed or the text was already published. The stored mark can predate both.
+    if (rule === "review_objection" || rule === "open_question" || rule === "private_text") continue;
+    if (rule === "missing_review" && subjects[0] === "joined")
+      reasons.add("The agents haven’t reviewed or retested this commit since the target branch changed.");
     else reasons.add(sentence(rule, reason));
   }
   if (critical.state === "unknown") reasons.add("The factory can’t verify why this change needs approval.");
   if (critical.state === "not_critical") reasons.add("The factory needs your approval to proceed with this change.");
+  // Keep the card’s own critical block, including corrections, and join warnings even without a review.
+  const warnings = warningsIn(would, false);
+  const points = would.filter((_, i) => warnings[i]);
+  const routine = would.filter((_, i) => !warnings[i]);
+  const count = change.state === "shown" ? fileCountPoint(would, change.fileCount) : undefined;
+  if (count) points.push(count);
+  const reviewer = review?.joined ? "The reviewer of the earlier commit" : "The reviewer";
   const note = objections
-    .map(({ text, paths }) => `Reviewer: “${text}”${paths.length ? ` (${paths.join(", ")})` : ""}`)
+    .map(
+      ({ text, paths }) =>
+        `${reviewer} wrote ${quoted(text)}${paths.length ? ` (${paths.map(quoted).join(", ")})` : ""}`,
+    )
     .join("\n");
-  return { reasons: [...reasons], objections, objected, joined, note };
+  return { reasons: [...reasons], objections, objected, points, routine, reviewer, note };
 }
 
 export type Explanation = ReturnType<typeof explainApproval>;

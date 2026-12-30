@@ -25,14 +25,14 @@ export function PullRequest({ pullRequest }: Pick<Card, "pullRequest">) {
   );
 }
 
-export function CriticalWord({ critical }: { readonly critical: Critical }) {
+export function CriticalWord({ critical, reasons }: { readonly critical: Critical; reasons: readonly string[] }) {
   switch (critical.state) {
     case "critical":
       return (
         <div className="critical">
           <strong>Critical change</strong>
           <ul>
-            {[...new Set(critical.hits.map(({ reason }) => reason))].map((reason) => (
+            {reasons.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
           </ul>

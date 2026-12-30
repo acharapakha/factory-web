@@ -1,5 +1,5 @@
-import { fileCountPoint, warningsIn } from "@acharapakha/factory-client/words";
-import { memo } from "react";
+import { quoted } from "@acharapakha/factory-client/words";
+import { Fragment, memo } from "react";
 import type { ApprovalDetail } from "../reads.ts";
 import type { Explanation } from "./approval.ts";
 import type { DiffLine } from "./diff.ts";
@@ -40,14 +40,10 @@ export const Lines = ({ rows, parts }: { readonly rows: readonly Row[]; readonly
 );
 
 /** What the owner has to know before a decision: each warning of the request, and whether it fits the change. */
-export function OpenPoints({ detail: { would, critical, change } }: { readonly detail: ApprovalDetail }) {
-  const warns = warningsIn(would, critical.state === "critical");
-  const points = would.filter((_, index) => warns[index]);
-  const count = change.state === "shown" ? fileCountPoint(would, change.fileCount) : undefined;
-  if (count) points.push(count);
+export function OpenPoints({ points }: Pick<Explanation, "points">) {
   if (points.length === 0) return null;
   return (
-    <div className="surface pad">
+    <div className="warn">
       <strong>Know this before you decide</strong>
       <ul>
         {points.map((point, index) => (
@@ -66,9 +62,8 @@ export const NO_CHANGE = {
 } as const;
 
 export const Request = memo(({ detail, explanation }: { detail: ApprovalDetail; explanation: Explanation }) => {
-  const { title, would, untrusted, critical, steps, evidence, change } = detail;
-  const { reasons, objections } = explanation;
-  const count = change.state === "shown" ? fileCountPoint(would, change.fileCount) : undefined;
+  const { title, untrusted, critical, steps, evidence } = detail;
+  const { reasons, objections, points, routine } = explanation;
   return (
     <>
       {reasons.map((reason, i) => (i === 0 ? <h3 key={reason}>{reason}</h3> : <p key={reason}>{reason}</p>))}
@@ -78,41 +73,40 @@ export const Request = memo(({ detail, explanation }: { detail: ApprovalDetail; 
             // biome-ignore lint/suspicious/noArrayIndexKey: recorded review order
             <li key={index}>
               <p>
-                <bdi>“{text}”</bdi>
+                {explanation.reviewer} wrote <bdi>{quoted(text)}</bdi>{" "}
+                {paths.length > 0 && (
+                  <code className="small">
+                    (<bdi>{paths.map(quoted).join(", ")}</bdi>)
+                  </code>
+                )}
               </p>
-              {paths.length > 0 && (
-                <code className="small">
-                  <bdi>{paths.join(", ")}</bdi>
-                </code>
-              )}
             </li>
           ))}
         </ol>
       )}
-      {explanation.joined && <p className="small">Asked again, because the target branch changed.</p>}
-      {count && <p className="warn">{count}</p>}
+      {critical.state === "critical" && (
+        <ul className="subjects" aria-label="What makes it critical">
+          {critical.hits.map(({ subjects, subjectCount }, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: recorded order, a rule can occur twice
+            <Fragment key={index}>
+              {subjects.map((subject, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: subjects can repeat
+                <li key={i}>
+                  <code>{subject}</code>
+                </li>
+              ))}
+              {subjectCount > subjects.length && <li>and {subjectCount - subjects.length} more</li>}
+            </Fragment>
+          ))}
+        </ul>
+      )}
+      <OpenPoints points={points} />
       <details>
         <summary>Technical details</summary>
         <h3>{title}</h3>
-        {critical.state === "critical" &&
-          critical.hits.map(({ reason, subjects, subjectCount }, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: recorded order, a rule can occur twice
-            <div key={index}>
-              <p>{reason}</p>
-              <ul>
-                {subjects.map((subject, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: subjects can repeat
-                  <li key={i}>
-                    <code>{subject}</code>
-                  </li>
-                ))}
-                {subjectCount > subjects.length && <li>and {subjectCount - subjects.length} more</li>}
-              </ul>
-            </div>
-          ))}
         <h3>What approval would do</h3>
         {untrusted && <p>Parts of this come from the ticket and the agent. They stand in quotes.</p>}
-        <Lines parts rows={would.map((text) => ({ text }))} />
+        <Lines parts rows={routine.map((text) => ({ text }))} />
         <h3>Steps and evidence</h3>
         <Lines
           rows={[

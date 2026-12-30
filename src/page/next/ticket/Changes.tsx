@@ -10,7 +10,6 @@ import { actionKey, busyFor } from "../../presses.ts";
 import { NO_CHANGE, OpenPoints, Request } from "../../Request.tsx";
 import { obstacle } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
-import { words } from "../words.ts";
 import type { Controls } from "./Dock.tsx";
 import { useDraft } from "./Draft.tsx";
 
@@ -44,12 +43,9 @@ function Decision({
   const returns = current ? detail.returns : undefined;
   const writing = !!answer && answer !== "approve";
   const possible = current && (answer !== "send_back" || returns?.state === "possible");
+  const untouched = useRef(true);
   function set(answer?: Answer) {
-    if (answer === "send_back" && target && explanation && state.connection.state === "shown") {
-      const draft = { ...target, kind: answer, itemId, projectId: state.connection.board.projectId } as const;
-      const note = explanation.note;
-      if (note && note.length <= TEXT_LIMIT && !words.get(draft)) words.put(draft, note);
-    }
+    untouched.current = true;
     ask(answer && target ? { ...target, answer } : undefined);
   }
   const { text, write, controls, field } = useDraft(
@@ -64,6 +60,14 @@ function Decision({
         }
       : undefined,
   );
+  const note = explanation?.note;
+  useLayoutEffect(() => {
+    if (text) untouched.current = false;
+    if (possible && answer === "send_back" && untouched.current && note && note.length <= TEXT_LIMIT) {
+      untouched.current = false;
+      write(note);
+    }
+  }, [answer, possible, text, note, write]);
   useLayoutEffect(() => {
     if (answer) field.current?.focus({ preventScroll: true });
   }, [answer, field]);
@@ -147,7 +151,7 @@ function Decision({
               <>
                 <strong>{detail.title}</strong>
                 {detail.change.state === "shown" && <code>{detail.change.commit}</code>}
-                <CriticalWord critical={detail.critical} />
+                <CriticalWord critical={detail.critical} reasons={explanation?.reasons ?? []} />
               </>
             ) : (
               <Notice>
@@ -183,7 +187,7 @@ function Decision({
                 )}
               </>
             )}
-            {current && <OpenPoints detail={detail} />}
+            {current && explanation && <OpenPoints points={explanation.points} />}
             <div className="row wrap">
               {possible && (
                 <button

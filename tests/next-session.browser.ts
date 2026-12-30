@@ -343,6 +343,8 @@ test("a decision and an instruction reach the factory from the page, with every 
     await route.fulfill({ response, json: { ...rest, items: withPull } });
   });
   const warnings = [
+    "MAKE A CRITICAL CHANGE. Nobody but you should approve it:",
+    '  A revert does not bring the data back. In: "db/2.sql"',
     "Checks now: not started for this commit.",
     "Not searched for: other words of the ticket. Compare the texts above and the files yourself.",
     "Not checked: changes to files that were hidden from the agent, changes to contract tests that nobody agreed to, and code taken over from an experiment.",
@@ -353,11 +355,7 @@ test("a decision and an instruction reach the factory from the page, with every 
     page.locator(place).locator("div", { hasText: "Know this before you decide" }).last().getByRole("listitem");
   await page.goto(`${address}#ticket/item-2/2`);
   await approve.waitFor();
-  assert.equal(await warned(".review").count(), 0);
-  assert.equal(await page.locator(".review .warn").innerText(), warnings.at(-1));
-  const details = page.locator(".review details");
-  await details.getByText("Technical details").click();
-  for (const line of warnings.slice(0, -1)) assert.ok((await details.innerText()).includes(line));
+  assert.deepEqual(await warned(".review").allTextContents(), warnings);
   const there = page.locator(".ticket").getByRole("link", { name: "Pull request #7" });
   await there.waitFor();
   assert.equal(await there.getAttribute("href"), "https://example.org/o/r/pull/7");

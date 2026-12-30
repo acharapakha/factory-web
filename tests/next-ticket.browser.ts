@@ -33,9 +33,10 @@ const detail=sampleApprovalDetail();
 if(mode==="returned")detail.returns={state:"possible",used:3};
 if(mode==="returns-used-up")detail.returns={state:"used_up",used:2};
 const review={variant:"answered",answer:"ask_owner",summary:"Check the migration.",reasons:[]};
-if(mode==="objections"){
+if(mode==="objections"||mode==="late"){
  detail.review={runId:"review",joined:false};
  detail.critical={state:"critical",hits:[{rule:"review_objection",reason:"Review required.",subjects:["unsure"],subjectCount:1}]};
+ if(mode==="late")detail.critical={state:"unknown"};
  board.approvals[0].critical=detail.critical;
  detail.would=["Files changed: 2","More information."];
  Object.assign(review,{runId:"review",headRevision:detail.change.commit,diffDigest:detail.change.digest,
@@ -66,7 +67,10 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
  numbers:{asOf:at,spend:{priceListDate:"2026-01-01",tickets:[ticket]}}},
- intercept:async q=>q.kind==="approval"&&q.whole?{ok:true,at,value:{...detail,change}}:undefined,
+ intercept:async q=>{
+  if(mode==="late"&&q.kind==="review")await new Promise(resolve=>window.releaseReview=resolve);
+  if(q.kind==="approval"&&q.whole)return {ok:true,at,value:{...detail,change}};
+ },
  act:async p=>{window.presses.push(p);return mode==="lost"?{state:"unknown"}:mode==="refused"?{state:"refused",code:"voided",reason:"changed"}:{state:"done"}}
 });
 window.reads=source.reads;
@@ -175,9 +179,11 @@ test("the owner can inspect objections and send them back by keyboard", async (t
     await open("objections", "#ticket/item-2/2");
     const review = page.locator(".review");
     await review.getByText("The reviewer has 2 open objections.").waitFor();
-    assert.doesNotMatch(await review.innerText(), /unsure|sha256|More information/);
+    await review.getByText("unsure").waitFor();
+    await review.getByText("More information.").waitFor();
+    assert.doesNotMatch(await review.innerText(), /sha256|Files changed/);
     const files = review.locator(".objections code");
-    assert.deepEqual(await files.allTextContents(), ["src/export.ts", "later.sql"]);
+    assert.deepEqual(await files.allTextContents(), ['("src/export.ts")', '("later.sql")']);
     const bottom = await files.last().boundingBox();
     const first = page.locator(".approvalChoices button").first();
     assert.equal(await first.getAttribute("data-key"), "s");
@@ -185,7 +191,7 @@ test("the owner can inspect objections and send them back by keyboard", async (t
     assert.ok(button && bottom && bottom.y + bottom.height <= button.y && button.y + button.height <= 800);
     await review.locator("summary").focus();
     await page.keyboard.press("Enter");
-    await review.getByText("More information.").waitFor();
+    await review.getByText("Files changed: 2").waitFor();
     await page.keyboard.press("Enter");
     await page.keyboard.press("s");
     const field = page.getByLabel("Your reason");
@@ -200,6 +206,27 @@ test("the owner can inspect objections and send them back by keyboard", async (t
     assert.equal(await field.inputValue(), edited);
     await page.getByRole("button", { name: "Send back to the agent" }).click();
     assert.equal((await presses(page))[0]?.action.text, edited);
+  }
+});
+
+// Why: the review and the approval arrive independently. Even an intentional deletion is an edit.
+test("a late review fills only an untouched Send back draft", async (t) => {
+  const { page, open } = await setup(t);
+  for (const edit of [undefined, "My reason", ""]) {
+    await page.goto("about:blank"); // Reopening the same hash can keep the dialog and the released review.
+    await open("late", "#ticket/item-2/2");
+    await page.locator('.approvalChoices [data-key="s"]').click();
+    const field = page.getByLabel("Your reason");
+    assert.equal(await field.inputValue(), "");
+    if (edit !== undefined) {
+      await field.fill("My reason");
+      if (!edit) await field.fill("");
+    }
+    await page.evaluate(() => (window as unknown as { releaseReview: () => void }).releaseReview());
+    await page.locator(".review .objections").waitFor();
+    assert.equal(await page.locator(".approvalChoices button").first().getAttribute("data-key"), "s");
+    if (edit === undefined) assert.match(await field.inputValue(), /No backup is made/);
+    else assert.equal(await field.inputValue(), edit);
   }
 });
 
