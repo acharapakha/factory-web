@@ -141,6 +141,19 @@ test("after a ticket closes, a newly chosen row goes before the saved one", () =
   assert.equal(focused, rows[1]);
 });
 
+// Why: restoring the row between focus and Enter reopens the peek instead of expanding the summary.
+test("a summary focused after a peek closes keeps focus through the return frame", () => {
+  const opener = element("#board?peek=last");
+  rows = [opener];
+  start("#board");
+  go("#board?peek=last", { origin: "#board?peek=last", index: 0 });
+  go("#board");
+  const summary = element();
+  summary.focus();
+  runFrames();
+  assert.equal(focused, summary);
+});
+
 test("after a ticket closes without a choice, the saved row gets the focus", () => {
   closeTicket();
   runFrames();
