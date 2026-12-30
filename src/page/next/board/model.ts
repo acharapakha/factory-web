@@ -5,7 +5,7 @@ import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
-import { hasRoom } from "../../view.ts";
+import { hasRoom, waitingForAgent } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
 
 /** The ways to see the board's tickets. `list` is what the address says of the choice. */
@@ -220,7 +220,10 @@ export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>,
   const priority = Object.keys(priorities).find((k) => k === choices.priority) ?? "";
   const query = choices.q ?? "";
   const filtered = !!(query || status !== "all" || priority);
-  const rows = priority ? all.rows.filter((r) => r.priority === priority) : all.rows;
+  const first = (row: LaneRow) => row.lane === "queue" || (row.lane === "progress" && waitingForAgent(row.agentWork));
+  const rows = (priority ? all.rows.filter((r) => r.priority === priority) : all.rows).toSorted(
+    (a, b) => Number(first(b)) - Number(first(a)),
+  );
   const pages = filteredLanes(
     { ...all, rows },
     { query, status },

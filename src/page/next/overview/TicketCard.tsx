@@ -3,8 +3,9 @@ import type { Visits } from "../../../reads.ts";
 import type { BoardSnapshot } from "../../controller.ts";
 import { hashOf } from "../../routes.ts";
 import { segmentsOf } from "../../segments.ts";
-import { age, type Card, looks } from "../../view.ts";
+import { type AgentWork, age, agentBadge, type Card, looks, waitingForAgent } from "../../view.ts";
 import type { ListRoute } from "../navigation.ts";
+import { AgentWorkStatus } from "../ticket/AgentWork.tsx";
 import { Tooltip } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import type { Summary } from "./summary.ts";
@@ -21,13 +22,12 @@ interface Props {
   state?: BoardSnapshot;
   list?: boolean;
   card?: Card | undefined;
+  work?: AgentWork | undefined;
   /** Since when an open approval or question waits. The card says it instead of when the work started. */
   waitsSince?: string | undefined;
   ticket?: string;
   title?: string | undefined;
   badge?: string;
-  /** Colors the badge of a ticket without an attempt like work under way. */
-  neutral?: boolean;
   priority?: string | undefined;
   children?: ReactNode;
 }
@@ -39,11 +39,11 @@ export function TicketCard({
   state,
   list,
   card,
+  work = card?.agentWork,
   waitsSince,
   ticket,
   title,
   badge,
-  neutral,
   priority,
   children,
 }: Props) {
@@ -57,25 +57,29 @@ export function TicketCard({
     read?.state === "read" ? read : last ? { state: "read", visits: last, old: true } : undefined,
   );
   const stage = path?.parts.find((p) => p.current)?.part.name;
-  const note = card?.saying ? `Agent · “${card.saying}”` : (card?.note ?? card?.says);
+  const waiting = waitingForAgent(work);
+  const note = card?.saying ? `Agent · “${card.saying}”` : (card?.note ?? (!waiting && card?.says));
   const steps = path?.parts
     .map(({ part, word, visits }) => `${part.name} · ${word}${visitText(visits, path.read)}`)
     .join("\n");
   const label =
+    (card && agentBadge(card)) ??
     badge ??
     (card && (stage && (card.state === "working" || card.state === "waiting") ? stage : looks[card.state].word));
   const color =
     card?.state === "failed" || label === "Critical approval"
       ? "red"
-      : card?.state === "delivered" || label === "Ready"
-        ? "green"
-        : card?.state !== "working" && !neutral
-          ? "orange"
-          : stage === "Review"
-            ? "purple"
-            : stage === "Write"
-              ? "blue"
-              : "teal";
+      : waiting
+        ? "orange"
+        : card?.state === "delivered" || label === "Ready"
+          ? "green"
+          : card?.state !== "working" || work?.state === "unknown"
+            ? "orange"
+            : stage === "Review"
+              ? "purple"
+              : stage === "Write"
+                ? "blue"
+                : "teal";
   const key = (
     <>
       <span className="pi">
@@ -89,7 +93,7 @@ export function TicketCard({
   );
   const name = <strong className="grow">{title || card?.title || "Title unknown"}</strong>;
   const pill = (
-    <span className={`pill ${color}`} data-stage={badge ? undefined : stage}>
+    <span className={`pill ${color}`} data-stage={badge || waiting ? undefined : stage}>
       <i />
       {label}
     </span>
@@ -124,7 +128,7 @@ export function TicketCard({
           {path?.again
             ? "Returned"
             : (card.pullRequest?.label ??
-              (!board && data.fresh && data.working.has(card.itemId) ? (
+              (!board && work?.state === "working" && data.fresh && data.working.has(card.itemId) ? (
                 <>
                   <Icon name="agents" size={15} />
                   {data.preparing.has(card.itemId) ? "Preparing" : looks[card.state].word}
@@ -156,7 +160,7 @@ export function TicketCard({
           {path.parts.map(({ part, current, visits }) => (
             <i
               key={part.name}
-              className={current ? "current" : part.state}
+              className={current && work?.state === "working" ? "current" : part.state}
               data-repeat={(visits?.length ?? 0) > 1 || undefined}
             />
           ))}
@@ -177,20 +181,26 @@ export function TicketCard({
       )}
     </>
   );
-  const cls = list ? "ticketrow" : "card surface";
+  const cls = `${list ? "ticketrow" : "card surface"}${waiting ? " noAgent" : ""}`;
+  const contents = (
+    <>
+      {face}
+      {work && <AgentWorkStatus work={work} />}
+    </>
+  );
   const link = card && (
     <a
       className={board ? "face" : cls}
       href={(project?.url ?? "") + hashOf({ ...base, peek: { name: card.itemId, tab: 0 } })}
       aria-describedby={list ? undefined : id}
     >
-      {face}
+      {contents}
     </a>
   );
   if (!board) return link;
   return (
     <div className={cls}>
-      {link || <div className="face">{face}</div>}
+      {link || <div className="face">{contents}</div>}
       {children}
     </div>
   );

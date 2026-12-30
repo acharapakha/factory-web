@@ -2,7 +2,7 @@
 import type { Board } from "../reads.ts";
 import type { QueueState } from "./controller.ts";
 import { evaluateQueue, openElsewhere, type QueueCard, queueBeside, ticketsToDo } from "./queue-view.ts";
-import { type ApprovalCard, type Card, itemNamed, viewOf } from "./view.ts";
+import { type AgentWork, type ApprovalCard, type Card, itemNamed, viewOf } from "./view.ts";
 
 export type Lane = "queue" | "progress" | "attention" | "delivered";
 
@@ -28,6 +28,7 @@ export interface LaneRow {
   readonly state?: Card["state"];
   /** The work, and what the factory said of it. Absent for a ticket that is only in the tracker. */
   readonly card?: Card;
+  readonly agentWork?: AgentWork;
   readonly record?: Board["items"][number];
   /** The open requests of this item. */
   readonly approvals: readonly ApprovalCard[];
@@ -54,13 +55,14 @@ const RECENT = 3;
 const LANES = Object.keys(GROUPS) as Lane[];
 const OVER: readonly Card["state"][] = ["delivered", "failed", "cancelled"];
 
-function placeOf({ state }: Card, asked: boolean): Pick<LaneRow, "lane" | "group"> {
+function placeOf({ state, agentWork }: Card, asked: boolean): Pick<LaneRow, "lane" | "group"> {
   if (asked) return { lane: "attention", group: "approval" };
   switch (state) {
     case "needs_you":
     case "stuck":
       return { lane: "attention", group: state };
     case "working":
+      return { lane: "progress", group: agentWork?.state === "idle" ? "waiting" : state };
     case "waiting":
       return { lane: "progress", group: state };
     case "delivered":
@@ -111,6 +113,10 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
   const requests = Map.groupBy(view.approvals, ({ itemId }) => itemId);
 
   const rows: LaneRow[] = [];
+  const noAttempt: AgentWork =
+    fresh && (!board.older || openElsewhere(board) === 0)
+      ? { state: "idle", reason: "The factory has no open attempt for this ticket." }
+      : { state: "unknown" };
   for (const [key, cards] of Map.groupBy(work.values(), ({ ticket }) => ticket)) {
     // Only the items of this ticket, so that no other one is named by an ID that reads like its key.
     const counts = itemNamed({ ...board, items: board.items.filter(({ ticket }) => ticket.key === key) }, key);
@@ -118,6 +124,13 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
     const history = cards.filter((card) => !apart(card)).toSorted((a, b) => b.startedAt.localeCompare(a.startedAt));
     for (const card of cards.filter(apart)) {
       const record = records.get(card.itemId);
+      const agentWork =
+        card.agentWork ??
+        (card.state !== "delivered" &&
+        ticketOfKey.get(key)?.state === "started" &&
+        cards.every(({ agentWork }) => !agentWork)
+          ? noAttempt
+          : undefined);
       rows.push({
         id: `item:${card.itemId}`,
         ...placeOf(card, requests.has(card.itemId)),
@@ -125,6 +138,7 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
         itemId: card.itemId,
         state: card.state,
         card,
+        ...(agentWork && { agentWork }),
         ...(record && { record }),
         approvals: requests.get(card.itemId) ?? [],
         history: card.itemId === counts ? history : [],
@@ -144,6 +158,7 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
       id: `ticket:${card.key}`,
       lane: group === "started_problem" ? "progress" : "queue",
       group,
+      ...(group === "started_problem" && { agentWork: noAttempt }),
       ...factsOf(card.key, card.title),
       approvals: [],
       history: [],

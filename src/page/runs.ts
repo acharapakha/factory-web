@@ -3,7 +3,10 @@
 import { isMerged } from "@acharapakha/factory-client/words";
 import type { Board } from "../reads.ts";
 import { openElsewhere } from "./queue-view.ts";
+import { ASKING, FINISHED, knownTasks, WORKING } from "./run-state.ts";
 import { OVER, untold, waiting } from "./view.ts";
+
+export { PREPARING, WORKING } from "./run-state.ts";
 
 type Row = Board["items"][number];
 
@@ -47,11 +50,6 @@ export interface Runs {
   readonly unlisted: readonly string[];
 }
 
-/** The phase is kept beside the count: preparing a workspace is not yet a turn. */
-export const PREPARING = ["requested", "admitting", "provisioning"];
-export const WORKING = ["in_turn", "idle", "recovering", ...PREPARING, "attached"];
-const ASKING = ["awaiting_input", "awaiting_approval", "stopped"];
-const FINISHED = ["done", "failed", "cancelled"];
 /** In these an item waits before or between its runs. */
 const RESTING = ["received", "triaging", "ready", "awaiting_type", "paused", "parked_migration", "parked_runtime"];
 
@@ -119,32 +117,6 @@ function rests({ status: { itemId, status, stage, tasks }, progress }: Row, boar
     (stage?.stageId === "brief" && known.some(({ run }) => run?.phase === "completed")) ||
     waiting(board).some((approval) => approval.itemId === itemId) ||
     (board.questions ?? board.partialQuestions ?? []).some((question) => question.itemId === itemId)
-  );
-}
-
-// A second task can be unknown even when the first one explains the ticket.
-const INACTIVE = [
-  ...FINISHED,
-  "pending",
-  "ready",
-  "waiting_capacity",
-  "waiting_lease",
-  "waiting_answer",
-  "waiting_approval",
-  "waiting_human_step",
-  "waiting_linked_item",
-  "waiting_quota",
-  "waiting_credential",
-];
-const PHASES = [...WORKING, ...ASKING, "stopping", "completed", "suspended", "failed", "cancelled", "superseded"];
-
-function knownTasks({ status, tasks }: Row["status"]) {
-  return (
-    status !== "running" ||
-    (tasks.variant === "known" &&
-      tasks.items.every(({ state, run }) =>
-        state === "running" ? run && PHASES.includes(run.phase) : INACTIVE.includes(state),
-      ))
   );
 }
 
