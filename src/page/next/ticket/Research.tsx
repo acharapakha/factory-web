@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { TicketAction } from "../../../actions.ts";
 import type { Board, Lines, Research as Result } from "../../../reads.ts";
 import { actionKey, busyFor } from "../../presses.ts";
+import { OVER } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { useDetail } from "../ui/detail.ts";
 import type { Controls } from "./Dock.tsx";
@@ -104,7 +105,10 @@ function ResultPanel(props: Props) {
   if (detail === undefined) return <p role="status">Reading research…</p>;
   if (!detail || detail.variant === "unavailable")
     return <Notice>Research unavailable. Check the result in the terminal.</Notice>;
-  if (detail.variant === "none") return <p>No research result yet. Check the terminal if a direction is due.</p>;
+  if (detail.variant === "none")
+    return status.status === "taken_over" ? null : (
+      <p>No research result yet. Check the terminal if a direction is due.</p>
+    );
   if (detail.variant === "report") {
     const { findings, recommendations, unverified, followUps, references } = detail;
     return (
@@ -135,7 +139,7 @@ function ResultPanel(props: Props) {
     status.stage?.stageId === "brief";
   // The brief stays the last result until the report is there, and the last stage that of an item which ended.
   const over =
-    ["closed", "failed", "cancelled", "stopping"].includes(status.status) ||
+    OVER.includes(status.status) ||
     (status.stage !== undefined && status.stage.stageId !== "brief") ||
     (last?.action.kind === "direction" &&
       last.action.digest === resultDigest &&
@@ -181,6 +185,8 @@ function ResultPanel(props: Props) {
 
 export default function Research(props: Props) {
   if (!props.board.operations?.includes("GetResearchResult"))
-    return <Notice>Read the research and choose a direction in the terminal.</Notice>;
+    return props.status.status === "taken_over" ? null : (
+      <Notice>Read the research and choose a direction in the terminal.</Notice>
+    );
   return <ResultPanel {...props} />;
 }

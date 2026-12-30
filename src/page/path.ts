@@ -1,6 +1,7 @@
 // The parts that a ticket goes through, and where it is among them. Pure, so it can be tested without a browser.
-import type { State } from "@acharapakha/factory-client/words";
+
 import type { Board, OpenApproval, Review } from "../reads.ts";
+import type { State } from "./view.ts";
 
 type Row = Board["items"][number];
 
@@ -206,7 +207,7 @@ export function pathOf(facts: Facts): Path | undefined {
   const { status, workTypeId, stage, lastTransitionAt, tasks } = row.status;
   const stages = workTypeId !== undefined && Object.hasOwn(KINDS, workTypeId) ? KINDS[workTypeId] : undefined;
   const here = stages?.findIndex(({ id }) => id === stage?.stageId) ?? -1;
-  const over = status === "failed" || status === "cancelled";
+  const over = status === "failed" || status === "cancelled" || status === "taken_over";
   const finished = status === "delivered" || status === "closed";
   const present = (name: string): Part => ({
     name,

@@ -9,7 +9,7 @@ import { hashOf } from "../../routes.ts";
 import { age, clock, hasRoom } from "../../view.ts";
 import { boardRoute, type ListRoute } from "../navigation.ts";
 import { Notice } from "../ui/controls.tsx";
-import { batchLanes, olderNotice, trackerOf } from "./model.ts";
+import { batchLanes, labels, olderNotice, trackerOf } from "./model.ts";
 
 export function Queue({
   board,
@@ -103,6 +103,7 @@ export function Blockers({ row, rows, base }: { row: LaneRow; rows: readonly Lan
       {!t.blockers.length && "Dependencies disagree. Check the tracker."}
       {t.blockers.map((b) => {
         const target = rows.find((r) => r.key === b.key);
+        const taken = target?.state === "taken_over";
         const lane = target?.lane ?? "queue";
         const href = target?.itemId
           ? hashOf({ ...base, peek: { name: target.itemId, tab: 0 } })
@@ -140,7 +141,8 @@ export function Blockers({ row, rows, base }: { row: LaneRow; rows: readonly Lan
             ) : (
               b.key
             )}{" "}
-            · {b.says}
+            · {taken ? labels.taken_over : b.says}
+            {taken && b.state === "look" && ` · ${b.says}`}
           </div>
         );
       })}
