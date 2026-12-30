@@ -1,4 +1,4 @@
-// What becomes of a request to add a project, and of a stop or a start. Pure, so that every way can be tested.
+// What becomes of a request to add a project, and of a change to it. Pure, so that every way can be tested.
 //
 // An addition:       none -> sending -> taken -> refused     the list tells how it goes on, by the ID of the request
 //                            sending -> refused | unknown
@@ -8,8 +8,9 @@
 //                            asking -> outdated              the list no longer says what the question was about
 //                            asking -> sending -> none | refused | unknown
 //                            unknown -> none | refused       only by its receipt
+// Changes to new starts go straight to sending.
 // Which project the page shows is no state here: it is fixed by the page's address (see `live-source.ts`).
-import type { AddProject, ControlProject, Outcome, Press } from "../actions.ts";
+import type { AddProject, ControlProject, Lifecycle, Outcome, Press } from "../actions.ts";
 import type { ProjectRow } from "../projects.ts";
 
 type Refusal = Extract<Outcome, { readonly state: "refused" }>;
@@ -29,7 +30,7 @@ export type Adding =
   | { readonly state: "unknown"; readonly press: Add; readonly why?: Refusal };
 export type Controlling =
   | { readonly state: "none" }
-  | { readonly state: "asking"; readonly action: ControlProject; readonly name: string }
+  | { readonly state: "asking"; readonly action: Lifecycle; readonly name: string }
   | { readonly state: "outdated"; readonly name: string; readonly why: Outdated }
   | { readonly state: "sending"; readonly press: Control; readonly name: string }
   | { readonly state: "refused"; readonly press: Control; readonly name: string; readonly why: Refusal }

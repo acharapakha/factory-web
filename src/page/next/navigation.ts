@@ -14,9 +14,7 @@ function current() {
   const list = route.kind === "page" ? route : routeOf(history.state?.list ?? "");
   const page = list.kind === "page" ? list : overview;
   const full = route.kind === "ticket";
-  const missing =
-    route.kind === "missing" ||
-    (!full && !["overview", "inbox", "board", "agents", "analytics", "settings", "system"].includes(page.page));
+  const missing = route.kind === "missing";
   const target = missing ? undefined : full ? route.ticket : page.peek;
   return {
     page,
@@ -78,9 +76,10 @@ export function useNavigation(controller: BoardController) {
       const y = source?.y;
       const index = source?.index ?? 0;
       // A frame overtaken by another page or a ticket would move the focus in a view it was not meant for.
-      if (next.target || next.page.page !== before.page.page) cancel();
+      const changed = next.page.page !== before.page.page || next.page.section !== before.page.section;
+      if (next.target || changed) cancel();
       if (next.target && !next.full && before.full) requestAnimationFrame(() => scrollTo(0, y ?? 0));
-      if (returning || (!next.target && next.page.page !== before.page.page)) {
+      if (returning || (!next.target && changed)) {
         // On a busy machine this frame is late, and a key may have moved the focus on the new page already.
         let chosen: Element | undefined;
         const choose = (e: FocusEvent) => {

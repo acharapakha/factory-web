@@ -24,6 +24,8 @@ type Decline = { readonly code: string; readonly reason?: string };
 const AT = "2030-01-01T10:00:00.000Z";
 const LABELS = { untrusted: false, sensitive: false, uSources: [], sSources: [] };
 const OPERATIONS: readonly (readonly [RegExp, string, string])[] = [
+  [/\/admission\/policy$/, "SetAdmission", "admission"],
+  [/\/admission\/drain$/, "DrainAdmission", "admission"],
   [/\/commands\/stop$/, "StopWork", "item"],
   [/\/reports$/, "HumanReport", "item"],
   [/\/direction$/, "SubmitDirection", "item"],
@@ -44,6 +46,8 @@ const bodyOf = async (request: IncomingMessage) => {
 export async function commandsApi(t: TestContext, upstream?: string) {
   const calls: Call[] = [];
   const receipts = new Map<string, { readonly same: string; readonly receipt: object }>();
+  const admissions = new Map<string, object>();
+  const initial = { mode: "manual", maxOpen: 1, draining: false, revision: 1, activeItemIds: [] };
   const remarks: { id: string; runId: string; text: string; state: string }[] = [];
   const control = {
     /** The next command of this operation is stored, and its answer gets lost. */
@@ -93,16 +97,23 @@ export async function commandsApi(t: TestContext, upstream?: string) {
     return revision === `talk-${remarks.length}` ? undefined : { code: "stale_revision" };
   }
 
-  function store(operation: string, kind: string, { commandId, schemaId, expectedRevision, payload }: Body) {
+  function store(
+    operation: string,
+    kind: string,
+    { commandId, schemaId, expectedRevision, payload }: Body,
+    projectId = "proj-1",
+  ) {
     const declined =
       operation === "SubmitSteer" ? (control.decline ?? unheard(expectedRevision, payload)) : control.decline;
     control.decline = undefined;
     const id = operation === "SubmitIntake" ? "item-30" : `ref-${calls.length}`;
     if (!declined && operation === "SubmitSteer")
       remarks.push({ id, runId: "run-1", text: String(payload.text), state: "pending" });
+    if (!declined && (operation === "SetAdmission" || operation === "DrainAdmission"))
+      admissions.set(projectId, { ...(admissions.get(projectId) ?? initial), ...payload, revision: calls.length + 1 });
     const receipt = {
       instanceId: "inst-1",
-      projectId: "proj-1",
+      projectId,
       commandId,
       principalScopeId: "principal-1",
       operationName: operation,
@@ -123,10 +134,10 @@ export async function commandsApi(t: TestContext, upstream?: string) {
         : {
             disposition: "applied",
             resultingRef: {
-              projectId: "proj-1",
+              projectId,
               kind,
               id,
-              schemaId: "urn:factory:messaging:Message:1",
+              schemaId: kind === "admission" ? "urn:factory:intake:Admission:1" : "urn:factory:messaging:Message:1",
               labels: LABELS,
               provenanceRef: "prov-1",
             },
@@ -150,10 +161,13 @@ export async function commandsApi(t: TestContext, upstream?: string) {
       onward.on("error", () => response.destroy());
       onward.end(sent);
     };
+    const projectId = /\/projects\/([^/]+)\//.exec(pathname)?.[1];
     const itemId = /\/work\/([^/]+)\//.exec(pathname)?.[1];
     if (asked.method === "GET") {
-      if (pathname.endsWith("/capabilities") && control.operations)
-        return say(response, 200, { ...capabilities.value, operations: control.operations });
+      if (projectId && pathname.endsWith("/admission") && (!upstream || admissions.has(projectId)))
+        return say(response, 200, { projectId, ...(admissions.get(projectId) ?? initial) });
+      if (projectId && pathname.endsWith("/capabilities") && control.operations)
+        return say(response, 200, { ...capabilities.value, projectId, operations: control.operations });
       const known = receipts.get(/\/commands\/([^/]+)$/.exec(pathname)?.[1] ?? "");
       if (known && !control.hideReceipts) return say(response, 200, known.receipt);
       const runId = control.writer && { runId: control.writer };
@@ -214,7 +228,7 @@ export async function commandsApi(t: TestContext, upstream?: string) {
     const known = receipts.get(body.commandId);
     if (known && known.same !== JSON.stringify([operation, body.expectedRevision, body.payload]))
       return problem(response, 409, "IDEMPOTENCY_CONFLICT");
-    const receipt = known?.receipt ?? store(operation, kind, body);
+    const receipt = known?.receipt ?? store(operation, kind, body, projectId);
     if (control.lose === operation) {
       control.lose = undefined;
       return response.destroy();

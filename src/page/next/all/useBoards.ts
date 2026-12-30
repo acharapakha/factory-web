@@ -1,0 +1,32 @@
+import { useLayoutEffect, useMemo, useState } from "react";
+import type { BoardController, BoardSnapshot } from "../../controller.ts";
+import type { Options } from "../shell/Scope.tsx";
+import { type Answers, watchBoards } from "./boards.ts";
+
+export function useBoards({
+  controller,
+  choices,
+  current,
+  state: { connection, itemId },
+}: {
+  controller: BoardController;
+  state: BoardSnapshot;
+  choices: Options;
+  current: string;
+}) {
+  const [others, publish] = useState<Answers>(new Map());
+  const { follow, retry } = useMemo(() => watchBoards(controller.readProject, publish), [controller]);
+  useLayoutEffect(() => {
+    const ids = choices.map((p) => p.id).filter((id) => id !== current);
+    function update() {
+      follow(document.hidden || itemId ? [] : ids);
+    }
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, [choices, current, follow, itemId]);
+  useLayoutEffect(() => () => follow([]), [follow]);
+  const answers = new Map(others);
+  if (current) answers.set(current, connection.state === "shown" && !connection.problem ? connection.board : null);
+  return { answers, retry: (id: string) => (id === current ? controller.refresh() : retry(id)) };
+}

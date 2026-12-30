@@ -5,19 +5,21 @@ import type { QueueState } from "../../controller.ts";
 import { isAnswerOld, trackerName } from "../../queue-rules.ts";
 import { age, clock } from "../../view.ts";
 
+export const unreadableStarts = "Starts couldn't be read";
+
 export function starts(state: ProjectRow["state"] | undefined, admission?: Admission) {
   if (state === "paused" || state === "archived") return "New starts closed";
   if (admission?.draining) return "New starts closed · Draining";
-  if (!admission || (state !== undefined && state !== "ready")) return "New starts unknown";
+  if (!admission || (state !== undefined && state !== "ready")) return unreadableStarts;
   return admission.activeItemIds.length >= admission.maxOpen ? "No room for new starts" : "New starts open";
 }
 
-export function policy(admission?: Admission) {
-  if (!admission) return "Start mode unknown";
-  return [
-    admission.mode === "auto" ? "Automatic" : admission.mode === "manual" ? "Manual" : "Start mode unknown",
-    `${admission.maxOpen} open max`,
-  ].join(" · ");
+export const policy = ({ mode }: Admission) => (mode === "auto" ? "Automatic" : "Manual");
+export const capacity = (a: Admission) => `${a.activeItemIds.length} of ${a.maxOpen} open`;
+
+export function github(repository: string) {
+  const path = /^(?:https:\/\/github\.com\/)?([a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+)$/i.exec(repository)?.[1];
+  if (path && !/\/\.{1,2}$/.test(path)) return `https://github.com/${path}`;
 }
 
 export const when = (at: string, now: number) => `${clock(at)} (${age(at, now)})`;

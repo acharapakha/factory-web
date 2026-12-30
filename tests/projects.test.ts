@@ -673,3 +673,53 @@ test("a list that came before the lost answer settles an addition", async (t) =>
   await later(0);
   assert.equal(store.getSnapshot().adding.state, "taken");
 });
+
+// Why: the factory also found an account, which must stay on the server.
+test("only the four initial agent settings leave the server", async (t) => {
+  const setup = { model: "example", effort: "high", workType: "code", baseBranch: "main" };
+  const found = {
+    ...setup,
+    repository: "acme/docs",
+    account: "example",
+    team: { key: "A", name: "Team" },
+    profile: "profile",
+    allowedHosts: [],
+    skippedPaths: [],
+  };
+  const project = {
+    ...named("docs", DOCS),
+    repository: "acme/docs",
+    linearTeam: "A",
+    requestId: REQUEST,
+    since: "2026-12-28T00:00:00.000Z",
+  };
+  const { login } = await factory(t, (path) =>
+    path.startsWith("/v1/capabilities")
+      ? { versions, authorizedChoices: [DOCS], operations: ["ListInstanceProjects"] }
+      : { acceptsProjects: true, projects: [{ ...project, found }] },
+  );
+  assert.deepEqual(await boardProjects(login, 0).list(), { state: "listed", rows: [{ ...project, setup }] });
+});
+
+// Why: changing starts needs a fresh list and one receipt, even with no launcher or lifecycle revision.
+test("start settings go straight to the project and wait only for their own receipt", async (t) => {
+  const { store, source, list, sent, next, later, control, jump, heard } = await managed(t);
+  source.update({ projects: { ...list, closedBecause: "launcher_gone", rows: [row({ projectId: DOCS })] } });
+  await later(5000);
+  next.answer = Promise.resolve({ state: "unknown" });
+  const action = { kind: "close_starts", projectId: DOCS } as const;
+  store.changeStarts(action, "docs");
+  store.changeStarts(action, "docs");
+  await later(0);
+  assert.equal(sent.length, 1);
+  assert.match(controlNotice(control())?.title ?? "", /close new starts for docs/);
+  const press = sent[0];
+  assert.ok(press);
+  source.update({ receipts: { [press.commandId]: { state: "done" } } });
+  await later(5000);
+  assert.deepEqual([control().state, heard, store.getSnapshot().awaitingList], ["none", ["refresh"], []]);
+  jump(61000);
+  store.changeStarts(action, "docs");
+  assert.equal(sent.length, 1);
+  assert.match(controlNotice(control())?.text ?? "", /list is old/);
+});

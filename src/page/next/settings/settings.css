@@ -31,7 +31,7 @@
     flex-basis: 100%;
   }
   .appearance,
-  .connection,
+  .projectSettings .pad,
   .factory .pad {
     padding: 14px;
   }
@@ -40,44 +40,73 @@
   }
 }
 
-.connection .reading {
-  padding-top: 12px;
-  border-top: 1px solid var(--faint);
+.lastRead {
+  margin-block: 12px;
 }
-.connection .reading span {
-  max-width: 70%;
+.projectEntry {
+  position: relative;
 }
-.diagnostics {
-  gap: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
+.projectName::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   border-radius: var(--radius-lg);
-  padding: 4px 19px;
 }
-.diagnostics .projectEntry {
-  border: none;
-  box-shadow: none;
-  padding: 15px 0;
-  border-radius: 0;
+.projectName:focus-visible {
+  outline: none;
 }
-.diagnostics .projectEntry + .projectEntry {
-  border-top: 1px solid var(--faint);
+.projectName:focus-visible::after {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.projectEntry:has(.projectName:hover) {
+  border-color: var(--purple);
+}
+.projectEntry .button,
+.projectEntry button {
+  position: relative;
 }
 .factory h2:focus,
 .section h2[tabindex="-1"]:focus {
   outline: none;
 }
-@media (max-width: 760px) {
-  .connection .reading span {
-    max-width: 100%;
-    flex-basis: 100%;
-  }
-  .diagnostics {
-    padding-inline: 14px;
-  }
+.projectSettings h3 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--semibold);
 }
-.connection + .factory:has(.welcome),
-.appearance + .factory:has(.welcome) {
-  margin-top: 24px;
+.projectSettings dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(160px, 24%) 1fr;
+  gap: 12px;
+  align-items: baseline;
+}
+.projectSettings dt {
+  color: var(--muted);
+}
+.projectSettings dd {
+  margin: 0;
+}
+.projectSettings .switch {
+  width: fit-content;
+}
+.projectSettings input {
+  width: 10em;
+}
+.projectSettings .drain {
+  border-top: 1px solid var(--faint);
+  padding-top: 12px;
+}
+.projectSettings .lifecycle {
+  margin-top: 16px;
+}
+@media (max-width: 760px) {
+  .projectSettings dl {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .projectSettings dd + dt {
+    margin-top: 8px;
+  }
 }

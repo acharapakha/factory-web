@@ -31,11 +31,7 @@ export function watchBoards(
           answers.set(id, result.ok && result.value.projectId === id ? result.value : null);
           timers.set(
             id,
-            clock.setTimeout(() => {
-              timers.delete(id);
-              ready.add(id);
-              pump();
-            }, BOARD_EVERY_MS),
+            clock.setTimeout(() => retry(id), BOARD_EVERY_MS),
           );
           publish(new Map(answers));
           pump();
@@ -43,7 +39,7 @@ export function watchBoards(
       );
     }
   }
-  return (ids: readonly string[]) => {
+  function follow(ids: readonly string[]) {
     const wanted = new Set(ids);
     for (const id of ready) if (!wanted.has(id)) ready.delete(id);
     for (const [id, cancel] of active)
@@ -61,7 +57,16 @@ export function watchBoards(
     if (size !== answers.size) publish(new Map(answers));
     for (const id of wanted) if (!active.has(id) && !timers.has(id)) ready.add(id);
     pump();
-  };
+  }
+  function retry(id: string) {
+    const timer = timers.get(id);
+    if (timer === undefined) return;
+    clock.clearTimeout(timer);
+    timers.delete(id);
+    ready.add(id);
+    pump();
+  }
+  return { follow, retry };
 }
 
 // Keep the identity of every project through counting. Item, approval and run IDs are local.

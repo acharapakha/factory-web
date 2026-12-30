@@ -10,11 +10,13 @@ import capabilities from "@acharapakha/factory-client/examples/projects/ProjectC
 };
 import brief from "@acharapakha/factory-client/examples/work/ResearchBrief/brief.json" with { type: "json" };
 import work from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
+import { createClient } from "@acharapakha/factory-client/sdk";
 import { boardActions, pressIn } from "../src/actions.ts";
 import { outcomeText } from "../src/page/action-words.ts";
 import { liveSource } from "../src/page/live-source.ts";
 import { summary } from "../src/page/next/overview/summary.ts";
 import { actionKey, answered, begun, boardRead, busyFor, mayStop, shown, startsToRead } from "../src/page/presses.ts";
+import { boardProjects } from "../src/projects.ts";
 import { boardReads } from "../src/reads.ts";
 import { commandsApi } from "./commands-api.ts";
 import { BASE_NOW, DIGEST_A, itemRow, sampleBoard } from "./examples.ts";
@@ -31,6 +33,8 @@ const direction = {
   choice: "2",
 } as const;
 const operations = [
+  "SetAdmission",
+  "DrainAdmission",
   "StopWork",
   "ListHumanSteps",
   "GetHumanStepDetails",
@@ -292,4 +296,37 @@ test("the page reads each detail at its own address", async (t) => {
   for (const kind of ["manual", "step", "research"] as const)
     await source.read({ kind, id: "one" }, new AbortController().signal);
   assert.deepEqual(asked, ["/data/manual/one proj-1", "/data/steps/one proj-1", "/data/research/one proj-1"]);
+});
+
+// Why: the body chooses the project and the two operations change independent parts of its policy.
+test("only offered start changes reach their project, without a revision", async (t) => {
+  const api = await commandsApi(t);
+  const projectId = "proj-2";
+  const config = { ...login, projectId, baseUrl: api.url };
+  const projects = boardProjects(config, 0);
+  const read = () => createClient(config).getAdmission();
+  const set = { kind: "set_starts", projectId, mode: "auto", maxOpen: 7 } as const;
+  for (const wrong of [
+    { mode: "automatic" },
+    { revision: "1" },
+    ...[0, 1.5, 2147483648, "2"].map((maxOpen) => ({ maxOpen })),
+  ])
+    assert.equal(pressIn({ ...set, ...wrong, commandId: "wrong" }), undefined);
+  for (const [action, operation, payload] of [
+    [set, "SetAdmission", { mode: "auto", maxOpen: 7 }],
+    [{ projectId, kind: "close_starts" }, "DrainAdmission", { draining: true }],
+    [{ projectId, kind: "open_starts" }, "DrainAdmission", { draining: false }],
+  ] as const) {
+    const commandId = action.kind;
+    const press = pressIn({ commandId, ...action });
+    assert.ok(press);
+    api.control.operations = operations.filter((op) => op !== operation);
+    assert.deepEqual(await projects.act(press, login.projectId), { state: "refused", code: "unsupported" });
+    api.control.operations = operations;
+    assert.deepEqual(await projects.act(press, login.projectId), { state: "done" });
+    assert.deepEqual(api.calls.at(-1)?.body, { commandId, schemaId: `urn:factory:intake:${operation}:1`, payload });
+    assert.partialDeepStrictEqual(await read(), { mode: "auto", maxOpen: 7, draining: action.kind === "close_starts" });
+  }
+  assert.equal(api.calls.length, 3);
+  assert.equal((await createClient({ ...config, ...login }).getAdmission()).maxOpen, 1);
 });

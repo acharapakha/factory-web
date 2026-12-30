@@ -604,6 +604,8 @@ export function boardReads(
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
     if (reply?.projectId !== projectId) return {};
     const used = [
+      "SetAdmission",
+      "DrainAdmission",
       "StopWork",
       "ListHumanSteps",
       "GetHumanStepDetails",

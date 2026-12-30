@@ -1,5 +1,16 @@
 // Pure queue evaluation rules shared with the `./view` entry point.
 import type { TicketQueue } from "../queue-read.ts";
+import type { QueueState as QueueRead } from "./controller.ts";
+
+export function syncTiming(projectId: string, state: QueueRead, now: number) {
+  const tracker = state.queue?.projectId === projectId ? state.queue : undefined;
+  const later = state.refreshFrom ?? tracker?.refreshFrom;
+  return {
+    source: tracker?.source,
+    busy: state.refreshing || !!tracker?.asking,
+    later: later && Date.parse(later) > now ? later : undefined,
+  };
+}
 
 type List = NonNullable<TicketQueue["answer"]>["list"];
 type Ticket = List["tickets"][number];

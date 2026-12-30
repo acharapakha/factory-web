@@ -677,7 +677,6 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
     ["i", "inbox"],
     ["a", "agents"],
     ["s", "settings"],
-    ["y", "system"],
     ["o", "overview"],
     ["n", "analytics"],
     ["b", "board"],
@@ -694,7 +693,6 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
     "Board",
     "Agents",
     "Analytics",
-    "System",
     "Settings",
   ]);
 });

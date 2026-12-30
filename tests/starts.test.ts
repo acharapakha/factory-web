@@ -52,7 +52,6 @@ test("another ticket can be started as long as a place is free and new starts ar
 test("who starts the tickets is said only when it is known", () => {
   assert.match(policy(admission(0, { mode: "auto", draining: true })), /Automatic/);
   assert.match(policy(admission(0)), /Manual/);
-  assert.equal(policy(undefined), "Start mode unknown");
 });
 
 test("tickets that are not on the board have ended only if none of them takes a place", () => {

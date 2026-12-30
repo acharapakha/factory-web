@@ -9,7 +9,6 @@ export type Command =
   | "go-board"
   | "go-agents"
   | "go-analytics"
-  | "go-system"
   | "go-settings"
   | "next-row"
   | "previous-row"
@@ -87,7 +86,6 @@ const TABLE: readonly (readonly [keys: string, command: Command, scopes: readonl
   ["G B", "go-board", BROWSE],
   ["G A", "go-agents", BROWSE],
   ["G N", "go-analytics", BROWSE],
-  ["G Y", "go-system", BROWSE],
   ["G S", "go-settings", BROWSE],
   ["J", "next-row", LIST],
   ["K", "previous-row", LIST],

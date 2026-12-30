@@ -16,7 +16,6 @@ const COMMANDS: readonly Command[] = [
   "go-board",
   "go-agents",
   "go-analytics",
-  "go-system",
   "go-settings",
   "next-row",
   "previous-row",
@@ -46,7 +45,6 @@ const NAVIGATION = [
   ["B", "go-board"],
   ["A", "go-agents"],
   ["N", "go-analytics"],
-  ["Y", "go-system"],
   ["S", "go-settings"],
 ] as const;
 
@@ -77,7 +75,7 @@ function waiting(context: Context = at("ticket"), now = 0): Prefix {
   return prefix;
 }
 
-test("all seven sequences navigate before expiry", () => {
+test("all six sequences navigate before expiry", () => {
   for (const scope of ["page", "rows", "columns", "ticket", "peek", "files"] as const)
     for (const [letter, expected] of NAVIGATION) {
       const prefix = waiting(at(scope), 100);

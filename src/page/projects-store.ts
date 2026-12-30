@@ -1,6 +1,6 @@
 // Keeps the list of projects up to date and sends the presses about them. It runs beside the board's own controller,
 // because the list belongs to the factory and not to the project that the page shows.
-import type { AddProject, ControlProject, Outcome, Press } from "../actions.ts";
+import type { AddProject, ControlProject, Lifecycle, Outcome, Press, Starts } from "../actions.ts";
 import type { ProjectList } from "../projects.ts";
 import {
   type Adding,
@@ -50,7 +50,7 @@ export interface Hearer {
   /** The login or the session is no longer good. The controller shows that and ends the rest. */
   readonly refusedElsewhere: (problem: "signed_out" | "login_refused", query: ReadQuery) => void;
   readonly setProjects: (list: ProjectList | undefined) => void;
-  /** A project was stopped or started. */
+  /** A project or its start policy changed. */
   readonly refresh: () => void;
 }
 
@@ -156,7 +156,8 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     const before = now.control;
     const control = controlAnswered(before, commandId, outcome);
     if (control !== before && outcome.state === "done" && "press" in before) {
-      set({ control, awaitingList: [...now.awaitingList, before.press.action.projectId] });
+      const { action } = before.press;
+      set({ control, ...("revision" in action && { awaitingList: [...now.awaitingList, action.projectId] }) });
       board.refresh();
     } else set({ control });
     if (control.state === before.state) return;
@@ -225,7 +226,22 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     leaveAddition() {
       if (now.adding.state !== "sending") set({ adding: { state: "none" } });
     },
-    ask(action: ControlProject, name: string) {
+    changeStarts(action: Starts, name: string) {
+      if (!canAsk(now.control)) return;
+      const press = { commandId: newId(), action };
+      const why = outdated(action, now, Date.now());
+      if (why)
+        return set({
+          control: {
+            state: "refused",
+            press,
+            name,
+            why: why === "old" ? unsent(why) : { state: "refused", code: "not_sent" },
+          },
+        });
+      void sendControl(press, name);
+    },
+    ask(action: Lifecycle, name: string) {
       if (canAsk(now.control) && !now.awaitingList.includes(action.projectId))
         set({ control: { state: "asking", action, name } });
     },

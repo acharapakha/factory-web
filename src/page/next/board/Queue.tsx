@@ -3,6 +3,7 @@ import type { Board } from "../../../reads.ts";
 import type { BoardSnapshot } from "../../controller.ts";
 import { pageOf } from "../../filters.ts";
 import type { LaneRow, Lanes } from "../../lanes.ts";
+import { syncTiming } from "../../queue-rules.ts";
 import { trackerName } from "../../queue-view.ts";
 import { hashOf } from "../../routes.ts";
 import { age, clock, hasRoom } from "../../view.ts";
@@ -26,10 +27,8 @@ export function Queue({
   const { admission: a } = board;
   const { queue, now } = state;
   const tracker = trackerOf(board, queue);
-  const { source, answer, failure, asking } = tracker ?? {};
-  const busy = asking || queue.refreshing;
-  const later = queue.refreshFrom ?? tracker?.refreshFrom;
-  const early = later && Date.parse(later) > now;
+  const { answer, failure } = tracker ?? {};
+  const { source, busy, later } = syncTiming(board.projectId, queue, now);
   const name = source ? trackerName(source) : "Tracker";
   const old = queue.failed || failure || (answer && !coverage.queue?.current);
   const older = coverage.work.older ? olderNotice(board.items.length, coverage.work.openElsewhere) : undefined;
@@ -66,10 +65,10 @@ export function Queue({
         ) : (
           <>
             {!answer && !old && !busy && "No tracker answer yet"}
-            {early && !busy && <span>Try again at {clock(later)}</span>}
+            {later && !busy && <span>Try again at {clock(later)}</span>}
             <button
               type="button"
-              disabled={busy || !!early}
+              disabled={busy || !!later}
               data-palette={old ? "Retry queue sync" : `Sync ${name}`}
               onClick={retry}
             >

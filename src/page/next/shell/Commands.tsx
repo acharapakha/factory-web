@@ -15,7 +15,6 @@ const names: Record<Command, string> = {
   "go-board": "Board",
   "go-agents": "Agents",
   "go-analytics": "Analytics",
-  "go-system": "System",
   "go-settings": "Settings",
   "next-row": "Next row",
   "previous-row": "Previous row",
@@ -130,7 +129,7 @@ function results(place: Place, state: BoardSnapshot) {
         group: "Pages",
         label: names[id],
         hint: hint(id),
-        icon: page === "system" ? "time" : (page as Glyph),
+        icon: page as Glyph,
         run: () => a.click(),
       });
     if (project) all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", run: () => a.click() });
