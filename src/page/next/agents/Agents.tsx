@@ -200,6 +200,7 @@ export default function Agents(props: Props) {
   const [question, ask] = useState<Question>();
   const live = useActivity(props);
   const { rows: workers, stale } = agentsOf(runs, live);
+  const silent = count(stale.known, !stale.complete);
   const stopping = runs.other.filter((run) => run.phase === "stopping" && run.taskState === "running");
   const { admission } = board;
   const policyKnown =
@@ -244,7 +245,11 @@ export default function Agents(props: Props) {
         <h2>{fresh ? "Running agents" : "Last reported agents"}</h2>
         <Count value={agents} />
         {stale.known > 0 && (
-          <span className="pill orange">{countText(count(stale.known, !stale.complete))} silent</span>
+          <span className="pill orange">
+            <Count inline="text" value={silent}>
+              {`${countText(silent)} silent`}
+            </Count>
+          </span>
         )}
         <span className="grow" />
         <time dateTime={board.asOf} className="small">
@@ -320,7 +325,9 @@ export default function Agents(props: Props) {
           <Icon name="cube" />
         </span>
         <strong className="grow">{name}</strong>
-        <span>{agents === "?" ? "Agent count unknown" : `${countText(agents)} running`}</span>
+        <Count inline="text" value={agents}>
+          {agents === "?" ? "Agent count unknown" : `${countText(agents)} running`}
+        </Count>
         <span>
           {fresh && admission
             ? `${admission.activeItemIds.length} / ${admission.maxOpen} tickets open`

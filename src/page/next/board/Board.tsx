@@ -393,6 +393,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                 all,
                 matches,
                 filtered,
+                priority,
                 numbers: state.numbers,
                 now: state.now,
                 fresh,

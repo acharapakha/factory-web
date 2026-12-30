@@ -8,13 +8,14 @@ import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
 import { boardRoute, closeTicket, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
-import { countText, summary } from "./overview/summary.ts";
+import { summary } from "./overview/summary.ts";
 import { entries } from "./shell/entries.ts";
 import { listen } from "./shell/keys.ts";
 import { options, Scope } from "./shell/Scope.tsx";
 import { SignIn, SignOut } from "./shell/Session.tsx";
 import { Tools } from "./shell/Tools.tsx";
 import { Failed, PageBoundary } from "./ui/Boundary.tsx";
+import { Count, countReason } from "./ui/Count.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import mark from "./ui/mark.svg";
@@ -118,11 +119,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
             onClickCapture={e.page === "overview" ? () => keepSetup(undefined) : undefined}
             className={e.marked ? "nav selected" : "nav"}
             aria-current={e.marked ? "page" : undefined}
+            aria-description={e.page === "inbox" && !all && data ? countReason(data.total) : undefined}
           >
             <Icon name={e.page} size={17} />
             {e.label}
             {e.page === "inbox" && !all && data && data.total !== "0" && (
-              <span className="badge">{countText(data.total)}</span>
+              <span className="badge">
+                <Count inline="link" value={data.total} />
+              </span>
             )}
           </a>
         ))}

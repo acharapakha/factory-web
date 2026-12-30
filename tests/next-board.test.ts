@@ -234,13 +234,14 @@ function headings(
   fresh = true,
 ) {
   const all = lanesOf(b, queue, BASE_NOW, fresh);
-  const { matches, filtered } = resultsOf(all, choices);
+  const { matches, filtered, priority } = resultsOf(all, choices);
   return (["queue", "progress", "attention", "delivered"] as const).map((lane) => {
     const { total, reason } = laneCount(lane, {
       board: b,
       all,
       matches,
       filtered,
+      priority,
       fresh,
       numbers: { state: "closed" },
       now: BASE_NOW,
@@ -276,6 +277,27 @@ test("the queue counts neither cancellations nor settled failures, even with a f
     assert.equal(headings({ ...board, items }, q)[0], "0");
     assert.equal(headings({ ...board, items }, q, { filter: "cancelled" })[0], "0");
   }
+});
+
+// Why: a missing tracker entry can hide a matching approval even when the board has every open ticket.
+test("filtering by priority needs a current, complete tracker list in every lane", () => {
+  const waiting = {
+    ...board,
+    items: [itemRow("waiting", key, "Review work", "paused")],
+    approvals: [openApproval({ itemId: "waiting" })],
+  };
+  const choices = { priority: "urgent" };
+  assert.deepEqual(headings(waiting, current, choices), ["0", "0", "1", "0"]);
+  const incomplete = structuredClone(current);
+  incomplete.queue.answer.list.complete = false;
+  incomplete.queue.answer.list.tickets = [];
+  assert.deepEqual(headings(waiting, incomplete, choices), ["unknown", "unknown", "unknown", "unknown"]);
+  assert.deepEqual(headings(waiting, { ...current, failed: true }, choices), [
+    "unknown",
+    "unknown",
+    "at least 1",
+    "unknown",
+  ]);
 });
 
 // Why: without the whole, current tracker list, work outside the factory may be missing from an exact number.
@@ -378,12 +400,13 @@ function multiPageBoard() {
   });
   const count = (numbers: Counted, choices: Record<string, string> = {}, b: Board = paged, fresh = true) => {
     const all = lanesOf(b, current, BASE_NOW, fresh);
-    const { pages, matches, filtered } = resultsOf(all, choices);
+    const { pages, matches, filtered, priority } = resultsOf(all, choices);
     const { total, reason } = laneCount("delivered", {
       board: b,
       all,
       matches,
       filtered,
+      priority,
       numbers,
       now: BASE_NOW,
       fresh,

@@ -6,7 +6,7 @@ import { hashOf } from "../../routes.ts";
 import { age, type Card } from "../../view.ts";
 import { duration } from "../analytics/time.ts";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
-import { Count } from "../ui/Count.tsx";
+import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { agentCount, count, countText, type Need, type Summary } from "./summary.ts";
@@ -31,6 +31,19 @@ export function Section({ title, count, children }: { title: string; count?: str
       {count && <Count value={count} />}
       <span className="grow" />
       {children}
+    </div>
+  );
+}
+
+export function AgentLink({ agents, href }: { agents: string; href: string }) {
+  return (
+    <div className="pulse">
+      <a className="link" href={href} aria-description={countReason(agents)}>
+        <Icon name="agents" />
+        <Count inline="link" value={agents}>
+          {agentCount(agents)}
+        </Count>
+      </a>
     </div>
   );
 }
@@ -190,7 +203,7 @@ export function Decisions({
             )}
             {kinds.map((k) => (
               <option key={k} value={k}>
-                {k} · {countText(count(needs.filter((n) => n.kind === k).length, partial))}
+                {k} · {total === "?" ? "unknown" : countText(count(needs.filter((n) => n.kind === k).length, partial))}
               </option>
             ))}
           </select>
@@ -289,12 +302,7 @@ export function Overview({
       </Decisions>
       {!inbox && (
         <>
-          <div className="pulse">
-            <a className="link" href="#agents">
-              <Icon name="agents" />
-              {agentCount(agents)}
-            </a>
-          </div>
+          <AgentLink agents={agents} href="#agents" />
           <Section title="In progress" count={data.active}>
             <a className="link" href={hashOf(boardRoute)}>
               Open board <Icon name="arrow" size={14} />

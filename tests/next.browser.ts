@@ -23,6 +23,7 @@ window.change = mode=>{
  if(mode==="empty")source.update({board:{...board,items:[],approvals:[]}});
  if(mode==="full")source.update({board});
  if(mode==="many")source.update({board:{...board,approvals},approvals:Object.fromEntries(approvals.map(a=>[a.approvalId,sampleApprovalDetail(a)]))});
+ if(mode==="oldDecisions")source.update({board:{...board,approvals,asOf:new Date(now-120000).toISOString()}});
  if(mode==="stale")source.update({board:{...board,items:[],approvals:[],asOf:new Date(now-120000).toISOString()}});
  if(mode==="partial")source.update({board:{...board,items:[],approvals:null,allApprovals:false}});
  if(mode==="refused")source.update({board:{ok:false,problem:"login_refused"}});
@@ -193,6 +194,13 @@ test("the board leaves old and incomplete answers uncertain and clears every vie
   await page.getByRole("tooltip").waitFor({ state: "hidden" });
   await change(page, "empty");
   await page.getByText("✓ All caught up", { exact: true }).waitFor();
+  // Why: old approvals can still be listed but no longer prove a minimum.
+  await page.getByRole("link", { name: "View inbox" }).click();
+  await change(page, "oldDecisions");
+  await page.getByRole("option", { name: "Approval · unknown", exact: true }).waitFor({ state: "attached" });
+  const inbox = page.getByRole("link", { name: "Inbox unknown", exact: true });
+  assert.equal(await inbox.getAttribute("aria-description"), "Not everything could be read, so there may be more.");
+  await page.goBack();
   await change(page, "stale");
   await page.getByText("Out of date").waitFor();
   await page.getByText("Whether you’re needed is unknown.", { exact: true }).waitFor();

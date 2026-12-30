@@ -97,6 +97,7 @@ export function laneCount(
     all,
     matches,
     filtered,
+    priority,
     numbers,
     now,
     fresh,
@@ -107,6 +108,7 @@ export function laneCount(
     all: Lanes;
     matches: readonly LaneRow[];
     filtered: boolean;
+    priority: string;
     numbers: Counted;
     now: number;
     fresh: boolean;
@@ -130,6 +132,12 @@ export function laneCount(
       work: { older, openElsewhere },
       queue,
     } = all.coverage;
+    // Only the tracker knows priorities, even for tickets already on the board.
+    const tracker =
+      queue?.current && queue.complete
+        ? undefined
+        : "The tracker's list is out of date or incomplete, so there may be more.";
+    if (priority && tracker) return tracker;
     if (lane === "delivered") {
       if (full?.older ?? older) return "Older deliveries may be missing.";
     } else {
@@ -144,9 +152,7 @@ export function laneCount(
       if (unplaced) return "Some decisions have no ticket on this board.";
       if (incomplete) return "Some decisions may be missing.";
     }
-    // Both hold tickets that only the tracker knows of.
-    if ((lane === "queue" || lane === "progress") && (!queue?.current || !queue.complete))
-      return "The tracker's list is out of date or incomplete, so there may be more.";
+    if (lane === "queue" || lane === "progress") return tracker;
   }
   return { total, reason: reason() };
 }

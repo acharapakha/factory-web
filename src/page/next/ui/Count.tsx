@@ -1,21 +1,35 @@
 import { countText } from "../overview/summary.ts";
 
+const missing = "Not everything could be read, so there may be more.";
+
+export function countReason(...values: string[]) {
+  return values.some((value) => countText(value) !== value) ? missing : undefined;
+}
+
 export function Count({
   value,
-  reason = "Not everything could be read, so there may be more.",
+  reason = missing,
+  inline,
+  children,
 }: {
   value: string;
   reason?: string | undefined;
+  /** Links and rows of totals give the explanation once for the whole phrase. */
+  inline?: "text" | "link" | "total";
+  children?: string;
 }) {
-  const text = countText(value);
-  if (text === value) return <span className="count">{text}</span>;
+  const text = children ?? countText(value);
+  const Tag = inline === "total" ? "b" : "span";
+  const className = inline ? undefined : "count";
+  if (!countReason(value)) return <Tag className={className}>{text}</Tag>;
   return (
     <>
-      <span className="count" title={reason} aria-hidden="true">
+      <Tag className={className} title={reason} aria-hidden="true">
         {text}
-      </span>
+      </Tag>
       <span className="visuallyHidden">
-        {text}. {reason}
+        {text}
+        {(!inline || inline === "text") && `. ${reason}`}
       </span>
     </>
   );
