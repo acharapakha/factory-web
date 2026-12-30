@@ -23,6 +23,19 @@ ready.title="Ready for work";
 blocked.key="dependent";
 blocked.dependsOn=[{key:"working",state:"open"},{key:"missing",state:"cancelled"}];
 const params=new URLSearchParams(location.search);
+board.items[1].status.lastTransitionAt=at(1);
+if(params.has("history")){
+ board.items.push(
+   itemRow("earlyDelivery","done0","Earlier failure","failed",{minutesAgo:25}),
+   itemRow("earlyFailure","failed","First attempt","failed",{minutesAgo:15}),
+   itemRow("oldFailure","past","A settled ticket","failed",{minutesAgo:20})
+ );
+ board.items.at(-1).status.lastTransitionAt=at(20);
+}
+if(params.has("foldedQueue")){
+ board.items[1]=itemRow("last","failed","Cancelled work","cancelled");
+ q.answer.list.tickets=[];
+}
 if(params.has("many"))q.answer.list.tickets=Array.from({length:60},(_,i)=>({...ready,key:"task"+i,title:"A long "+ "word".repeat(45)+i}));
 if(params.has("restart")){
  board.items.push(itemRow("cancelled",ready.key,ready.title,"cancelled"));
@@ -48,6 +61,7 @@ window.change=mode=>{
  if(mode==="sync")source.update({queue:{...q,answer:{...q.answer,at:at(0),list:{...q.answer.list,tickets:[ready,{...ready,key:"failed"}]}}}});
  if(["title","key","group","restore"].includes(mode)){
    const last=itemRow("last",mode==="key"?"other":"failed",mode==="title"?"Different work":"An earlier attempt",mode==="group"?"cancelled":"failed");
+   last.status.lastTransitionAt=new Date().toISOString();
    source.update({board:{...board,items:[last]}});
  }
  if(mode==="unknown")source.update({board:{...board,items:[itemRow("unknown","unknown","Unclear","unknown"),...board.items.slice(1)],
@@ -120,6 +134,8 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
     if (width === 400) await button("Open navigation").click();
     await page.getByRole("link", { name: "Example", exact: true }).click();
     await detached();
+    await page.locator(".lanes").waitFor();
+    if (width === 400) await page.getByLabel("Lane", { exact: true }).selectOption("queue");
     await button("Start TICKET-12").waitFor();
     assert.ok((await boardFiles()) > 0);
     assert.equal(
@@ -139,6 +155,8 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
     await page.keyboard.press("Escape");
     await detached();
     await page.locator(".blockers a:focus").waitFor();
+    // Changing lanes can bring a different card under the pointer left by the peek.
+    await page.mouse.move(0, 0);
     if (width === 400) await lane.selectOption("delivered");
     const delivered = page.getByRole("region", { name: "Delivered" });
     assert.equal(await delivered.locator(".card").count(), 3);
@@ -168,6 +186,37 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
   }
 });
 
+test("the board shows one current card per ticket with folded history and an unresolved failure count", async (t) => {
+  const { page, url, detached } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${url}?history&width=${width}#board`);
+    await page.getByRole("region", { name: "Needs you" }).waitFor();
+    assert.deepEqual(
+      await page.locator(".lane").evaluateAll((lanes) => lanes.map((lane) => lane.getAttribute("aria-label"))),
+      ["Needs you", "In progress", "Queue", "Delivered"],
+    );
+    const choice = page.getByLabel("Lane", { exact: true });
+    if (width === 400) await choice.selectOption("delivered");
+    const delivered = page.locator('[id="item:closed0"]');
+    await delivered.getByText("History · 1").click();
+    await delivered.getByRole("link", { name: "Failed · earlyDelivery" }).click();
+    await page.getByText("Other attempts · 1").waitFor();
+    await page.keyboard.press("Escape");
+    await detached();
+
+    if (width === 400) await choice.selectOption("queue");
+    await page.getByRole("heading", { name: "Failed · 1" }).waitFor();
+    const folded = page.getByText("Old failures and cancellations · 1");
+    await folded.waitFor();
+    await page.getByText("A settled ticket", { exact: true }).waitFor({ state: "hidden" });
+    await folded.click();
+    await page.getByText("A settled ticket", { exact: true }).waitFor();
+    assert.equal(await page.locator('[id="item:earlyFailure"], [id="item:earlyDelivery"]').count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }
+});
+
 // Why: the next page must be reachable on a phone and survive reload.
 test("the list keeps fifty rows at a time", async (t) => {
   const { page, button, url } = await setup(t);
@@ -187,7 +236,8 @@ test("the list keeps fifty rows at a time", async (t) => {
   assert.equal(await page.locator(".ticketrow").count(), 18);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await button("Previous 50").click();
-  await page.locator(".ticketrow").first().getByText("task0").waitFor();
+  await page.locator(".ticketrow").first().getByText("paused", { exact: true }).waitFor();
+  await button("Start task0").waitFor();
 });
 
 // Why: losing capacity or the tracker answer while a question is open must withdraw the action.
@@ -280,8 +330,11 @@ test("both layouts search the whole loaded board and remember each filter", asyn
 test("a pager press without focus can return to the page already in the address", async (t) => {
   const { page, button, url } = await setup(t);
   await page.goto(`${url}?many#board`);
-  await button("Start task49").focus();
+  // The unresolved failure is first in Queue, so task48 is the last row on page one.
+  await button("Start task48").focus();
   await change(page, "more");
+  await button("Previous 50").waitFor();
+  assert.equal(new URL(page.url()).hash, "#board");
   await button("Previous 50").evaluate((el) => (el as HTMLButtonElement).click());
   await button("Start TICKET-12").waitFor();
 });
@@ -299,6 +352,7 @@ test("a changed title, key or group withdraws confirmation even when the row can
     assert.equal(await button("Confirm start").count(), 0);
     await page.keyboard.press("Escape");
     await detached();
+    if (field === "group") await page.getByText("Old failures and cancellations · 1").click();
     await button(field === "key" ? "Start again other" : "Start again failed").waitFor();
     await change(page, "restore");
   }
@@ -320,6 +374,7 @@ test("a failed row and its peek wait for sync and a ready cancellation can resta
   await page.keyboard.press("Escape");
   await detached();
   await button("Start again failed").waitFor();
+  await page.getByText("Old failures and cancellations · 1").press("Enter");
   await button("Start again TICKET-12").click();
   assert.doesNotMatch(await page.getByRole("dialog").innerText(), /fail/i);
   await button("Confirm start").click();
@@ -363,12 +418,24 @@ test("J and K move by row and L and H cross empty lanes", async (t) => {
   for (const [key, id] of [
     ["j", "ticket:dependent"],
     ["k", "ticket:TICKET-12"],
-    ["l", "item:pause"],
-    ["h", "ticket:TICKET-12"],
+    ["h", "item:pause"],
+    ["l", "item:last"],
   ] as const) {
     await page.keyboard.press(key);
     await page.locator(`[id="${id}"]:focus-within`).waitFor();
   }
+});
+
+test("H and L skip a lane with only folded tickets", async (t) => {
+  const { page, url } = await setup(t);
+  await page.goto(`${url}?foldedQueue#board`);
+  await page.getByText("Old failures and cancellations · 1").waitFor();
+  const active = page.locator('[id="item:active"]');
+  await active.focus();
+  await page.keyboard.press("l");
+  await page.locator('[id="item:closed0"]:focus-within').waitFor();
+  await page.keyboard.press("h");
+  await page.locator('[id="item:active"]:focus-within').waitFor();
 });
 
 // Why: after Back, the next edit starts a new history entry even when focus stayed in search.
@@ -449,7 +516,7 @@ test("board rows hold their position from the start question through every answe
       ["refused", "Refused,"],
       ["lost", "Outcome unknown"],
     ] as const) {
-      await page.goto(`${url}?late&${mode}#board`);
+      await page.goto(`${url}?late&${mode}#board?lane=queue`);
       const start = button("Start TICKET-12");
       await start.waitFor();
       await page.evaluate(() => document.fonts.ready.then(() => true));
@@ -484,7 +551,7 @@ test("the answer that is new or changed is in sight after several starts", async
   const { page, url, button, detached } = await setup(t);
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${url}?many&lost&w=${width}#board`);
+    await page.goto(`${url}?many&lost&w=${width}#board?lane=queue`);
     const seen = (index: number) =>
       page.waitForFunction((i) => {
         const box = document.querySelector(".startAnswers")?.getBoundingClientRect();

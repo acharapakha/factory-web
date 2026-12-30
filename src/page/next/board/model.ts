@@ -5,7 +5,7 @@ import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
-import { hasRoom, waitingForAgent } from "../../view.ts";
+import { hasRoom } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
 
 /** The ways to see the board's tickets. `list` is what the address says of the choice. */
@@ -15,6 +15,8 @@ export const layouts = [
   { list: "2", name: "Graph", icon: "graph" },
 ] as const;
 
+// The address keeps its original batch numbers when the columns move.
+export const batchLanes: readonly Lane[] = ["queue", "progress", "attention", "delivered"];
 export const names = { queue: "Queue", progress: "In progress", attention: "Needs you", delivered: "Delivered" };
 export const labels: Record<Group, string> = {
   started_problem: "Outside the factory",
@@ -22,6 +24,7 @@ export const labels: Record<Group, string> = {
   was_ready: "Previously ready",
   blocked: "Blocked",
   failed: "Failed",
+  past_failure: "Earlier failure",
   cancelled: "Cancelled",
   unknown: "State unknown",
   working: "Working",
@@ -220,13 +223,13 @@ export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>,
   const priority = Object.keys(priorities).find((k) => k === choices.priority) ?? "";
   const query = choices.q ?? "";
   const filtered = !!(query || status !== "all" || priority);
-  const first = (row: LaneRow) => row.lane === "queue" || (row.lane === "progress" && waitingForAgent(row.agentWork));
-  const rows = (priority ? all.rows.filter((r) => r.priority === priority) : all.rows).toSorted(
-    (a, b) => Number(first(b)) - Number(first(a)),
-  );
+  const rows = priority ? all.rows.filter((r) => r.priority === priority) : all.rows;
+  const filter = { query, status };
+  const matches = filterRows(rows, filter);
+  const folded = matches.filter((row) => row.folded);
   const pages = filteredLanes(
-    { ...all, rows },
-    { query, status },
+    { ...all, rows: rows.filter((row) => !row.folded) },
+    filter,
     {
       queue: Number(choices.batch0),
       progress: Number(choices.batch1),
@@ -237,6 +240,5 @@ export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>,
     },
     selected,
   );
-  const matches = filterRows(rows, { query, status });
-  return { pages, matches, query, priority, status, filtered };
+  return { pages, matches, folded, query, priority, status, filtered };
 }
