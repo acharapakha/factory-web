@@ -698,8 +698,13 @@ test("the palette clears the selection when a run changes under the same name", 
   await field.fill("Cancel run");
   await option.waitFor();
   assert.ok(await option.isEnabled());
+  await option.hover();
+  await page.mouse.down();
   await update(page, "revision");
   await page.locator(".palette [role=status]").filter({ hasText: "The list changed. Choose again." }).waitFor();
+  // The press began on the row of the earlier revision.
+  await page.mouse.up();
+  await page.getByLabel("Find a command or ticket").focus();
   assert.ok(await option.isEnabled());
   assert.equal(await field.getAttribute("aria-activedescendant"), null);
   await page.keyboard.press("Enter");

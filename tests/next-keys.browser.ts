@@ -771,6 +771,34 @@ test("12 stop opens the existing question without stopping work", async (t) => {
   }
 });
 
+// Why: a ticket's conversation can load after the words are typed, and then they fit two actions.
+test("only a row chosen with the arrows stays picked when another one fits too", async (t) => {
+  const { page, open, press, change, presses } = await setup(t, "stop");
+  await open("ticket/item-1/0");
+  await page.locator(".instruction textarea").waitFor();
+  await change("gone");
+  await page.locator(".instruction textarea").waitFor({ state: "detached" });
+  await press("Control+k");
+  const field = page.locator(".palette input:focus");
+  const stop = page.getByRole("option", { name: "Stop agent…", selected: true });
+  const tell = page.getByRole("option", { name: "Tell the agent…" });
+  await field.fill("12 s");
+  await stop.waitFor();
+  await change("back");
+  await tell.waitFor();
+  assert.equal(await field.getAttribute("aria-activedescendant"), null);
+  await press("Enter");
+  await field.waitFor();
+  await change("gone");
+  await tell.waitFor({ state: "detached" });
+  await press("ArrowDown");
+  await stop.waitFor();
+  await change("back");
+  await tell.waitFor();
+  await stop.waitFor();
+  assert.deepEqual(await presses(), []);
+});
+
 test("12 stop loses its selection when a second agent starts", async (t) => {
   const { page, open, press, change, presses } = await setup(t, "stop");
   await open("board");

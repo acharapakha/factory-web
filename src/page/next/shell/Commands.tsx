@@ -224,10 +224,13 @@ function Palette(props: Props) {
   const [entries] = useState(() => menu(props.place));
   const { groups, matches, message, first } = results(props, entries, query);
   const initial = { query, key: matches[first] && identity(matches[first]) };
-  const [picked, select] = useState<{ query: string; key: string | undefined; changed?: boolean }>(initial);
+  const [picked, select] = useState<{ query: string; key: string | undefined; chosen?: boolean; changed?: boolean }>(
+    initial,
+  );
   const index = matches.findIndex((row) => !row.disabled && identity(row) === picked.key);
   if (picked.query !== query) select(initial);
-  else if (picked.key && index < 0) select({ query, key: undefined, changed: true });
+  else if (picked.key && (index < 0 || (!picked.chosen && index !== first)))
+    select({ query, key: undefined, changed: true });
   const selected = matches[index];
   const active = selected ? id + index : undefined;
   useEffect(() => {
@@ -265,7 +268,7 @@ function Palette(props: Props) {
             for (let i = 0; i < matches.length; i++) {
               next = (next + step + matches.length) % matches.length;
               const row = matches[next];
-              if (row && !row.disabled) return select({ query, key: identity(row) });
+              if (row && !row.disabled) return select({ query, key: identity(row), chosen: true });
             }
           } else if (e.key === "Enter" && selected && !e.repeat) {
             e.preventDefault();
@@ -285,7 +288,7 @@ function Palette(props: Props) {
                   type="button"
                   role="option"
                   aria-selected={item === selected}
-                  key={option}
+                  key={identity(item)}
                   id={option}
                   tabIndex={-1}
                   className="row plain"
