@@ -49,6 +49,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
     return () => projects.answer(false);
   }, [projects]);
   const { busy, later, source } = syncTiming(current, queue, now);
+  const syncDisabled = busy || !!later;
   const blocked = unready(snapshot, now);
   const status = pending
     ? "Refreshing…"
@@ -164,7 +165,11 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
             <>
               <dt>Tickets</dt>
               <dd className="row wrap">
-                <button type="button" disabled={busy || !!later} onClick={controller.refreshQueue}>
+                <button
+                  type="button"
+                  aria-disabled={syncDisabled}
+                  onClick={syncDisabled ? undefined : controller.refreshQueue}
+                >
                   {busy ? "Syncing…" : "Sync now"}
                 </button>
                 {later && !busy && <span>Try again at {clock(later)}</span>}

@@ -329,6 +329,7 @@ test("settings load on demand and the tracker follows the named project, includi
   assert.equal(await setupCard.getByText("The factory doesn't tell the board.", { exact: true }).count(), 3);
   await page.getByText(/New starts open/).waitFor();
   await button("Sync now").click();
+  await button("Sync now").and(page.locator(":focus")).waitFor();
   await page.getByText(/Try again at/).waitFor();
   assert.ok(await button("Sync now").isDisabled());
   await page.getByRole("link", { name: "All projects" }).click();
