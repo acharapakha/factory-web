@@ -216,7 +216,11 @@ function results(snapshot: ReturnType<typeof initial>, query: string) {
       const { node, label, group } = entry;
       if (named && node && !label.endsWith(` ${named.key}`)) continue;
       if (!matches(named && node ? terms : words, label)) continue;
-      if (others.length && (group === "Pages" || group === "Projects") && label.toLowerCase() === words.join(" "))
+      if (
+        others.length &&
+        (group === "Pages" || group === "Projects") &&
+        label.split(" · ", 1)[0]?.toLowerCase() === words.join(" ")
+      )
         rows.push(entry);
       else later.push(entry);
     }
@@ -230,7 +234,9 @@ function results(snapshot: ReturnType<typeof initial>, query: string) {
         : `Nothing matches. Try a ticket (${number}), a ticket and what to do (${number} stop), or a page (agents).`;
     if (named) rows.push(openTicket(named));
   }
-  return { rows, message, itemId, shown, first: firstChoice(rows, typed) };
+  const groups = Map.groupBy(rows, (r) => r.group);
+  const ordered = [...groups.values()].flat();
+  return { groups, matches: ordered, message, itemId, shown, first: firstChoice(ordered, typed) };
 }
 
 interface Props {
@@ -253,7 +259,7 @@ function Palette(props: Props) {
   const [query, filter] = useState("");
   const [moved, select] = useState<number>();
   const [snapshot] = useState(() => initial(props));
-  const { rows: matches, message, itemId, shown, first } = useMemo(() => results(snapshot, query), [snapshot, query]);
+  const { groups, matches, message, itemId, shown, first } = useMemo(() => results(snapshot, query), [snapshot, query]);
   const current = useMemo(
     () => (itemId ? ticketCommands(state, itemId, onBoard, shown) : []),
     [state, itemId, onBoard, shown],
@@ -330,34 +336,31 @@ function Palette(props: Props) {
         }}
       />
       <div id={id} role="listbox" aria-label="Matches">
-        {Array.from(
-          Map.groupBy(matches, (r) => r.group),
-          ([group, options]) => (
-            <fieldset key={group} aria-label={group === props.ticket ? group : undefined}>
-              {group !== props.ticket && <legend className="small">{group}</legend>}
-              {options.map((item) => {
-                const option = id + matches.indexOf(item);
-                return (
-                  <button
-                    disabled={disabled(item)}
-                    type="button"
-                    role="option"
-                    aria-selected={item === selected}
-                    key={option}
-                    id={option}
-                    tabIndex={-1}
-                    className="row plain"
-                    onClick={() => choose(item)}
-                  >
-                    <Icon name={item.icon} />
-                    <span className="grow">{item.label}</span>
-                    {item.hint && <kbd>{item.hint}</kbd>}
-                  </button>
-                );
-              })}
-            </fieldset>
-          ),
-        )}
+        {Array.from(groups, ([group, options]) => (
+          <fieldset key={group} aria-label={group === props.ticket ? group : undefined}>
+            {group !== props.ticket && <legend className="small">{group}</legend>}
+            {options.map((item) => {
+              const option = id + matches.indexOf(item);
+              return (
+                <button
+                  disabled={disabled(item)}
+                  type="button"
+                  role="option"
+                  aria-selected={item === selected}
+                  key={option}
+                  id={option}
+                  tabIndex={-1}
+                  className="row plain"
+                  onClick={() => choose(item)}
+                >
+                  <Icon name={item.icon} />
+                  <span className="grow">{item.label}</span>
+                  {item.hint && <kbd>{item.hint}</kbd>}
+                </button>
+              );
+            })}
+          </fieldset>
+        ))}
       </div>
       <div className="small row">
         <span className="grow" role="status">

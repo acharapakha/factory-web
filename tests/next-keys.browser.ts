@@ -10,8 +10,8 @@ const now=Date.now(), asOf=new Date(now).toISOString();
 const board=sampleBoard({asOf});
 board.admission={mode:"manual",activeItemIds:["item-1","item-2"],maxOpen:6,draining:false};
 board.items[2].ticket.title="Check <b>tags</b>";
-board.items[3].ticket.title="Fix board documentation";
-const projects={state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Storefront"},{projectId:"docs",name:"Documentation",state:"ready"}]};
+board.items[3].ticket.title="Update docs for board";
+const projects={state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Storefront"},{projectId:"docs",name:"Docs",state:"paused"},{projectId:"docs-site",name:"Docs-site",state:"ready"}]};
 const queue=sampleQueue({at:asOf});
 queue.answer.list.tickets[0].key="TICKET-12";
 const talk=(revision,runId="writer")=>({"item-1":{writer:{runId,revision},remarks:[]}});
@@ -233,7 +233,7 @@ test("commands group loaded destinations, move, announce and restore focus", asy
     .waitFor();
   assert.equal(await page.getByRole("group", { name: "Projects" }).count(), 0);
   await field.fill("doc");
-  await page.getByRole("group", { name: "Projects" }).getByText("Documentation").waitFor();
+  await page.getByRole("group", { name: "Projects" }).getByText("Docs · Stopped").waitFor();
   const before = requests.length;
   await field.fill("missing text");
   await page.locator(".palette [role=status]").filter({ hasText: "Nothing matches. Try a ticket" }).waitFor();
@@ -265,18 +265,22 @@ test("naming a ticket excludes another ticket's Start button", async (t) => {
   }
 });
 
-// Why: a ticket title can contain the whole name of a page or project.
+// Why: a state can obscure an exact name, and arrows must follow the visible groups.
 test("exact destinations come before title matches, prefixes stay after them", async (t) => {
   const { page, open, press } = await setup(t);
   await open("overview");
-  await page.locator("aside .projects").getByText("Documentation").waitFor();
+  await page.locator("aside .projects").getByText("Docs · Stopped").waitFor();
   await press("Control+k");
   const field = page.locator(".palette input:focus");
   const selected = page.locator(".palette [aria-selected=true]");
   await field.fill("doc");
-  assert.match(await selected.innerText(), /Fix board documentation/);
-  await field.fill("documentation");
-  assert.equal(await selected.innerText(), "Documentation");
+  assert.match(await selected.innerText(), /Update docs for board/);
+  await field.fill("docs");
+  assert.equal(await selected.innerText(), "Docs · Stopped");
+  await press("ArrowDown");
+  assert.equal(await selected.innerText(), "Docs-site");
+  await press("ArrowDown");
+  assert.match(await selected.innerText(), /Update docs for board/);
   await field.fill("board");
   await press("Enter");
   await page.waitForURL((url) => url.hash === "#board");
@@ -747,11 +751,7 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
   await page.locator(".palette input:focus").waitFor();
   const field = page.locator(".palette input:focus");
   assert.equal(await page.getByRole("group", { name: "Pages" }).count(), 0);
-  const pages = await page
-    .locator("aside a.nav[href^='#']:not(.projects a)")
-    .evaluateAll((links) => links.map((a) => a.childNodes[1]?.textContent?.trim()));
-  for (const name of pages) {
-    assert.ok(name);
+  for (const name of ["Overview", "Inbox", "Board", "Agents", "Analytics", "System", "Settings"]) {
     await field.fill(name);
     await page.getByRole("group", { name: "Pages" }).getByText(name, { exact: true }).waitFor();
   }

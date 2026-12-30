@@ -122,6 +122,12 @@ test("approval commands follow freshness, a pending decision and the exact reque
   const choices = (changes: Partial<BoardSnapshot>) =>
     ticketCommands({ ...state, ...changes }, "item-2", false).map((c) => c.disabled);
   assert.deepEqual(choices({}), [false, false]);
+  // Why: the ticket hides both decisions if reading the request fails.
+  assert.deepEqual(choices({ approvals: { [approvalKey(approvalId, digest)]: { state: "loading" } } }), [false, false]);
+  assert.deepEqual(choices({ approvals: { [approvalKey(approvalId, digest)]: { state: "unreadable" } } }), [
+    true,
+    true,
+  ]);
   assert.deepEqual(choices({ now: BASE_NOW + 60000 }), [true, true]);
   const action = { kind: "approve", approvalId, digest } as const;
   const press = {

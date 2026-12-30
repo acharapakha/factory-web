@@ -75,7 +75,7 @@ export function ticketCommands(state: BoardSnapshot, itemId: string, onBoard: bo
     const asked = state.approvals[approvalKey(target.approvalId, target.digest)];
     const detail = asked?.state === "read" ? asked.detail : undefined;
     const blocked = detail ? !!obstacle(approval, detail, fresh) : !fresh || !approval.decidable;
-    const disabled = blocked || busyFor(state.sent, itemId)(action);
+    const disabled = asked?.state === "unreadable" || blocked || busyFor(state.sent, itemId)(action);
     rows.push({ label: "Review and approve…", action, disabled });
     if (!detail || detail.returns?.state === "possible")
       rows.push({ label: "Send back…", action: { kind: "send_back", ...target }, disabled });
