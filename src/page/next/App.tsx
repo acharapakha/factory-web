@@ -33,7 +33,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const { list, problem } = snapshot;
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
-  const { page, full, target, missing } = useNavigation(controller);
+  const { page, full, target, missing, setWish, pending } = useNavigation(controller);
   const onBoard = page.page === "board";
   const agents = page.page === "agents";
   const inbox = page.page === "inbox";
@@ -230,7 +230,13 @@ export function App({ controller, projects }: { controller: BoardController; pro
               )}
             </div>
             <span className="grow" />
-            <Tools key={JSON.stringify([current, location.hash])} state={state} name={title} />
+            <Tools
+              key={JSON.stringify([current, location.hash])}
+              state={state}
+              name={title}
+              setWish={setWish}
+              onBoard={onBoard}
+            />
             {!global && !all && (
               <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
                 <i className={fresh ? "health" : "health warn"} />
@@ -320,6 +326,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 rows={data.rows}
                 inbox={data}
                 key={JSON.stringify([current, itemId])}
+                pending={pending}
+                setWish={setWish}
                 {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
               />
             </Suspense>

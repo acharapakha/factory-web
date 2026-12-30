@@ -1,13 +1,13 @@
-import { useState } from "react";
-import { isId } from "../../ids.ts";
-import { actionKey, busyFor, isStarted } from "../../presses.ts";
-import { type RunRow, runsOf, WORKING } from "../../runs.ts";
+import { useLayoutEffect, useState } from "react";
+import type { RunRow } from "../../runs.ts";
+import { stopButton, ticketRuns } from "../shell/ticket-commands.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import type { Controls } from "./Dock.tsx";
 
 export function StopAgent({
   run,
   multiple,
+  pending,
   controller,
   state,
   itemId,
@@ -15,16 +15,20 @@ export function StopAgent({
 }: Controls & { run: RunRow; multiple?: boolean }) {
   const [asked, ask] = useState(false);
   const { runId, ticket } = run;
-  const action = { kind: "stop", itemId, runId } as const;
-  const last = state.sent[actionKey(action)];
-  if (!isId(runId) || !isId(itemId)) return <span>Check the run in the terminal.</span>;
-  if (last && (last.outcome === "sending" || last.outcome.state === "accepted" || isStarted(last)))
-    return <span className="orange">Stopping…</span>;
-  const disabled = !fresh || busyFor(state.sent, itemId)(action);
+  const button = stopButton(state, fresh, run, multiple);
+  useLayoutEffect(() => {
+    if (pending?.action.kind === "stop" && pending.action.runId === runId) {
+      pending.take();
+      ask(true);
+    }
+  }, [pending, runId]);
+  if (!button) return <span>Check the run in the terminal.</span>;
+  const { action, disabled, stopping, label } = button;
+  if (stopping) return <span className="orange">{label}</span>;
   return (
     <>
       <button type="button" disabled={disabled} onClick={() => ask(true)}>
-        Stop agent{multiple && ` · ${runId}`}
+        {label}
       </button>
       {asked && (
         <Dialog title={`Stop agent · ${ticket}?`} close={() => ask(false)}>
@@ -55,18 +59,8 @@ export function StopAgent({
 }
 
 export function TicketStops(props: Controls) {
-  const {
-    state: { connection, live },
-    itemId,
-    fresh,
-  } = props;
-  if (connection.state !== "shown") return null;
-  const runs = runsOf(connection.board, fresh).running.filter(
-    (run) =>
-      run.itemId === itemId &&
-      !(live.state === "read" && live.activity.runId === run.runId && !WORKING.includes(live.activity.phase)),
-  );
+  const { runs, canStop } = ticketRuns(props.state, props.itemId, props.fresh);
   if (!runs.length) return null;
-  if (!connection.board.operations?.includes("StopWork")) return <p>To stop an agent, use the terminal.</p>;
+  if (!canStop) return <p>To stop an agent, use the terminal.</p>;
   return runs.map((run) => <StopAgent key={run.runId} {...props} run={run} multiple={runs.length > 1} />);
 }

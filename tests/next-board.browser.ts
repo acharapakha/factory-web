@@ -625,10 +625,16 @@ test("a palette entry expires when Sync changes to Retry", async (t) => {
   await page.goto(`${url}#board`);
   await button("Sync Linear").waitFor();
   await page.keyboard.press("Control+k");
-  await page.locator(".palette input:focus").fill("Sync Linear");
-  await page.locator(".palette button:enabled").waitFor();
+  const field = page.locator(".palette input:focus");
+  await field.waitFor();
+  const option = page.getByRole("option", { name: "Sync Linear", exact: true });
+  assert.equal(await option.count(), 0);
+  await field.fill("Sync Linear");
+  await option.waitFor();
+  assert.ok(await option.isEnabled());
   await change(page, "old");
   await page.locator(".palette button:disabled").waitFor();
+  assert.ok(await option.isDisabled());
   await page.keyboard.press("Enter");
   await page.locator(".palette input:focus").waitFor();
   await page.locator('[data-palette="Retry queue sync"]').waitFor();

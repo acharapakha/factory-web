@@ -183,7 +183,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                   type="button"
                   key={JSON.stringify([row.title, row.group])}
                   disabled={start.disabled}
-                  data-palette=""
+                  data-palette={row.card ? undefined : ""}
                   aria-label={`${startLabel} ${row.key}`}
                   onClick={() => ask(row)}
                 >

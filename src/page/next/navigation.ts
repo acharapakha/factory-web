@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import type { BoardController } from "../controller.ts";
 import { hashOf, type Route, routeOf } from "../routes.ts";
+import { offered, ticketCommands, type Wish } from "./shell/ticket-commands.ts";
 
 export type ListRoute = Extract<Route, { kind: "page" }>;
 export type Target = Extract<Route, { kind: "ticket" }>["ticket"];
@@ -64,6 +65,15 @@ const listLinks = () =>
 
 export function useNavigation(controller: BoardController) {
   const [route, set] = useState(current);
+  const [wish, setWish] = useState<Wish | undefined>(() => undefined);
+  const state = wish && controller.getSnapshot();
+  const onBoard = route.page.page === "board";
+  const valid =
+    wish &&
+    state &&
+    state.itemId === wish.itemId &&
+    offered(ticketCommands(state, wish.itemId, onBoard, route.target?.place?.request), wish.action);
+  if (wish && !valid) setWish(undefined);
   useLayoutEffect(() => {
     history.scrollRestoration = "manual";
     let before = current();
@@ -72,6 +82,7 @@ export function useNavigation(controller: BoardController) {
     // Drops the focus still waiting for its frame.
     let cancel = () => {};
     function update() {
+      setWish(undefined);
       const next = current();
       const returning = before.target && !next.target && next.page.page === before.page.page;
       const origin = source?.origin;
@@ -132,5 +143,5 @@ export function useNavigation(controller: BoardController) {
       window.removeEventListener("click", click);
     };
   }, [controller]);
-  return route;
+  return { ...route, setWish, pending: valid ? { action: wish.action, take: () => setWish(undefined) } : undefined };
 }

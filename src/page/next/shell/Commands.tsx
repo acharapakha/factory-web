@@ -1,22 +1,18 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { BoardSnapshot } from "../../controller.ts";
-import { routeOf } from "../../routes.ts";
+import { hashOf, routeOf } from "../../routes.ts";
 import { type Command, shortcutsFor } from "../../shortcuts.ts";
+import { isFresh } from "../../view.ts";
 import { navigate } from "../navigation.ts";
+import { summary } from "../overview/summary.ts";
 import { type Glyph, Icon } from "../ui/Icon.tsx";
-import { available, type here, operate, pageName } from "./keys.ts";
-import { destinations } from "./tickets.ts";
+import { available, type here, pageName } from "./keys.ts";
+import { offered, ticketCommands, type Wish } from "./ticket-commands.ts";
+import { destinations, findTickets, firstChoice, matches, matchesCommand, numberOf, wordsOf } from "./tickets.ts";
 import "./Commands.css";
 
-const names: Record<Command, string> = {
-  "go-overview": "Overview",
-  "go-inbox": "Inbox",
-  "go-board": "Board",
-  "go-agents": "Agents",
-  "go-analytics": "Analytics",
-  "go-system": "System",
-  "go-settings": "Settings",
+const names: Partial<Record<Command, string>> = {
   "next-row": "Next row",
   "previous-row": "Previous row",
   inspect: "Open focused ticket",
@@ -26,20 +22,24 @@ const names: Record<Command, string> = {
   "previous-file": "Previous file",
   "filter-board": "Filter tickets",
   help: "Keyboard shortcuts",
-  commands: "Commands",
+  commands: "Find or do…",
   "tab-activity": "Activity",
   "tab-live": "Live",
   "tab-changes": "Changes",
   "tab-metrics": "Metrics",
   instruct: "Write an instruction",
   back: "Back",
-  approve: "Approve & push…",
   "send-back": "Send back…",
   submit: "Send instruction",
   dismiss: "Close or go back",
 };
 
 type Place = ReturnType<typeof here>;
+function keyLabel(command: Command, place: Place) {
+  if (command === "approve") return `${place.controls.get(command)?.firstChild?.textContent}…`;
+  return names[command] ?? command.charAt(3).toUpperCase() + command.slice(4);
+}
+
 function Help({ place }: { place: Place }) {
   const bindings = shortcutsFor(place.context);
   const groups = Map.groupBy(bindings, (b) =>
@@ -60,7 +60,7 @@ function Help({ place }: { place: Place }) {
             Map.groupBy(entries, (b) => b.command),
             ([command, bindings]) => (
               <div key={command} className="row">
-                <span className="grow">{place.controls.get(command)?.dataset.commandLabel ?? names[command]}</span>
+                <span className="grow">{keyLabel(command, place)}</span>
                 {bindings.map(({ keys }) => (
                   <kbd key={keys}>{keys.replace("Mod+", "Ctrl / ⌘ ")}</kbd>
                 ))}
@@ -74,12 +74,13 @@ function Help({ place }: { place: Place }) {
 }
 
 interface Result {
-  group: "Actions" | "Pages" | "Projects" | "Tickets" | "Help";
+  group: string;
   label: string;
   icon: Glyph;
   hint?: string | undefined;
   node?: HTMLElement;
-  controlLabel?: string | undefined;
+  action?: Wish["action"];
+  disabled?: boolean;
   run: () => void;
 }
 
@@ -87,90 +88,179 @@ function labelOf(node: HTMLElement) {
   return node.dataset.palette || node.getAttribute("aria-label");
 }
 
-/** What a control does. A button that keeps its place may act on a newer state of the ticket. */
-function meaning(node: HTMLElement) {
-  return `${labelOf(node)} ${node.dataset.action}`;
+function valid({ node, label }: Result) {
+  return !node || (node.hasAttribute("data-palette") && available(node) && labelOf(node) === label);
 }
 
-function valid(item: Result) {
-  return !item.node || (available(item.node) && meaning(item.node) === item.controlLabel);
-}
-
-function results(place: Place, state: BoardSnapshot) {
+function menu(place: Place) {
   const all: Result[] = [];
   const bindings = shortcutsFor(place.context);
   const hint = (id: Command) => bindings.find((b) => b.command === id)?.keys;
   const root = document.querySelector(".ticket[open]") ?? document.querySelector("main");
-  for (const [command, node] of place.controls) {
-    if (
-      !["filter-board", "approve", "send-back", "instruct", "back", "help"].includes(command) &&
-      !command.startsWith("tab-")
-    )
-      continue;
-    all.push({
-      group: command === "help" ? "Help" : "Actions",
-      label: node.dataset.commandLabel ?? names[command],
-      node,
-      hint: hint(command),
-      icon: "right",
-      run: () => operate(command, node),
-    });
-  }
   for (const node of root?.querySelectorAll<HTMLElement>("[data-palette]") ?? []) {
     const label = labelOf(node);
-    if (label && available(node)) all.push({ group: "Actions", label, node, icon: "right", run: () => node.click() });
+    if (label && available(node))
+      all.push({ group: "Page actions", label, node, icon: "right", run: () => node.click() });
   }
   for (const a of document.querySelectorAll<HTMLAnchorElement>("aside a.nav")) {
     const page = pageName(a);
     const id = `go-${page}` as Command;
-    const project = a.closest(".projects");
-    // The present project's link leads to the board too. It is a project, not a second page.
-    if (!project && a.getAttribute("href")?.startsWith("#") && names[id])
+    if (a.closest(".projects"))
+      all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", run: () => a.click() });
+    else if (page && a.getAttribute("href")?.startsWith("#"))
       all.push({
         group: "Pages",
-        label: names[id],
+        label:
+          [...a.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)?.textContent?.trim() ??
+          keyLabel(id, place),
         hint: hint(id),
         icon: page === "system" ? "time" : (page as Glyph),
         run: () => a.click(),
       });
-    if (project) all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", run: () => a.click() });
   }
+  const help = place.controls.get("help");
+  if (help)
+    all.push({
+      group: "Help",
+      label: keyLabel("help", place),
+      icon: "question",
+      hint: hint("help"),
+      run: () => help.click(),
+    });
+  return all;
+}
+
+type Ticket = ReturnType<typeof destinations>[number];
+function openTicket({ label, hash }: Ticket, group?: string): Result {
+  return {
+    group: group ?? "Tickets",
+    label: group ? label : `Open ${label}`,
+    icon: hash.startsWith("#board") ? "list" : "right",
+    run: () => navigate(hash),
+  };
+}
+
+function initial({ state, place, onBoard, setWish, ticket }: Props) {
   const route = routeOf(location.hash);
-  if (state.connection.state === "shown" && !(route.kind === "page" && route.choices.all === "1")) {
-    for (const { label, hash } of destinations(state.connection.board, state.queue.queue))
-      all.push({
-        group: "Tickets",
-        label,
-        icon: hash.startsWith("#board") ? "list" : "right",
-        run: () => navigate(hash),
-      });
+  const target = route.kind === "ticket" ? route.ticket : route.kind === "page" ? route.peek : undefined;
+  const { connection, queue, now, itemId } = state;
+  const board =
+    connection.state === "shown" && !(route.kind === "page" && route.choices.all === "1")
+      ? connection.board
+      : undefined;
+  const tickets = board ? destinations(board, queue.queue) : [];
+  const defaults: Result[] = [];
+  const number = tickets.map((t) => numberOf(t.key)).find(Boolean) ?? "12";
+  if (!itemId && board && connection.state === "shown") {
+    const { needs, working } = summary(
+      board,
+      now,
+      isFresh(connection, now),
+      route.kind === "page" && route.choices.oldest === "1",
+    );
+    const seen = new Set<string>();
+    function add(id: string | undefined, group: string) {
+      const t = id && tickets.find((t) => t.itemId === id);
+      if (t && !seen.has(t.key)) {
+        defaults.push(openTicket(t, group));
+        seen.add(t.key);
+      }
+    }
+    for (const need of needs) add(need.item, "Needs you");
+    for (const id of working) add(id, "At work");
   }
-  // Help matches many words. It must not stand before the page or ticket somebody looks for.
-  all.sort((a, b) => Number(a.group === "Help") - Number(b.group === "Help"));
-  return all.map((item, i) => ({ ...item, i, controlLabel: item.node && meaning(item.node) }));
+  const entries = menu(place);
+  const overview = entries.find((e) => e.group === "Pages" && e.icon === "overview");
+  if (overview) defaults.push({ ...overview, group: "Factory", label: "What is going on" });
+  return { state, route, target, ticket, tickets, defaults, entries, number, onBoard, setWish };
+}
+
+function results(snapshot: ReturnType<typeof initial>, query: string) {
+  const { state, route, target, tickets, defaults, entries, number, onBoard, setWish } = snapshot;
+  const words = wordsOf(query);
+  const typed = !!words.length;
+  const { named, others, terms, itemId } = findTickets(tickets, words, state.itemId);
+  const same = itemId === state.itemId;
+  const shown = same ? target?.place?.request : undefined;
+  const rows: Result[] = [];
+  if (itemId) {
+    for (const command of ticketCommands(state, itemId, onBoard, shown)) {
+      if (!matchesCommand(terms, command)) continue;
+      const { action } = command;
+      rows.push({
+        ...command,
+        group: named?.key ?? snapshot.ticket ?? itemId,
+        icon: "right",
+        run: () => {
+          if (action.kind === "pull") return window.open(action.url, "_blank", "noopener,noreferrer");
+          if (action.kind === "approve" || action.kind === "send_back") {
+            const ticket = {
+              name: itemId,
+              tab: 2,
+              ...(action.request > 1 && { place: { request: action.request, file: "decide" as const } }),
+            } as const;
+            if (!same || target?.tab !== 2 || (target.place?.request ?? 1) !== action.request)
+              navigate(hashOf(same && route.kind === "page" ? { ...route, peek: ticket } : { kind: "ticket", ticket }));
+          } else if (!same && named) navigate(named.hash);
+          setWish({ itemId, action });
+        },
+      });
+    }
+  }
+  if (!typed && !itemId) rows.push(...defaults);
+  if (typed) {
+    if (named && !terms.length) rows.unshift(openTicket(named));
+    for (const ticket of others) rows.push(openTicket(ticket, "Tickets"));
+    for (const entry of entries) {
+      const byNumber = named && !named.itemId && entry.node && entry.label.endsWith(` ${named.key}`);
+      if (matches(byNumber ? terms : words, entry.label)) rows.push(entry);
+    }
+  }
+  let message: string | undefined;
+  if (!rows.length) {
+    message =
+      !typed && itemId
+        ? "No commands here, so try a ticket or page."
+        : `Nothing matches. Try a ticket (${number}), a ticket and what to do (${number} stop), or a page (agents).`;
+    if (named) rows.push(openTicket(named));
+  }
+  return { rows, message, itemId, shown, first: firstChoice(rows, typed) };
 }
 
 interface Props {
+  ticket: string | undefined;
   place: Place;
   state: BoardSnapshot;
   palette: boolean;
   close: () => void;
+  onBoard: boolean;
+  setWish: (wish: Wish) => void;
 }
 export default function Commands(props: Props) {
   return props.palette ? <Palette {...props} /> : <Help place={props.place} />;
 }
 
-function Palette({ place, state, close }: Props) {
+function Palette(props: Props) {
+  const { state, close, onBoard } = props;
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   const [query, filter] = useState("");
-  const [index, select] = useState(0);
-  // Keep the order stable as new answers arrive. A vanished control cannot be invoked.
-  const [items] = useState(() => results(place, state));
-  const [expired, expire] = useState<Set<Result>>(new Set());
+  const [moved, select] = useState<number>();
+  const [snapshot] = useState(() => initial(props));
+  const { rows: matches, message, itemId, shown, first } = useMemo(() => results(snapshot, query), [snapshot, query]);
+  const current = useMemo(
+    () => (itemId ? ticketCommands(state, itemId, onBoard, shown) : []),
+    [state, itemId, onBoard, shown],
+  );
+  const [expired, expire] = useState<Set<Result | string>>(new Set());
+  const identity = (item: Result) => (item.action ? JSON.stringify([itemId, item.action]) : item);
+  const lost = matches.filter(
+    (item) => item.action && !item.disabled && !expired.has(identity(item)) && !offered(current, item.action),
+  );
+  if (lost.length) expire(new Set([...expired, ...lost.map(identity)]));
   useLayoutEffect(() => {
     function check() {
-      const lost = items.filter((item) => !valid(item) && !expired.has(item));
+      const lost = snapshot.entries.filter((item) => !valid(item) && !expired.has(item));
       if (lost.length) expire(new Set([...expired, ...lost]));
     }
     const observer = new MutationObserver(check);
@@ -178,7 +268,7 @@ function Palette({ place, state, close }: Props) {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["disabled", "hidden", "aria-disabled", "aria-label", "data-palette", "data-action"],
+      attributeFilter: ["disabled", "hidden", "aria-disabled", "aria-label", "data-palette"],
     });
     window.addEventListener("resize", check);
     check();
@@ -186,19 +276,21 @@ function Palette({ place, state, close }: Props) {
       observer.disconnect();
       window.removeEventListener("resize", check);
     };
-  }, [items, expired]);
-  const search = query.trim().toLowerCase();
-  const matches = items.filter((item) => item.label.toLowerCase().includes(search));
+  }, [snapshot, expired]);
+  const index = moved ?? first;
   const selected = matches[index];
-  const active = selected ? id + selected.i : undefined;
+  const active = selected ? id + index : undefined;
   useEffect(() => {
     input.current?.focus();
   }, []);
   useLayoutEffect(() => {
     if (active) document.getElementById(active)?.scrollIntoView({ block: "nearest" });
   }, [active]);
+  function disabled(item: Result) {
+    return item.disabled || expired.has(identity(item));
+  }
   function choose(item: Result) {
-    if (expired.has(item) || !valid(item)) return;
+    if (disabled(item) || !valid(item)) return;
     flushSync(close);
     if (valid(item)) item.run();
   }
@@ -212,19 +304,20 @@ function Palette({ place, state, close }: Props) {
         aria-autocomplete="list"
         aria-activedescendant={active}
         aria-label="Find a command or ticket"
-        placeholder="Search pages, projects, tickets and actions…"
+        placeholder="Ticket, action or page…"
         value={query}
         autoComplete="off"
         onChange={(e) => {
           filter(e.target.value);
-          select(0);
+          select(undefined);
         }}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || !selected) return;
+          if (e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || !matches.length) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
-            select((index + matches.length + (e.key === "ArrowDown" ? 1 : -1)) % matches.length);
-          } else if (e.key === "Enter" && !e.repeat) {
+            const next = e.key === "ArrowDown" ? index + 1 : Math.max(0, index) - 1;
+            select((next + matches.length) % matches.length);
+          } else if (e.key === "Enter" && selected && !e.repeat) {
             e.preventDefault();
             choose(selected);
           }
@@ -234,13 +327,13 @@ function Palette({ place, state, close }: Props) {
         {Array.from(
           Map.groupBy(matches, (r) => r.group),
           ([group, options]) => (
-            <fieldset key={group}>
-              <legend className="small">{group}</legend>
+            <fieldset key={group} aria-label={group === props.ticket ? group : undefined}>
+              {group !== props.ticket && <legend className="small">{group}</legend>}
               {options.map((item) => {
-                const option = id + item.i;
+                const option = id + matches.indexOf(item);
                 return (
                   <button
-                    disabled={expired.has(item)}
+                    disabled={disabled(item)}
                     type="button"
                     role="option"
                     aria-selected={item === selected}
@@ -262,13 +355,16 @@ function Palette({ place, state, close }: Props) {
       </div>
       <div className="small row">
         <span className="grow" role="status">
-          {expired.size > 0
-            ? "Actions changed. Reopen for updates."
-            : matches.length
-              ? `${matches.length} ${matches.length === 1 ? "result" : "results"}`
-              : "No results"}
+          {message ??
+            (matches.some((item) => !item.disabled && disabled(item)) ? (
+              "Actions changed. Reopen for updates."
+            ) : (
+              <span className="count">
+                {matches.length} {matches.length === 1 ? "result" : "results"}
+              </span>
+            ))}
         </span>
-        ↑ ↓ Move · Enter Open · Esc Close
+        <span className="hints">↑ ↓ Move · Enter Open · Esc Close</span>
       </div>
     </div>
   );

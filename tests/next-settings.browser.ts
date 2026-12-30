@@ -340,15 +340,18 @@ test("a palette entry for Stop expires when the same button becomes Start", asyn
   await page.goto(`${base}#settings`);
   await button("Stop project Docs").waitFor();
   await page.keyboard.press("Control+k");
-  await page.locator(".palette input:focus").fill("Stop project Docs");
-  const selected = page.getByRole("option", { name: "Stop project Docs" });
-  await selected.waitFor();
-  assert.ok(await selected.isEnabled());
+  const field = page.locator(".palette input:focus");
+  await field.waitFor();
+  const option = page.getByRole("option", { name: "Stop project Docs", exact: true });
+  assert.equal(await option.count(), 0);
+  await field.fill("Stop project Docs");
+  await option.waitFor();
+  assert.ok(await option.isEnabled());
   // Keep the node and revision so only the label gives away the change.
   rows[1] = { ...docs, state: "paused" };
   await page.locator('#entry-docs [aria-label="Start project Docs"]').waitFor();
   await page.locator(".palette button:disabled").waitFor();
-  assert.ok(await selected.isDisabled());
+  assert.ok(await option.isDisabled());
   await page.keyboard.press("Enter");
   await page.locator(".palette input:focus").waitFor();
   assert.equal(await page.getByText("Start this project?").count(), 0);
