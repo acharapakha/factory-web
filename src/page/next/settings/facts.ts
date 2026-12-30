@@ -44,9 +44,8 @@ export function trackerReason(projectId: string, state: QueueState, now: number)
 }
 
 export function tracker(projectId: string, state: QueueState, now: number) {
-  const { queue, failed } = state;
-  if (!queue || queue.projectId !== projectId)
-    return !failed && !queue ? "Checking tracker…" : "Tracker couldn't be read";
+  const { queue } = state;
+  if (!queue || queue.projectId !== projectId) return "Tracker couldn't be read";
   const { asking, source, answer, failure } = queue;
   const old = isQueueReadOld(state, now);
   if (!source) return old ? "Tracker couldn't be read" : "No readable tracker";

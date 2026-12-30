@@ -3,6 +3,7 @@ import type { BoardSnapshot } from "../../controller.ts";
 import { PageBoundary } from "../ui/Boundary.tsx";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import { here } from "./keys.ts";
 import type { Wish } from "./ticket-commands.ts";
 
@@ -58,7 +59,7 @@ export function Tools({
       {place && (
         <Dialog title={palette ? (ticket ?? "Find or do") : `${name} shortcuts`} close={close}>
           <PageBoundary address="commands">
-            <Suspense fallback={<p role="status">Opening…</p>}>
+            <Suspense fallback={<Skeleton shape="rows" count={4} />}>
               <Commands
                 ticket={ticket}
                 onBoard={onBoard}

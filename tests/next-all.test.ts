@@ -83,7 +83,7 @@ test("matching runs, requests and deliveries count separately and only fresh boa
   }
   const gaps = together(choices, new Map([["proj-1", { ...board, approvals: null, older: true }]]), BASE_NOW, false);
   assert.deepEqual([gaps.total, gaps.agents, gaps.deliveries], ["?", "?", "1"]);
-  assert.equal(gaps.projects[1]?.problem, "Loading…");
+  assert.equal(gaps.projects[1]?.loading, true);
   const limited = together(choices, answers, BASE_NOW, true);
   assert.deepEqual([limited.total, limited.deliveries], ["?", "2"]);
   assert.equal(together(choices, new Map(), BASE_NOW, false).total, "?");
@@ -201,4 +201,32 @@ test("retry asks only for the failed board, once, before the next poll", async (
   retry("two");
   await clock.tick(30000);
   assert.equal(calls.length, 3);
+});
+
+// Why: returning to a hidden list must renew its answers without replacing visible rows with placeholders.
+test("a paused project list keeps the last board until the next answer", async () => {
+  const clock = fakeClock();
+  let current = other;
+  let answers: ReadonlyMap<string, Board | null> = new Map();
+  const { follow } = watchBoards(
+    (_, receive) => {
+      const timer = clock.setTimeout(() => receive({ ok: true, value: current, at: current.asOf }), 1);
+      return () => clock.clearTimeout(timer);
+    },
+    (next) => {
+      answers = next;
+    },
+    clock,
+  );
+  follow(["second"]);
+  await clock.tick(1);
+  assert.equal(answers.get("second"), other);
+  current = { ...other, items: [] };
+  follow(["second"], true);
+  await clock.tick(6000);
+  follow(["second"]);
+  assert.equal(answers.get("second"), other);
+  await clock.tick(1);
+  assert.equal(answers.get("second"), current);
+  follow([]);
 });

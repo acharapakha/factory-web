@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import mark from "/assets/mark-light.svg";
 import type { Attempt } from "../../reads.ts";
 import type { BoardController } from "../controller.ts";
@@ -7,6 +16,7 @@ import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
+import { LoadingPage, LoadingTab, ticketTabs } from "./Loading.tsx";
 import { boardRoute, closeTicket, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
@@ -19,6 +29,7 @@ import { Failed, PageBoundary } from "./ui/Boundary.tsx";
 import { Count, countReason } from "./ui/Count.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
+import { LoadingStatus, Skeleton } from "./ui/Skeleton.tsx";
 
 const AllProjects = lazy(() => import("./all/AllProjects.tsx"));
 const Analytics = lazy(() => import("./analytics/Analytics.tsx"));
@@ -27,11 +38,44 @@ const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 
+function TicketDialog({ full, outline, children }: { full: boolean; outline: ReactNode; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  // The board answer replaces this pending child with Ticket, keeping the same focused fallback until both load.
+  const [waitingForBoard] = useState(() => new Promise<never>(() => {}));
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (full) el.show();
+    else el.showModal();
+    (el.querySelector<HTMLElement>(".results:not(:empty)") ?? el.querySelector<HTMLElement>("#ticketTitle"))?.focus({
+      preventScroll: true,
+    });
+    return () => el.close();
+  }, [full]);
+  return (
+    <dialog
+      ref={dialog}
+      className={full ? "ticket full" : "ticket peek"}
+      aria-labelledby="ticketTitle"
+      closedby={full ? "none" : "any"}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        closeTicket();
+      }}
+    >
+      <LoadingStatus />
+      <Suspense fallback={outline}>{children ?? waitingForBoard}</Suspense>
+    </dialog>
+  );
+}
+
 export function App({ controller, projects }: { controller: BoardController; projects: ProjectsStore }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const { connection, project, now, itemId } = state;
   const snapshot = useSyncExternalStore(projects.subscribe, projects.getSnapshot);
   const { list, problem } = snapshot;
+  const loading = connection.state === "loading";
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
   const { page, full, target, missing, setWish, pending } = useNavigation(controller);
@@ -84,18 +128,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const historical = found ?? (fromList && kept?.itemId === itemId ? kept : undefined);
   if (kept !== historical) keep(historical);
   const ticket =
-    target &&
-    (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? target.name);
+    target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? "Ticket");
   useEffect(() => {
-    document.title = allowed ? `${ticket ?? title} · Factory` : "Factory";
-  }, [allowed, title, ticket]);
-  if (connection.state === "loading")
-    return (
-      <main className="alone" role="status">
-        Asking the factory…
-      </main>
-    );
-  if (connection.state === "signed_out") return <SignIn controller={controller} ended={!!connection.ended} />;
+    document.title = allowed || loading ? `${ticket ?? title} · Factory` : "Factory";
+  }, [allowed, loading, title, ticket]);
+  if (connection.state === "signed_out") {
+    if (mobile) open(false);
+    return <SignIn controller={controller} ended={!!connection.ended} />;
+  }
   if (connection.state === "failed" && connection.problem === "login_refused")
     return (
       <main className="alone">
@@ -114,6 +154,29 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const selected = full || missing || first ? undefined : page.page;
   const all = !global && page.choices.all === "1";
   const scope = all ? "?all=1" : "";
+  const menu = <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />;
+  const outline = <LoadingPage page={page} />;
+  const Heading = full ? "h1" : "h2";
+  const ticketOutline = target && (
+    <div className="stack openingTicket">
+      <div className="row">
+        {full && menu}
+        <Heading className="grow" id="ticketTitle" tabIndex={-1}>
+          {ticket}
+        </Heading>
+        {!full && <IconButton command="back" label="Close" icon="close" click={closeTicket} />}
+      </div>
+      <Skeleton shape="bars" count={4} />
+      <div className="tabs wrap" role="tablist" aria-label="Ticket">
+        {ticketTabs.slice(0, 4).map((label, tab) => (
+          <button type="button" className="plain" key={label} role="tab" aria-selected={target.tab === tab} disabled>
+            {label}
+          </button>
+        ))}
+      </div>
+      <LoadingTab tab={target.tab} />
+    </div>
+  );
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
@@ -156,7 +219,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
         ) : isOld(snapshot, now) ? (
           <p>Project list out of date</p>
         ) : (
-          !choices.length && <p>{list ? "No projects available" : "Loading projects…"}</p>
+          !choices.length &&
+          (list ? (
+            <p>No projects available</p>
+          ) : (
+            <span className="nav">
+              <Skeleton />
+            </span>
+          ))
         )}
       </div>
       <span className="grow spacer" />
@@ -174,7 +244,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
           <Icon name="settings" size={17} />
           Settings
         </a>
-        <SignOut controller={controller} />
+        {allowed && <SignOut controller={controller} />}
       </div>
     </>
   );
@@ -189,7 +259,6 @@ export function App({ controller, projects }: { controller: BoardController; pro
       );
     }
   }
-  const menu = <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />;
   const unavailable = (
     <div className="workspace">
       <header>
@@ -203,6 +272,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   );
   return (
     <div className={collapsed ? "collapsed" : ""}>
+      <LoadingStatus />
       <button
         type="button"
         className="skiplink button"
@@ -220,14 +290,19 @@ export function App({ controller, projects }: { controller: BoardController; pro
         {rail}
       </aside>
       <PageBoundary address={location.hash} fallback={unavailable}>
-        <div className="workspace" hidden={full && !!board}>
+        <div className="workspace" hidden={full && (loading || !!board)}>
           <header>
             <div className="row heading">
               {menu}
               <h1 tabIndex={-1}>{title}</h1>
-              {!global && (
-                <Scope key={scope} choices={choices} name={name} current={current} page={page.page} all={all} />
-              )}
+              {!global &&
+                (loading && !all && !current ? (
+                  <span className="muted single">
+                    <Skeleton />
+                  </span>
+                ) : (
+                  <Scope key={scope} choices={choices} name={name} current={current} page={page.page} all={all} />
+                ))}
             </div>
             <span className="grow" />
             <Tools
@@ -237,7 +312,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               setWish={setWish}
               onBoard={onBoard}
             />
-            {!global && !all && (
+            {!global && !all && !loading && (
               <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
                 <i className={fresh ? "health" : "health warn"} />
                 {fresh
@@ -251,15 +326,15 @@ export function App({ controller, projects }: { controller: BoardController; pro
             )}
           </header>
           <main id="content" ref={main} tabIndex={-1}>
-            {global && (
-              <Suspense fallback={<p role="status">Opening projects…</p>}>
+            {!loading && global && (
+              <Suspense fallback={outline}>
                 <Factory
                   {...{ projects, snapshot, state, first, controller, choices, current }}
                   section={page.section}
                 />
               </Suspense>
             )}
-            {!global && !all && !fresh && (
+            {!global && !all && !loading && !fresh && (
               <Notice>
                 {connection.problem && PROBLEMS[connection.problem]}{" "}
                 {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
@@ -274,16 +349,16 @@ export function App({ controller, projects }: { controller: BoardController; pro
             )}
             {missing ? (
               <Notice>Check the address or open Overview.</Notice>
+            ) : loading ? (
+              outline
             ) : all ? (
-              <Suspense fallback={<p role="status">Reading projects…</p>}>
+              <Suspense fallback={outline}>
                 <AllProjects {...{ controller, state, current, choices, snapshot, page }} />
               </Suspense>
             ) : page.page === "analytics" && !global && board ? (
-              <Suspense fallback={<p role="status">Opening analytics…</p>}>
-                {!full && <Analytics {...{ page, controller, state }} />}
-              </Suspense>
+              <Suspense fallback={outline}>{!full && <Analytics {...{ page, controller, state }} />}</Suspense>
             ) : agents && !global && board && data ? (
-              <Suspense fallback={<p role="status">Opening agents…</p>}>
+              <Suspense fallback={outline}>
                 <Agents
                   key={board.projectId}
                   {...{ board, data, state, controller, name, snapshot }}
@@ -291,7 +366,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 />
               </Suspense>
             ) : onBoard && !global && board && data ? (
-              <Suspense fallback={<p role="status">Opening board…</p>}>
+              <Suspense fallback={outline}>
                 <BoardPage
                   key={board.projectId}
                   {...{ board, data, controller, state }}
@@ -306,7 +381,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             )}
           </main>
         </div>
-        {board && data && target && itemId && (
+        {target && (loading || (board && data && itemId)) && (
           <PageBoundary
             address={location.hash}
             fallback={
@@ -329,16 +404,18 @@ export function App({ controller, projects }: { controller: BoardController; pro
               )
             }
           >
-            <Suspense fallback={<p role="status">Opening ticket…</p>}>
-              <Ticket
-                rows={data.rows}
-                inbox={data}
-                key={JSON.stringify([current, itemId])}
-                pending={pending}
-                setWish={setWish}
-                {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
-              />
-            </Suspense>
+            <TicketDialog full={full} outline={ticketOutline}>
+              {board && data && itemId ? (
+                <Ticket
+                  rows={data.rows}
+                  inbox={data}
+                  key={JSON.stringify([current, itemId])}
+                  pending={pending}
+                  setWish={setWish}
+                  {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
+                />
+              ) : null}
+            </TicketDialog>
           </PageBoundary>
         )}
       </PageBoundary>

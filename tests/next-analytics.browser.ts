@@ -144,6 +144,30 @@ test("analytics opens exact chart contributors and returns to them from the tick
   await detached();
 });
 
+test("Metrics keeps its prices when the last project leaves Analytics during a peek", async (t) => {
+  const { base, page, reads } = await setup(t, 1280);
+  const usage = Promise.withResolvers<void>();
+  await page.route("**/data/usage/item-0", async (route) => {
+    await usage.promise;
+    await route.fallback();
+  });
+  await page.goto(`${base}#analytics?peek=item-0&tab=3`);
+  const prices = page.locator(".ticket").getByText(/Prices read at/);
+  await prices.waitFor();
+  await page.locator(".historyViewport").waitFor();
+  // The chart styles must leave the usage lines stacked.
+  const lines = page.locator(".ticket .skeleton.bars > div");
+  assert.ok(
+    await lines.evaluateAll(([a, b]) => a && b && b.getBoundingClientRect().top > a.getBoundingClientRect().top),
+  );
+  usage.resolve();
+  await page.route("**/data/projects", (route) => route.fulfill({ json: { state: "listed", rows: [] } }));
+  await page.clock.fastForward(5_000);
+  await page.locator(".welcome").waitFor();
+  assert.ok(await prices.isVisible());
+  assert.deepEqual(reads, ["proj-1"]);
+});
+
 // Why: both pages and the ticket share one read. Closing a ticket or leaving a page must not lose or change a cost.
 for (const width of [1280, 400])
   test(`Overview shows the cost of the week and of each ticket delivered today at ${width} pixels`, async (t) => {
@@ -177,7 +201,7 @@ for (const width of [1280, 400])
 
 // Why: a week with only failed attempts still cost money, and Analytics shows it.
 test("Overview shows the cost of a week without deliveries", async (t) => {
-  const { base, page, data, board } = await setup(t, 400);
+  const { base, page, data, board, reads } = await setup(t, 400);
   board.items = [];
   data.attempts = data.attempts.slice(0, 1).map((a) => ({ ...a, status: "failed" }));
   const cost = { usd: "1.01", atMost: false, unpriced: 0 };
@@ -186,6 +210,12 @@ test("Overview shows the cost of a week without deliveries", async (t) => {
   const week = page.locator(".week");
   await week.getByText("Estimated cost $1.01").waitFor();
   await week.getByText("0 delivered").waitFor();
+  await page.route("**/data/board", (route) => route.abort(), { times: 1 });
+  await page.clock.fastForward(5_000);
+  await week.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await week.getByText("Estimated cost $1.01").waitFor();
+  assert.deepEqual(reads, ["proj-1"]);
   await week.click();
   await page.getByRole("button", { name: "Estimated cost $1.01", exact: true }).waitFor();
 });

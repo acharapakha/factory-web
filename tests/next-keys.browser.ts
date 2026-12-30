@@ -838,7 +838,7 @@ test("a delayed stop choice is forgotten on leaving the ticket", async (t) => {
   await press("Control+k");
   await page.locator(".palette input:focus").fill("12 stop");
   await press("Enter");
-  await page.getByText("Opening ticket…").waitFor();
+  await page.getByRole("status").filter({ hasText: "Loading…" }).waitFor();
   await page.goBack();
   await page.getByLabel("Search tickets").waitFor();
   ticket.resolve();

@@ -6,6 +6,7 @@ import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { itemOf, looks, unknownTrackerState } from "../../view.ts";
 import { phaseName } from "../agents/phase.ts";
+import { LoadingPage } from "../Loading.tsx";
 import { type ListRoute, overview } from "../navigation.ts";
 import { AgentLink, Decisions, Section } from "../overview/Overview.tsx";
 import { noDeliveries } from "../overview/summary.ts";
@@ -14,6 +15,7 @@ import type { Options } from "../shell/Scope.tsx";
 import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import { together, unopened } from "./boards.ts";
 import { useBoards } from "./useBoards.ts";
 import "./all.css";
@@ -154,10 +156,10 @@ export default function AllProjects(props: Props) {
     );
   }
   if (!choices.length)
-    return (
-      <Notice>
-        {!snapshot.problem && !snapshot.list ? "Loading projects…" : "Project list unavailable. Totals unknown."}
-      </Notice>
+    return !snapshot.problem && !snapshot.list ? (
+      <LoadingPage page={page} />
+    ) : (
+      <Notice>Project list unavailable. Totals unknown.</Notice>
     );
   return (
     <>
@@ -169,7 +171,7 @@ export default function AllProjects(props: Props) {
           <Counts data={all} />
           <span className="visuallyHidden">{totalsReason(all)}</span>
         </div>
-        {all.projects.map(({ project, data, problem }) => (
+        {all.projects.map(({ project, data, problem, loading }) => (
           <a key={project.id} href={project.href} className="row wrap" aria-description={data && totalsReason(data)}>
             <span className="pi">
               <Icon name="cube" />
@@ -178,7 +180,7 @@ export default function AllProjects(props: Props) {
               {project.name}
               {data?.incomplete && <span className="sub orange">Incomplete information about {data.incomplete}</span>}
             </span>
-            {data ? <Counts data={data} /> : <span className="orange">{problem}</span>}
+            {data ? <Counts data={data} /> : loading ? <Skeleton /> : <span className="orange">{problem}</span>}
             <Icon name="right" size={14} />
           </a>
         ))}

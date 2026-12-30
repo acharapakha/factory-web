@@ -535,3 +535,126 @@ html:has(dialog[open]) {
 .results:focus > div {
   border-color: var(--focus);
 }
+
+.loadingStatus {
+  display: none;
+}
+:is(#root > div, dialog):has(.skeleton):not(:has(dialog[open])) > .loadingStatus {
+  display: block;
+}
+/* Let the live region exist before its text appears. No movement, just the delay. */
+.loadingStatus > span,
+.skeleton {
+  animation: reveal 0s 180ms backwards;
+  pointer-events: none;
+}
+@keyframes reveal {
+  from {
+    visibility: hidden;
+  }
+}
+.skeleton.value,
+.skeleton.control,
+.skeleton > div > span,
+.skeleton > div > span::after {
+  display: inline-block;
+  vertical-align: middle;
+  width: min(100%, 9em);
+  height: 0.85em;
+  border-radius: var(--radius-sm);
+  background: var(--track);
+}
+.skeleton.control {
+  height: var(--control);
+  border-radius: var(--radius-md);
+}
+.skeleton > div > span {
+  width: 65%;
+}
+.skeleton:not(.bars) > div > span::after {
+  content: "";
+  display: block;
+  margin-top: 1.65em;
+  width: 60%;
+  background: var(--faint);
+}
+.skeleton.rows > div {
+  min-height: 71px;
+  padding-bottom: 32px;
+}
+.skeleton.panel > div,
+.skeleton.cards > div {
+  min-height: 144px;
+}
+.skeleton.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 12px;
+}
+.skeleton.tiles > div {
+  min-height: 84px;
+}
+
+.skeleton.bars > div:nth-child(even) > span {
+  width: 43%;
+}
+.skeleton.cards > div::before,
+.skeleton.panel > div::before {
+  content: "";
+  display: block;
+  width: 28%;
+  height: 1.15em;
+  margin-bottom: 16px;
+  background: var(--faint);
+  border-radius: var(--radius-sm);
+}
+.ticket[open] {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(630px, 100%);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  --edge: 28px;
+  overflow-wrap: anywhere;
+}
+.ticket.full {
+  width: calc(100% - var(--sidebar));
+  --edge: var(--gutter);
+  box-shadow: none;
+}
+.collapsed .ticket.full {
+  width: 100%;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .ticket[open] {
+    --edge: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .peek[open] {
+    animation: peek 0.18s ease-out;
+  }
+  @keyframes peek {
+    from {
+      transform: translateX(100%);
+    }
+  }
+}
+
+.openingTicket {
+  padding: 22px var(--edge);
+  overflow: auto;
+}
+.openingTicket .tabs {
+  margin: 0;
+  pointer-events: none;
+}
+.openingTicket .tabs button[aria-selected="true"] {
+  border-bottom: 2px solid currentColor;
+  opacity: 1;
+}

@@ -26,6 +26,7 @@ import type { Options } from "../shell/Scope.tsx";
 import { Count } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import { Addition, address, Progress } from "./Addition.tsx";
 import { Appearance } from "./Appearance.tsx";
 import { capacity, oldList, policy, unreported, when } from "./facts.ts";
@@ -65,7 +66,7 @@ function Facts({
   retry: () => void;
   name: string;
 }) {
-  if (board === undefined) return <p>Reading…</p>;
+  if (board === undefined) return <Skeleton shape="bars" />;
   const fresh = board && isFresh({ board }, now);
   const unavailable = !board ? "The board couldn't be read." : !fresh ? "The board answer is old." : undefined;
   const admission = fresh ? board.admission : undefined;

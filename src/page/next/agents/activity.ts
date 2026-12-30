@@ -22,7 +22,7 @@ export function signalAge(ms: number) {
 export function activityText(live: Live | undefined, fresh: boolean) {
   if (!fresh) return "Activity out of date";
   if (live?.state === "unreadable") return "Activity unavailable · Retrying";
-  if (live?.state !== "read") return "Reading activity…";
+  if (live?.state !== "read") return undefined;
   if (live.old) return "Activity out of date · No fresh answer";
   const { activity } = live;
   if (RUN_OVER.includes(activity.phase)) return "Waiting for a board update";
@@ -93,10 +93,10 @@ export function activityList(
     }
   }
 
-  return (ids: readonly string[]) => {
+  return (ids: readonly string[], paused = false) => {
     const wanted = new Set(ids);
     for (const [id, watch] of watches) {
-      if (wanted.has(id)) continue;
+      if (!paused && wanted.has(id)) continue;
       if (watch.cancel) {
         watch.cancel();
         pending--;
@@ -104,9 +104,19 @@ export function activityList(
       if (watch.next !== undefined) clock.clearTimeout(watch.next);
       if (watch.expires !== undefined) clock.clearTimeout(watch.expires);
       watches.delete(id);
-      answers.delete(id);
       ready.delete(id);
     }
+    // Keep the role and turn behind a peek, including while the first runs answer on return.
+    let changed = false;
+    for (const [id, value] of answers) {
+      if (!wanted.has(id)) answers.delete(id);
+      else if (paused && value.state === "read" && !value.old) {
+        answers.set(id, { ...value, old: true });
+        changed = true;
+      }
+    }
+    if (changed) publish(new Map(answers));
+    if (paused) return;
     for (const id of wanted) {
       const watch = watches.get(id);
       if (watch) {

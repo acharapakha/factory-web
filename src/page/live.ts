@@ -93,11 +93,11 @@ function actionsOf({ rows, startedAt, asOf, freshness }: Activity, old: boolean)
 
 /** Nothing while no agent is at work. */
 export function liveOf(live: Live): LiveView | undefined {
-  if (live.state === "none") return undefined;
+  if (live.state === "none" || live.state === "loading") return undefined;
   if (live.state !== "read")
     return {
-      head: live.state === "loading" ? "Asking what the agent does…" : "What the agent does can't be read.",
-      ...(live.state === "unreadable" && { note: "The page asks again every second." }),
+      head: "What the agent does can't be read.",
+      note: "The page asks again every second.",
       actions: [],
     };
   const { activity, old } = live;

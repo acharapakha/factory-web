@@ -145,3 +145,36 @@ test("only a present turn describes work in progress", () => {
 test("the signal uses only completed seconds, minutes and hours", () => {
   assert.deepEqual([0, 59999, 60000, 195000, 3600000].map(signalAge), ["0s", "59s", "1m 0s", "3m 15s", "1h 0m"]);
 });
+
+// Why: the first agent to answer on return must not erase the other agents' last reported turns.
+test("paused activity stays marked old until each run answers", async () => {
+  const clock = fakeClock();
+  const activity = sampleActivity([]);
+  let live: ReadonlyMap<string, Live> = new Map();
+  const follow = activityList(
+    (id, receive) => {
+      const timer = clock.setTimeout(
+        () =>
+          receive(
+            id === activity.runId
+              ? { ok: true, value: activity, at: activity.asOf }
+              : { ok: false, problem: "no_answer" },
+          ),
+        id === activity.runId ? 2 : 1,
+      );
+      return () => clock.clearTimeout(timer);
+    },
+    (next) => {
+      live = next;
+    },
+    clock,
+  );
+  const ids = [activity.runId, "other"];
+  follow(ids);
+  await clock.tick(2);
+  follow(ids, true);
+  follow(ids);
+  await clock.tick(1);
+  assert.match(activityText(live.get(activity.runId), true) ?? "", /out of date/);
+  follow([]);
+});

@@ -4,6 +4,7 @@ import { useFollow } from "../../follow.ts";
 import { actionKey, busyFor } from "../../presses.ts";
 import { Notice } from "../ui/controls.tsx";
 import { useDetail } from "../ui/detail.ts";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import type { Controls } from "./Dock.tsx";
 import { useDraft } from "./Draft.tsx";
 
@@ -27,7 +28,7 @@ export default function Chat({ controller, board, state, itemId, fresh }: Contro
     return () => clearInterval(timer);
   }, [pending]);
 
-  if (chat === undefined) return <p role="status">Reading chat…</p>;
+  if (chat === undefined) return <Skeleton shape="rows" />;
   if (!chat) return <Notice>The conversation couldn’t be read.</Notice>;
   const disabled = !fresh || pending || busyFor(state.sent, itemId)(action) || !text.trim();
   function ask() {
@@ -39,6 +40,7 @@ export default function Chat({ controller, board, state, itemId, fresh }: Contro
     <>
       <p className="muted small">Ask about this ticket across all attempts. The chat agent can’t change the work.</p>
       <section {...follow} role="log" aria-label="Conversation" className="stack chat">
+        {chat.turns.length === 0 && !pending && <p>No messages yet.</p>}
         {chat.turns.map(({ id, question, answer, failure, sources }) => (
           <div className="stack surface pad" key={id} data-line={id}>
             <p>

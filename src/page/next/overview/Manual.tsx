@@ -6,6 +6,7 @@ import { actionKey, busyFor, isOpen } from "../../presses.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { useDetail } from "../ui/detail.ts";
 import { Results } from "../ui/Results.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import "./manual.css";
 
 type Report = Extract<TicketAction, { kind: "report" }>;
@@ -120,7 +121,7 @@ function ReportButtons({ step, controller, state, fresh, itemId }: { step: Step 
 function Details({ stepId, ...props }: Props & { stepId: string }) {
   const { board, controller, fresh } = props;
   const detail = useDetail(controller, "step", stepId, board.asOf);
-  if (detail === undefined) return <p role="status">Reading instructions…</p>;
+  if (detail === undefined) return <Skeleton shape="panel" />;
   if (!detail || detail.stepId !== stepId)
     return <Notice>Instructions unavailable. Check this step in the terminal.</Notice>;
   if (detail.state !== "with_human") return <p>{over}</p>;
@@ -141,48 +142,27 @@ function Details({ stepId, ...props }: Props & { stepId: string }) {
   );
 }
 
-export default function Manual({
-  selected,
-  close,
-  ...props
-}: Props & { selected: string | undefined; close: () => void }) {
-  const { state, board } = props;
+export default function Manual({ selected, ...props }: Props & { selected: string }) {
+  const { board } = props;
   const waiting = (board.steps ?? board.partialSteps)?.some((s) => s.stepId === selected);
-  const reports = Object.values(state.sent).filter((p) => p.action.kind === "report" && p.about.startsWith("step "));
   return (
-    <>
-      {reports.map(
-        (p) =>
-          p.about !== `step ${selected}` && (
-            <div key={p.commandId}>
-              <Results {...props} itemId={p.about} />
-            </div>
-          ),
+    <div className="stack">
+      <Results {...props} itemId={`step ${selected}`} />
+      {waiting && board.operations?.includes("ListHumanSteps") && board.operations.includes("GetHumanStepDetails") ? (
+        <Details key={selected} {...props} stepId={selected} />
+      ) : board.steps && !waiting ? (
+        <p>{over}</p>
+      ) : (
+        <Notice>This step can’t be confirmed here. Check or report it in the terminal.</Notice>
       )}
-      {selected && (
-        <Dialog title="Manual step" close={close}>
-          <div className="stack">
-            <Results {...props} itemId={`step ${selected}`} />
-            {waiting &&
-            board.operations?.includes("ListHumanSteps") &&
-            board.operations.includes("GetHumanStepDetails") ? (
-              <Details key={selected} {...props} stepId={selected} />
-            ) : board.steps && !waiting ? (
-              <p>{over}</p>
-            ) : (
-              <Notice>This step can’t be confirmed here. Check or report it in the terminal.</Notice>
-            )}
-          </div>
-        </Dialog>
-      )}
-    </>
+    </div>
   );
 }
 
 function Waiting({ itemId, ...props }: Props & { itemId: string }) {
   const [selected, inspect] = useState<string>();
   const detail = useDetail(props.controller, "manual", itemId, props.board.asOf);
-  if (detail === undefined) return <p role="status">Reading manual steps…</p>;
+  if (detail === undefined) return <Skeleton shape="panel" />;
   const steps = detail?.steps ?? detail?.partialSteps;
   if (detail?.steps && !detail.steps.length) return <p>No step waits for your report now.</p>;
   if (!steps?.length) return <Notice>No instructions confirmed here. Check manual steps in the terminal.</Notice>;

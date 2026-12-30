@@ -5,6 +5,7 @@ import { actionKey, busyFor } from "../../presses.ts";
 import { OVER } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { useDetail } from "../ui/detail.ts";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import type { Controls } from "./Dock.tsx";
 
 type Direction = Extract<TicketAction, { kind: "direction" }>;
@@ -102,7 +103,7 @@ function Choose({ brief, revision, controller, itemId, fresh, state }: Controls 
 function ResultPanel(props: Props) {
   const { board, controller, itemId, status, state } = props;
   const detail = useDetail(controller, "research", itemId, board.asOf);
-  if (detail === undefined) return <p role="status">Reading research…</p>;
+  if (detail === undefined) return <Skeleton shape="panel" />;
   if (!detail || detail.variant === "unavailable")
     return <Notice>Research unavailable. Check the result in the terminal.</Notice>;
   if (detail.variant === "none")

@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { type Glyph, Icon } from "./Icon.tsx";
+import { LoadingStatus } from "./Skeleton.tsx";
 
 export function IconButton({
   label,
@@ -84,6 +85,7 @@ export function Dialog({
         if (node.isConnected && !node.open) close();
       }}
     >
+      <LoadingStatus />
       <div className="modalhead">
         <h2 className="grow" id={id}>
           {title}

@@ -9,6 +9,7 @@ import type { Sent } from "../../presses.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
 import { unknownTrackerState } from "../../view.ts";
+import { LoadingBoard } from "../Loading.tsx";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
 import type { Summary } from "../overview/summary.ts";
@@ -17,6 +18,7 @@ import type { Pending } from "../shell/ticket-commands.ts";
 import { PageBoundary } from "../ui/Boundary.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import {
   batchLanes,
   canStart,
@@ -36,7 +38,6 @@ import {
   waitOf,
 } from "./model.ts";
 import { Blockers, Queue } from "./Queue.tsx";
-import "./board.css";
 
 const Graph = lazy(() => import("../graph/Graph.tsx"));
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
@@ -322,7 +323,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
               </div>
             }
           >
-            <Suspense fallback={<p role="status">Reading start results…</p>}>
+            <Suspense fallback={<Skeleton shape="rows" />}>
               <Results
                 onBoard
                 state={state}
@@ -335,7 +336,9 @@ export default function BoardPage({ board, data, base, state, controller, pendin
         </div>
       )}
       {hasTakeovers && <Notice>{unknownTrackerState}</Notice>}
-      {!rows.length ? (
+      {!rows.length && !state.queue.queue && !state.queue.failed ? (
+        <LoadingBoard choices={choices} />
+      ) : !rows.length ? (
         <div className="surface pad">
           <h2>
             {coverage.queue?.current && coverage.queue.complete && !board.older && !unplaced
@@ -356,7 +359,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
       ) : graph ? (
         <>
           <PageBoundary address="graph">
-            <Suspense fallback={<p role="status">Drawing the graph…</p>}>
+            <Suspense fallback={<LoadingBoard choices={choices} />}>
               <Graph
                 rows={all.rows.filter((row) => !row.folded)}
                 shown={filtered ? matches.filter((row) => !row.folded) : undefined}

@@ -76,7 +76,7 @@
   overscroll-behavior-x: contain;
   overflow: auto;
 }
-.bars {
+.historyViewport > .bars {
   display: flex;
   background: repeating-linear-gradient(to top, var(--faint) 0 1px, transparent 1px 40px) 0 0 / 100% 161px no-repeat;
 }
