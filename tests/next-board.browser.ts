@@ -32,6 +32,10 @@ if(params.has("history")){
  );
  board.items.at(-1).status.lastTransitionAt=at(20);
 }
+if(params.has("foldedQueue")){
+ board.items[1]=itemRow("last","failed","Cancelled work","cancelled");
+ q.answer.list.tickets=[];
+}
 if(params.has("many"))q.answer.list.tickets=Array.from({length:60},(_,i)=>({...ready,key:"task"+i,title:"A long "+ "word".repeat(45)+i}));
 if(params.has("restart")){
  board.items.push(itemRow("cancelled",ready.key,ready.title,"cancelled"));
@@ -151,6 +155,8 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
     await page.keyboard.press("Escape");
     await detached();
     await page.locator(".blockers a:focus").waitFor();
+    // Changing lanes can bring a different card under the pointer left by the peek.
+    await page.mouse.move(0, 0);
     if (width === 400) await lane.selectOption("delivered");
     const delivered = page.getByRole("region", { name: "Delivered" });
     assert.equal(await delivered.locator(".card").count(), 3);
@@ -324,8 +330,11 @@ test("both layouts search the whole loaded board and remember each filter", asyn
 test("a pager press without focus can return to the page already in the address", async (t) => {
   const { page, button, url } = await setup(t);
   await page.goto(`${url}?many#board`);
-  await button("Start task49").focus();
+  // The unresolved failure is first in Queue, so task48 is the last row on page one.
+  await button("Start task48").focus();
   await change(page, "more");
+  await button("Previous 50").waitFor();
+  assert.equal(new URL(page.url()).hash, "#board");
   await button("Previous 50").evaluate((el) => (el as HTMLButtonElement).click());
   await button("Start TICKET-12").waitFor();
 });
@@ -410,11 +419,23 @@ test("J and K move by row and L and H cross empty lanes", async (t) => {
     ["j", "ticket:dependent"],
     ["k", "ticket:TICKET-12"],
     ["h", "item:pause"],
-    ["l", "ticket:TICKET-12"],
+    ["l", "item:last"],
   ] as const) {
     await page.keyboard.press(key);
     await page.locator(`[id="${id}"]:focus-within`).waitFor();
   }
+});
+
+test("H and L skip a lane with only folded tickets", async (t) => {
+  const { page, url } = await setup(t);
+  await page.goto(`${url}?foldedQueue#board`);
+  await page.getByText("Old failures and cancellations · 1").waitFor();
+  const active = page.locator('[id="item:active"]');
+  await active.focus();
+  await page.keyboard.press("l");
+  await page.locator('[id="item:closed0"]:focus-within').waitFor();
+  await page.keyboard.press("h");
+  await page.locator('[id="item:active"]:focus-within').waitFor();
 });
 
 // Why: after Back, the next edit starts a new history entry even when focus stayed in search.

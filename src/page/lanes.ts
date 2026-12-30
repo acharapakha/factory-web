@@ -166,9 +166,14 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
     });
   }
 
+  // The view already orders approval requests by risk and wait time.
+  const approvalOrder = [...requests.keys()];
+  const byPlace = (a: LaneRow, b: LaneRow) =>
+    rank(a) - rank(b) ||
+    (a.group === "approval" ? approvalOrder.indexOf(a.itemId) - approvalOrder.indexOf(b.itemId) : 0);
   const delivered = rows.filter(({ lane }) => lane === "delivered").toSorted((a, b) => endOf(b) - endOf(a) || 0);
   return {
-    rows: [...rows.filter(({ lane }) => lane !== "delivered").toSorted((a, b) => rank(a) - rank(b)), ...delivered],
+    rows: [...rows.filter(({ lane }) => lane !== "delivered").toSorted(byPlace), ...delivered],
     delivered,
     recent: delivered.slice(0, RECENT),
     coverage: {

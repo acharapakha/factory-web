@@ -4,6 +4,7 @@ import type { Board, TicketQueue } from "../src/page/client.ts";
 import type { QueueState } from "../src/page/controller.ts";
 import { type Lane, type LaneRow, type Lanes, lanesOf } from "../src/page/lanes.ts";
 import { startOf } from "../src/page/next/board/model.ts";
+import { graphOf } from "../src/page/next/graph/model.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
 type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
@@ -124,6 +125,23 @@ test("two approvals on one item give one work card", () => {
   assert.equal(result.rows.filter(({ itemId }) => itemId === "item-99").length, 0);
 });
 
+test("current cards keep critical approvals ahead of harmless approvals", () => {
+  const harmless = itemRow("harmless", "TICKET-12", "Harmless work", "running", { stageId: "ship" });
+  const critical = itemRow("critical", "TICKET-13", "Critical work", "running", { stageId: "ship" });
+  const result = lanes(
+    boardOf([harmless, critical], {
+      approvals: [
+        openApproval({ approvalId: "approval-harmless", itemId: "harmless", critical: { state: "not_critical" } }),
+        openApproval({ approvalId: "approval-critical", itemId: "critical" }),
+      ],
+    }),
+  );
+  assert.deepEqual(
+    result.rows.filter(({ lane }) => lane === "attention").map(({ itemId }) => itemId),
+    ["critical", "harmless"],
+  );
+});
+
 test("a later delivery replaces its failed attempts on the board", () => {
   const first = itemRow("item-1", "TICKET-12", "One", "failed", { minutesAgo: 60 });
   const second = itemRow("item-2", "TICKET-12", "One", "closed", { minutesAgo: 1 });
@@ -158,11 +176,18 @@ test("earlier attempts do not hide a stuck ticket or make it look active", () =>
     minutesAgo: 60,
   });
   const second = itemRow("item-2", "TICKET-12", "One", "parked_runtime", { minutesAgo: 1 });
-  const row = only(lanes(boardOf([first, second])), "TICKET-12");
+  const result = lanes(boardOf([first, second]));
+  const row = only(result, "TICKET-12");
   assert.deepEqual([row.itemId, row.lane, row.group, row.agentWork?.state], ["item-2", "attention", "stuck", "idle"]);
   assert.deepEqual(
     row.history.map(({ itemId }) => itemId),
     ["item-1"],
+  );
+  assert.deepEqual(
+    graphOf(result.rows, undefined)
+      .nodes.filter(({ key }) => key === "TICKET-12")
+      .map(({ state }) => state),
+    ["owner"],
   );
 });
 
