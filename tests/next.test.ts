@@ -66,17 +66,18 @@ test("the overview preserves separate requests, risk and quoted questions on the
   const approvals = [
     openApproval({
       approvalId: "ordinary",
-      title: "Publish this version",
+      stepActions: ["vcs.push"],
       critical: { state: "not_critical" },
       createdAt: "2029-01-01T10:00:00Z",
     }),
     openApproval({
       approvalId: "unknown",
-      title: "Apply this migration",
+      title: "Publish this version",
+      decidable: false,
       critical: { state: "unknown" },
       createdAt: board.asOf,
     }),
-    openApproval(),
+    openApproval({ stepActions: ["vcs.push", "vcs.pull_request.merge"] }),
   ];
   const data = summary(
     {
@@ -97,14 +98,18 @@ test("the overview preserves separate requests, risk and quoted questions on the
     data.needs.slice(0, 3).map((n) => n.request),
     [3, 2, 1],
   );
-  assert.match(data.needs[0]?.reason ?? "", /A revert does not bring the data back/);
-  assert.match(data.needs[1]?.reason ?? "", /unknown/);
-  assert.match(data.needs[1]?.reason ?? "", /Apply this migration/);
-  assert.match(data.needs[0]?.reason ?? "", /db\/2\.sql/);
-  assert.doesNotMatch(data.needs[0]?.reason ?? "", /Merge the change for|and \d+ more/);
-  assert.equal(data.needs[2]?.reason, "Publish this version");
-  assert.doesNotMatch(data.needs[2]?.reason ?? "", /If no program approves/);
-  assert.match(data.needs[4]?.reason ?? "", /“Which date\?”/);
+  assert.deepEqual(
+    data.needs.map((n) => n.reason),
+    [
+      "Decide whether to merge this change.",
+      "Decide in the terminal whether to approve this change.",
+      "Decide whether to push this change.",
+      "Answer the agent’s question in the terminal.",
+      "Answer the agent’s question in the terminal.",
+      "Do this step and report the result in the terminal.",
+    ],
+  );
+  assert.equal(data.needs[4]?.title, "“Which date?”");
   assert.equal(data.needs[5]?.item, undefined);
   assert.deepEqual(
     data.work.map((c) => c.itemId),
@@ -113,23 +118,11 @@ test("the overview preserves separate requests, risk and quoted questions on the
   assert.equal(data.work[0]?.path?.parts[0]?.state, "now");
 });
 
-// Why: a row has room for one file, and must not hide that the rule found more.
-test("a critical row names the first file and counts the others once", () => {
-  const reasonOf = (...found: [subjects: string[], subjectCount: number][]) => {
-    const hits = found.map(([subjects, subjectCount]) => ({
-      rule: "stored_data",
-      reason: "A revert does not bring the data back.",
-      subjects,
-      subjectCount,
-    }));
-    const approvals = [openApproval({ critical: { state: "critical", hits } })];
-    return summary({ ...board, approvals }, BASE_NOW, true).needs[0]?.reason ?? "";
-  };
-  const three: [string[], number] = [["db/2.sql", "db/3.sql", "db/4.sql"], 3];
-  assert.match(reasonOf(three), /In db\/2\.sql and 2 more\./);
-  assert.match(reasonOf(three, [["db/2.sql"], 1]), /and 2 more\./);
-  assert.match(reasonOf([["db/2.sql"], 60]), /and 59 more\./);
-  assert.doesNotMatch(reasonOf([[], 0]), / In |more/);
+test("a stopped run asks the owner to resume or cancel it", () => {
+  const row = itemRow("work", "TICKET-12", "Work", "running", { stageId: "implement", phase: "stopped" });
+  row.progress.waitsFor = { kind: "resume" };
+  const { needs } = summary({ ...board, items: [row], approvals: [] }, BASE_NOW, true);
+  assert.equal(needs[0]?.reason, "Decide whether to resume or cancel this run.");
 });
 
 // Why: missing reads must never promise the owner there is nothing to do.
@@ -266,9 +259,9 @@ test("a question carries a stop or stuck warning, including alongside an approva
   row.progress.waitsFor = { kind: "checks" };
   row.reason.ciWaitUntil = board.asOf;
   for (const approvals of [[], [openApproval({ itemId: "work" })]]) {
-    const { needs } = summary({ ...data, approvals }, BASE_NOW, true);
+    const { needs, rows } = summary({ ...data, approvals }, BASE_NOW, true);
     assert.equal(needs.length, approvals.length + 1);
-    for (const need of needs) assert.match(need.reason, /time to wait/);
+    for (const row of rows) assert.match(row.warning ?? "", /time to wait/);
     assert.equal(needs.at(-1)?.kind, "Question");
   }
 });

@@ -302,6 +302,7 @@
     align-items: start;
     gap: 8px 10px;
   }
+  .need > .stack,
   .need > .grow {
     grid-column: 2 / -1;
   }

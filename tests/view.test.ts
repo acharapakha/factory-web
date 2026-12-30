@@ -132,18 +132,18 @@ test("a card says which check is missing, and until when the factory waits", () 
 
 test("a failed check and a wait that is over keep their own words", () => {
   const failed = card("checks", "ci_failed:build", LATER);
-  assert.equal(failed?.state, "needs_you");
+  assert.equal(failed?.state, "waiting");
   assert.equal(failed.way, undefined);
   assert.equal(failed.says, "A check on the pull request failed: build.");
-  assert.match(failed.next ?? "", /rerun the check.*until 2030-01-01 11:00 UTC.*A new commit needs your approval/);
+  assert.match(failed.next ?? "", /waits until 2030-01-01 11:00 UTC for a new run.*back to the agent/);
   const over = card("checks", "ci_failed:build", new Date(NOW).toISOString());
-  assert.equal(over?.state, "stuck");
+  assert.equal(over?.state, "waiting");
   assert.match(over.says, /was over at 2030-01-01 10:00 UTC\. Nothing newer is recorded\./);
   assert.doesNotMatch(over.next ?? "", /rerun/);
 });
 
 // The deadline can pass between polls, before the server clears the wait.
-test("every expired check or code host wait is stuck", () => {
+test("an elapsed deadline alone does not prove a stop", () => {
   for (const told of [
     card("checks", undefined, EARLIER),
     card("checks", "ci_check_missing:build", EARLIER),
@@ -151,9 +151,9 @@ test("every expired check or code host wait is stuck", () => {
     card("checks", "ci_never_started", EARLIER),
     card("code_host", undefined, EARLIER),
   ]) {
-    assert.equal(told?.state, "stuck");
+    assert.equal(told?.state, "waiting");
     assert.match(told.says, /was over at 2030-01-01 09:00 UTC/);
-    assert.match(told.next ?? "", /check that the factory's worker runs/);
+    assert.match(told.next ?? "", /Waiting for the factory to report/);
   }
 });
 
@@ -167,10 +167,24 @@ test("an open approval cannot extend a rerun window", () => {
   const view = viewOf(answer, NOW);
   assert.equal(view.look.length, 0);
   for (const told of [view.approvals[0]?.card, itemOf(answer, row.status.itemId, NOW).card]) {
-    assert.equal(told?.state, "stuck");
+    assert.equal(told?.state, "needs_you");
     assert.match(told.says, /Nothing newer is recorded/);
     assert.doesNotMatch(told.next ?? "", /rerun/);
   }
+});
+
+test("a scheduled retry shows its time and waits for the factory", () => {
+  const board = sampleBoard({ approvals: [] });
+  const row = board.items[1];
+  assert.ok(row);
+  row.reason.endReason = `round_retry:${Date.parse(LATER)}:sent_back`;
+  const item = itemOf(board, row.status.itemId, NOW).card;
+  assert.equal(item?.state, "waiting");
+  assert.match(item.next ?? "", /11:00 UTC/);
+  assert.equal(item.resume, undefined);
+  const view = viewOf(board, NOW);
+  assert.equal(view.look.length, 0);
+  assert.equal(view.underWay.find((card) => card.itemId === row.status.itemId)?.resume, undefined);
 });
 
 // The tab slept past both the start grace period and the deadline for a check.
@@ -190,18 +204,21 @@ test("an old board keeps the attention count and item status at the time of the 
   };
   const later = Date.parse(LATER);
   const old = viewOf(answer, later, false);
-  assert.equal(old.approvals.length + old.look.length, 1);
+  assert.equal(old.approvals.length + old.look.length, 0);
   assert.equal(old.now, NOW);
-  assert.equal(old.underWay[0]?.state, "waiting");
-  assert.equal(old.look[0]?.state, "needs_you");
-  for (const listed of [old.underWay[0], old.look[0]]) {
+  assert.equal(old.underWay.length, 2);
+  for (const listed of old.underWay) {
+    assert.equal(listed.state, "waiting");
     assert.ok(listed);
     const item = itemOf(answer, listed.itemId, later, false);
     assert.equal(item.now, NOW);
     assert.equal(item.card?.says, itemOf(answer, listed.itemId, NOW).card?.says);
     assert.deepEqual(item.card, listed);
   }
-  assert.equal(viewOf(answer, later).look.length, 2);
+  assert.deepEqual(
+    viewOf(answer, later).look.map((card) => card.itemId),
+    [start.status.itemId],
+  );
 });
 
 /** The card of an item that has ended, with only what the words of an end are made of. */

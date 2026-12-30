@@ -7,6 +7,7 @@ import { type Lane, type LaneRow, lanesOf } from "../../lanes.ts";
 import type { Sent } from "../../presses.ts";
 import { hashOf } from "../../routes.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
+import { RunResults, runControls } from "../overview/Overview.tsx";
 import type { Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
 import { PageBoundary } from "../ui/Boundary.tsx";
@@ -137,6 +138,8 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   function entry(row: LaneRow) {
     // A busy button still takes up its space in the row.
     const start = startButton(row, board, state, coverage, fresh);
+    const needs = row.lane === "attention" ? data.needs.filter((n) => n.item === row.itemId) : [];
+    const stopped = needs.find((n) => n.card)?.card;
     const startLabel = row.card ? "Start again" : "Start";
     const warning = row.group === "failed" && startWarning(row, board, state.queue);
     const label = row.approvals.some((a) => a.critical.state === "critical")
@@ -151,6 +154,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
         <TicketCard
           {...{ data, state, base, list }}
           card={row.card}
+          decision={[...new Set(needs.map((n) => n.reason))].join(" ")}
           work={row.agentWork}
           waitsSince={row.card && waitOf(data.rows, row.card.itemId)}
           ticket={row.key}
@@ -158,6 +162,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           priority={list ? row.priority : undefined}
           {...(label && { badge: label })}
         >
+          {stopped && <div className="stack runActions">{runControls(stopped, state, controller, fresh)}</div>}
           {warning && <span className="small blockers">{warning}</span>}
           <Blockers row={row} rows={rows} base={base} />
           {(start || row.tracker?.url || (!list && row.priority) || row.history.length > 0) && (
@@ -266,6 +271,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
         </div>
       </div>
       <Queue {...{ board, state, coverage, fresh }} retry={controller.refreshQueue} />
+      <RunResults {...{ board, state, controller, fresh }} />
       {data.incomplete && (
         <Notice>Incomplete information about {data.incomplete}. More decisions may be waiting.</Notice>
       )}

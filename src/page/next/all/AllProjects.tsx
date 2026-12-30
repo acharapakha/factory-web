@@ -5,7 +5,7 @@ import { stageName } from "../../path.ts";
 import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
-import { phaseName } from "../agents/phase.ts";
+import { automated, phaseName } from "../agents/phase.ts";
 import { type ListRoute, overview } from "../navigation.ts";
 import { Decisions, Section } from "../overview/Overview.tsx";
 import { TicketCard } from "../overview/TicketCard.tsx";
@@ -123,12 +123,7 @@ export default function AllProjects(props: Props) {
       rowsOf(data, group).map((row) => {
         const run = "runId" in row ? row.runId : undefined;
         const step = running && sayingOf(board, run);
-        const phase =
-          "phase" in row
-            ? phaseName(row.phase)
-            : "kind" in row
-              ? { checks: "Checks", code_host: "Code host", run_slot: "Free place" }[row.kind]
-              : "Held";
+        const phase = "phase" in row ? phaseName(row.phase) : "kind" in row ? automated[row.kind] : "Held";
         const href =
           project.url +
           hashOf({ kind: "page", page: "agents", choices: {}, peek: { name: row.itemId, tab: running ? 1 : 0 } });
