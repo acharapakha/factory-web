@@ -38,8 +38,8 @@ export function runDisabled({ sent }: BoardSnapshot, fresh: boolean, action: Run
   return !fresh || busyFor(sent, action.kind === "start" ? action.ticket : action.itemId)(action);
 }
 
-export function writerFor({ told, itemId }: BoardSnapshot, id: string) {
-  return id === itemId && told.state === "read" && told.talk.writer;
+export function writerFor({ told, itemId }: BoardSnapshot, card: Card) {
+  return card.itemId === itemId && card.state !== "taken_over" && told.state === "read" && told.talk.writer;
 }
 
 export function ticketRuns({ connection, live }: BoardSnapshot, itemId: string, fresh: boolean) {
@@ -80,7 +80,7 @@ export function ticketCommands(state: BoardSnapshot, itemId: string, onBoard: bo
       rows.push({ label: "Send back…", action: { kind: "send_back", ...target }, disabled });
   }
   if (!card) return rows;
-  const writer = writerFor(state, itemId);
+  const writer = writerFor(state, card);
   if (writer) rows.push({ label: "Tell the agent…", action: { kind: "instruct", ...writer } });
   const { runs, canStop } = ticketRuns(state, itemId, fresh);
   if (canStop && fresh) {

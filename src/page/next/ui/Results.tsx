@@ -103,6 +103,16 @@ export function Results({
             <strong className="orange">Outcome unknown</strong>
           )}
           <div>{outcomeText(p, now)}</div>
+          {p.outcome !== "sending" && p.outcome.state === "done" && p.outcome.handover && (
+            <div className="stack lines">
+              <strong>Working folder</strong>
+              <code>{p.outcome.handover.checkout}</code>
+              <strong>Handover log</strong>
+              <code>{p.outcome.handover.file}</code>
+              <strong>Continue in a new conversation</strong>
+              <code>{p.outcome.handover.command}</code>
+            </div>
+          )}
           <div className="row wrap">
             {typeof p.outcome === "object" &&
               p.outcome.state === "done" &&

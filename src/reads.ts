@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { changeText } from "@acharapakha/factory-client/words";
-import { type Outcome, outcomeOf } from "./actions.ts";
+import { canTakeOver, type Outcome, outcomeOf } from "./actions.ts";
 import { queueLinks, queueRead } from "./queue-read.ts";
 
 type Client = ReturnType<typeof createClient>;
@@ -608,6 +608,7 @@ export function boardReads(
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
     if (reply?.projectId !== projectId) return {};
     const used = [
+      ...(canTakeOver(client) ? ["TakeOverWork"] : []),
       "StopWork",
       "ListHumanSteps",
       "GetHumanStepDetails",

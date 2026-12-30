@@ -1,6 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Attempt, Board } from "../../../reads.ts";
 import type { Decisions } from "../../decisions.ts";
+import { endWord } from "../../numbers.ts";
 import { PROBLEMS, PullRequest, TrackerLink } from "../../parts.tsx";
 import { recordedEnd } from "../../periods.ts";
 import { trackerUrl } from "../../queue-rules.ts";
@@ -18,7 +19,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
 import { Timeline, Visits } from "./Activity.tsx";
 import { AgentWorkStatus } from "./AgentWork.tsx";
-import { type Controls, Remarks, WorkDock } from "./Dock.tsx";
+import { type Controls, Remarks, TakeOver, WorkDock } from "./Dock.tsx";
 import "./ticket.css";
 
 const Live = lazy(() => import("./Live.tsx"));
@@ -125,7 +126,7 @@ export default function Ticket(props: Props) {
   const color =
     card?.state === "delivered"
       ? "green"
-      : card?.state === "working" && card.agentWork?.state === "working"
+      : card?.state === "taken_over" || (card?.state === "working" && card.agentWork?.state === "working")
         ? "blue"
         : card?.state === "failed"
           ? "red"
@@ -209,7 +210,11 @@ export default function Ticket(props: Props) {
                 {agentBadge(card) ?? looks[card.state].word}
               </span>
               <span className="small">Started {clock(card.startedAt)}</span>
-              {card.at && <span className="muted">Last step {clock(card.at)}</span>}
+              {card.at && (
+                <span className="muted">
+                  {card.state === "taken_over" ? "Taken over" : "Last step"} {clock(card.at)}
+                </span>
+              )}
               <PullRequest {...card} />
               {url && <TrackerLink url={url} />}
             </div>
@@ -218,7 +223,7 @@ export default function Ticket(props: Props) {
               This item is outside the latest {board.items.length} attempts.{" "}
               {historical && record ? (
                 <span>
-                  Recorded {record.end ?? historical.status}
+                  Recorded {endWord(record.end ?? historical.status)}
                   {Number.isFinite(record.at) && ` · ${utc(record.at)}`}
                 </span>
               ) : (
@@ -248,7 +253,8 @@ export default function Ticket(props: Props) {
             <Notice>The inbox is incomplete. An approval may be waiting.</Notice>
           )}
           {warning && warning !== card?.says && <Notice>{warning}</Notice>}
-          {statusOfItem?.tasks.variant === "known" &&
+          {card?.state !== "taken_over" &&
+            statusOfItem?.tasks.variant === "known" &&
             statusOfItem.tasks.items.some((task) => task.state === "waiting_human_step") && (
               <Suspense fallback={<p role="status">Reading manual steps…</p>}>
                 <TicketSteps {...props} />
@@ -348,6 +354,14 @@ export default function Ticket(props: Props) {
       </div>
       <footer ref={attach} className="dock stack">
         {card && <WorkDock {...props} allowStart={allowStart} card={card} />}
+        {(statusOfItem || historical) && (
+          <TakeOver
+            {...props}
+            key={item.step ?? historical?.status}
+            ticket={card?.ticket ?? historical?.ticket ?? itemId}
+            status={statusOfItem?.status ?? historical?.status ?? "unknown"}
+          />
+        )}
       </footer>
     </dialog>
   );

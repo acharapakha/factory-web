@@ -3,7 +3,7 @@ import type { Lane, LaneRow, Lanes } from "./lanes.ts";
 import { stageName } from "./path.ts";
 import { isPaused, OVER } from "./view.ts";
 
-type Status = "all" | Lane | "blocked" | "paused" | "stopped" | "failed" | "cancelled" | "unknown";
+type Status = "all" | Lane | "blocked" | "paused" | "stopped" | "failed" | "cancelled" | "taken_over" | "unknown";
 export interface Filter {
   readonly query: string;
   readonly status: Status;
@@ -61,6 +61,7 @@ function hasStatus(row: LaneRow, status: Status): boolean {
       return isStopped(row);
     case "failed":
       return row.group === "failed";
+    case "taken_over":
     case "cancelled":
     case "unknown":
       return row.state === status;
@@ -71,8 +72,8 @@ function hasStatus(row: LaneRow, status: Status): boolean {
 
 function hasText({ key, title, priority, group, state, itemId, record }: LaneRow, sought: string): boolean {
   const stage = record?.status.stage;
-  return [key, title, priority, group, state, itemId, stage && stageName(stage.stageId)].some((value) =>
-    value?.toLowerCase().includes(sought),
+  return [key, title, priority, group, state?.replaceAll("_", " "), itemId, stage && stageName(stage.stageId)].some(
+    (value) => value?.toLowerCase().includes(sought),
   );
 }
 

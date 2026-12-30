@@ -21,6 +21,47 @@ export type Controls = {
   pending?: { action: Wish["action"]; take: () => void } | undefined;
 };
 
+export function TakeOver({ ticket, status, ...props }: Controls & { ticket: string; status: string }) {
+  const { controller, state, fresh, itemId } = props;
+  const [asked, ask] = useState(false);
+  if (
+    state.connection.state !== "shown" ||
+    !state.connection.board.operations?.includes("TakeOverWork") ||
+    (status !== "failed" && status !== "cancelled")
+  )
+    return null;
+  const action = { kind: "take_over", itemId } as const;
+  const disabled = !fresh || busyFor(state.sent, itemId)(action);
+  return (
+    <>
+      <button type="button" disabled={disabled} data-palette={`Take over · ${ticket}`} onClick={() => ask(true)}>
+        Take over
+      </button>
+      {asked && (
+        <Dialog title={`Take over · ${ticket}?`} close={() => ask(false)}>
+          <div className="stack">
+            <p>Once you take over, the factory won’t start this ticket again.</p>
+            {!fresh && <Notice>Out of date. Wait for a fresh board.</Notice>}
+            <div className="row">
+              <button
+                type="button"
+                className="primary"
+                disabled={disabled}
+                onClick={() => {
+                  controller.act(action, itemId);
+                  ask(false);
+                }}
+              >
+                Take over
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 export function WorkDock({ card: found, allowStart, ...props }: Controls & { card: Card; allowStart: boolean }) {
   const {
     controller,
@@ -30,7 +71,7 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
   } = props;
   const { start, ...rest } = found;
   const card = allowStart ? found : rest;
-  const writer = writerFor(props.state, itemId);
+  const writer = writerFor(props.state, card);
   const connection = props.state.connection;
   const instruction = writer && ({ kind: "instruct", itemId, ...writer } as const);
   const target =

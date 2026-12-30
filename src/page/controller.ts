@@ -706,7 +706,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     notify();
     const pending = request(
       (attempt) => source.act({ commandId, action }, AbortSignal.any([signal, attempt])),
-      ACT_WITHIN_MS,
+      action.kind === "take_over" ? 240_000 : ACT_WITHIN_MS,
     );
     signal.addEventListener("abort", pending.cancel, { once: true });
     void pending.result.then((answer) => {
