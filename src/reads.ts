@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { changeText } from "@acharapakha/factory-client/words";
 import { canTakeOver, type Outcome, outcomeOf } from "./actions.ts";
-import { queueRead } from "./queue-read.ts";
+import { queueLinks, queueRead } from "./queue-read.ts";
 
 type Client = ReturnType<typeof createClient>;
 type Inline = Extract<
@@ -404,6 +404,7 @@ export function boardReads(
   keepMs: number,
 ) {
   const client = createClient({ baseUrl, token, projectId });
+  let withLinks = queueLinks(projectId);
   let active = new AbortController();
   const deadline = () => AbortSignal.any([active.signal, AbortSignal.timeout(WITHIN_MS)]);
   /** The mark of an approval belongs to its exact content, so an answer stays true. */
@@ -447,6 +448,7 @@ export function boardReads(
       last = undefined;
       counted = undefined;
       marks.clear();
+      withLinks = queueLinks(projectId);
       paths = undefined;
       const failure = new ReadFailed("login_refused");
       active.abort(failure);
@@ -979,6 +981,8 @@ export function boardReads(
         active.signal,
         (signal) => queueRead(client, askNow, signal),
         (signal) => queueRead(client, false, signal),
-      ).catch(failed),
+      )
+        .then(withLinks)
+        .catch(failed),
   };
 }

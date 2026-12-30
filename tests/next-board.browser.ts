@@ -55,8 +55,8 @@ const source=scenarioSource({now,initial:{board,queue:q,projects:{state:"listed"
  }
 });
 window.presses=presses;
-window.reads=source.reads;
 window.change=mode=>{
+ if(mode==="tracker")source.update({queue:{...q,previousLinks:[{key:"working",url:"https://linear.app/example/issue/working"}]}},"queue");
  if(mode==="more")source.update({queue:{...q,answer:{...q.answer,list:{...q.answer.list,tickets:[ready,...q.answer.list.tickets]}}}});
  if(mode==="sync")source.update({queue:{...q,answer:{...q.answer,at:at(0),list:{...q.answer.list,tickets:[ready,{...ready,key:"failed"}]}}}});
  if(["title","key","group","restore"].includes(mode)){
@@ -83,7 +83,6 @@ export const liveSource=()=>source;
 `;
 interface Scenario {
   presses: { commandId: string; action: { kind: string; ticket: string } }[];
-  reads: { kind: string }[];
   change(mode: string): void;
 }
 const presses = (page: Page) => page.evaluate(() => (window as unknown as Scenario).presses);
@@ -102,14 +101,18 @@ async function setup(t: TestContext) {
   return { page, button, detached, url: `${address}/` };
 }
 
-// Why: an eager chunk or tracker read charges every visit to Overview for the whole board.
+// Why: Overview reads tracker links without loading the board or moving keyboard focus.
 test("a project opens the board on demand and a peek keeps the layout and visit evidence", async (t) => {
   const { page, button, detached, url } = await setup(t);
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 800 });
     const response = await page.goto(url);
     assert.ok(response?.headers()["content-security-policy"]);
-    await page.locator("main .card").first().waitFor();
+    const ticket = page.locator('main a[href*="peek=active"]');
+    await ticket.focus();
+    await change(page, "tracker");
+    await page.locator(".card > a.link").waitFor();
+    assert.ok(await ticket.evaluate((node) => node === document.activeElement));
     const boardFiles = () =>
       page.evaluate(
         () => performance.getEntriesByType("resource").filter((e) => e.name.includes("/next/Board-")).length,
@@ -126,10 +129,6 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
           .filter((name) => /\.(js|css)$/.test(name) && !entry.has(name));
       }),
       [],
-    );
-    assert.equal(
-      await page.evaluate(() => (window as unknown as Scenario).reads.some((r) => r.kind === "queue")),
-      false,
     );
     if (width === 400) await button("Open navigation").click();
     await page.getByRole("link", { name: "Example", exact: true }).click();
@@ -360,6 +359,26 @@ test("a changed title, key or group withdraws confirmation even when the row can
     await change(page, "restore");
   }
   assert.deepEqual(await presses(page), []);
+});
+
+test("the board, list, peek and direct ticket share the started ticket's tracker link", async (t) => {
+  const { page, button, url } = await setup(t);
+  const link = (parent: string) => page.locator(parent).getByRole("link", { name: /Tracker/ });
+  const row = ':has(a.face[href*="peek=last"])';
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${url}?restart&width=${width}#board?lane=queue`);
+    const card = link(`.card${row}`);
+    await card.waitFor();
+    const href = await card.getAttribute("href");
+    assert.ok(href);
+    await button("List").click();
+    assert.equal(await link(`.ticketrow${row}`).getAttribute("href"), href);
+    await page.locator('a.face[href*="peek=last"]').click();
+    assert.equal(await link(".peek").getAttribute("href"), href);
+    await page.goto(`${url}?restart&direct#ticket/last/0`);
+    assert.equal(await link(".full").getAttribute("href"), href);
+  }
 });
 
 // Why: a tracker can still show the factory's own attempt, or offer a cancelled ticket again.

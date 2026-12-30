@@ -205,14 +205,14 @@ export function TicketCard({
   );
   const link = card && (
     <a
-      className={board ? "face" : cls}
+      className={board ? "face" : project ? cls : "attempt"}
       href={(project?.url ?? "") + hashOf({ ...base, peek: { name: card.itemId, tab: 0 } })}
       aria-describedby={list ? undefined : id}
     >
       {contents}
     </a>
   );
-  if (!board) return link;
+  if (project) return link;
   return (
     <div className={cls}>
       {link || <div className="face">{contents}</div>}

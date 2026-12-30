@@ -3,13 +3,14 @@ import type { Attempt, Board } from "../../../reads.ts";
 import type { Decisions } from "../../decisions.ts";
 import { lanesOf } from "../../lanes.ts";
 import { endWord } from "../../numbers.ts";
-import { PROBLEMS, PullRequest } from "../../parts.tsx";
+import { PROBLEMS, PullRequest, TrackerLink } from "../../parts.tsx";
 import { recordedEnd } from "../../periods.ts";
 import { actionKey } from "../../presses.ts";
+import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { age, agentBadge, byNewestStart, clock, itemOf, looks } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
-import { canStart } from "../board/model.ts";
+import { canStart, trackerOf } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
 import { caughtUp, type Need, nextNeed, type Summary } from "../overview/summary.ts";
 import { Tools } from "../shell/Tools.tsx";
@@ -52,6 +53,7 @@ export default function Ticket(props: Props) {
   const statusOfItem = board.items.find((row) => row.status.itemId === itemId)?.status;
   const research = statusOfItem?.workTypeId === "research" || statusOfItem?.stage?.stageId === "brief";
   const { historical } = props;
+  const url = trackerUrl(trackerOf(board, state.queue), card?.ticket ?? historical?.ticket);
   const record = historical && recordedEnd(historical);
   // A peek over the board must respect the same tracker answer as its row.
   let allowStart = true;
@@ -212,6 +214,7 @@ export default function Ticket(props: Props) {
                 </span>
               )}
               <PullRequest {...card} />
+              {url && <TrackerLink url={url} />}
             </div>
           ) : (
             <Notice>
@@ -224,6 +227,7 @@ export default function Ticket(props: Props) {
               ) : (
                 "Its state is unknown."
               )}
+              {url && <TrackerLink url={url} />}
             </Notice>
           )}
           {card?.agentWork && <AgentWorkStatus work={card.agentWork} />}
