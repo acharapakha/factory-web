@@ -20,5 +20,3 @@ const phases = new Map(
 
 export const phaseName = (current: string) =>
   PREPARING.includes(current) ? "Preparing" : (phases.get(current) ?? "Phase unknown");
-
-export const automated = { checks: "Checks", code_host: "Code host", run_slot: "Free place", main_repair: "Repair" };

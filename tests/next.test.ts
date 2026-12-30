@@ -8,7 +8,7 @@ import { together } from "../src/page/next/all/boards.ts";
 import { caughtUp, countText, decisionKey, firstNeeds, nextNeed, summary } from "../src/page/next/overview/summary.ts";
 import { entries } from "../src/page/next/shell/entries.ts";
 import { destinations } from "../src/page/next/shell/tickets.ts";
-import { agentBadge, itemOf } from "../src/page/view.ts";
+import { itemOf } from "../src/page/view.ts";
 import { pagePath } from "../src/server.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
@@ -150,7 +150,7 @@ test("a critical row names the first file and counts the others once", () => {
   assert.doesNotMatch(reasonOf([[], 0]), / In |more/);
 });
 
-test("a stopped run leaves the ticket Paused unless another run needs the owner", () => {
+test("a stopped run leaves the ticket Stopped unless another run needs the owner", () => {
   const paused = itemRow("work", "work", "Work", "paused");
   paused.status.tasks = { variant: "known", items: [], omitted: 0 };
   const stopped = itemRow("work", "work", "Work", "running", { stageId: "implement", phase: "stopped" });
@@ -162,7 +162,7 @@ test("a stopped run leaves the ticket Paused unless another run needs the owner"
     const data = { ...covered, items: [row], approvals: [] };
     const { card } = itemOf(data, "work", BASE_NOW);
     assert.ok(card);
-    assert.equal(agentBadge(card), "Paused");
+    assert.equal(card.presentation.word, "Stopped");
     assert.equal(card.agentWork?.state, "idle");
     assert.deepEqual(card.resume, {
       kind: "resume",
@@ -184,7 +184,7 @@ test("a stopped run leaves the ticket Paused unless another run needs the owner"
     const local = all.known[0]?.data;
     assert.ok(local?.work[0]);
     if (row === paused) assert.equal(local.held, "1");
-    assert.equal(agentBadge(local.work[0]), "Paused");
+    assert.equal(local.work[0]?.presentation.word, "Stopped");
     for (const scope of [local, all]) {
       assert.equal(scope.active, "1");
       assert.equal(scope.total, "0");

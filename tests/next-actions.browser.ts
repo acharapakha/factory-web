@@ -142,7 +142,7 @@ test("a failed check stays in progress and a stopped run resumes from its ticket
     await fits();
     await open(width, "");
     await change("stopped");
-    await card.getByText("Paused", { exact: true }).waitFor();
+    await card.getByText("Stopped", { exact: true }).waitFor();
     await page.getByRole("link", { name: "View inbox" }).click();
     await page.getByRole("heading", { name: "Inbox" }).waitFor();
     await page.locator(".need").filter({ hasText: "Compare readers" }).waitFor();
@@ -150,7 +150,7 @@ test("a failed check stays in progress and a stopped run resumes from its ticket
     await page.goBack();
     await card.click();
     const ticket = page.locator(".ticket");
-    await ticket.getByText("Paused", { exact: true }).waitFor();
+    await ticket.getByText("Stopped", { exact: true }).waitFor();
     await ticket.getByRole("button", { name: "Cancel run" }).waitFor();
     await fits();
     await ticket.getByRole("button", { name: "Resume" }).click();

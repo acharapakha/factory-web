@@ -13,7 +13,7 @@ export function AgentWorkStatus({
   if (work.state === "idle") {
     return (
       <span className="agentWork">
-        <span className="orange">No agent is at work</span>
+        <span className="muted">No agent is at work</span>
         <span>{work.reason}</span>
         {work.retryAt && (
           <span>
@@ -42,7 +42,7 @@ export function AgentWorkStatus({
             {buttons}
             <span>
               {!buttons && (report || work.agents.length > 1) && `${name} · `}
-              {quiet && <span className="orange">Gone quiet · {quiet}</span>}
+              {quiet && <span className="muted">Last signal · {quiet}</span>}
               {report ? `${quiet ? " · " : ""}“${report.activity}”` : !quiet && status}
             </span>
             {report && (

@@ -203,3 +203,27 @@ test("expired checks and code host waits need attention", () => {
     assert.match(needs[0]?.reason ?? "", /worker/);
   }
 });
+
+test("the list and ticket agree on normal waits, failed checks, silence and stops", () => {
+  const cases = [
+    [{ waitsFor: { kind: "checks" } }, "Waiting for checks", "grey"],
+    [{ waitsFor: { kind: "checks", reason: "ci_failed:build" } }, "Check failed", "red"],
+    [{ waitsFor: { kind: "checks", reason: "ci_return" } }, "Check failed", "red"],
+    [{ waitsFor: { kind: "main_repair" }, merged: true }, "Check failed", "red"],
+    [{ tasks: [{ state: "running", phase: "in_turn" }] }, "Silent", "orange"],
+    [{ waitsFor: { kind: "resume" } }, "Stopped", "orange"],
+  ] as const;
+  for (const [facts, word, tone] of cases) {
+    const board: Board = {
+      ...boardOf({ status: "running", stage: "ship", openApprovals: 0, tasks: [], ...facts }),
+      agentSignals: [{ runId: "run", silent: true }],
+    };
+    const { card } = itemOf(board, "item", NOW);
+    const overview = summary(board, NOW, true).work[0];
+    const { rows } = lanesOf(board, { failed: false, refreshing: false }, NOW, true);
+    for (const shown of [card, overview, rows[0]?.card]) {
+      assert.deepEqual(shown?.presentation, { word, tone }, word);
+    }
+    assert.equal(summary(board, NOW, true).total, "0", word);
+  }
+});

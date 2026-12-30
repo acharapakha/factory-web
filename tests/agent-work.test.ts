@@ -4,7 +4,7 @@ import { lanesOf } from "../src/page/lanes.ts";
 import { resultsOf } from "../src/page/next/board/model.ts";
 import { graphOf } from "../src/page/next/graph/model.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
-import { agentBadge, itemOf } from "../src/page/view.ts";
+import { itemOf } from "../src/page/view.ts";
 import { agentSignal, type Board } from "../src/reads.ts";
 import { BASE_NOW, fakeClock, itemRow, sampleActivity, sampleBoard, sampleQueue } from "./examples.ts";
 
@@ -63,7 +63,7 @@ describe("Agent work on the board and ticket", () => {
     };
     const card = itemOf(board, "active", BASE_NOW).card;
     assert.equal(card?.agentWork?.state, "quiet");
-    assert.equal(agentBadge(card), "Gone quiet");
+    assert.equal(card?.presentation.word, "Silent");
     assert.match(card.agentWork.agents[0]?.quiet ?? "", /3 min ago/);
     assert.deepEqual(card.agentWork.agents[0]?.report, report);
     assert.doesNotMatch(card.says, /working/i);
@@ -85,7 +85,7 @@ describe("Agent work on the board and ticket", () => {
       const [first] = rows;
       assert.equal(first?.group, "waiting");
       assert.equal(first.card?.agentWork?.state, "quiet");
-      assert.equal(agentBadge(first.card), "Gone quiet");
+      assert.equal(first.card.presentation.word, "Silent");
       assert.match(first.card.agentWork.agents[0]?.quiet ?? "", /no report for 10 min/);
       assert.doesNotMatch(first.card.says, /working/i);
     }
