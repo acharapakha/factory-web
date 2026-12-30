@@ -687,7 +687,7 @@ test("an open confirmation detects revision, stopped run and cancellation risk c
 });
 
 // Why: the same label can cancel a different revision after a refresh.
-test("a palette action expires when its run changes under the same name", async (t) => {
+test("the palette clears the selection when a run changes under the same name", async (t) => {
   const { page, open } = await setup(t);
   await open("revision", "#ticket/item-1/0");
   await page.getByRole("button", { name: "Cancel run", exact: true }).waitFor();
@@ -699,8 +699,9 @@ test("a palette action expires when its run changes under the same name", async 
   await option.waitFor();
   assert.ok(await option.isEnabled());
   await update(page, "revision");
-  await page.locator(".palette button:disabled").waitFor();
-  assert.ok(await option.isDisabled());
+  await page.locator(".palette [role=status]").filter({ hasText: "The list changed. Choose again." }).waitFor();
+  assert.ok(await option.isEnabled());
+  assert.equal(await field.getAttribute("aria-activedescendant"), null);
   await page.keyboard.press("Enter");
   await page.locator(".palette input:focus").waitFor();
   assert.deepEqual(await presses(page), []);

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { BoardSnapshot } from "../../controller.ts";
 import { hashOf, routeOf } from "../../routes.ts";
@@ -8,7 +8,7 @@ import { navigate } from "../navigation.ts";
 import { summary } from "../overview/summary.ts";
 import { type Glyph, Icon } from "../ui/Icon.tsx";
 import { type here, pageName } from "./keys.ts";
-import { offered, type TicketCommand, ticketCommands, type Wish } from "./ticket-commands.ts";
+import { type TicketCommand, ticketCommands, type Wish } from "./ticket-commands.ts";
 import { type Destination, destinations, resolve } from "./tickets.ts";
 import "./Commands.css";
 
@@ -79,6 +79,8 @@ interface Result {
   label: string;
   icon: Glyph;
   hint?: string | undefined;
+  href?: string;
+  ticket?: Destination;
   action?: TicketCommand["action"];
   disabled?: boolean;
   run: (state: BoardSnapshot) => void;
@@ -92,13 +94,14 @@ function menu(place: Place) {
     const page = pageName(a);
     const id = `go-${page}` as Command;
     if (a.closest(".projects"))
-      all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", run: () => a.click() });
+      all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", href: a.href, run: () => a.click() });
     else if (page && a.getAttribute("href")?.startsWith("#"))
       all.push({
         group: "Pages",
         label:
           [...a.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)?.textContent?.trim() ??
           keyLabel(id, place),
+        href: a.href,
         hint: hint(id),
         icon: page === "system" ? "time" : (page as Glyph),
         run: () => a.click(),
@@ -116,16 +119,18 @@ function menu(place: Place) {
   return all;
 }
 
-function openTicket({ label, hash }: Destination, group = "Tickets"): Result {
+function openTicket(ticket: Destination, group = "Tickets"): Result {
+  const { label, hash } = ticket;
   return {
     group,
     label,
+    ticket,
     icon: hash.startsWith("#board") ? "list" : "right",
     run: () => navigate(hash),
   };
 }
 
-function initial({ state, place, onBoard, setWish, ticket }: Props) {
+function results({ state, place, onBoard, setWish, ticket }: Props, entries: Result[], query: string) {
   const route = routeOf(location.hash);
   const target = route.kind === "ticket" ? route.ticket : route.kind === "page" ? route.peek : undefined;
   const { connection, queue, now, itemId } = state;
@@ -135,7 +140,7 @@ function initial({ state, place, onBoard, setWish, ticket }: Props) {
       : undefined;
   const tickets = board ? destinations(board, queue.queue) : [];
   const defaults: Result[] = [];
-  if (!itemId && board && connection.state === "shown") {
+  if (!query.trim() && !itemId && board && connection.state === "shown") {
     const { needs, working } = summary(
       board,
       now,
@@ -153,7 +158,6 @@ function initial({ state, place, onBoard, setWish, ticket }: Props) {
     for (const need of needs) add(need.item, "Needs you");
     for (const id of working) add(id, "At work");
   }
-  const entries = menu(place);
   const overview = entries.find((e) => e.group === "Pages" && e.icon === "overview");
   if (overview) defaults.push({ ...overview, group: "Factory", label: "What is going on" });
   const open = itemId ? { key: ticket ?? itemId, label: ticket ?? itemId, itemId, hash: location.hash } : undefined;
@@ -162,6 +166,7 @@ function initial({ state, place, onBoard, setWish, ticket }: Props) {
     const same = itemId && itemId === state.itemId;
     return ticketCommands(state, ticket, onBoard).map((command): Result & TicketCommand => ({
       ...command,
+      ticket,
       group: key,
       icon: "right",
       run: ({ connection, now }) => {
@@ -183,17 +188,15 @@ function initial({ state, place, onBoard, setWish, ticket }: Props) {
       },
     }));
   }
-  return (query: string) => {
-    const { rows, first, message, ticket } = resolve(tickets, commands, entries, open, query, defaults);
-    const matches = rows.map((r) => ("hash" in r ? openTicket(r) : r));
-    const groups: { group: string; start: number; options: Result[] }[] = [];
-    for (const [start, row] of matches.entries()) {
-      const last = groups.at(-1);
-      if (last?.group === row.group) last.options.push(row);
-      else groups.push({ group: row.group, start, options: [row] });
-    }
-    return { matches, groups, first, message, ticket };
-  };
+  const { rows, first, message } = resolve(tickets, commands, entries, open, query, defaults);
+  const matches = rows.map((r) => ("hash" in r ? openTicket(r) : r));
+  const groups: { group: string; start: number; options: Result[] }[] = [];
+  for (const [start, row] of matches.entries()) {
+    const last = groups.at(-1);
+    if (last?.group === row.group) last.options.push(row);
+    else groups.push({ group: row.group, start, options: [row] });
+  }
+  return { matches, groups, first, message };
 }
 
 interface Props {
@@ -209,20 +212,22 @@ export default function Commands(props: Props) {
   return props.palette ? <Palette {...props} /> : <Help place={props.place} />;
 }
 
+function identity({ ticket, action, href, group, label }: Result) {
+  return JSON.stringify([ticket?.key, ticket?.itemId, action ?? ticket?.hash ?? href ?? group, label]);
+}
+
 function Palette(props: Props) {
-  const { state, close, onBoard } = props;
+  const { state, close } = props;
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   const [query, filter] = useState("");
-  const [moved, select] = useState<number>();
-  const [results] = useState(() => initial(props));
-  const { groups, matches, message, ticket, first } = useMemo(() => results(query), [results, query]);
-  const current = useMemo(() => (ticket ? ticketCommands(state, ticket, onBoard) : []), [state, ticket, onBoard]);
-  const [expired, expire] = useState<Set<string>>(new Set());
-  const identity = (item: Result) => JSON.stringify([ticket?.itemId, item.action]);
-  const lost = matches.filter((item) => item.action && !disabled(item) && !offered(current, item.action));
-  if (lost.length) expire(new Set([...expired, ...lost.map(identity)]));
-  const index = moved ?? first;
+  const [entries] = useState(() => menu(props.place));
+  const { groups, matches, message, first } = results(props, entries, query);
+  const initial = { query, key: matches[first] && identity(matches[first]) };
+  const [picked, select] = useState<{ query: string; key: string | undefined; changed?: boolean }>(initial);
+  const index = matches.findIndex((row) => !row.disabled && identity(row) === picked.key);
+  if (picked.query !== query) select(initial);
+  else if (picked.key && index < 0) select({ query, key: undefined, changed: true });
   const selected = matches[index];
   const active = selected ? id + index : undefined;
   useEffect(() => {
@@ -232,11 +237,8 @@ function Palette(props: Props) {
   useLayoutEffect(() => {
     if (active) document.getElementById(active)?.scrollIntoView({ block: "nearest" });
   }, [active, query]);
-  function disabled(item: Result) {
-    return item.disabled || (!!item.action && expired.has(identity(item)));
-  }
   function choose(item: Result) {
-    if (disabled(item)) return;
+    if (item.disabled) return;
     flushSync(close);
     item.run(state);
   }
@@ -253,10 +255,7 @@ function Palette(props: Props) {
         placeholder="Ticket, action or page…"
         value={query}
         autoComplete="off"
-        onChange={(e) => {
-          filter(e.target.value);
-          select(undefined);
-        }}
+        onChange={(e) => filter(e.target.value)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || !matches.length) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -266,7 +265,7 @@ function Palette(props: Props) {
             for (let i = 0; i < matches.length; i++) {
               next = (next + step + matches.length) % matches.length;
               const row = matches[next];
-              if (row && !disabled(row)) return select(next);
+              if (row && !row.disabled) return select({ query, key: identity(row) });
             }
           } else if (e.key === "Enter" && selected && !e.repeat) {
             e.preventDefault();
@@ -282,7 +281,7 @@ function Palette(props: Props) {
               const option = id + (start + i);
               return (
                 <button
-                  disabled={disabled(item)}
+                  disabled={item.disabled}
                   type="button"
                   role="option"
                   aria-selected={item === selected}
@@ -304,8 +303,8 @@ function Palette(props: Props) {
       <div className="small row">
         <span className="grow" role="status">
           {message ??
-            (matches.some((item) => !item.disabled && disabled(item)) ? (
-              "Actions changed. Reopen for updates."
+            (picked.changed ? (
+              "The list changed. Choose again."
             ) : (
               <span className="count">
                 {matches.length} {matches.length === 1 ? "result" : "results"}

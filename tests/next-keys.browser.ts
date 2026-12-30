@@ -35,6 +35,12 @@ window.change=what=>{
    answer({state:"done"});
  }
  if(what==="receipt")source.update({receipts:{[window.presses[0].commandId]:{state:"done"}}});
+ if(what==="second"){
+   const next=structuredClone(board);
+   const tasks=next.items[0].status.tasks.items;
+   tasks.push({...tasks[0],assignmentId:"second",run:{...tasks[0].run,runId:"second"}});
+   source.update({board:next});
+ }
  if(what==="run")source.update({talk:talk("1","other")});
  if(what==="gone")source.update({talk:{"item-1":{remarks:[]}}});
  if(what==="unreadable")source.update({talk:{}});
@@ -252,20 +258,28 @@ test("the palette opens the real start question", async (t) => {
   await open("board");
   await page.getByRole("button", { name: "Start TICKET-12", exact: true }).waitFor();
   assert.ok(!fetched.some((url) => /\/next\/(Commands|Results|live|facts)-/.test(url)));
-  await page.locator('aside a[href="#overview"]').click();
-  await page.locator("a.need").first().waitFor();
+  const field = page.locator(".palette input:focus");
+  const question = page.getByRole("dialog", { name: "Start TICKET-12?" });
+  for (const hash of ["#overview", "#board"]) {
+    await page.locator(`aside a[href="${hash}"]`).first().click();
+    await press("Control+k");
+    await field.fill("12 start");
+    await press("Enter");
+    await question.getByText("Confirm start").waitFor();
+    assert.equal(new URL(page.url()).hash, "#board?list=1&q=TICKET-12");
+    await page.goBack();
+    await question.waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).hash, hash);
+  }
   await press("Control+k");
-  await page.locator(".palette input:focus").fill("12 start");
-  await press("Enter");
-  await page.getByRole("dialog", { name: "Start TICKET-12?" }).getByText("Confirm start").waitFor();
-  assert.equal(new URL(page.url()).hash, "#board?list=1&q=TICKET-12");
-  await dismiss(page);
-  await press("Control+k");
-  await page.locator(".palette input:focus").fill("12 start");
+  await field.fill("12 start");
+  const start = page.getByRole("option", { name: "Start…", exact: true });
+  await start.waitFor();
   await change("old");
-  await page.locator(".palette button:disabled").waitFor();
+  await start.waitFor({ state: "detached" });
+  assert.equal(await field.getAttribute("aria-activedescendant"), null);
   await press("Enter");
-  await page.locator(".palette input:focus").waitFor();
+  await field.waitFor();
   assert.deepEqual(await presses(), []);
 });
 
@@ -755,6 +769,24 @@ test("12 stop opens the existing question without stopping work", async (t) => {
     await page.locator(".instruction textarea:focus").waitFor();
     assert.deepEqual(await presses(), []);
   }
+});
+
+test("12 stop loses its selection when a second agent starts", async (t) => {
+  const { page, open, press, change, presses } = await setup(t, "stop");
+  await open("board");
+  await page.getByLabel("Search tickets").waitFor();
+  await press("Control+k");
+  const field = page.locator(".palette input:focus");
+  await field.fill("12 stop");
+  await page.getByRole("option", { name: "Stop agent…", selected: true }).waitFor();
+  await change("second");
+  await page.getByRole("option", { name: "Stop agent · second…" }).waitFor();
+  assert.equal(await page.getByRole("option", { name: /^Stop agent/ }).count(), 2);
+  assert.equal(await field.getAttribute("aria-activedescendant"), null);
+  await press("Enter");
+  await field.waitFor();
+  assert.equal(new URL(page.url()).hash, "#board");
+  assert.deepEqual(await presses(), []);
 });
 
 // Why: the ticket may still be loading when the owner leaves and returns.

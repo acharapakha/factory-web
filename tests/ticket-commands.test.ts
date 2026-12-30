@@ -110,6 +110,7 @@ test("the palette resolves a ticket, then its actions, then places", () => {
     ["agent", "work", ["agent", "Agents"], "agent"],
     ["agents", none, ["Agents"], "Agents"],
     ["agents", "work", ["Agents"], "Agents"],
+    ["help", none, ["Keyboard shortcuts"], "Keyboard shortcuts"],
     ["se", none, ["Settings"], "Settings"],
     ["se", "longer", ["Settings"], "Settings"],
     ["docs", none, [docs, update, "Docs-site"], docs],

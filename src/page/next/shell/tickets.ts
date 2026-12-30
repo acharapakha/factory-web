@@ -104,7 +104,7 @@ export function resolve<C extends TicketCommand, P extends { label: string; grou
     const candidates = [...wordsOf(label), ...label.toLowerCase().split(/[^\p{L}\p{N}]+/u)];
     return words.every((word) => candidates.some((c) => c.startsWith(word)));
   };
-  const found = places.filter(matches);
+  const found = places.filter((p) => matches({ label: p.group === "Help" ? `${p.label} help` : p.label }));
   const exact = (p: P) =>
     (p.group === "Pages" || p.group === "Projects") && p.label.split(" · ", 1)[0]?.toLowerCase() === words.join(" ");
   const links = [

@@ -100,6 +100,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
   useEffect(() => {
     // Back and Forward choose their own page, even if a different row still has focus.
     const reset = () => {
+      ask(undefined);
       select(undefined);
       typing.current = false;
     };
