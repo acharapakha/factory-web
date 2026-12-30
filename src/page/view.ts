@@ -5,15 +5,17 @@ import {
   agentTask,
   isMerged,
   lateStart,
+  reasonText,
   type State,
   statusSentence,
   stoppedNext,
 } from "@acharapakha/factory-client/words";
 import type { TicketAction as Action } from "../actions.ts";
-import type { ApprovalDetail, Board, OpenApproval, OpenQuestion } from "../reads.ts";
+import type { AgentSignal, ApprovalDetail, Board, OpenApproval, OpenQuestion } from "../reads.ts";
 import { sayingOf } from "./checkpoints.ts";
 import { isId } from "./ids.ts";
 import { type Path, pathOf } from "./path.ts";
+import { knownTasks, WORKING } from "./run-state.ts";
 
 export { looks, type State } from "@acharapakha/factory-client/words";
 
@@ -46,6 +48,60 @@ export interface Card {
   readonly path?: Path;
   /** What the agent at work says it does. */
   readonly saying?: string;
+  readonly agentWork?: AgentWork;
+}
+
+export type AgentWork =
+  | { readonly state: "working"; readonly agents: readonly AgentProgress[] }
+  | { readonly state: "idle"; readonly reason: string; readonly retryAt?: string }
+  | { readonly state: "unknown" };
+
+interface AgentProgress extends AgentSignal {
+  readonly phase: string;
+  readonly reportAge?: string;
+  readonly activeAge?: string;
+}
+
+function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boolean): AgentWork | undefined {
+  const { status, tasks } = row.status;
+  if (["delivered", "closed", "failed", "cancelled"].includes(status)) return;
+  if (!fresh || status === "unknown") return { state: "unknown" };
+  if (status === "running" && tasks.variant === "known") {
+    const runs = new Map(
+      tasks.items.flatMap(({ state, run }) =>
+        state === "running" && run && WORKING.includes(run.phase) ? [[run.runId, run.phase] as const] : [],
+      ),
+    );
+    if (runs.size) {
+      return {
+        state: "working",
+        agents: [...runs].map(([runId, phase]) => {
+          const signal = phase === "in_turn" ? board.agentSignals?.find((signal) => signal.runId === runId) : undefined;
+          return {
+            runId,
+            phase,
+            ...signal,
+            ...(signal?.report && { reportAge: age(signal.report.at, now) }),
+            ...(signal?.lastActiveAt && { activeAge: age(signal.lastActiveAt, now) }),
+          };
+        }),
+      };
+    }
+  }
+  if (!knownTasks(row.status) || (status === "running" && tasks.variant === "known" && tasks.omitted > 0))
+    return { state: "unknown" };
+  const retry = status === "running" ? /^round_retry:(\d{1,15}):(.+)$/.exec(row.reason.endReason ?? "") : undefined;
+  const timestamp = Number(retry?.[1]);
+  if (retry?.[2] && Number.isFinite(timestamp)) {
+    const reason =
+      retry[2] === "review_objected"
+        ? "The review sent the change back."
+        : retry[2] === "sent_back"
+          ? "The change was sent back."
+          : reasonText(retry[2]);
+    return { state: "idle", reason, retryAt: new Date(timestamp).toISOString() };
+  }
+  return { state: "idle", reason: card.says };
 }
 export interface ApprovalCard extends OpenApproval {
   /** Absent for an item that is not in the list. */
@@ -124,8 +180,7 @@ function stateOf(
   if (["awaiting_input", "awaiting_approval", "stopped"].includes(phase)) return "needs_you";
   // The owner chooses the direction of the research.
   if (status.stage.stageId === "brief" && phase === "completed") return "needs_you";
-  if (["in_turn", "idle", "recovering", "requested", "admitting", "provisioning", "attached"].includes(phase))
-    return "working";
+  if (WORKING.includes(phase)) return "working";
   if (["stopping", "completed", "cancelled", "failed", "superseded"].includes(phase)) return "waiting";
   return "unknown";
 }
@@ -251,10 +306,22 @@ function runOf({ status: { status, tasks } }: Row): string | undefined {
 }
 
 /** The card with the way of its ticket through its parts, and what its agent says. */
-function withPath(card: Card, row: Row, open: readonly OpenApproval[], board: Board, fresh: boolean): Card {
-  const saying = fresh && card.state === "working" ? sayingOf(board, runOf(row)) : undefined;
+function withPath(
+  card: Card,
+  row: Row,
+  open: readonly OpenApproval[],
+  board: Board,
+  now: number,
+  fresh: boolean,
+): Card {
+  const agentWork = agentWorkOf(row, card, board, now, fresh);
+  const run = runOf(row);
+  const saying =
+    card.state === "working" && agentWork?.state === "working" && agentWork.agents.some(({ runId }) => runId === run)
+      ? sayingOf(board, run)
+      : undefined;
   const path = pathOf({ row, card, open, inboxRead: board.approvals !== null && board.allApprovals, fresh });
-  return { ...card, ...(path && { path }), ...(saying !== undefined && { saying }) };
+  return { ...card, ...(path && { path }), ...(saying !== undefined && { saying }), ...(agentWork && { agentWork }) };
 }
 
 /** What nobody has called harmless comes first, and then what waits longest. */
@@ -325,7 +392,7 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   const open = waiting(board).filter((approval) => approval.itemId === itemId);
   if (!row) return { now, open, reviewed: false };
   const count = approvalCount(board, open.length);
-  const card = withPath(cardOf(row, board, now, count, fresh ? "item" : "old"), row, open, board, fresh);
+  const card = withPath(cardOf(row, board, now, count, fresh ? "item" : "old"), row, open, board, now, fresh);
   const question = board.questions?.find((each) => each.itemId === itemId);
   const { pullRequest: pull } = row.progress;
   const { stage, workTypeId } = row.status;
@@ -382,7 +449,7 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): 
   const cards = board.items.map((row) => {
     const own = byItem.get(row.status.itemId) ?? [];
     const count = approvalCount(board, own.length);
-    const card = withPath(cardOf(row, board, now, count, fresh ? "list" : "old"), row, own, board, fresh);
+    const card = withPath(cardOf(row, board, now, count, fresh ? "list" : "old"), row, own, board, now, fresh);
     // The item page already warns about the incomplete inbox beside its requests.
     if (
       count === null &&

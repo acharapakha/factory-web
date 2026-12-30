@@ -220,7 +220,9 @@ export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>,
   const priority = Object.keys(priorities).find((k) => k === choices.priority) ?? "";
   const query = choices.q ?? "";
   const filtered = !!(query || status !== "all" || priority);
-  const rows = priority ? all.rows.filter((r) => r.priority === priority) : all.rows;
+  const rows = (priority ? all.rows.filter((r) => r.priority === priority) : all.rows).toSorted(
+    (a, b) => Number(b.agentWork?.state === "idle") - Number(a.agentWork?.state === "idle"),
+  );
   const pages = filteredLanes(
     { ...all, rows },
     { query, status },

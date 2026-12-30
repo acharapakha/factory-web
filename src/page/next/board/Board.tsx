@@ -151,12 +151,12 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
         <TicketCard
           {...{ data, state, base, list }}
           card={row.card}
+          work={row.agentWork}
           waitsSince={row.card && waitOf(data.rows, row.card.itemId)}
           ticket={row.key}
           title={row.title}
           priority={list ? row.priority : undefined}
           {...(label && { badge: label })}
-          neutral={row.group === "started_problem"}
         >
           {warning && <span className="small blockers">{warning}</span>}
           <Blockers row={row} rows={rows} base={base} />

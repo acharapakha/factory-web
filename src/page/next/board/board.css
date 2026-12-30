@@ -338,3 +338,10 @@
     order: 1;
   }
 }
+.projectBoard .ticketrow .face {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.projectBoard .ticketrow .agentWork {
+  flex-basis: 100%;
+}

@@ -17,6 +17,7 @@ import { IconButton, moveTab, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
 import { Timeline, Visits } from "./Activity.tsx";
+import { AgentWorkStatus } from "./AgentWork.tsx";
 import { type Controls, Remarks, WorkDock } from "./Dock.tsx";
 import "./ticket.css";
 
@@ -122,7 +123,7 @@ export default function Ticket(props: Props) {
   const color =
     card?.state === "delivered"
       ? "green"
-      : card?.state === "working"
+      : card?.state === "working" && card.agentWork?.state === "working"
         ? "blue"
         : card?.state === "failed"
           ? "red"
@@ -196,7 +197,11 @@ export default function Ticket(props: Props) {
             <div className="row wrap">
               <span className={`pill ${color}`}>
                 <i />
-                {looks[card.state].word}
+                {card.state === "working" && card.agentWork?.state !== "working"
+                  ? card.agentWork?.state === "idle"
+                    ? "Waiting"
+                    : "State unknown"
+                  : looks[card.state].word}
               </span>
               <span className="small">Started {clock(card.startedAt)}</span>
               {card.at && <span className="muted">Last step {clock(card.at)}</span>}
@@ -215,6 +220,7 @@ export default function Ticket(props: Props) {
               )}
             </Notice>
           )}
+          {card?.agentWork && <AgentWorkStatus work={card.agentWork} />}
           <Results
             {...props}
             allowStart={() => allowStart}

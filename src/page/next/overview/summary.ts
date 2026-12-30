@@ -110,7 +110,9 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     board.items.flatMap(({ status: { itemId, status } }) => (["running", "paused"].includes(status) ? [itemId] : [])),
   );
   const asked = new Set(rows.flatMap(({ itemId }) => (itemId && rests.has(itemId) ? [itemId] : [])));
-  const work = view.underWay.filter((c) => !asked.has(c.itemId));
+  const work = view.underWay
+    .filter((c) => !asked.has(c.itemId))
+    .toSorted((a, b) => Number(b.agentWork?.state === "idle") - Number(a.agentWork?.state === "idle"));
   const unknown = view.unknown.filter((c) => !asked.has(c.itemId));
   const incomplete = fresh
     ? [
