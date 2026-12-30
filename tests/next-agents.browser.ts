@@ -118,6 +118,8 @@ test("Agents opens Live, quotes the checkpoint and confirms the displayed revisi
   await page.getByText(/Activity unavailable/).waitFor();
   await page.getByText(/Changes a file/).waitFor();
   await page.getByText("Silent · 40s since signal").waitFor();
+  const silent = page.locator(".section .pill").getByTitle("Not everything could be read, so there may be more.");
+  assert.equal(await silent.innerText(), "unknown");
   const workers = page.locator(".worker");
   assert.match(await workers.first().innerText(), /Verify the retry limit/);
   assert.match(await workers.nth(1).innerText(), /Signal 2s ago/);

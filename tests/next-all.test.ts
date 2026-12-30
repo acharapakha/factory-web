@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { createBoardController } from "../src/page/controller.ts";
 import { liveSource } from "../src/page/live-source.ts";
 import { together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
-import { countText } from "../src/page/next/overview/summary.ts";
 import { hashOf, routeOf } from "../src/page/routes.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { ProjectRow } from "../src/projects.ts";
@@ -53,7 +52,7 @@ const board: Board = {
 const choices = ["proj-1", "second"].map((id) => ({ id, name: id, href: `/?project=${id}` }));
 const other = { ...board, projectId: "second" };
 
-// Why: IDs are local to a project. A late or incomplete project must not clear a single factory count.
+// Why: IDs are local to a project. A missing project leaves the factory totals unknown.
 test("matching runs, requests and deliveries count separately and only fresh boards contribute", () => {
   const answers = new Map([
     ["proj-1", board],
@@ -62,6 +61,13 @@ test("matching runs, requests and deliveries count separately and only fresh boa
   const all = together(choices, answers, BASE_NOW, false);
   assert.deepEqual([all.agents, all.total, all.deliveries], ["2", "2", "2"]);
   assert.equal(all.projects.length, 2);
+  const older = together(
+    choices,
+    new Map(answers).set("second", { ...other, older: true, approvals: null }),
+    BASE_NOW,
+    false,
+  );
+  assert.deepEqual([older.total, older.deliveries, older.deliveriesComplete], ["?", "2", false]);
   for (const value of [null, { ...other, asOf: new Date(BASE_NOW - 60001).toISOString() }, board]) {
     const partial = together(
       choices,
@@ -72,14 +78,14 @@ test("matching runs, requests and deliveries count separately and only fresh boa
       BASE_NOW,
       false,
     );
-    assert.deepEqual([partial.agents, partial.total, partial.deliveries], ["1+", "1+", "1+"]);
+    assert.deepEqual([partial.agents, partial.total, partial.deliveries], ["?", "?", "?"]);
     assert.equal(partial.projects[1]?.problem, value?.projectId === "second" ? "Out of date" : "Unavailable");
   }
   const gaps = together(choices, new Map([["proj-1", { ...board, approvals: null, older: true }]]), BASE_NOW, false);
-  assert.deepEqual([gaps.total, gaps.agents, gaps.deliveries], ["?", "1+", "1+"]);
-  assert.deepEqual([gaps.total, gaps.agents, gaps.deliveries].map(countText), ["unknown", "at least 1", "at least 1"]);
+  assert.deepEqual([gaps.total, gaps.agents, gaps.deliveries], ["?", "?", "?"]);
   assert.equal(gaps.projects[1]?.problem, "Loading…");
-  assert.equal(together(choices, answers, BASE_NOW, true).total, "2+");
+  const limited = together(choices, answers, BASE_NOW, true);
+  assert.deepEqual([limited.total, limited.deliveries], ["?", "2"]);
   assert.equal(together(choices, new Map(), BASE_NOW, false).total, "?");
 });
 
@@ -99,7 +105,7 @@ test("a project that can't be opened yet is named and leaves the totals incomple
     ["later"],
   );
   const all = together([...choices.slice(0, 1), ...closed], new Map([["proj-1", board]]), BASE_NOW, false);
-  assert.deepEqual([all.agents, all.total, all.deliveries], ["1+", "1+", "1+"]);
+  assert.deepEqual([all.agents, all.total, all.deliveries], ["?", "?", "?"]);
   assert.match(all.projects[1]?.project.name ?? "", /^later · /);
 });
 

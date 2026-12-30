@@ -59,7 +59,7 @@ export function nextNeed(
 export const caughtUp = (
   { needs, total }: { needs: readonly Need[]; total: string },
   taken: ReadonlySet<string>,
-): boolean => total !== "?" && !total.endsWith("+") && needs.every((n) => n.decides && taken.has(n.decides));
+): boolean => total !== "?" && needs.every((n) => n.decides && taken.has(n.decides));
 
 function attention(card: Card, row: Board["items"][number] | undefined) {
   const status = row?.status.status;
@@ -115,17 +115,15 @@ function request(
 }
 
 export function count(n: number, partial: boolean) {
-  return partial ? (n ? `${n}+` : "?") : String(n);
+  return partial ? "?" : String(n);
 }
 
 export function countText(value: string) {
-  if (value === "?") return "unknown";
-  return value.endsWith("+") ? `at least ${value.slice(0, -1)}` : value;
+  return value === "?" ? "unknown" : value;
 }
 
-export function agentCount(value: string) {
-  if (value === "?") return "Agent count unknown";
-  return `${countText(value)} ${value === "1" || value === "1+" ? "agent" : "agents"}`;
+export function noDeliveries(complete: boolean) {
+  return complete ? "Nothing delivered yet." : "No deliveries from today are loaded.";
 }
 
 export function summary(board: Board, clock: number, fresh: boolean, oldest = false) {
@@ -237,10 +235,11 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     unknown,
     today,
     runs,
-    agents: fresh ? count(runs.running.length, !runs.complete) : "?",
-    total: fresh ? count(total.known, !total.complete) : "?",
-    active: fresh ? count(work.length, partial) : "?",
-    deliveries: count(today.length, !fresh || partial || board.older || delivered.some((c) => !c.at)),
+    agents: count(runs.running.length, !fresh || !runs.complete),
+    total: count(total.known, !fresh || !total.complete),
+    active: count(work.length, !fresh || partial),
+    deliveries: String(today.length),
+    deliveriesComplete: fresh && !partial && !board.older && delivered.every((c) => !!c.at),
   };
 }
 

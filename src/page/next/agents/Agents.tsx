@@ -9,7 +9,7 @@ import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { type AutomatedWait, type HeldItem, type RunRow, WORKING } from "../../runs.ts";
 import { type Card, itemOf, looks } from "../../view.ts";
-import { count, countText, type Summary } from "../overview/summary.ts";
+import { count, type Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
 import { type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
 import { StopAgent } from "../ticket/Stop.tsx";
@@ -246,9 +246,7 @@ export default function Agents(props: Props) {
         <Count value={agents} />
         {stale.known > 0 && (
           <span className="pill orange">
-            <Count inline="text" value={silent}>
-              {`${countText(silent)} silent`}
-            </Count>
+            Silent · <Count inline="text" value={silent} />
           </span>
         )}
         <span className="grow" />
@@ -325,9 +323,9 @@ export default function Agents(props: Props) {
           <Icon name="cube" />
         </span>
         <strong className="grow">{name}</strong>
-        <Count inline="text" value={agents}>
-          {agents === "?" ? "Agent count unknown" : `${countText(agents)} running`}
-        </Count>
+        <span>
+          Running · <Count inline="text" value={agents} />
+        </span>
         <span>
           {fresh && admission
             ? `${admission.activeItemIds.length} / ${admission.maxOpen} tickets open`

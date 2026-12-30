@@ -23,6 +23,7 @@ ready.title="Ready for work";
 blocked.key="dependent";
 blocked.dependsOn=[{key:"working",state:"open"},{key:"missing",state:"cancelled"}];
 const params=new URLSearchParams(location.search);
+if(params.has("partial"))q.answer.list.complete=false;
 board.items[1].status.lastTransitionAt=at(1);
 if(params.has("history")){
  board.older=true;
@@ -186,6 +187,31 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
   }
 });
 
+test("each heading counts the matching cards, including older deliveries and the closed fold", async (t) => {
+  const { page, button, url } = await setup(t);
+  const lanes = page.locator(".lane");
+  for (const address of [
+    "?history#board",
+    "?partial#board",
+    "?history#board?q=delivery",
+    "?history#board?filter=delivered",
+  ]) {
+    await page.goto(url + address);
+    await page.locator(".admission").getByRole("button").waitFor();
+    const counts = await lanes.locator(".count").allTextContents();
+    await button("Show older · 2").click();
+    await button("Show newest").waitFor();
+    assert.deepEqual(await lanes.locator(".count").allTextContents(), counts);
+    const cards = await lanes.evaluateAll((columns) =>
+      columns.map((c) => String(c.querySelectorAll(".entryRow").length)),
+    );
+    assert.equal(cards.length, 4);
+    assert.deepEqual(counts, cards);
+    if (address.includes("partial"))
+      assert.equal(await lanes.getByText("The tracker's list isn't complete.").count(), 2);
+  }
+});
+
 // Why: older attempts can hide deliveries without changing what is open.
 test("the board shows one current card per ticket with folded history and an unresolved failure count", async (t) => {
   const { page, url, detached } = await setup(t);
@@ -195,7 +221,7 @@ test("the board shows one current card per ticket with folded history and an unr
     await page.getByRole("region", { name: "In progress" }).getByText("Paused", { exact: true }).waitFor();
     const choice = page.getByLabel("Lane", { exact: true });
     if (width === 400) await choice.selectOption("attention");
-    await page.getByRole("region", { name: "Needs you" }).getByText("No tickets").waitFor();
+    await page.getByRole("region", { name: "Needs you" }).getByText("None loaded").waitFor();
     assert.deepEqual(
       await page.locator(".lane").evaluateAll((lanes) => lanes.map((lane) => lane.getAttribute("aria-label"))),
       ["Needs you", "In progress", "Queue", "Delivered"],
@@ -212,8 +238,7 @@ test("the board shows one current card per ticket with folded history and an unr
     await page.getByRole("heading", { name: "Failed · 1" }).waitFor();
     const folded = page.getByText("Old failures and cancellations · 1");
     await folded.waitFor();
-    assert.deepEqual(await page.locator(".lane .count").allTextContents(), ["0", "2", "3", "at least 5"]);
-    assert.equal(await page.locator(".lane .count[title]").getAttribute("title"), "Older deliveries may be missing.");
+    await page.getByText("Older deliveries aren't loaded.").waitFor({ state: "attached" });
     await page.getByText("A settled ticket", { exact: true }).waitFor({ state: "hidden" });
     await folded.click();
     await page.getByText("A settled ticket", { exact: true }).waitFor();
@@ -408,8 +433,7 @@ test("a failed row and its peek wait for sync and a ready cancellation can resta
   assert.deepEqual((await presses(page))[0]?.action, { kind: "start", ticket: "TICKET-12" });
 });
 
-// Why: an unknown state can hide work or a delivery, and the Inbox can hold decisions without a ticket.
-test("lane counts distinguish missing information from an empty lane", async (t) => {
+test("an unknown state and a decision without a ticket leave empty lanes at zero", async (t) => {
   const { page, button, url } = await setup(t);
   await page.goto(`${url}#board`);
   await button("Start TICKET-12").waitFor();
@@ -417,19 +441,14 @@ test("lane counts distinguish missing information from an empty lane", async (t)
   await change(page, "unknown");
   await lane("Needs you").getByText("Approval (risk unknown)").waitFor();
   const progress = lane("In progress");
-  const reason = "Some tickets have an unknown state.";
-  assert.equal(await progress.locator(".count").innerText(), "unknown");
-  assert.equal(await progress.locator(".count").getAttribute("title"), reason);
-  await progress.getByRole("heading", { name: `In progress unknown. ${reason}`, exact: true }).waitFor();
-  assert.equal(await lane("In progress").locator("p").innerText(), "None loaded");
-  assert.equal(await lane("Delivered").locator(".count").innerText(), "at least 5");
+  assert.equal(await progress.locator(".count").innerText(), "0");
+  assert.equal(await progress.locator(".count").getAttribute("title"), "0 shown");
+  await progress.getByRole("heading", { name: "In progress 0 shown", exact: true }).waitFor();
   await change(page, "unplaced");
   const inbox = page.getByRole("link", { name: "Open Inbox" });
   await inbox.waitFor();
-  assert.equal(await lane("Needs you").locator(".count").innerText(), "unknown");
+  assert.equal(await lane("Needs you").locator(".count").innerText(), "0");
   assert.equal(await lane("Needs you").locator("p").innerText(), "None loaded");
-  assert.equal(await lane("In progress").locator(".count").innerText(), "0");
-  assert.equal(await lane("In progress").locator(".count").getAttribute("title"), null);
   await inbox.click();
   await page.locator(".need").getByText("Critical approval").waitFor();
   await page
@@ -458,17 +477,17 @@ test("J and K move by row and L and H cross empty lanes", async (t) => {
 });
 
 // Why: the only match may be a cancellation, in the fold or on its own.
-test("a queue with a cancellation shows zero without saying it is empty", async (t) => {
+test("a cancellation counts once in the queue, folded or on its own", async (t) => {
   const { page, url } = await setup(t);
   const queue = page.getByRole("region", { name: "Queue" });
   for (const started of ["", "&started"]) {
     await page.goto(`${url}?foldedQueue${started}#board`);
     await queue.getByText(started ? "Cancelled work" : "Old failures and cancellations · 1").waitFor();
-    await queue.getByRole("heading", { name: "Queue 0", exact: true }).waitFor();
+    await queue.getByRole("heading", { name: "Queue 1 shown", exact: true }).waitFor();
     assert.equal(await queue.locator("p").count(), 0);
     await page.getByLabel("State", { exact: true }).selectOption("cancelled");
     await queue.getByText("Cancelled work").waitFor();
-    assert.equal(await queue.locator(".count").innerText(), "0");
+    assert.equal(await queue.locator(".count").innerText(), "1");
     assert.equal(await queue.locator("p").count(), 0);
   }
 });

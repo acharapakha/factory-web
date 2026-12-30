@@ -126,7 +126,6 @@ export interface BoardController {
   /** Reads a change to its end that was too long to show at once. */
   showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
-  openNumbers(): Cancel;
   setNumbersOpen(open: boolean): void;
   setQueueOpen(open: boolean): void;
   /** A list shares the ticket's transport, deadline and handling of a refused login. */
@@ -239,8 +238,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let countedState: Counted = { state: "closed" };
   let cancelNumbers: Cancel | undefined;
   let numbersTimer: TimerHandle | undefined;
-  const numbersReaders = new Set<object>();
-  let numbersOpen: Cancel | undefined;
+  let numbersOpen = false;
   let projects: ProjectList | undefined;
 
   let queueOpen = false;
@@ -576,7 +574,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
     if (!canList() || itemId !== undefined) for (const cancel of listReads) cancel();
 
-    const wantNumbers = board !== undefined && numbersReaders.size > 0;
+    const wantNumbers = board !== undefined && numbersOpen;
     if (wantNumbers !== (countedState.state !== "closed")) {
       countedState = { state: wantNumbers ? "loading" : "closed" };
       pollNumbers();
@@ -929,25 +927,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     readProject(projectId, receive) {
       return listRead({ kind: "board", projectId }, receive);
     },
-    openNumbers() {
-      const token = {};
-      numbersReaders.add(token);
-      if (numbersReaders.size === 1) {
-        syncEffects();
-        notify();
-      }
-      return () => {
-        if (!numbersReaders.delete(token) || numbersReaders.size > 0) return;
-        syncEffects();
-        notify();
-      };
-    },
     setNumbersOpen(open) {
-      if (open) numbersOpen ??= this.openNumbers();
-      else {
-        numbersOpen?.();
-        numbersOpen = undefined;
-      }
+      if (numbersOpen === open) return;
+      numbersOpen = open;
+      syncEffects();
+      notify();
     },
     setQueueOpen(open) {
       if (queueOpen === open) return;

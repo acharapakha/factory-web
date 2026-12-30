@@ -57,12 +57,12 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     await main.locator("a").filter({ hasText: "Shop" }).filter({ hasText: "Unavailable" }).waitFor();
     await main.getByText("Shipped portal").waitFor();
     const totals = main.locator(".projectTotals");
-    assert.deepEqual(await totals.locator("div b").allTextContents(), ["at least 2", "at least 3", "at least 2"]);
+    assert.deepEqual(await totals.locator("div b").allTextContents(), ["unknown", "unknown", "unknown"]);
     // Why: the reason belongs to the link's description, leaving its name readable.
-    const agents = main.getByRole("link", { name: "at least 2 agents", exact: true });
+    const agents = main.getByRole("link", { name: "Agent count unknown", exact: true });
     const reason = "Not everything could be read, so there may be more.";
     assert.equal(await agents.getAttribute("aria-description"), reason);
-    assert.equal(await agents.getByTitle(reason).innerText(), "at least 2 agents");
+    assert.equal(await agents.getByTitle(reason).innerText(), "unknown");
     assert.equal(await totals.getByTitle(reason).count(), 3);
     assert.deepEqual(await totals.locator("a").filter({ hasText: "Portal" }).locator("b").allTextContents(), [
       "1",
@@ -70,7 +70,7 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
       "1",
     ]);
     const decisions = main.locator(".section").filter({ hasText: "Needs you" }).locator(".count");
-    assert.equal(await decisions.innerText(), "at least 3");
+    assert.equal(await decisions.innerText(), "unknown");
     assert.equal(await decisions.getAttribute("title"), reason);
     assert.equal(await main.locator(".need").count(), 3);
     // A manual step is reported in its own project.

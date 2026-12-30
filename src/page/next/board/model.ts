@@ -1,11 +1,11 @@
-import type { Board, Numbers } from "../../../reads.ts";
-import { type BoardSnapshot, type Counted, numbersAreOld } from "../../controller.ts";
+import type { Board } from "../../../reads.ts";
+import type { BoardSnapshot } from "../../controller.ts";
 import type { Decision } from "../../decisions.ts";
 import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
-import { ENDED, hasRoom, looks } from "../../view.ts";
+import { hasRoom, looks } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
 
 /** The ways to see the board's tickets. `list` is what the address says of the choice. */
@@ -50,111 +50,6 @@ export function unplacedOf(needs: readonly Pick<Need, "kind" | "item">[], rows: 
   const unplaced = needs.filter(({ item }) => !item || !rows.some((r) => r.itemId === item));
   const steps = unplaced.filter((n) => n.kind === "Manual step").length;
   return { warns: unplaced.length > steps, steps };
-}
-
-const isDelivered = (status: string) => status === "delivered" || status === "closed";
-const UNFINISHED = new Set([
-  "received",
-  "triaging",
-  "ready",
-  "awaiting_type",
-  "running",
-  "paused",
-  "parked_migration",
-  "parked_runtime",
-  "stopping",
-]);
-
-function deliveredIn(board: Pick<Board, "asOf" | "items">, full: Numbers) {
-  const loaded = board.items.map(({ ticket, status }) => ({
-    itemId: status.itemId,
-    ticket: ticket.key,
-    status: status.status,
-  }));
-  const [first, second] =
-    Date.parse(full.asOf) > Date.parse(board.asOf) ? [loaded, full.attempts] : [full.attempts, loaded];
-  const byId = new Map<string, { ticket: string; status: string }>();
-  for (const { itemId, ticket, status } of first) byId.set(itemId, { ticket, status });
-  for (const { itemId, ticket, status } of second) {
-    const previous = byId.get(itemId);
-    if (!previous || !ENDED.includes(previous.status) || ENDED.includes(status)) byId.set(itemId, { ticket, status });
-  }
-  const delivered = new Set<string>();
-  const uncertain: string[] = [];
-  for (const { ticket, status } of byId.values()) {
-    if (isDelivered(status)) delivered.add(ticket);
-    else if (!ENDED.includes(status) && !UNFINISHED.has(status)) uncertain.push(ticket);
-  }
-  const unknown = uncertain.some((ticket) => !delivered.has(ticket));
-  return { total: delivered.size, unknown, older: full.older };
-}
-
-/** What the heading of a lane says of its total. */
-export function laneCount(
-  lane: Lane,
-  {
-    board,
-    all,
-    matches,
-    filtered,
-    priority,
-    numbers,
-    now,
-    fresh,
-    incomplete,
-    unplaced,
-  }: {
-    board: Pick<Board, "asOf" | "items">;
-    all: Lanes;
-    matches: readonly LaneRow[];
-    filtered: boolean;
-    priority: string;
-    numbers: Counted;
-    now: number;
-    fresh: boolean;
-    incomplete: boolean;
-    unplaced: boolean;
-  },
-) {
-  const deliveries = lane === "delivered" && !filtered;
-  const full =
-    deliveries && numbers.state === "read" && !numbersAreOld(numbers, now)
-      ? deliveredIn(board, numbers.numbers)
-      : undefined;
-  const total = deliveries
-    ? (full?.total ??
-      new Set(board.items.flatMap(({ ticket, status }) => (isDelivered(status.status) ? [ticket.key] : []))).size)
-    : matches.filter((r) => r.lane === lane && r.group !== "cancelled" && r.group !== "past_failure").length;
-
-  function reason() {
-    if (!fresh) return "The board is out of date.";
-    const {
-      work: { older, openElsewhere },
-      queue,
-    } = all.coverage;
-    // Only the tracker knows priorities, even for tickets already on the board.
-    const tracker =
-      queue?.current && queue.complete
-        ? undefined
-        : "The tracker's list is out of date or incomplete, so there may be more.";
-    if (priority && tracker) return tracker;
-    if (lane === "delivered") {
-      if (full?.older ?? older) return "Older deliveries may be missing.";
-    } else {
-      if (openElsewhere === undefined && older) return "Older tickets may still be open.";
-      if (openElsewhere)
-        return openElsewhere === 1 ? "1 open ticket isn't loaded." : `${openElsewhere} open tickets aren't loaded.`;
-    }
-    if (lane === "progress" || lane === "delivered") {
-      if (full?.unknown ?? all.rows.some((r) => r.group === "unknown")) return "Some tickets have an unknown state.";
-    }
-    if (lane === "attention") {
-      if (unplaced) return "Some decisions have no ticket on this board.";
-      if (incomplete) return "Some decisions may be missing.";
-    }
-    if (lane === "queue" || lane === "progress") return tracker;
-  }
-  return { total, reason: reason() };
 }
 
 /** Since when the oldest open approval or question of an item waits. */

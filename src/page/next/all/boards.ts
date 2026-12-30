@@ -70,9 +70,6 @@ interface Project {
   name: string;
   href: string;
 }
-/** A count of one project is whole without a sign: "2+" is at least two, and "?" is unknown. */
-const isWhole = (count: string) => /^\d+$/.test(count);
-
 /** The factory has these projects but serves nothing of them yet, so what goes on in them is unknown. */
 export function unopened(list: ProjectList | undefined): Project[] {
   if (list?.state !== "listed") return [];
@@ -101,14 +98,13 @@ export function together(
     return { project, data: summary(board, now, true, oldest), board };
   });
   const known = projects.flatMap((p) => (p.data ? [p] : []));
-  const partial = partialList || !projects.length || known.length !== projects.length;
-  function sum(key: "agents" | "total" | "deliveries" | "active") {
+  const missing = !projects.length || known.length !== projects.length;
+  function sum(key: "agents" | "total" | "active") {
     const counts = known.map(({ data }) => data[key]);
-    return count(
-      counts.reduce((n, c) => n + (Number.parseInt(c, 10) || 0), 0),
-      partial || !counts.every(isWhole),
-    );
+    return missing || partialList || counts.includes("?") ? "?" : String(counts.reduce((n, c) => n + Number(c), 0));
   }
+  const totals = { agents: sum("agents"), total: sum("total"), active: sum("active") };
+  const today = known.reduce((n, { data }) => n + data.today.length, 0);
   const needs = known
     .flatMap(({ data, project }) =>
       data.needs.flatMap((n, i) => {
@@ -122,10 +118,9 @@ export function together(
     projects,
     known,
     needs,
-    gaps: partial || known.some(({ data: d }) => ![d.agents, d.total, d.deliveries, d.active].every(isWhole)),
-    agents: sum("agents"),
-    total: sum("total"),
-    deliveries: sum("deliveries"),
-    active: sum("active"),
+    ...totals,
+    gaps: Object.values(totals).includes("?"),
+    deliveries: count(today, missing),
+    deliveriesComplete: !missing && !partialList && known.every(({ data }) => data.deliveriesComplete),
   };
 }

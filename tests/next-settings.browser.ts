@@ -316,7 +316,9 @@ test("settings load on demand and system follows the named project, including an
   data.partial = true;
   // Becoming visible asks again for every active read, including the tracker if it was left running.
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.getByText("0 open · Waiting count unknown").waitFor();
+  const waiting = page.getByText("0 open · Waiting count unknown");
+  await waiting.waitFor();
+  assert.equal(await waiting.getByTitle("Not everything could be read, so there may be more.").innerText(), "unknown");
   assert.ok(!loaded.some((url) => url.endsWith("/data/queue")));
   await page.getByRole("link", { name: "System", exact: true }).click();
   await page.getByRole("link", { name: "View details for Docs" }).click();

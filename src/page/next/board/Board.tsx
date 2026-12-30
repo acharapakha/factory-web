@@ -11,17 +11,15 @@ import { hashOf } from "../../routes.ts";
 import { isPaused } from "../../view.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
-import { count, type Summary } from "../overview/summary.ts";
+import type { Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
 import { PageBoundary } from "../ui/Boundary.tsx";
-import { Count } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   batchLanes,
   canStart,
   labels,
-  laneCount,
   layouts,
   names,
   priorities,
@@ -75,9 +73,6 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
   const { pages, matches, folded, query, priority, status, filtered } = resultsOf(all, choices, selected);
-  const wantNumbers =
-    !!rows.length && !filtered && !list && !graph && coverage.work.older && (!state.itemId || !!base.peek);
-  useEffect(() => (wantNumbers ? controller.openNumbers() : undefined), [controller, wantNumbers]);
   const lane =
     laneOrder.find((l) => l === choices.lane) ??
     laneOrder.find((l) => matches.some((row) => row.lane === l)) ??
@@ -387,29 +382,20 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           <div className="lanes">
             {laneOrder.map((l) => {
               const { rows: shown, total } = pages[l];
-              const { total: known, reason } = laneCount(l, {
-                board,
-                all,
-                matches,
-                filtered,
-                priority,
-                numbers: state.numbers,
-                now: state.now,
-                fresh,
-                incomplete: !!data.incomplete,
-                unplaced,
-              });
-              const value = count(known, !!reason);
+              const n = total + (l === "queue" ? folded.length : 0);
+              const label = `${n} shown`;
               return (
                 <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
                   <h2 className="row">
                     <i className={`dot-${l}`} />
-                    {names[l]} <Count value={value} reason={reason} />
+                    {names[l]}
+                    <span className="count" title={label} aria-hidden="true">
+                      {n}
+                    </span>
+                    <span className="visuallyHidden">{label}</span>
                   </h2>
                   <div className="laneBody">
-                    {!total && !(l === "queue" && past) && (
-                      <p>{filtered ? "No loaded matches" : value === "0" ? "No tickets" : "None loaded"}</p>
-                    )}
+                    {!n && <p>{filtered ? "No loaded matches" : "None loaded"}</p>}
                     {Array.from(
                       Map.groupBy(shown, (r) => r.group),
                       ([group, items]) => (
@@ -439,6 +425,10 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                       >
                         {older ? "Show newest" : `Show older · ${pages.delivered.more}`}
                       </button>
+                    )}
+                    {l === "delivered" && fresh && board.older && <p>Older deliveries aren't loaded.</p>}
+                    {(l === "queue" || l === "progress") && coverage.queue?.current && !coverage.queue.complete && (
+                      <p>The tracker's list isn't complete.</p>
                     )}
                   </div>
                 </section>

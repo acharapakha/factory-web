@@ -191,10 +191,10 @@ test("a stopped run leaves the ticket Paused unless another run needs the owner"
 });
 
 // Why: an incomplete inbox can name some decisions or none.
-test("the inbox gives a minimum only when it knows of a decision", () => {
+test("the inbox gives a number only for a complete answer", () => {
   const partial = { ...board, older: true };
   assert.equal(countText(summary(board, BASE_NOW, true).total), "1");
-  assert.equal(countText(summary(partial, BASE_NOW, true).total), "at least 1");
+  assert.equal(countText(summary(partial, BASE_NOW, true).total), "unknown");
   assert.equal(countText(summary(partial, BASE_NOW, false).total), "unknown");
 });
 
@@ -213,7 +213,7 @@ test("only complete, fresh answers can clear the inbox", () => {
     assert.equal(summary(partial, BASE_NOW, true).total, "?");
   }
   assert.equal(summary(empty, BASE_NOW, false).total, "?");
-  assert.equal(summary({ ...board, older: true }, BASE_NOW, true).total, "1+");
+  assert.equal(summary({ ...board, older: true }, BASE_NOW, true).total, "?");
 });
 
 const covered = { ...board, admission: { mode: "manual" as const, activeItemIds: [], maxOpen: 4, draining: false } };
@@ -258,7 +258,7 @@ test("agent counts use running assignments, deliveries use known dates, gaps sta
   const yesterday = itemRow("past", "past", "Delivered earlier", "delivered", { minutesAgo: 1441 });
   const data = summary({ ...covered, items: [active, delivered, yesterday] }, BASE_NOW, true);
   assert.equal(data.agents, "2");
-  assert.equal(summary({ ...board, items: [active] }, BASE_NOW, true).agents, "2+", "no complete list of open tickets");
+  assert.equal(summary({ ...board, items: [active] }, BASE_NOW, true).agents, "?", "no complete list of open tickets");
   assert.deepEqual(
     data.today.map((c) => c.itemId),
     ["done"],
@@ -266,8 +266,9 @@ test("agent counts use running assignments, deliveries use known dates, gaps sta
   tasks.omitted = 1;
   delete delivered.status.lastTransitionAt;
   const partial = summary({ ...covered, items: [active, delivered] }, BASE_NOW, true);
-  assert.equal(partial.agents, "2+");
-  assert.equal(partial.deliveries, "?");
+  assert.equal(partial.agents, "?");
+  assert.equal(partial.deliveries, "0");
+  assert.equal(partial.deliveriesComplete, false);
   assert.equal(summary({ ...covered, items: [active] }, BASE_NOW, false).work[0]?.path?.fresh, false);
 });
 
@@ -309,7 +310,7 @@ test("preparing counts as work and unrecognised states leave a gap", () => {
 test("a state without a meaning here leaves the counts open, also beside a question", () => {
   const strange = itemRow("work", "TICKET-12", "Work", "new_state");
   const data = summary({ ...covered, items: [strange], approvals: [], questions: [question] }, BASE_NOW, true);
-  assert.deepEqual([data.agents, data.total, data.active, data.needs.length], ["?", "1+", "?", 1]);
+  assert.deepEqual([data.agents, data.total, data.active, data.needs.length], ["?", "?", "?", 1]);
   const item = itemRow("work", "TICKET-12", "Work", "running", { phase: "in_turn", stageId: "implement" });
   const tasks = item.status.tasks;
   assert.ok(tasks.variant === "known" && tasks.items[0]);
@@ -377,7 +378,7 @@ test("partial lists retain ages and stable keys while the count stays open", () 
   const item = itemRow("work", "TICKET-12", "Work", "running", { stageId: "implement", phase: "in_turn" });
   const data = { ...rest, items: [item], approvals: [], partialQuestions: [question], partialSteps: [step] };
   const result = summary(data, BASE_NOW, true);
-  assert.equal(result.total, "2+");
+  assert.equal(result.total, "?");
   assert.match(result.incomplete, /questions, manual steps/);
   assert.deepEqual(
     result.needs.map((n) => [n.kind, n.at]),
@@ -391,16 +392,16 @@ test("partial lists retain ages and stable keys while the count stays open", () 
 });
 
 // Why: shipping can be waiting for approval even when the item itself reports no obstacle.
-test("an incomplete inbox leaves work and delivery counts open for a shipping item", () => {
+test("a shipping item leaves work unknown without changing the listed deliveries", () => {
   for (const inbox of [{ approvals: null }, { approvals: [], allApprovals: false }]) {
     for (const phase of ["", "in_turn", "finishing"]) {
       const ship = itemRow("ship", "TICKET-12", "Shipping", "running", { stageId: "ship", phase });
       const alone = summary({ ...board, ...inbox, items: [ship] }, BASE_NOW, true);
-      assert.deepEqual([alone.unknown.length, alone.active, alone.deliveries], [1, "?", "?"]);
+      assert.deepEqual([alone.unknown.length, alone.active, alone.deliveries], [1, "?", "0"]);
       assert.match(alone.unknown[0]?.note ?? "", /may wait for your approval/);
     }
     const beside = summary({ ...board, ...inbox }, BASE_NOW, true);
-    assert.deepEqual([beside.active, beside.deliveries], ["1+", "1+"]);
+    assert.deepEqual([beside.active, beside.deliveries], ["?", "1"]);
   }
 });
 
