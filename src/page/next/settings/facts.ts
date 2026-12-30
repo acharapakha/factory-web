@@ -6,6 +6,11 @@ import { isAnswerOld, isQueueReadOld, trackerName } from "../../queue-rules.ts";
 import { age, clock } from "../../view.ts";
 
 export const unreadableStarts = "Starts couldn't be read";
+export const unreported = "The board didn't report capacity or start mode.";
+export const oldList = "The project list is old.";
+export const missingState = "The factory didn't report this project's state.";
+export const refreshing = "Waiting for a new project list after the change.";
+export const unknownStarts = "Start status unknown";
 
 export function starts(state: ProjectRow["state"] | undefined, admission?: Admission) {
   if (state === "paused" || state === "archived") return "New starts closed";
@@ -13,7 +18,7 @@ export function starts(state: ProjectRow["state"] | undefined, admission?: Admis
   if (state !== undefined && state !== "ready")
     return ["checking", "setting_up", "starting", "down", "refused"].includes(state)
       ? "Nothing starts until the project is ready"
-      : "Start status unknown";
+      : unknownStarts;
   if (admission.draining) return "New starts closed · Draining";
   return admission.activeItemIds.length >= admission.maxOpen ? "No room for new starts" : "New starts open";
 }
@@ -28,6 +33,15 @@ export function github(repository: string) {
 
 export const when = (at: string, now: number) => `${clock(at)} (${age(at, now)})`;
 
+export function trackerReason(projectId: string, state: QueueState, now: number) {
+  const { queue, failed } = state;
+  if (failed || (queue && queue.projectId !== projectId))
+    return "The factory didn't return a usable tracker status for this project.";
+  if (!queue) return;
+  if (isQueueReadOld(state, now)) return "The board hasn't read the tracker status in the last minute.";
+  if (queue.source && !queue.answer) return "The factory didn't report a successful sync.";
+}
+
 export function tracker(projectId: string, state: QueueState, now: number) {
   const { queue, failed } = state;
   if (!queue || queue.projectId !== projectId)
@@ -41,6 +55,6 @@ export function tracker(projectId: string, state: QueueState, now: number) {
   if (failure) messages.push(`No answer at ${when(failure.at, now)}. ${failureText(failure.reason)}`);
   if (answer)
     messages.push(`${isAnswerOld(answer.at, now) ? "Old answer" : "Last reached"} at ${when(answer.at, now)}`);
-  if (!answer && !failure && !asking) messages.push("Last sync unknown");
+  else messages.push("Last sync unknown");
   return messages.join(" · ");
 }

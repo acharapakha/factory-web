@@ -28,9 +28,9 @@ import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Addition, address, Progress } from "./Addition.tsx";
 import { Appearance } from "./Appearance.tsx";
-import { capacity, policy, starts, unreadableStarts, when } from "./facts.ts";
+import { capacity, oldList, policy, unreported, when } from "./facts.ts";
 import { Project } from "./Project.tsx";
-import { ControlResult, ListStatus, Pill } from "./Status.tsx";
+import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
 import "./settings.css";
 
 export interface ProjectProps {
@@ -66,37 +66,34 @@ function Facts({
   name: string;
 }) {
   if (board === undefined) return <p>Reading…</p>;
-  const again = (
-    <button type="button" aria-label={`Retry ${name}`} onClick={retry}>
-      Retry
-    </button>
-  );
-  if (!board || !isFresh({ board }, now))
-    return (
-      <div className="row wrap">
-        <p>This project couldn't be read.</p>
-        {again}
-      </div>
-    );
-  const { admission } = board;
-  const { total, incomplete } = summary(board, now, true);
-  const reason = incomplete
-    ? (openTicketsReason(board.older, openElsewhere(board)) ??
-      `Incomplete information about ${incomplete}. More decisions may be waiting.`)
-    : undefined;
-  const status = old ? unreadableStarts : starts(row?.state, admission);
-  const facts = [admission && policy(admission), status, !admission && status !== unreadableStarts && unreadableStarts];
+  const fresh = board && isFresh({ board }, now);
+  const unavailable = !board ? "The board couldn't be read." : !fresh ? "The board answer is old." : undefined;
+  const admission = fresh ? board.admission : undefined;
+  const { total, incomplete } = fresh ? summary(board, now, true) : { total: "?", incomplete: "" };
+  const reason =
+    board && incomplete
+      ? (openTicketsReason(board.older, openElsewhere(board)) ??
+        `Incomplete information about ${incomplete}. More decisions may be waiting.`)
+      : unavailable;
   return (
     <div className="row wrap">
       <p>
-        {admission && `${capacity(admission)} · `}
+        {!fresh && "This project couldn't be read. "}
+        {admission ? capacity(admission) : unknownFact("Open count unknown", unavailable ?? unreported)}
+        {" · "}
         <Count inline="text" value={total} reason={reason}>
           {total === "?" ? "Waiting count couldn't be read" : `${countText(total)} waiting for you`}
         </Count>
         {" · "}
-        {facts.filter(Boolean).join(" · ")}
+        {admission ? policy(admission) : unknownFact("Start mode unknown", unavailable ?? unreported)}
+        {" · "}
+        {startStatus(row, admission, unavailable ?? (old ? oldList : undefined))}
       </p>
-      {(!admission || total === "?") && again}
+      {(!admission || total === "?") && (
+        <button type="button" aria-label={`Retry ${name}`} onClick={retry}>
+          Retry
+        </button>
+      )}
     </div>
   );
 }
@@ -124,7 +121,7 @@ function List(props: Props) {
           : undefined;
   const blocked = unready(snapshot, now) && (unavailable ?? "Wait for a fresh project list before sending.");
   const heading = useRef<HTMLHeadingElement>(null);
-  const place = useKeptPlace(".projectEntry", heading);
+  const place = useKeptPlace(".projectEntry, #addProject", heading);
   const [dialog, show] = useState(false);
   const [draft, edit] = useState(() => {
     if (adding.state === "none") return NO_FIELDS;
@@ -156,10 +153,11 @@ function List(props: Props) {
   const addButton = (
     <button
       type="button"
+      id="addProject"
       className={empty ? "primary" : ""}
       data-palette="Add project"
-      onClick={add}
-      disabled={!!blocked}
+      onClick={blocked ? undefined : add}
+      aria-disabled={!!blocked}
     >
       <span aria-hidden="true">＋</span>Add project
     </button>
@@ -179,7 +177,7 @@ function List(props: Props) {
         </>
       )}
       {!empty && (
-        <div className="section">
+        <div className="section" {...place}>
           <h2 className="grow" tabIndex={-1} ref={heading}>
             Projects
           </h2>

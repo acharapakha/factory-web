@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { chromium } from "playwright-core";
+import { chromium, type Locator } from "playwright-core";
 import type { ProjectList, ProjectRow } from "../src/projects.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
@@ -13,6 +13,14 @@ const shop = {
   revision: "one",
 } as const;
 const docs = { ...shop, projectId: "docs" as typeof shop.projectId, name: "Docs", revision: "two" };
+
+async function explained(scope: Locator, text: string, reason: string) {
+  await scope
+    .getByText(text, { exact: true })
+    .and(scope.getByTitle(reason, { exact: true }))
+    .hover();
+  assert.ok((await scope.ariaSnapshot()).includes(`${text}. ${reason}`));
+}
 
 // Serve the built assets under pageHeaders and keep the live transport, including its project headers.
 async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
@@ -180,14 +188,29 @@ test("first run keeps the draft, corrects a refusal, retries a lost reply and op
     linearTeam: "Docs",
   });
   assert.deepEqual(presses[2], presses[1]);
+  // The default board has no project header until it answers. The list always sends one.
+  const release = Promise.withResolvers<void>();
+  await page.route("**/data/board", async (route) => {
+    if (!route.request().headers()["x-board-project"]) await release.promise;
+    await route.fallback();
+  });
+  const selected = page.waitForRequest(
+    (request) => request.url().endsWith("/data/board") && !request.headers()["x-board-project"],
+  );
   rows[0] = { ...docs, requestId };
   const open = form.getByRole("link", { name: "Open project" });
-  await open.waitFor();
-  // The first board has arrived behind the dialog. Its arrival must not dismiss the result.
-  await page.getByText(/Manual · New starts closed/).waitFor();
+  await Promise.all([selected, open.waitFor()]);
+  // The list can already show counts. Only the selected board changes the name to a local link.
+  const name = page.locator("main a").filter({ hasText: /^Docs$/ });
+  assert.equal(await name.getAttribute("href"), "/?project=docs#settings/project");
+  release.resolve();
+  await name.and(page.locator('[href="#settings/project"]')).waitFor();
+  await form.getByText("Docs is ready").waitFor();
+  await open.focus();
   data.failed = true;
   await form.getByText(/This is an old answer/).waitFor();
   assert.equal(await open.count(), 0);
+  await form.locator('[role="status"]:focus').filter({ hasText: "Docs is ready" }).waitFor();
   data.failed = false;
   await open.waitFor();
   await page.keyboard.press("Escape");
@@ -323,7 +346,10 @@ test("settings load on demand and the tracker follows the named project, includi
   await detached();
   const main = page.locator("main");
   await main.getByRole("link", { name: "Shop", exact: true }).click();
-  await page.getByText(/Linear .*No answer/).waitFor();
+  const tracker = main.locator("dd").filter({ hasText: /Linear .*No answer/ });
+  const noSync = "The factory didn't report a successful sync.";
+  await tracker.getByTitle(noSync).hover();
+  assert.ok((await tracker.ariaSnapshot()).includes(`Last sync unknown. ${noSync}`));
   const setupCard = main.locator("section").filter({ has: page.getByRole("heading", { name: "Setup" }) });
   assert.deepEqual(await setupCard.locator("dt").allTextContents(), ["Repository", "Linear team", "Agents"]);
   assert.equal(await setupCard.getByText("The factory doesn't tell the board.", { exact: true }).count(), 3);
@@ -351,13 +377,14 @@ test("settings load on demand and the tracker follows the named project, includi
   data.failed = true;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.getByText(/Old project list/).waitFor();
-  await main.getByText("Starts couldn't be read", { exact: true }).waitFor();
+  await explained(main.locator("#starts"), "Starts couldn't be read", "The project list is old.");
   data.failed = false;
   data.list = { state: "listed", rows: [shop] };
   await page.reload();
   await page.getByRole("link", { name: "Shop", exact: true }).waitFor();
-  await main.getByText("State unavailable").waitFor();
-  await main.getByText("Starts couldn't be read", { exact: true }).waitFor();
+  const missingState = "The factory didn't report this project's state.";
+  await explained(main, "State unavailable", missingState);
+  await explained(main.locator("#starts"), "Starts couldn't be read", missingState);
   data.list = { state: "older", projectIds: ["shop", "docs"] };
   await page.setViewportSize({ width: 400, height: 820 });
   await page.goto(`${base}#/projects`);
@@ -438,6 +465,8 @@ test("Settings keeps engine order and retries one project from an old System lin
   data.unavailable = "shop";
   await page.reload();
   await main.getByText("This project couldn't be read.").waitFor();
+  await explained(main, "Open count unknown", "The board couldn't be read.");
+  await explained(main, "Waiting count couldn't be read", "The board couldn't be read.");
   await docsFacts.waitFor();
   data.unavailable = "";
   await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry Shop").click()]);
@@ -499,7 +528,8 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
   );
   data.missing = true;
   await page.reload();
-  await starts.getByText("Starts couldn't be read").waitFor();
+  const unreported = "The board didn't report capacity or start mode.";
+  await explained(starts, "Starts couldn't be read", unreported);
   data.missing = false;
   await button("Retry").press("Enter");
   await page.getByText("0 of 3 open").waitFor({ timeout: 3000 });
@@ -507,13 +537,50 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
   data.missing = true;
   await page.getByRole("link", { name: "All projects" }).click();
   await button("Retry Shop").waitFor();
+  const row = page.locator("main .projectEntry");
+  await explained(row, "Open count unknown", unreported);
+  await explained(row, "Start mode unknown", unreported);
+  await explained(row, "Starts couldn't be read", unreported);
+  await row.getByText("0 waiting for you", { exact: true }).waitFor();
   data.missing = false;
   await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry Shop").click()]);
   await page.getByText(/0 of 3 open/).waitFor({ timeout: 3000 });
 });
 
+// A list update can remove links or block additions while the owner is using the keyboard.
+test("settings keep focus when the list withdraws a control", async (t) => {
+  const rows: ProjectRow[] = [{ ...shop, repository: "acme/shop" }];
+  const { page, base, data, button } = await setup(t, 1280, rows);
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const main = page.locator("main");
+  await page.goto(`${base}#settings/project`);
+  await main.getByRole("link", { name: "acme/shop" }).focus();
+  rows[0] = shop;
+  await refresh();
+  await main.locator("section:focus").filter({ hasText: "Setup" }).waitFor();
+  await main.getByRole("link", { name: "Open", exact: true }).focus();
+  rows[0] = { ...shop, state: "starting" };
+  await refresh();
+  await main.locator("h2:focus").filter({ hasText: "Shop" }).waitFor();
+  await main.getByRole("link", { name: "All projects" }).click();
+  const add = button("Add project");
+  await add.focus();
+  data.failed = true;
+  await refresh();
+  await main.getByText(/Old project list/).waitFor();
+  assert.ok(await add.isDisabled());
+  await page.keyboard.press("Enter");
+  await add.and(page.locator(":focus")).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  data.failed = false;
+  data.list = { state: "older", projectIds: ["shop"] };
+  await refresh();
+  await main.locator("h2:focus").filter({ hasText: "Projects" }).waitFor();
+});
+
 test("archived projects stay readable with new starts closed", async (t) => {
-  const { page, base, data } = await setup(t, 1280, [{ ...shop, state: "archived" }]);
+  const rows: ProjectRow[] = [{ ...shop, state: "archived" }];
+  const { page, base, data, button } = await setup(t, 1280, rows);
   await page.goto(`${base}#settings/project`);
   await page.getByText("New starts closed", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /^(Stop|Start) project/ }).count(), 0);
@@ -524,6 +591,10 @@ test("archived projects stay readable with new starts closed", async (t) => {
   await page.locator("#missingStarts").waitFor();
   const unknown = starts.locator(`dd [title="The board didn't report capacity or start mode."]`);
   assert.deepEqual(await unknown.allTextContents(), ["Unknown", "Unknown"]);
+  // Retry can lose its whole section if the factory no longer serves this project.
+  rows.length = 0;
+  await button("Retry").press("Enter");
+  await page.locator("main h2:focus").filter({ hasText: "Project not found" }).waitFor();
 });
 
 // Why: a failed first read leaves the tracker unknown. Only a successful answer can rule it out.
@@ -532,8 +603,13 @@ test("the project can retry an unreadable queue until the factory reports no tra
   await page.route("**/data/queue", (route) => route.abort());
   await page.route("**/data/queue/now", (route) => route.fulfill({ json: { projectId: "shop", asking: false } }));
   await page.goto(`${base}?project=shop#settings/project`);
-  await page.getByText("Tracker couldn't be read").waitFor();
-  await Promise.all([page.waitForRequest("**/data/queue/now"), button("Retry").click()]);
+  await explained(
+    page.locator("main"),
+    "Tracker couldn't be read",
+    "The factory didn't return a usable tracker status for this project.",
+  );
+  await Promise.all([page.waitForRequest("**/data/queue/now"), button("Retry").press("Enter")]);
   await page.getByText("No readable tracker").waitFor();
+  await page.locator("section:focus").filter({ hasText: "Tracker" }).waitFor();
   assert.equal(await page.getByRole("button", { name: /^(Retry|Sync now|Syncing…)$/ }).count(), 0);
 });

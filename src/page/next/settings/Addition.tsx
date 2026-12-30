@@ -1,6 +1,7 @@
 import { projectLook, projectText } from "@acharapakha/factory-client/words";
 import { useEffect, useRef, useState } from "react";
 import type { AddField } from "../../../actions.ts";
+import { useKeptPlace } from "../../kept-place.ts";
 import { type Adding, canAdd } from "../../project-presses.ts";
 import {
   addingNotice,
@@ -65,6 +66,7 @@ export function Addition({ projects, adding, draft, edit, close, blocked, old }:
   const empty: readonly AddField[] = (["repository", "linearTeam"] as const).filter((id) => !draft[id].trim());
   const focus = (field: AddField) => form.current?.querySelector<HTMLInputElement>(`[name="${field}"]`)?.focus();
   const result = useRef<HTMLDivElement>(null);
+  const place = useKeptPlace("#openAdded", result);
   const taken = adding.state === "taken";
   const lost = adding.state === "unknown";
   const ready = taken && adding.row?.state === "ready" && adding.row.projectId;
@@ -80,6 +82,7 @@ export function Addition({ projects, adding, draft, edit, close, blocked, old }:
     <Dialog title="Add a project" close={close}>
       <form
         className="stack addition"
+        {...place}
         ref={form}
         noValidate
         onSubmit={(event) => {
@@ -148,13 +151,13 @@ export function Addition({ projects, adding, draft, edit, close, blocked, old }:
                 Close
               </button>
               {ready && !old && (
-                <a className="button primary" href={address(ready)}>
+                <a id="openAdded" className="button primary" href={address(ready)}>
                   Open project
                 </a>
               )}
             </>
           ) : (
-            <button className="primary" type="submit" disabled={!!blocked || adding.state === "sending"}>
+            <button className="primary" type="submit" aria-disabled={!!blocked || adding.state === "sending"}>
               {lost ? "Send the same request again" : adding.state === "sending" ? "Sending…" : "Add project"}
             </button>
           )}
