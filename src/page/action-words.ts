@@ -16,6 +16,7 @@ const SENDING: Readonly<Record<Action["kind"], string>> = {
   direction: "Sending your direction…",
   resume: "Asking the factory to let it go on…",
   cancel: "Asking the factory to cancel it…",
+  ask: "Sending your question…",
   instruct: "Sending your instruction…",
 };
 
@@ -28,6 +29,7 @@ const DONE: Readonly<Record<Exclude<Action["kind"], "report" | "direction">, str
   take_over: "Taken over.",
   resume: "It goes on as soon as an agent is free.",
   cancel: "Cancelled. The factory ends what is still running for it.",
+  ask: "Question recorded.",
   instruct: "Recorded. The agent reads it at its next turn.",
 };
 
@@ -80,6 +82,7 @@ const WHAT: Readonly<Record<Action["kind"], string>> = {
   direction: "your direction",
   resume: "your request to let it go on",
   cancel: "your cancellation",
+  ask: "your question",
   instruct: "your instruction",
 };
 /** Names what it repeats, because its own button can be gone or say something else by now. */
@@ -114,6 +117,7 @@ function stateText(told: Told, now: number): string {
         : `The factory has ${what}, but has not carried it out yet. This page shows when it does.`;
     case "refused": {
       const { code, reason } = outcome;
+      if (action.kind === "ask" && reason === "already_answering") return "The agent is already answering a question.";
       const refusal = reason && Object.hasOwn(TAKEOVER, reason) && TAKEOVER[reason];
       if (refusal) return refusal;
       if (action.kind === "take_over" && code === "invalid_request")

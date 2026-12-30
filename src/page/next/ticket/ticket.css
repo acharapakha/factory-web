@@ -443,3 +443,11 @@
 .runTools [role="status"]:empty {
   display: none;
 }
+
+.ticket .chat {
+  max-height: 45dvh;
+  overflow: auto;
+}
+.ticket .chat:empty {
+  display: none;
+}

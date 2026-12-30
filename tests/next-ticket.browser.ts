@@ -60,8 +60,14 @@ if(mode==="retries"){
  ticket.total={usd:"3.23",unpriced:1,atMost:false};
 }
 window.presses=[];
+if(mode==="chat")board.operations=["AskTicket","GetTicketChat"];
+const turns=[];
+function publish(state){
+ source.update({chat:{"item-1":{state,turns:structuredClone(turns)}}},false);
+}
 const source=scenarioSource({now,initial:{board,projects:{state:"older",projectIds:["proj-1"]},
  approvals:{"appr-2":detail,second:sampleApprovalDetail({approvalId:"second",scopeDigest:DIGEST_B})},usage:{"item-1":sampleUsage},
+ chat:{"item-1":{state:"idle",turns:[]}},
  reviews:{"item-2":review},
  checkpoints:{"item-1":[visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
  activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
@@ -71,10 +77,26 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
   if(mode==="late"&&q.kind==="review")await new Promise(resolve=>window.releaseReview=resolve);
   if(q.kind==="approval"&&q.whole)return {ok:true,at,value:{...detail,change}};
  },
- act:async p=>{window.presses.push(p);return mode==="lost"?{state:"unknown"}:mode==="refused"?{state:"refused",code:"voided",reason:"changed"}:{state:"done"}}
+ act:async p=>{
+  window.presses.push(p);
+  if(p.action.kind==="ask"){
+   const id="turn-"+turns.length;
+   turns.push({id,question:[p.action.text],answer:null,failure:null,sources:[]});
+   publish("answering");
+   return {state:"done",turnId:id};
+  }
+  return mode==="lost"?{state:"unknown"}:mode==="refused"?{state:"refused",code:"voided",reason:"changed"}:{state:"done"}}
 });
 window.reads=source.reads;
 window.update=kind=>{
+ if(kind==="answer"){
+  Object.assign(turns.at(-1),{answer:["<b>Waiting for review</b>","x".repeat(150)],sources:["Work status"]});
+  publish("idle");
+ }
+ if(kind==="failure"){
+  turns.at(-1).failure="The agent could not answer this question.";
+  publish("failed");
+ }
  if(["revision","run","risk","title"].includes(kind)){
   const next=structuredClone(board);
   const item=next.items[0];
@@ -114,6 +136,55 @@ const presses = (page: Page) =>
   page.evaluate(
     () => (window as unknown as { presses: { commandId: string; action: Record<string, string> }[] }).presses,
   );
+
+test("Chat follows one conversation through an answer and a failed follow-up", async (t) => {
+  const { page, open } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 720 });
+    await open("plain", "#ticket/item-1/4");
+    assert.equal(await page.getByRole("tab", { name: "Chat" }).count(), 0);
+    await open("chat", "#overview?peek=item-1");
+    await page.keyboard.press("5");
+    const field = page.getByRole("textbox", { name: "Question" });
+    const ask = page.getByRole("button", { name: "Ask", exact: true });
+    const pending = page.getByText("The agent is answering…");
+    await field.fill("What is waiting?");
+    await field.press("Control+Enter");
+    await pending.waitFor();
+    await field.fill("Why?");
+    assert.ok(await ask.isDisabled());
+    await field.press("Meta+Enter");
+    assert.deepEqual(
+      (await presses(page)).map((p) => p.action),
+      [{ kind: "ask", itemId: "item-1", text: "What is waiting?" }],
+    );
+    await update(page, "answer");
+    await page.getByText(/<b>Waiting for review<\/b>/).waitFor();
+    await page.getByRole("button", { name: "Open ticket page" }).click();
+    await page.locator(".full h1").waitFor();
+    assert.equal(new URL(page.url()).hash, "#ticket/item-1/4");
+    assert.equal(await field.inputValue(), "Why?");
+    await ask.click();
+    await pending.waitFor();
+    await update(page, "failure");
+    await page.getByText("The agent could not answer this question.").waitFor();
+    await field.press("Escape");
+    await page.keyboard.press("1");
+    await page.getByRole("tab", { name: "Activity", selected: true }).waitFor();
+    await page.getByRole("tab", { name: "Chat" }).click();
+    await page.getByText("Based on Work status").waitFor();
+    const log = page.getByRole("log");
+    assert.equal(await log.locator("[data-line]").count(), 2);
+    assert.match(await log.innerText(), /Why\?/);
+    await field.fill("What changed?");
+    assert.ok(await ask.isEnabled());
+    assert.ok(
+      await page
+        .locator(".ticket .reading, .ticket .chat")
+        .evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth)),
+    );
+  }
+});
 
 // Why: the list, document and keyboard position must survive an inspection, even after expanding it.
 test("ticket routes keep the list, focus and live text on both screens", async (t) => {

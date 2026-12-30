@@ -7,6 +7,7 @@ import type {
   Activity,
   ApprovalDetail,
   Board,
+  Chat,
   ItemUsage,
   Numbers,
   ReadProblem,
@@ -25,7 +26,7 @@ export type ReadFailure = Problem | "signed_out";
 export type ReadQuery =
   | { readonly kind: "board"; readonly projectId?: string }
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
-  | { readonly kind: "step" | "manual" | "research" | "run-actions"; readonly id: string }
+  | { readonly kind: "step" | "manual" | "research" | "run-actions" | "chat"; readonly id: string }
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
   /** Without a project it is about the one that the page shows. */
@@ -44,6 +45,7 @@ export interface ReadValues {
   readonly step: Step;
   readonly research: Research;
   readonly "run-actions": RunActions;
+  readonly chat: Chat;
   readonly usage: ItemUsage;
   readonly talk: Talk;
   readonly receipt: Outcome;
