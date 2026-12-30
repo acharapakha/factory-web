@@ -32,6 +32,7 @@ const COMMANDS: readonly Command[] = [
   "tab-live",
   "tab-changes",
   "tab-metrics",
+  "tab-chat",
   "instruct",
   "back",
   "approve",
@@ -155,6 +156,7 @@ test("the other keys name their commands", () => {
   assert.equal(command("t", context), "tab-live");
   assert.equal(command("3", context), "tab-changes");
   assert.equal(command("4", context), "tab-metrics");
+  assert.equal(command("5", context), "tab-chat");
   assert.equal(command("i", context), "instruct");
   for (const extra of [{ ctrlKey: true }, { metaKey: true }]) assert.equal(command("k", context, extra), "commands");
 });
@@ -226,6 +228,7 @@ test("what is unavailable has neither a command nor a hint", () => {
     ["tab-live", "t"],
     ["tab-changes", "3"],
     ["tab-metrics", "4"],
+    ["tab-chat", "5"],
     ["instruct", "i"],
   ] as const;
   for (const [unavailable, name] of cases) {

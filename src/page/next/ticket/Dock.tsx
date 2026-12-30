@@ -55,7 +55,12 @@ export function TakeOver({ ticket, status, ...props }: Controls & { ticket: stri
   );
 }
 
-export function WorkDock({ card: found, allowStart, ...props }: Controls & { card: Card; allowStart: boolean }) {
+export function WorkDock({
+  card: found,
+  allowStart,
+  chat,
+  ...props
+}: Controls & { card: Card; allowStart: boolean; chat: boolean }) {
   const {
     controller,
     state: { sent, told },
@@ -86,7 +91,7 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
   });
   return (
     <>
-      {(action || editing || unsure.length > 0) && (
+      {!chat && (action || editing || unsure.length > 0) && (
         <div className="stack composer">
           {unsure.map(({ id, text }) => (
             <Notice key={id}>

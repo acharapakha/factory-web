@@ -28,8 +28,8 @@ test("reads and writes all seven pages", () => {
   old("#", page("overview"), "#overview");
 });
 
-test("reads and writes a full ticket with each of its four tabs", () => {
-  for (const tab of [0, 1, 2, 3] as const) both(`#ticket/item-1/${tab}`, ticket("item-1", tab));
+test("reads and writes a full ticket with each of its tabs", () => {
+  for (const tab of [0, 1, 2, 3, 4] as const) both(`#ticket/item-1/${tab}`, ticket("item-1", tab));
   old("#ticket/item-1", ticket("item-1"), "#ticket/item-1/0");
   both("#ticket/a.b_c:d~e-1/0", ticket("a.b_c:d~e-1"));
 });
@@ -117,7 +117,7 @@ test("opens no ticket for an address that is wrong", () => {
       long,
     ].flatMap((name) => [`#ticket/${name}/0`, `#/items/${name}`, `#board?peek=${name}`]),
     // Numbers that are not whole decimal numbers in range, and file names.
-    ...["", "4", "-1", "1.0", "01", "1e0", "0x1", "a"].flatMap((tab) => [
+    ...["", "5", "-1", "1.0", "01", "1e0", "0x1", "a"].flatMap((tab) => [
       `#ticket/item-1/${tab}`,
       `#board?peek=item-1&tab=${tab}`,
     ]),
