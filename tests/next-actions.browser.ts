@@ -30,6 +30,12 @@ window.change=what=>{
  if(what==="onward") study.status.stage.stageId="report";
  if(what==="cancelled") {study.status.status="cancelled";delete research.expectedRevision;}
  if(what==="digest") research.resultDigest=DIGEST_B;
+ if(what==="checks") {
+   work.status.tasks.items=[];
+   work.status.stage.stageId="ship";
+   work.progress.waitsFor={kind:"checks",reason:"ci_failed:build"};
+   work.reason.ciWaitUntil=new Date(now+120000).toISOString();
+ }
  if(what==="stopped") {work.status.tasks.items[0].run.phase="stopped";work.progress.waitsFor={kind:"resume"};}
  source.update(structuredClone({manual:{job:{steps:board.steps}},board:{...board,asOf:new Date().toISOString()},steps:{step},research:{study:research}}));
 };
@@ -120,6 +126,33 @@ test("Agents confirms one stop, waits for the factory and keeps Resume", async (
       .first()
       .waitFor();
     assert.equal(await button("Stop agent").count(), 0);
+  }
+});
+
+test("a failed check stays in progress and a stopped run can resume right in the inbox", async (t) => {
+  const expected = { kind: "resume", itemId: "job", runId: "run-job", revision: "1" };
+  const { page, presses, change, open, fits, confirm } = await setup(t, expected);
+  for (const width of [1280, 400]) {
+    await open(width, "");
+    await change("checks");
+    const card = page.locator(".card").filter({ hasText: "Try the export" });
+    await card.getByText(/may rerun the check once/).waitFor();
+    assert.match(await card.innerText(), /failed: build/);
+    assert.equal(await page.locator(".need").filter({ hasText: "Try the export" }).count(), 0);
+    await fits();
+    await open(width, "inbox");
+    await change("stopped");
+    const row = page.locator(".need").filter({ hasText: "Try the export" });
+    await row.getByRole("button", { name: "Cancel run" }).waitFor();
+    await fits();
+    await row.getByRole("button", { name: "Resume" }).click();
+    assert.deepEqual(await presses(), []);
+    await confirm("Resume").click();
+    await page
+      .locator(".results")
+      .getByText(/goes on/)
+      .waitFor();
+    assert.deepEqual(await presses(), [expected]);
   }
 });
 

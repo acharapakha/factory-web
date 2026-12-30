@@ -17,7 +17,7 @@ import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
 import { activityList, activityText, signalAge } from "./activity.ts";
-import { phaseName } from "./phase.ts";
+import { automated, phaseName } from "./phase.ts";
 import "./agents.css";
 
 interface Props {
@@ -154,7 +154,6 @@ function Worker({
   );
 }
 
-const automated = { checks: "Checks", code_host: "Code host", run_slot: "Free place" };
 function Wait({ row, card, props, ask }: { row: Row; ask: Ask; card: Card; props: Props }) {
   const { ticket, title, itemId } = row;
   const label =

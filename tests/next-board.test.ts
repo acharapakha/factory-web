@@ -162,8 +162,40 @@ test("board filters combine real priority, state and text before paging", () => 
   assert.equal(pages.list.page, 0);
   assert.equal(resultsOf(all, { ...choices, filter: "blocked" }).pages.list.total, 0);
   assert.equal(resultsOf(all, { priority: "none" }).pages.list.total, 0);
-  assert.equal(resultsOf(all, { filter: "failed" }).pages.list.total, 1);
-  assert.equal(resultsOf(all, {}).pages.list.total, 2);
+  assert.equal(resultsOf(all, { filter: "failed" }).matches.length, 0);
+  assert.equal(resultsOf(all, {}).pages.list.total, 1);
+  assert.deepEqual(
+    resultsOf(all, {}).folded.map(({ itemId }) => itemId),
+    ["last"],
+  );
+  const unresolved = lanesOf(
+    {
+      ...board,
+      items: [
+        itemRow("early", "failed", "Failed work", "failed", { minutesAgo: 20 }),
+        itemRow("last", "failed", "Failed work", "failed", { minutesAgo: 1 }),
+      ],
+    },
+    { ...current, failed: true },
+    BASE_NOW,
+    true,
+  );
+  assert.deepEqual(
+    resultsOf(unresolved, { filter: "failed" }).matches.map(({ itemId }) => itemId),
+    ["last"],
+  );
+});
+
+test("an unresolved failure stays on the first queue page full of ready tickets", () => {
+  const backlog = structuredClone(current);
+  backlog.queue.answer.list.tickets.push(
+    ...Array.from({ length: 50 }, (_, index) => ({ ...ready, key: `task-${index}` })),
+  );
+  const items = [itemRow("last", key, "Failed work", "failed")];
+  const all = lanesOf({ ...board, items }, backlog, BASE_NOW, true);
+  const { queue } = resultsOf(all, {}).pages;
+  assert.equal(queue.total, 51);
+  assert.equal(queue.rows[0]?.itemId, "last");
 });
 
 // Why: an address that was kept or shared must open the same view of the board again.

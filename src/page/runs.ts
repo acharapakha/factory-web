@@ -4,7 +4,7 @@ import { isMerged } from "@acharapakha/factory-client/words";
 import type { Board } from "../reads.ts";
 import { openElsewhere } from "./queue-view.ts";
 import { ASKING, FINISHED, knownTasks, WORKING } from "./run-state.ts";
-import { OVER, untold, waiting } from "./view.ts";
+import { currentWait, OVER, untold, waiting } from "./view.ts";
 
 export { PREPARING, WORKING } from "./run-state.ts";
 
@@ -27,7 +27,7 @@ export interface RunRow extends Place {
 }
 /** A wait that nobody has to end. */
 export interface AutomatedWait extends Place {
-  readonly kind: "checks" | "code_host" | "run_slot";
+  readonly kind: "checks" | "code_host" | "run_slot" | "main_repair";
   readonly reason?: string;
 }
 /** An item that waits, where no known run accounts for it. */
@@ -59,13 +59,6 @@ const placeOf = ({ ticket, status: { itemId, stage } }: Row): Place => ({
   ...(ticket.title !== undefined && { title: ticket.title }),
   ...(stage && { stage: stage.stageId }),
 });
-
-/** A merge can overtake its last wait, but not a missing workflow. */
-function currentWait({ status, progress }: Row): HeldItem["wait"] {
-  if (OVER.includes(status.status)) return undefined;
-  const { waitsFor } = progress;
-  return waitsFor?.kind !== "workflow_missing" && isMerged(progress) ? undefined : waitsFor;
-}
 
 type Group = "running" | "waiting" | "other";
 function groupOf({ status: { status }, progress }: Row, taskState: string, phase: string): Group {
@@ -133,6 +126,7 @@ export function runsOf(board: Board, fresh: boolean): Runs {
       case "checks":
       case "code_host":
       case "run_slot":
+      case "main_repair":
         automated.push({
           ...placeOf(row),
           kind: wait.kind as AutomatedWait["kind"],

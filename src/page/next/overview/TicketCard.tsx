@@ -22,6 +22,7 @@ interface Props {
   state?: BoardSnapshot;
   list?: boolean;
   card?: Card | undefined;
+  decision?: string;
   work?: AgentWork | undefined;
   /** Since when an open approval or question waits. The card says it instead of when the work started. */
   waitsSince?: string | undefined;
@@ -39,6 +40,7 @@ export function TicketCard({
   state,
   list,
   card,
+  decision,
   work = card?.agentWork,
   waitsSince,
   ticket,
@@ -58,14 +60,17 @@ export function TicketCard({
   );
   const stage = path?.parts.find((p) => p.current)?.part.name;
   const waiting = waitingForAgent(work);
-  const note = card?.saying ? `Agent · “${card.saying}”` : (card?.note ?? (!waiting && card?.says));
+  const delay = card?.state === "waiting" && !(work?.state === "idle" && work.retryAt) && card.next;
+  const note = card?.saying ? `Agent · “${card.saying}”` : (card?.note ?? (!waiting && !delay && card?.says));
   const steps = path?.parts
     .map(({ part, word, visits }) => `${part.name} · ${word}${visitText(visits, path.read)}`)
     .join("\n");
   const label =
-    (card && agentBadge(card)) ??
-    badge ??
-    (card && (stage && (card.state === "working" || card.state === "waiting") ? stage : looks[card.state].word));
+    badge === "Critical approval" || badge === "Approval (risk unknown)"
+      ? badge
+      : ((card && agentBadge(card)) ??
+        badge ??
+        (card && (stage && (card.state === "working" || card.state === "waiting") ? stage : looks[card.state].word)));
   const color =
     card?.state === "failed" || label === "Critical approval"
       ? "red"
@@ -122,7 +127,7 @@ export function TicketCard({
         {pill}
       </span>
       {name}
-      {note && card?.state !== "delivered" && <span className="checkpoint">{note}</span>}
+      {!decision && note && card?.state !== "delivered" && <span className="checkpoint">{note}</span>}
       {card && (
         <span className="row meta wrap">
           {path?.again
@@ -168,6 +173,7 @@ export function TicketCard({
       )}
       {card && (
         <Tooltip
+          key={path ? "bar" : "no-bar"}
           id={id}
           text={[
             note,
@@ -185,7 +191,14 @@ export function TicketCard({
   const contents = (
     <>
       {face}
-      {work && <AgentWorkStatus work={work} />}
+      {decision && <span className="agentWork">{decision}</span>}
+      {work && !(decision && work.state === "idle") && <AgentWorkStatus work={work} />}
+      {delay && (
+        <span className="agentWork">
+          {work?.state !== "idle" && `${card.says} `}
+          Next · {delay}
+        </span>
+      )}
     </>
   );
   const link = card && (

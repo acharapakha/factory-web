@@ -3,12 +3,21 @@ import type { Board, Critical } from "../../../reads.ts";
 import { decisionsOf } from "../../decisions.ts";
 import { openElsewhere } from "../../queue-view.ts";
 import { PREPARING, runsOf } from "../../runs.ts";
-import { type ApprovalCard, sameDay, untold, viewOf, waitingForAgent } from "../../view.ts";
+import {
+  type ApprovalCard,
+  type Card,
+  heldApprovalNext,
+  sameDay,
+  untold,
+  viewOf,
+  waitingForAgent,
+} from "../../view.ts";
 
 export interface Need {
   id: string;
   request?: number;
   step?: string;
+  card?: Card;
   kind: string;
   title: string;
   ticket?: string | undefined;
@@ -52,6 +61,22 @@ export const caughtUp = (
   taken: ReadonlySet<string>,
 ): boolean => total !== "?" && !total.endsWith("+") && needs.every((n) => n.decides && taken.has(n.decides));
 
+function attention(card: Card, row: Board["items"][number] | undefined) {
+  const status = row?.status.status;
+  if (status === "running" && row?.progress.waitsFor?.kind === "approval") return heldApprovalNext;
+  if (card.way === "workflow_missing") return "Check the missing workflow before deciding whether to end this item.";
+  if (status === "paused") return "Decide whether to resume this paused ticket.";
+  if (card.way === "resume")
+    return card.resume
+      ? "Decide whether to resume or cancel this run."
+      : "Choose a run to resume in the terminal or cancel this attempt.";
+  if (status === "awaiting_type") return "Choose the kind of work for this ticket.";
+  if (status === "parked_migration" || status === "parked_runtime")
+    return "Provide a replacement for the withdrawn part of the factory.";
+  if (card.state === "stuck") return "Check that the factory’s worker is running.";
+  return "Decide whether to wait for the agent or cancel this run.";
+}
+
 /** The reasons of the rules and the first file they found, with a count of the others. */
 function found({ hits }: Extract<Critical, { state: "critical" }>): string {
   const reasons = [...new Set(hits.map((hit) => hit.reason))].join(" ");
@@ -69,16 +94,6 @@ function request(
   at: string | undefined,
   { itemId, card, title, critical, decidable }: ApprovalCard,
 ): Need {
-  // A critical row says why instead of what the factory calls the change.
-  const named = critical.state !== "critical" && card?.title && title !== card.title ? title : "";
-  const rest = [
-    critical.state === "unknown"
-      ? "Whether this change is critical is unknown."
-      : critical.state === "critical" && `Owner only. ${found(critical)}`,
-    !itemId ? "Decide in the terminal." : !decidable ? "The board can’t take this decision. Check the terminal." : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
   return {
     id,
     request,
@@ -92,7 +107,15 @@ function request(
           ? "Approval (risk unknown)"
           : "Approval",
     at,
-    reason: named && rest ? `${named} · ${rest}` : named || rest,
+    reason: [
+      "Yours to decide: whether this change is approved.",
+      critical.state === "unknown"
+        ? "Whether this change is critical is unknown."
+        : critical.state === "critical" && `Owner only. ${found(critical)}`,
+      !itemId ? "Decide in the terminal." : !decidable ? "The board can’t take this decision. Check the terminal." : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
   };
 }
 
@@ -138,15 +161,16 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
           approvalId: row.record.approvalId,
           digest: row.record.scopeDigest,
         });
-        return { ...need, decides, ...(warning && { reason: [warning, need.reason].filter(Boolean).join(" ") }) };
+        return { ...need, decides, reason: [warning, need.reason].filter(Boolean).join(" ") };
       }
-      case "question":
+      case "question": {
         return {
           ...common,
           kind: "Question",
-          title: board.items.find((r) => r.status.itemId === item)?.ticket.title || "Agent question",
-          reason: [warning, `Agent asks “${row.record.text}” · Answer in the terminal`].filter(Boolean).join(" "),
+          title: `“${row.record.text}”`,
+          reason: [warning, "Answer the agent’s question in the terminal."].filter(Boolean).join(" "),
         };
+      }
       case "step": {
         const read = board.operations?.includes("ListHumanSteps") && board.operations.includes("GetHumanStepDetails");
         return {
@@ -156,13 +180,14 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
           kind: "Manual step",
           reason:
             read && board.operations?.includes("HumanReport")
-              ? "Read the instructions and report the result."
-              : "Report this step in the terminal.",
+              ? "Follow the instructions and report the result."
+              : "Do this step and report the result in the terminal.",
         };
       }
-      default:
+      default: {
+        const itemRow = board.items.find((r) => r.status.itemId === item);
         if (row.record.direction) {
-          const revision = board.items.find((r) => r.status.itemId === item)?.status.revision;
+          const revision = itemRow?.status.revision;
           return {
             ...common,
             decides: revision === undefined ? undefined : `direction ${item} ${revision}`,
@@ -170,16 +195,18 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
             kind: "Direction",
             reason:
               board.operations?.includes("GetResearchResult") && board.operations.includes("SubmitDirection")
-                ? "Read the brief and choose a direction."
-                : "Choose a direction in the terminal.",
+                ? "Choose a research direction or decline them all."
+                : "Choose or decline a research direction in the terminal.",
           };
         }
         return {
           ...common,
           title: row.record.title || row.record.ticket,
+          card: row.record,
           kind: row.record.way === "resume" ? "Stopped" : "Needs attention",
-          reason: row.record.says,
+          reason: attention(row.record, itemRow),
         };
+      }
     }
   });
 
