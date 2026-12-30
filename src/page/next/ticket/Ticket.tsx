@@ -6,7 +6,7 @@ import { PROBLEMS, PullRequest } from "../../parts.tsx";
 import { recordedEnd } from "../../periods.ts";
 import { actionKey } from "../../presses.ts";
 import { hashOf, type Tab } from "../../routes.ts";
-import { age, agentBadge, clock, itemOf, looks } from "../../view.ts";
+import { age, agentBadge, byNewestStart, clock, itemOf, looks } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
 import { canStart } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
@@ -43,6 +43,11 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId, inbox } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
+  const attempts = card
+    ? board.items
+        .filter((row) => row.ticket.key === card.ticket && row.status.itemId !== itemId)
+        .toSorted(byNewestStart)
+    : [];
   const statusOfItem = board.items.find((row) => row.status.itemId === itemId)?.status;
   const research = statusOfItem?.workTypeId === "research" || statusOfItem?.stage?.stageId === "brief";
   const { historical } = props;
@@ -297,6 +302,20 @@ export default function Ticket(props: Props) {
                             {!full && timeline}
                             <Visits state={state} item={item} />
                             <Remarks state={state} />
+                            {attempts.length > 0 && (
+                              <details className="surface pad small">
+                                <summary>Other attempts · {attempts.length}</summary>
+                                <ul>
+                                  {attempts.map(({ status, startedAt }) => (
+                                    <li key={status.itemId}>
+                                      <a className="link" href={address({ name: status.itemId, tab: 0 })}>
+                                        {clock(startedAt)} · {status.itemId}
+                                      </a>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </details>
+                            )}
                           </>
                         ) : tab === 1 ? (
                           <Live live={state.live} />

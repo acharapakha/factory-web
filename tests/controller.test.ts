@@ -1022,7 +1022,7 @@ test("whoever sees no board can still sign out", async (t) => {
 });
 
 // Why: whoever writes a link knows the ticket's key, not the ID that the factory gave its attempt.
-test("a ticket's key opens the attempt that counts, and an item ID exactly that one", async (t) => {
+test("a ticket's key opens its latest attempt, and an item ID exactly that one", async (t) => {
   const items = [
     itemRow("item-a", "EX-7", undefined, "closed", { minutesAgo: 60 }),
     itemRow("item-b", "EX-7", undefined, "failed", { minutesAgo: 10 }),
@@ -1034,9 +1034,9 @@ test("a ticket's key opens the attempt that counts, and an item ID exactly that 
   controller.setItemId("EX-7");
   controller.start();
   await flush();
-  assert.equal(controller.getSnapshot().itemId, "item-a");
+  assert.equal(controller.getSnapshot().itemId, "item-b");
   const asked = source.reads.flatMap((query) => (query.kind === "usage" ? [query.itemId] : []));
-  assert.deepEqual(asked, ["item-a"]);
+  assert.deepEqual(asked, ["item-b"]);
 
   const failed = [
     itemRow("item-c", "EX-8", undefined, "failed", { minutesAgo: 60 }),

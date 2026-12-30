@@ -2,15 +2,15 @@
 import type { Board } from "../reads.ts";
 import type { QueueState } from "./controller.ts";
 import { evaluateQueue, openElsewhere, type QueueCard, queueBeside, ticketsToDo } from "./queue-view.ts";
-import { type AgentWork, type ApprovalCard, type Card, itemNamed, viewOf } from "./view.ts";
+import { type AgentWork, type ApprovalCard, byNewestStart, type Card, failureSettled, viewOf } from "./view.ts";
 
 export type Lane = "queue" | "progress" | "attention" | "delivered";
 
 /** The groups of each lane, in the order of their rows. */
 const GROUPS = {
-  queue: ["ready", "was_ready", "blocked", "failed", "cancelled", "unknown"],
-  progress: ["working", "waiting", "started_problem"],
   attention: ["approval", "needs_you", "stuck"],
+  progress: ["waiting", "started_problem", "working"],
+  queue: ["failed", "ready", "was_ready", "blocked", "cancelled", "unknown", "past_failure"],
   delivered: ["delivered"],
 } as const satisfies Record<Lane, readonly string[]>;
 export type Group = (typeof GROUPS)[Lane][number];
@@ -34,7 +34,9 @@ export interface LaneRow {
   readonly approvals: readonly ApprovalCard[];
   /** The tracker's card of the ticket, when it has one. */
   readonly tracker?: QueueCard;
-  /** Other attempts of the ticket that are over, the last start first. */
+  /** Ended row hidden under the board’s summary. */
+  readonly folded?: true;
+  /** Other attempts of the ticket, the last start first. */
   readonly history: readonly Card[];
 }
 
@@ -52,8 +54,7 @@ export interface Lanes {
 }
 
 const RECENT = 3;
-const LANES = Object.keys(GROUPS) as Lane[];
-const OVER: readonly Card["state"][] = ["delivered", "failed", "cancelled"];
+export const laneOrder = Object.keys(GROUPS) as Lane[];
 
 function placeOf({ state, agentWork }: Card, asked: boolean): Pick<LaneRow, "lane" | "group"> {
   if (asked) return { lane: "attention", group: "approval" };
@@ -74,7 +75,7 @@ function placeOf({ state, agentWork }: Card, asked: boolean): Pick<LaneRow, "lan
 
 const endOf = ({ card }: LaneRow): number => (card?.at === undefined ? -Infinity : Date.parse(card.at));
 const rank = ({ lane, group }: LaneRow): number =>
-  LANES.indexOf(lane) * 100 + (GROUPS[lane] as readonly Group[]).indexOf(group);
+  laneOrder.indexOf(lane) * 100 + (GROUPS[lane] as readonly Group[]).indexOf(group);
 
 export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boolean): Lanes {
   const { readAt, failed } = queue;
@@ -99,7 +100,7 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
     };
   };
 
-  const work = new Map(
+  const cardsById = new Map(
     [
       ...view.approvals.flatMap(({ card }) => card ?? []),
       ...view.look,
@@ -109,6 +110,7 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
       ...view.ended,
     ].map((card) => [card.itemId, card]),
   );
+  const work = board.items.flatMap(({ status }) => cardsById.get(status.itemId) ?? []);
   const records = new Map<string, Board["items"][number]>(board.items.map((row) => [row.status.itemId, row]));
   const requests = Map.groupBy(view.approvals, ({ itemId }) => itemId);
 
@@ -117,33 +119,32 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
     fresh && (!board.older || openElsewhere(board) === 0)
       ? { state: "idle", reason: "The factory has no open attempt for this ticket." }
       : { state: "unknown" };
-  for (const [key, cards] of Map.groupBy(work.values(), ({ ticket }) => ticket)) {
-    // Only the items of this ticket, so that no other one is named by an ID that reads like its key.
-    const counts = itemNamed({ ...board, items: board.items.filter(({ ticket }) => ticket.key === key) }, key);
-    const apart = (card: Card) => card.itemId === counts || requests.has(card.itemId) || !OVER.includes(card.state);
-    const history = cards.filter((card) => !apart(card)).toSorted((a, b) => b.startedAt.localeCompare(a.startedAt));
-    for (const card of cards.filter(apart)) {
-      const record = records.get(card.itemId);
-      const agentWork =
-        card.agentWork ??
-        (card.state !== "delivered" &&
-        ticketOfKey.get(key)?.state === "started" &&
-        cards.every(({ agentWork }) => !agentWork)
-          ? noAttempt
-          : undefined);
-      rows.push({
-        id: `item:${card.itemId}`,
-        ...placeOf(card, requests.has(card.itemId)),
-        ...factsOf(key, card.title),
-        itemId: card.itemId,
-        state: card.state,
-        card,
-        ...(agentWork && { agentWork }),
-        ...(record && { record }),
-        approvals: requests.get(card.itemId) ?? [],
-        history: card.itemId === counts ? history : [],
-      });
-    }
+  for (const [key, cards] of Map.groupBy(work, ({ ticket }) => ticket)) {
+    const [card, ...history] = cards.toSorted(byNewestStart);
+    if (!card) continue;
+    const record = records.get(card.itemId);
+    const approvals = requests.get(card.itemId) ?? [];
+    const started = ticketOfKey.get(key)?.state === "started";
+    const agentWork =
+      card.agentWork ??
+      (card.state !== "delivered" && started && cards.every(({ agentWork }) => !agentWork) ? noAttempt : undefined);
+    const place = placeOf(card, approvals.length > 0);
+    const group = place.group === "failed" && failureSettled(card, toDo) ? "past_failure" : place.group;
+    const folded = !started && (group === "past_failure" || group === "cancelled");
+    rows.push({
+      id: `item:${card.itemId}`,
+      ...place,
+      group,
+      ...factsOf(key, card.title),
+      itemId: card.itemId,
+      state: card.state,
+      card,
+      ...(agentWork && { agentWork }),
+      ...(record && { record }),
+      ...(folded && { folded: true }),
+      approvals,
+      history,
+    });
   }
 
   const worked = new Set(rows.map(({ key }) => key));
@@ -165,9 +166,14 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
     });
   }
 
+  // The view already orders approval requests by risk and wait time.
+  const approvalOrder = [...requests.keys()];
+  const byPlace = (a: LaneRow, b: LaneRow) =>
+    rank(a) - rank(b) ||
+    (a.group === "approval" ? approvalOrder.indexOf(a.itemId) - approvalOrder.indexOf(b.itemId) : 0);
   const delivered = rows.filter(({ lane }) => lane === "delivered").toSorted((a, b) => endOf(b) - endOf(a) || 0);
   return {
-    rows: [...rows.filter(({ lane }) => lane !== "delivered").toSorted((a, b) => rank(a) - rank(b)), ...delivered],
+    rows: [...rows.filter(({ lane }) => lane !== "delivered").toSorted(byPlace), ...delivered],
     delivered,
     recent: delivered.slice(0, RECENT),
     coverage: {

@@ -54,12 +54,13 @@ export function here() {
     put("dismiss", controls.get("back"));
   } else {
     one("filter-board", ".projectBoard input[type=search]");
-    const columns = shown(document, ".lane").filter((col) => col.querySelector(".entryRow"));
+    const list = (parent: ParentNode) =>
+      shown(parent, ".entryRow").filter((row) => !row.closest("details:not([open])"));
+    const columns = shown(document, ".lane").filter((col) => list(col).length > 0);
     const column = Math.max(
       0,
       columns.findIndex((col) => col.contains(active)),
     );
-    const list = (parent: ParentNode) => shown(parent, ".entryRow");
     const rows = columns[column]
       ? list(columns[column])
       : document.querySelector(".projectBoard")

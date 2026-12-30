@@ -117,6 +117,12 @@
 .lane .blockers {
   padding: 0 var(--inset) 7px;
 }
+.projectBoard summary {
+  cursor: pointer;
+}
+.folded > summary {
+  margin-block: 7px;
+}
 .extras button {
   min-height: var(--compact);
   padding: 3px 10px;

@@ -66,9 +66,11 @@ export function TicketCard({
     .map(({ part, word, visits }) => `${part.name} · ${word}${visitText(visits, path.read)}`)
     .join("\n");
   const label =
-    (card && agentBadge(card)) ??
-    badge ??
-    (card && (stage && (card.state === "working" || card.state === "waiting") ? stage : looks[card.state].word));
+    badge === "Critical approval" || badge === "Approval (risk unknown)"
+      ? badge
+      : ((card && agentBadge(card)) ??
+        badge ??
+        (card && (stage && (card.state === "working" || card.state === "waiting") ? stage : looks[card.state].word)));
   const color =
     card?.state === "failed" || label === "Critical approval"
       ? "red"
