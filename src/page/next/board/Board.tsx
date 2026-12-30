@@ -8,6 +8,7 @@ import { TrackerLink } from "../../parts.tsx";
 import type { Sent } from "../../presses.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
+import { isPaused } from "../../view.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
 import type { Summary } from "../overview/summary.ts";
@@ -198,7 +199,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                 {row.history.map((c) => (
                   <li key={c.itemId}>
                     <a className="link" href={hashOf({ ...base, peek: { name: c.itemId, tab: 0 } })}>
-                      {labels[c.state]} · {c.itemId}
+                      {isPaused(c) ? "Paused" : labels[c.state]} · {c.itemId}
                     </a>
                   </li>
                 ))}

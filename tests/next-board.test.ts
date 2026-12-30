@@ -299,8 +299,8 @@ test("a card waits since its oldest open approval or question", () => {
   assert.equal(since([approval("new", 5), approval("old", 30)]), at(30));
   assert.equal(since([], [question]), at(42));
   assert.equal(since([approval("new", 5)], [question]), at(42));
-  const stopped = { ...board, items: [itemRow("asks", key, "Work", "paused")] };
-  const { rows } = decisionsOf(stopped, BASE_NOW, true);
+  const untyped = { ...board, items: [itemRow("asks", key, "Work", "awaiting_type")] };
+  const { rows } = decisionsOf(untyped, BASE_NOW, true);
   assert.equal(rows[0]?.kind, "attention");
   assert.equal(waitOf(rows, "asks"), undefined);
 });

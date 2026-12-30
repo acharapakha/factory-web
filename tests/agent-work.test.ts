@@ -98,7 +98,7 @@ describe("Agent work on the board and ticket", () => {
     const blocked = tickets[1];
     assert.ok(blocked);
     tickets.push({ ...blocked, key: ticket, state: "started", dependsOn: [{ key: "missing", state: "cancelled" }] });
-    const board = boardWith(...sampleBoard().items.slice(0, 1), itemRow("paused", "TICKET-15", "Paused", "paused"));
+    const board = boardWith(...sampleBoard().items.slice(0, 1), itemRow("asks", "asks", "Work", "awaiting_type"));
     const all = lanesOf(board, { ...queue, queue: tracker, readAt: BASE_NOW }, BASE_NOW, true);
     assert.deepEqual(
       resultsOf(all, {}).pages.list.rows.map(({ group, agentWork }) => [group, agentWork?.state]),

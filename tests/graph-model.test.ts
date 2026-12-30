@@ -43,6 +43,22 @@ const arrows = ({ edges }: Graph) =>
     .map(({ from, to, holds, circle }) => `${from}>${to}${holds ? " holds" : ""}${circle ? " circle" : ""}`)
     .toSorted();
 
+test("a ticket waiting for the code host keeps its wait in the graph", () => {
+  const item = itemRow("work", "TICKET-12", "Work", "running", { stageId: "ship" });
+  item.progress.waitsFor = { kind: "code_host" };
+  item.progress.pullRequest = { variant: "unknown" };
+  assert.equal(graph(undefined, [item]).nodes[0]?.state, "code_host");
+});
+
+test("between runs the graph shows a wait", () => {
+  for (const stageId of ["review", "ship"]) {
+    const item = itemRow("work", "TICKET-12", "Work", "running", { stageId });
+    assert.equal(graph(undefined, [item]).nodes[0]?.state, "waiting");
+  }
+  const finishing = itemRow("work", "TICKET-12", "Work", "running", { stageId: "review", phase: "finishing" });
+  assert.equal(graph(undefined, [finishing]).nodes[0]?.state, "waiting");
+});
+
 test("a chain gives one arrow for each step", () => {
   const result = graph([ticket("EX-1"), ticket("EX-2", ["EX-1"]), ticket("EX-3", ["EX-2"])]);
   assert.deepEqual(states(result), { "EX-1": "ready", "EX-2": "blocked", "EX-3": "blocked" });
@@ -112,7 +128,7 @@ test("a waiting ticket never looks like it is working", () => {
   );
   assert.deepEqual(states(result), {
     "EX-1": "blocked",
-    "EX-2": "owner",
+    "EX-2": "unknown",
     "EX-3": "unknown",
     "EX-4": "blocked",
     "EX-9": "unknown",

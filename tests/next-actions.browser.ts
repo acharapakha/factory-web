@@ -129,7 +129,7 @@ test("Agents confirms one stop, waits for the factory and keeps Resume", async (
   }
 });
 
-test("a failed check stays in progress and a stopped run can resume right in the inbox", async (t) => {
+test("a failed check stays in progress and a stopped run resumes from its ticket", async (t) => {
   const expected = { kind: "resume", itemId: "job", runId: "run-job", revision: "1" };
   const { page, presses, change, open, fits, confirm } = await setup(t, expected);
   for (const width of [1280, 400]) {
@@ -140,12 +140,20 @@ test("a failed check stays in progress and a stopped run can resume right in the
     assert.match(await card.innerText(), /failed: build/);
     assert.equal(await page.locator(".need").filter({ hasText: "Try the export" }).count(), 0);
     await fits();
-    await open(width, "inbox");
+    await open(width, "");
     await change("stopped");
-    const row = page.locator(".need").filter({ hasText: "Try the export" });
-    await row.getByRole("button", { name: "Cancel run" }).waitFor();
+    await card.getByText("Paused", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "View inbox" }).click();
+    await page.getByRole("heading", { name: "Inbox" }).waitFor();
+    await page.locator(".need").filter({ hasText: "Compare readers" }).waitFor();
+    assert.equal(await page.locator(".need").filter({ hasText: "Try the export" }).count(), 0);
+    await page.goBack();
+    await card.click();
+    const ticket = page.locator(".ticket");
+    await ticket.getByText("Paused", { exact: true }).waitFor();
+    await ticket.getByRole("button", { name: "Cancel run" }).waitFor();
     await fits();
-    await row.getByRole("button", { name: "Resume" }).click();
+    await ticket.getByRole("button", { name: "Resume" }).click();
     assert.deepEqual(await presses(), []);
     await confirm("Resume").click();
     await page
