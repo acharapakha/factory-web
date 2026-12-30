@@ -70,8 +70,8 @@ export interface ApprovalDetail {
   }[];
   readonly evidence: readonly { readonly name: string; readonly digest: string }[];
   readonly change: Change;
-  /** Whether the change can go back to the agent, and how often after this one. Absent when that can't be read. */
-  readonly returns?: { readonly state: Returns["state"]; readonly left: number };
+  /** Whether the change can go back to the agent and how many times it has already been sent back. */
+  readonly returns?: { readonly state: Returns["state"]; readonly used: number };
 }
 /** A question of an agent that still waits for an answer. */
 export interface OpenQuestion {
@@ -649,8 +649,8 @@ export function boardReads(
   async function returnsOf(id: string, signal: AbortSignal): Promise<Pick<ApprovalDetail, "returns">> {
     const answer = await read(signal, (signal) => client.getApprovalReturns(id, { signal }), "item").catch(optional);
     if (!answer) return {};
-    const { state, used, limit } = answer;
-    return { returns: { state, left: Math.max(0, limit - used - (state === "possible" ? 1 : 0)) } };
+    const { state, used } = answer;
+    return { returns: { state, used } };
   }
 
   async function approval(id: string, whole: boolean): Promise<ApprovalDetail> {
