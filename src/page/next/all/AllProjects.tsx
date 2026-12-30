@@ -187,7 +187,20 @@ export default function AllProjects(props: Props) {
         </>
       ) : (
         <>
-          <Decisions base={page} inbox={inbox} data={{ needs, total: all.total, fresh: true, incomplete: "", now }} />
+          <Decisions
+            base={page}
+            inbox={inbox}
+            data={{
+              needs,
+              total: all.total,
+              fresh: true,
+              incomplete: "",
+              missingTasks: all.known.flatMap(({ data, project }) =>
+                data.missingTasks.map((ticket) => `${ticket} (${project.name})`),
+              ),
+              now,
+            }}
+          />
           {!inbox && (
             <>
               <AgentLink agents={all.agents} href="#agents?all=1" />

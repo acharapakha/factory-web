@@ -69,6 +69,11 @@ window.change=mode=>{
  if(mode==="unknown")source.update({board:{...board,admission:{...board.admission,activeItemIds:["pause"]},items:[itemRow("unknown","unknown","Unclear","unknown"),...board.items.slice(1)],
    approvals:[openApproval({itemId:"pause",critical:{state:"unknown"}})]}});
  if(mode==="older")source.update({board:{...board,older:true,admission:undefined}});
+ if(mode==="olderTakenOver")source.update({board:{...board,older:true}});
+ if(mode==="missingTasks"){
+   const item=itemRow("open","TICKET-12","Work","running",{stageId:"implement"});
+   source.update({board:{...board,items:[item],admission:{...board.admission,activeItemIds:["open"]}}});
+ }
  if(mode==="unplaced")source.update({board:{...board,items:board.items.slice(3),
    approvals:[openApproval({itemId:undefined})]}});
  if(mode==="waiting")source.update({board:{...board,items:[...board.items,itemRow("wait","waiting","Still waiting","running",{stageId:"implement"})]}});
@@ -490,6 +495,29 @@ test("an unknown state and a decision without a ticket leave empty lanes at zero
     .getByText(/Decide in the terminal/)
     .waitFor();
   assert.equal(await page.locator("a.need").count(), 0);
+});
+
+// Why: a gap in either list must be visible to the owner on desktop and on a phone.
+test("Inbox and In progress name gaps even when the loaded records have no decision", async (t) => {
+  const { page, url } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto(`${url}?width=${width}#board?lane=progress`);
+    const progress = page.getByRole("region", { name: "In progress" });
+    const older = progress.getByText("Older taken-over tickets may be missing.");
+    await progress.getByText("Review a change").waitFor();
+    assert.equal(await older.count(), 0);
+    await change(page, "olderTakenOver");
+    await older.waitFor();
+    await page.evaluate(() => {
+      location.hash = "#inbox";
+    });
+    await change(page, "missingTasks");
+    await page.getByText("Tasks may be missing for TICKET-12.").waitFor();
+    const count = page.locator(".section").filter({ hasText: "Needs you" }).locator(".count");
+    assert.equal(await count.innerText(), "0 shown");
+    assert.equal(await page.getByText(/All caught up/).count(), 0);
+  }
 });
 
 // Why: an empty middle lane must not strand the keyboard on either side.

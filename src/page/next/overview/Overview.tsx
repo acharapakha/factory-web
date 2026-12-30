@@ -56,7 +56,7 @@ export function AgentLink({ agents, href }: { agents: string; href: string }) {
 }
 
 type Entry = Need & { project?: { url: string; name: string } };
-type Inbox = Pick<Summary, "now" | "fresh" | "total" | "incomplete"> & { needs: Entry[] };
+type Inbox = Pick<Summary, "now" | "fresh" | "total" | "incomplete" | "missingTasks"> & { needs: Entry[] };
 function DecisionRow({
   need: n,
   controls,
@@ -156,7 +156,7 @@ export function Decisions({
   inspect?: (id: string) => void;
   children?: ReactNode;
 }) {
-  const { needs, total } = data;
+  const { needs, total, missingTasks } = data;
   const scope = base.choices.all === "1" ? { all: "1" } : {};
   const kind = base.choices.kind ?? "";
   const oldest = base.choices.oldest === "1";
@@ -169,7 +169,7 @@ export function Decisions({
   const shown = inbox ? (kinds.get(kind) ?? needs) : needs.slice(0, 3);
   return (
     <>
-      <Section title="Needs you" count={total}>
+      <Section title="Needs you" count={inbox && missingTasks.length ? `${shown.length} shown` : total}>
         {inbox ? (
           shown.some((n) => n.item || n.step || n.project) && (
             <span className="muted small">J K move · Enter inspect</span>
@@ -182,6 +182,7 @@ export function Decisions({
         )}
       </Section>
       {children}
+      {missingTasks.length > 0 && <Notice>Tasks may be missing for {missingTasks.join(", ")}.</Notice>}
       {data.incomplete && (
         <Notice>Incomplete information about {data.incomplete}. More decisions may be waiting.</Notice>
       )}
@@ -218,7 +219,7 @@ export function Decisions({
       ) : total === "0" ? (
         <p className="green">✓ All caught up</p>
       ) : (
-        <p>Whether you’re needed is unknown.</p>
+        missingTasks.length === 0 && <p>Whether you’re needed is unknown.</p>
       )}
     </>
   );

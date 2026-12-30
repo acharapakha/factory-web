@@ -440,6 +440,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
                       </button>
                     )}
                     {l !== "delivered" && missing && <p>{missing}</p>}
+                    {l === "progress" && board.older && <p>Older taken-over tickets may be missing.</p>}
                     {(l === "delivered" || l === "queue") && board.older && <p>Older attempts aren't loaded.</p>}
                     {incompleteQueue && (priority || l === "queue" || l === "progress") && (
                       <p>The tracker's list isn't complete.</p>

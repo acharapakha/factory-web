@@ -215,6 +215,10 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
   });
 
   const runs = runsOf(board, fresh);
+  const unlisted = new Set(runs.unlisted);
+  const missingTasks = fresh
+    ? [...new Set(board.items.flatMap(({ status, ticket }) => (unlisted.has(status.itemId) ? [ticket.key] : [])))]
+    : [];
   const byItem = Map.groupBy(runs.running, (run) => run.itemId);
   const working = new Set(byItem.keys());
   const preparing = new Set(
@@ -227,6 +231,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     needs,
     rows,
     incomplete,
+    missingTasks,
     now: view.now,
     fresh,
     work,
@@ -238,7 +243,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     runs,
     held: count(runs.held.length, !runs.complete || !allRead),
     agents: count(runs.running.length, !fresh || !runs.complete),
-    total: count(total.known, !fresh || !total.complete),
+    total: count(total.known, !total.complete || missingTasks.length > 0),
     active: count(work.length, partial || !allRead),
     deliveries: String(today.length),
     deliveriesComplete: fresh && !partial && !board.older && delivered.every((c) => !!c.at),
