@@ -232,7 +232,9 @@ export default function GraphView({
   const { places, lines } = layoutOf({ nodes, edges });
   const cards = nodes.flatMap(({ key, title, state, row }): PlacedCard | [] => {
     const place = places.get(key);
-    const steps = segmentsOf(row?.card?.path)?.parts.map(({ part, current }) => (current ? "current" : part.state));
+    const steps = segmentsOf(row?.card?.path)?.parts.map(({ part, current }) =>
+      current && row?.agentWork?.state === "working" ? "current" : part.state,
+    );
     return place ? { ...place, key, ...(title !== undefined && { title }), state, ...(steps && { steps }) } : [];
   });
   const drawn = JSON.stringify([sought, cards, edges, answered]);

@@ -294,6 +294,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     (state === "failed" || state === "cancelled") &&
     isId(ticket.key) &&
     lastAttempts(board.items).has(status.itemId) &&
+    !board.items.some((other) => other.ticket.key === ticket.key && !FREE.includes(other.status.status)) &&
     hasRoom(board);
   return {
     ...(sentence.action === "direction" && { direction: true as const }),
@@ -441,15 +442,22 @@ export interface ToDo {
   readonly tickets: ReadonlySet<string>;
 }
 
-/** The attempt of each ticket that counts: one that is open or delivered before one that failed, then the last one. */
+export const byNewestStart = (a: { startedAt: string }, b: { startedAt: string }): number =>
+  Date.parse(b.startedAt) - Date.parse(a.startedAt);
+
+/** Whether a complete, current tracker answer after the failure says the ticket is done. */
+export function failureSettled(card: Card, toDo: ToDo | undefined): boolean {
+  return (
+    !!toDo && card.at !== undefined && Date.parse(toDo.at) >= Date.parse(card.at) && !toDo.tickets.has(card.ticket)
+  );
+}
+
+/** The latest start of each ticket. */
 function lastAttempts(items: Board["items"]): ReadonlySet<string> {
   const last = new Map<string, Row>();
-  const lost = ({ status: { status } }: Row) => status === "failed" || status === "cancelled";
   for (const row of items) {
     const known = last.get(row.ticket.key);
-    const wins =
-      !known || (lost(row) === lost(known) ? Date.parse(row.startedAt) > Date.parse(known.startedAt) : lost(known));
-    if (wins) last.set(row.ticket.key, row);
+    if (!known || byNewestStart(row, known) < 0) last.set(row.ticket.key, row);
   }
   return new Set([...last.values()].map(({ status }) => status.itemId));
 }
@@ -500,7 +508,7 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): 
     card.at !== undefined &&
     sameDay(card.at, now) &&
     last.has(card.itemId) &&
-    (!toDo || Date.parse(toDo.at) < Date.parse(card.at) || toDo.tickets.has(card.ticket));
+    !failureSettled(card, toDo);
   return {
     now,
     approvals: open,

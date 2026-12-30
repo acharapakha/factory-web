@@ -255,9 +255,10 @@ test("a failed attempt stands apart only while it is the ticket's last one and t
   assert.deepEqual(ids([first]), [["item-9"], []]);
   assert.deepEqual(ids([attempt("item-10", row.startedAt, "delivered"), first])[0], []);
   assert.deepEqual(ids([first, attempt("item-10", row.startedAt, "running")]), [[], ["item-9"]]);
-  // A second start that was refused doesn't stand for the ticket while the first attempt goes on, or once it is delivered.
   for (const status of ["running", "delivered"] as const)
-    assert.deepEqual(ids([attempt("item-10", row.startedAt, "failed"), attempt("item-9", EARLIER, status)])[0], []);
+    assert.deepEqual(ids([attempt("item-10", row.startedAt, "failed"), attempt("item-9", EARLIER, status)])[0], [
+      "item-10",
+    ]);
 
   // The tracker no longer has it to do. That counts only when the answer is complete, as it is now, and from after the end.
   const end = new Date(NOW - 5 * 60_000).toISOString();

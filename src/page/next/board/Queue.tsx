@@ -8,7 +8,7 @@ import { hashOf } from "../../routes.ts";
 import { age, clock, hasRoom } from "../../view.ts";
 import { boardRoute, type ListRoute } from "../navigation.ts";
 import { Notice } from "../ui/controls.tsx";
-import { names, olderNotice, trackerOf } from "./model.ts";
+import { batchLanes, olderNotice, trackerOf } from "./model.ts";
 
 export function Queue({
   board,
@@ -111,9 +111,9 @@ export function Blockers({ row, rows, base }: { row: LaneRow; rows: readonly Lan
               ...boardRoute,
               choices: {
                 lane,
-                [`batch${Object.keys(names).indexOf(lane)}`]: String(
+                [`batch${batchLanes.indexOf(lane)}`]: String(
                   pageOf(
-                    rows.filter((r) => r.lane === lane),
+                    rows.filter((r) => r.lane === lane && !r.folded),
                     0,
                     target?.id,
                   ).page,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createBoardController } from "../src/page/controller.ts";
 import { lanesOf } from "../src/page/lanes.ts";
 import { resultsOf } from "../src/page/next/board/model.ts";
+import { graphOf } from "../src/page/next/graph/model.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import { agentBadge, itemOf } from "../src/page/view.ts";
 import { agentSignal, type Board } from "../src/reads.ts";
@@ -14,8 +15,8 @@ const { describe, it, afterEach }: typeof import("node:test") = await import(run
 const ticket = "TICKET-12";
 const at = (offset: number) => new Date(BASE_NOW + offset * 60_000).toISOString();
 const working = itemRow("active", ticket, "Check the change", "running", { stageId: "implement", phase: "in_turn" });
-const other = itemRow("second", ticket, undefined, "running", { stageId: "implement", phase: "in_turn" });
-const waiting = itemRow("waiting", ticket, "Wait for checks", "running", { stageId: "ship" });
+const other = itemRow("second", "TICKET-13", undefined, "running", { stageId: "implement", phase: "in_turn" });
+const waiting = itemRow("waiting", "TICKET-14", "Wait for checks", "running", { stageId: "ship" });
 const report = { activity: "verifying board behavior", percent: 65, minutes: 9, at: at(0) };
 const queue = { failed: false, refreshing: false };
 
@@ -76,6 +77,10 @@ describe("Agent work on the board and ticket", () => {
     };
     assert.equal(itemOf(board, "second", BASE_NOW - 1).card?.agentWork?.state, "working");
     const { pages } = resultsOf(lanesOf(board, queue, BASE_NOW, true), {});
+    assert.deepEqual(
+      graphOf(pages.progress.rows, undefined).nodes.map(({ state }) => state),
+      ["unknown", "working"],
+    );
     for (const { rows } of [pages.list, pages.progress]) {
       const [first] = rows;
       assert.equal(first?.group, "waiting");
@@ -86,22 +91,23 @@ describe("Agent work on the board and ticket", () => {
     }
   });
 
-  it("marks only started tracker tickets without an attempt and keeps the queue first", () => {
+  it("marks only started tracker tickets without an attempt and keeps attention first", () => {
     const tracker = sampleQueue();
     assert.ok(tracker.answer);
     const { tickets } = tracker.answer.list;
     const blocked = tickets[1];
     assert.ok(blocked);
     tickets.push({ ...blocked, key: ticket, state: "started", dependsOn: [{ key: "missing", state: "cancelled" }] });
-    const board = boardWith(...sampleBoard().items.slice(0, 1));
+    const board = boardWith(...sampleBoard().items.slice(0, 1), itemRow("paused", "TICKET-15", "Paused", "paused"));
     const all = lanesOf(board, { ...queue, queue: tracker, readAt: BASE_NOW }, BASE_NOW, true);
     assert.deepEqual(
       resultsOf(all, {}).pages.list.rows.map(({ group, agentWork }) => [group, agentWork?.state]),
       [
-        ["ready", undefined],
-        ["blocked", undefined],
+        ["needs_you", "idle"],
         ["started_problem", "idle"],
         ["working", "working"],
+        ["ready", undefined],
+        ["blocked", undefined],
       ],
     );
   });
