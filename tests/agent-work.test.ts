@@ -3,9 +3,9 @@ import { createBoardController } from "../src/page/controller.ts";
 import { lanesOf } from "../src/page/lanes.ts";
 import { resultsOf } from "../src/page/next/board/model.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
-import { itemOf } from "../src/page/view.ts";
+import { agentBadge, itemOf } from "../src/page/view.ts";
 import { agentSignal, type Board } from "../src/reads.ts";
-import { BASE_NOW, fakeClock, itemRow, sampleActivity, sampleBoard } from "./examples.ts";
+import { BASE_NOW, fakeClock, itemRow, sampleActivity, sampleBoard, sampleQueue } from "./examples.ts";
 
 // Keep these tests runnable by the board's Node suite as well as Bun.
 const runner = "Bun" in globalThis ? "bun:test" : "node:test";
@@ -40,18 +40,70 @@ describe("Agent work on the board and ticket", () => {
         status: { ...working.status, tasks: { ...tasks, items: [...tasks.items, ...second.items] } },
       }),
       agentSignals: [
-        { runId: "run-active", report },
+        { runId: "run-active", report, silent: true },
         { runId: "run-second", report: { ...report, activity: "reading code", percent: 30 } },
       ],
     };
     const [row] = lanesOf(board, queue, BASE_NOW, true).rows;
     const work = itemOf(board, "active", BASE_NOW, true).card?.agentWork;
     assert.equal(work?.state, "working");
+    assert.match(work.agents[0]?.quiet ?? "", /last report just now/);
     assert.deepEqual(
       work?.agents.map((agent) => agent.report),
       board.agentSignals?.map((signal) => signal.report),
     );
     assert.deepEqual(row?.card?.agentWork, work);
+  });
+
+  it("marks stale activity even with a recent report, and keeps the last words", () => {
+    const board: Board = {
+      ...boardWith(working),
+      agentSignals: [{ runId: "run-active", silent: true, lastActiveAt: at(-3), report }],
+    };
+    const card = itemOf(board, "active", BASE_NOW).card;
+    assert.equal(card?.agentWork?.state, "quiet");
+    assert.equal(agentBadge(card), "Gone quiet");
+    assert.match(card.agentWork.agents[0]?.quiet ?? "", /3 min ago/);
+    assert.deepEqual(card.agentWork.agents[0]?.report, report);
+    assert.doesNotMatch(card.says, /working/i);
+    assert.ok(card.path?.parts.every((part) => !/is working/i.test(part.says)));
+  });
+
+  it("moves a ticket ahead of working tickets at ten minutes without a report", () => {
+    const board: Board = {
+      ...boardWith(working, other),
+      agentSignals: [{ runId: "run-second", report: { ...report, at: at(-10) }, lastActiveAt: at(0) }],
+    };
+    assert.equal(itemOf(board, "second", BASE_NOW - 1).card?.agentWork?.state, "working");
+    const { pages } = resultsOf(lanesOf(board, queue, BASE_NOW, true), {});
+    for (const { rows } of [pages.list, pages.progress]) {
+      const [first] = rows;
+      assert.equal(first?.group, "waiting");
+      assert.equal(first.card?.agentWork?.state, "quiet");
+      assert.equal(agentBadge(first.card), "Gone quiet");
+      assert.match(first.card.agentWork.agents[0]?.quiet ?? "", /no report for 10 min/);
+      assert.doesNotMatch(first.card.says, /working/i);
+    }
+  });
+
+  it("marks only started tracker tickets without an attempt and keeps the queue first", () => {
+    const tracker = sampleQueue();
+    assert.ok(tracker.answer);
+    const { tickets } = tracker.answer.list;
+    const blocked = tickets[1];
+    assert.ok(blocked);
+    tickets.push({ ...blocked, key: ticket, state: "started", dependsOn: [{ key: "missing", state: "cancelled" }] });
+    const board = boardWith(...sampleBoard().items.slice(0, 1));
+    const all = lanesOf(board, { ...queue, queue: tracker, readAt: BASE_NOW }, BASE_NOW, true);
+    assert.deepEqual(
+      resultsOf(all, {}).pages.list.rows.map(({ group, agentWork }) => [group, agentWork?.state]),
+      [
+        ["ready", undefined],
+        ["blocked", undefined],
+        ["started_problem", "idle"],
+        ["working", "working"],
+      ],
+    );
   });
 
   it("uses observed activity without a report and explains a recorded retry without an agent", () => {

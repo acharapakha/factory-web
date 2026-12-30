@@ -126,7 +126,9 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
       const record = records.get(card.itemId);
       const agentWork =
         card.agentWork ??
-        (card.state !== "delivered" && cardOfKey.has(key) && cards.every(({ agentWork }) => !agentWork)
+        (card.state !== "delivered" &&
+        ticketOfKey.get(key)?.state === "started" &&
+        cards.every(({ agentWork }) => !agentWork)
           ? noAttempt
           : undefined);
       rows.push({
@@ -156,7 +158,7 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
       id: `ticket:${card.key}`,
       lane: group === "started_problem" ? "progress" : "queue",
       group,
-      agentWork: noAttempt,
+      ...(group === "started_problem" && { agentWork: noAttempt }),
       ...factsOf(card.key, card.title),
       approvals: [],
       history: [],

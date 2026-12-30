@@ -18,10 +18,10 @@ export function AgentWorkStatus({ work }: { work: AgentWork }) {
   }
   return (
     <span className="agentWork">
-      {work.agents.map(({ runId, phase, report, reportAge, activeAge, silent }, index) => {
+      {work.agents.map(({ runId, phase, report, reportAge, activeAge, quiet }, index) => {
         const name = work.agents.length > 1 ? `Agent ${index + 1}` : "Agent";
-        const status = silent
-          ? "The agent has gone quiet."
+        const status = activeAge
+          ? `The agent is alive, last active ${activeAge}.`
           : PREPARING.includes(phase) || phase === "attached"
             ? "Preparing the agent's run."
             : phase === "recovering"
@@ -31,24 +31,19 @@ export function AgentWorkStatus({ work }: { work: AgentWork }) {
                 : "The factory shows an active run. No progress report is available.";
         return (
           <span key={runId} className="agentWork">
-            {report ? (
+            <span>
+              {(report || work.agents.length > 1) && `${name} · `}
+              {quiet && <span className="orange">Gone quiet · {quiet}</span>}
+              {report ? `${quiet ? " · " : ""}“${report.activity}”` : !quiet && status}
+            </span>
+            {report && (
               <>
-                <span>
-                  {name} · “{report.activity}”
-                </span>
                 <progress value={report.percent} max={100} aria-label={`${name} progress`} />
                 <span className="muted">
                   {report.percent}% done · about {report.minutes} min left when reported ·{" "}
                   <time dateTime={report.at}>{reportAge === "just now" ? "said just now" : `said ${reportAge}`}</time>
                 </span>
               </>
-            ) : (
-              <span>
-                {work.agents.length > 1 && `${name} · `}
-                {activeAge
-                  ? `${silent ? "The agent has gone quiet" : "The agent is alive"}, last active ${activeAge}.`
-                  : status}
-              </span>
             )}
           </span>
         );

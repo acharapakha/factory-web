@@ -52,14 +52,23 @@ export interface Card {
 }
 
 export type AgentWork =
-  | { readonly state: "working"; readonly agents: readonly AgentProgress[] }
+  | { readonly state: "working" | "quiet"; readonly agents: readonly AgentProgress[] }
   | { readonly state: "idle"; readonly reason: string; readonly retryAt?: string }
   | { readonly state: "unknown" };
 
 interface AgentProgress extends AgentSignal {
   readonly phase: string;
+  readonly quiet?: string;
   readonly reportAge?: string;
   readonly activeAge?: string;
+}
+
+export const waitingForAgent = (work?: AgentWork) => work?.state === "idle" || work?.state === "quiet";
+
+export function agentBadge({ state, agentWork }: Card) {
+  if (agentWork?.state === "quiet") return "Gone quiet";
+  if (state === "working" && agentWork?.state !== "working")
+    return agentWork?.state === "idle" ? "Waiting" : "State unknown";
 }
 
 function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boolean): AgentWork | undefined {
@@ -73,19 +82,28 @@ function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boo
       ),
     );
     if (runs.size) {
-      return {
-        state: "working",
-        agents: [...runs].map(([runId, phase]) => {
-          const signal = phase === "in_turn" ? board.agentSignals?.find((signal) => signal.runId === runId) : undefined;
-          return {
-            runId,
-            phase,
-            ...signal,
-            ...(signal?.report && { reportAge: age(signal.report.at, now) }),
-            ...(signal?.lastActiveAt && { activeAge: age(signal.lastActiveAt, now) }),
-          };
-        }),
-      };
+      const agents = [...runs].map(([runId, phase]): AgentProgress => {
+        const signal = phase === "in_turn" ? board.agentSignals?.find((signal) => signal.runId === runId) : undefined;
+        const report = signal?.report;
+        const minutes = report ? Math.floor((now - Date.parse(report.at)) / 60_000) : 0;
+        const reportAge = report && age(report.at, now);
+        const activeAge = signal?.lastActiveAt && age(signal.lastActiveAt, now);
+        const last = activeAge
+          ? `last active ${activeAge}`
+          : reportAge
+            ? `last report ${reportAge}`
+            : "last activity unknown";
+        const quiet = minutes >= 10 ? `no report for ${minutes} min` : signal?.silent && last;
+        return {
+          runId,
+          phase,
+          ...signal,
+          ...(quiet && { quiet }),
+          ...(reportAge && { reportAge }),
+          ...(activeAge && { activeAge }),
+        };
+      });
+      return { state: agents.every((agent) => agent.quiet) ? "quiet" : "working", agents };
     }
   }
   if (!knownTasks(row.status) || (status === "running" && tasks.variant === "known" && tasks.omitted > 0))
@@ -315,6 +333,14 @@ function withPath(
   fresh: boolean,
 ): Card {
   const agentWork = agentWorkOf(row, card, board, now, fresh);
+  if (agentWork?.state === "quiet" && card.state === "working") {
+    const { next: _, ...rest } = card;
+    card = {
+      ...rest,
+      state: "waiting",
+      says: agentWork.agents.length === 1 ? "The agent has gone quiet." : "All agents have gone quiet.",
+    };
+  }
   const run = runOf(row);
   const saying =
     card.state === "working" && agentWork?.state === "working" && agentWork.agents.some(({ runId }) => runId === run)

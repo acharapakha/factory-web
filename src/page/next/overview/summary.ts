@@ -3,7 +3,7 @@ import type { Board, Critical } from "../../../reads.ts";
 import { decisionsOf } from "../../decisions.ts";
 import { openElsewhere } from "../../queue-view.ts";
 import { PREPARING, runsOf } from "../../runs.ts";
-import { type ApprovalCard, sameDay, untold, viewOf } from "../../view.ts";
+import { type ApprovalCard, sameDay, untold, viewOf, waitingForAgent } from "../../view.ts";
 
 export interface Need {
   id: string;
@@ -112,7 +112,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
   const asked = new Set(rows.flatMap(({ itemId }) => (itemId && rests.has(itemId) ? [itemId] : [])));
   const work = view.underWay
     .filter((c) => !asked.has(c.itemId))
-    .toSorted((a, b) => Number(b.agentWork?.state === "idle") - Number(a.agentWork?.state === "idle"));
+    .toSorted((a, b) => Number(waitingForAgent(b.agentWork)) - Number(waitingForAgent(a.agentWork)));
   const unknown = view.unknown.filter((c) => !asked.has(c.itemId));
   const incomplete = fresh
     ? [

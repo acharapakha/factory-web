@@ -6,7 +6,7 @@ import { PROBLEMS, PullRequest } from "../../parts.tsx";
 import { recordedEnd } from "../../periods.ts";
 import { actionKey } from "../../presses.ts";
 import { hashOf, type Tab } from "../../routes.ts";
-import { age, clock, itemOf, looks } from "../../view.ts";
+import { age, agentBadge, clock, itemOf, looks } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
 import { canStart } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
@@ -197,11 +197,7 @@ export default function Ticket(props: Props) {
             <div className="row wrap">
               <span className={`pill ${color}`}>
                 <i />
-                {card.state === "working" && card.agentWork?.state !== "working"
-                  ? card.agentWork?.state === "idle"
-                    ? "Waiting"
-                    : "State unknown"
-                  : looks[card.state].word}
+                {agentBadge(card) ?? looks[card.state].word}
               </span>
               <span className="small">Started {clock(card.startedAt)}</span>
               {card.at && <span className="muted">Last step {clock(card.at)}</span>}
