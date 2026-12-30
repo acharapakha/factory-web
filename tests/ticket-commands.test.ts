@@ -3,7 +3,14 @@ import { test } from "node:test";
 import { type Board, createBoardController, scenarioSource } from "../src/page/client.ts";
 import type { BoardSnapshot } from "../src/page/controller.ts";
 import { offered, ticketCommands } from "../src/page/next/shell/ticket-commands.ts";
-import { destinations, findTickets, firstChoice, matchesCommand, wordsOf } from "../src/page/next/shell/tickets.ts";
+import {
+  destinations,
+  findTickets,
+  firstChoice,
+  matches,
+  matchesCommand,
+  wordsOf,
+} from "../src/page/next/shell/tickets.ts";
 import { actionKey } from "../src/page/presses.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
@@ -35,6 +42,21 @@ test("whole keys and numbers name the latest attempt, ambiguous numbers only lis
   const shared = findTickets([...links, { key: "12", label: "12", hash: "#board" }], ["12", "stop"]);
   assert.equal(shared.named, undefined);
   assert.equal(shared.others.length, 2);
+});
+
+// Why: one ticket's or run's number can begin another's. Only finding a place may go by its beginning.
+test("an action needs a typed number whole", () => {
+  for (const query of ["12 start", "TICKET-12 start"]) {
+    assert.ok(!matches(wordsOf(query), "Start TICKET-123", true));
+    assert.ok(matches(wordsOf(query), "Start TICKET-12", true));
+  }
+  assert.ok(matches(["12"], "TICKET-123 · Fix the export"));
+  const stop = (runId: string) => ({
+    label: `Stop agent · ${runId}…`,
+    action: { kind: "stop", itemId: "work", runId } as const,
+  });
+  assert.ok(!matchesCommand(["stop", "run-12"], stop("run-123")));
+  assert.ok(matchesCommand(["stop", "run-12"], stop("run-12")));
 });
 
 // Why: a takeover covers the ticket even when a later attempt failed.

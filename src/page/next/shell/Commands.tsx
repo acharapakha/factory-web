@@ -216,7 +216,7 @@ function results(snapshot: ReturnType<typeof initial>, query: string) {
     for (const entry of entries) {
       const { node, label, group } = entry;
       if (named && node && !label.endsWith(` ${named.key}`)) continue;
-      if (!matches(named && node ? terms : words, label)) continue;
+      if (!matches(named && node ? terms : words, label, !!node)) continue;
       if (
         others.length &&
         (group === "Pages" || group === "Projects") &&
@@ -293,9 +293,10 @@ function Palette(props: Props) {
   useEffect(() => {
     input.current?.focus();
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: other words put another row at the same place
   useLayoutEffect(() => {
     if (active) document.getElementById(active)?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+  }, [active, query]);
   function disabled(item: Result) {
     return item.disabled || expired.has(identity(item));
   }

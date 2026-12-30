@@ -44,9 +44,10 @@ export function destinations(board: Board, queue?: TicketQueue) {
 export const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
 export const numberOf = (key: string) => key.match(/\d+$/)?.[0];
 
-export function matches(words: string[], label: string) {
-  const candidates = [...wordsOf(label), ...label.toLowerCase().split(/[^\p{L}\p{N}]+/u)];
-  return words.every((word) => candidates.some((candidate) => candidate.startsWith(word)));
+/** An action must not take TICKET-123 for a typed 12. A place to go to may still be found while its number is typed. */
+export function matches(words: string[], label: string, acts = false) {
+  const candidates = [...wordsOf(label.replace("…", "")), ...label.toLowerCase().split(/[^\p{L}\p{N}]+/u)];
+  return words.every((word) => candidates.some((c) => (acts && /\d$/.test(word) ? c === word : c.startsWith(word))));
 }
 
 export function findTickets(tickets: Destination[], words: string[], open?: string) {
@@ -81,7 +82,7 @@ const aliases: Partial<Record<TicketCommand["action"]["kind"], string>> = {
 
 export function matchesCommand(words: string[], { action, label }: TicketCommand) {
   if (action.kind === "cancel" && !words.some((word) => word.length >= 3 && "cancel".startsWith(word))) return false;
-  return matches(words, `${label} ${aliases[action.kind] ?? ""}`);
+  return matches(words, `${label} ${aliases[action.kind] ?? ""}`, true);
 }
 
 export function firstChoice(rows: Partial<TicketCommand>[], typed: boolean) {
