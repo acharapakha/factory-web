@@ -1,21 +1,18 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { BoardSnapshot } from "../../controller.ts";
-import { routeOf } from "../../routes.ts";
+import { hashOf, routeOf } from "../../routes.ts";
 import { type Command, shortcutsFor } from "../../shortcuts.ts";
+import { isFresh, itemOf } from "../../view.ts";
 import { navigate } from "../navigation.ts";
+import { summary } from "../overview/summary.ts";
 import { type Glyph, Icon } from "../ui/Icon.tsx";
-import { available, type here, operate, pageName } from "./keys.ts";
-import { destinations } from "./tickets.ts";
+import { type here, pageName } from "./keys.ts";
+import { type TicketCommand, ticketCommands, type Wish } from "./ticket-commands.ts";
+import { type Destination, destinations, resolve } from "./tickets.ts";
 import "./Commands.css";
 
-const names: Record<Command, string> = {
-  "go-overview": "Overview",
-  "go-inbox": "Inbox",
-  "go-board": "Board",
-  "go-agents": "Agents",
-  "go-analytics": "Analytics",
-  "go-settings": "Settings",
+const names: Partial<Record<Command, string>> = {
   "next-row": "Next row",
   "previous-row": "Previous row",
   inspect: "Open focused ticket",
@@ -25,7 +22,7 @@ const names: Record<Command, string> = {
   "previous-file": "Previous file",
   "filter-board": "Filter tickets",
   help: "Keyboard shortcuts",
-  commands: "Commands",
+  commands: "Find or do…",
   "tab-activity": "Activity",
   "tab-live": "Live",
   "tab-changes": "Changes",
@@ -33,13 +30,17 @@ const names: Record<Command, string> = {
   "tab-chat": "Chat",
   instruct: "Write an instruction",
   back: "Back",
-  approve: "Approve & push…",
   "send-back": "Send back…",
   submit: "Send instruction",
   dismiss: "Close or go back",
 };
 
 type Place = ReturnType<typeof here>;
+function keyLabel(command: Command, place: Place) {
+  if (command === "approve") return `${place.controls.get(command)?.firstChild?.textContent}…`;
+  return names[command] ?? command.charAt(3).toUpperCase() + command.slice(4);
+}
+
 function Help({ place }: { place: Place }) {
   const bindings = shortcutsFor(place.context);
   const groups = Map.groupBy(bindings, (b) =>
@@ -60,7 +61,7 @@ function Help({ place }: { place: Place }) {
             Map.groupBy(entries, (b) => b.command),
             ([command, bindings]) => (
               <div key={command} className="row">
-                <span className="grow">{place.controls.get(command)?.dataset.commandLabel ?? names[command]}</span>
+                <span className="grow">{keyLabel(command, place)}</span>
                 {bindings.map(({ keys }) => (
                   <kbd key={keys}>{keys.replace("Mod+", "Ctrl / ⌘ ")}</kbd>
                 ))}
@@ -74,133 +75,175 @@ function Help({ place }: { place: Place }) {
 }
 
 interface Result {
-  group: "Actions" | "Pages" | "Projects" | "Tickets" | "Help";
+  group: string;
   label: string;
   icon: Glyph;
   hint?: string | undefined;
-  node?: HTMLElement;
-  controlLabel?: string | undefined;
-  run: () => void;
+  href?: string;
+  ticket?: Destination;
+  action?: TicketCommand["action"];
+  disabled?: boolean;
+  run: (state: BoardSnapshot) => void;
 }
 
-function labelOf(node: HTMLElement) {
-  return node.dataset.palette || node.getAttribute("aria-label");
-}
-
-/** What a control does. A button that keeps its place may act on a newer state of the ticket. */
-function meaning(node: HTMLElement) {
-  return `${labelOf(node)} ${node.dataset.action}`;
-}
-
-function valid(item: Result) {
-  return !item.node || (available(item.node) && meaning(item.node) === item.controlLabel);
-}
-
-function results(place: Place, state: BoardSnapshot) {
+function menu(place: Place) {
   const all: Result[] = [];
   const bindings = shortcutsFor(place.context);
   const hint = (id: Command) => bindings.find((b) => b.command === id)?.keys;
-  const root = document.querySelector(".ticket[open]") ?? document.querySelector("main");
-  for (const [command, node] of place.controls) {
-    if (
-      !["filter-board", "approve", "send-back", "instruct", "back", "help"].includes(command) &&
-      !command.startsWith("tab-")
-    )
-      continue;
-    all.push({
-      group: command === "help" ? "Help" : "Actions",
-      label: node.dataset.commandLabel ?? names[command],
-      node,
-      hint: hint(command),
-      icon: "right",
-      run: () => operate(command, node),
-    });
-  }
-  for (const node of root?.querySelectorAll<HTMLElement>("[data-palette]") ?? []) {
-    const label = labelOf(node);
-    if (label && available(node)) all.push({ group: "Actions", label, node, icon: "right", run: () => node.click() });
-  }
   for (const a of document.querySelectorAll<HTMLAnchorElement>("aside a.nav")) {
     const page = pageName(a);
     const id = `go-${page}` as Command;
-    const project = a.closest(".projects");
-    // The present project's link leads to the board too. It is a project, not a second page.
-    if (!project && a.getAttribute("href")?.startsWith("#") && names[id])
+    if (a.closest(".projects"))
+      all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", href: a.href, run: () => a.click() });
+    else if (page && a.getAttribute("href")?.startsWith("#"))
       all.push({
         group: "Pages",
-        label: names[id],
+        label:
+          [...a.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)?.textContent?.trim() ??
+          keyLabel(id, place),
+        href: a.href,
         hint: hint(id),
         icon: page as Glyph,
         run: () => a.click(),
       });
-    if (project) all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", run: () => a.click() });
   }
+  const help = place.controls.get("help");
+  if (help)
+    all.push({
+      group: "Help",
+      label: keyLabel("help", place),
+      icon: "question",
+      hint: hint("help"),
+      run: () => help.click(),
+    });
+  return all;
+}
+
+function openTicket(ticket: Destination, group = "Tickets"): Result {
+  const { label, hash } = ticket;
+  return {
+    group,
+    label,
+    ticket,
+    icon: hash.startsWith("#board") ? "list" : "right",
+    run: () => navigate(hash),
+  };
+}
+
+function results({ state, place, onBoard, setWish, ticket }: Props, entries: Result[], query: string) {
   const route = routeOf(location.hash);
-  if (state.connection.state === "shown" && !(route.kind === "page" && route.choices.all === "1")) {
-    for (const { label, hash } of destinations(state.connection.board, state.queue.queue))
-      all.push({
-        group: "Tickets",
-        label,
-        icon: hash.startsWith("#board") ? "list" : "right",
-        run: () => navigate(hash),
-      });
+  const target = route.kind === "ticket" ? route.ticket : route.kind === "page" ? route.peek : undefined;
+  const { connection, queue, now, itemId } = state;
+  const board =
+    connection.state === "shown" && !(route.kind === "page" && route.choices.all === "1")
+      ? connection.board
+      : undefined;
+  const tickets = board ? destinations(board, queue.queue) : [];
+  const defaults: Result[] = [];
+  if (!query.trim() && !itemId && board && connection.state === "shown") {
+    const { needs, working } = summary(
+      board,
+      now,
+      isFresh(connection, now),
+      route.kind === "page" && route.choices.oldest === "1",
+    );
+    const seen = new Set<string>();
+    function add(id: string | undefined, group: string) {
+      const t = id && tickets.find((t) => t.itemId === id);
+      if (t && !seen.has(t.key)) {
+        defaults.push(openTicket(t, group));
+        seen.add(t.key);
+      }
+    }
+    for (const need of needs) add(need.item, "Needs you");
+    for (const id of working) add(id, "At work");
   }
-  // Help matches many words. It must not stand before the page or ticket somebody looks for.
-  all.sort((a, b) => Number(a.group === "Help") - Number(b.group === "Help"));
-  return all.map((item, i) => ({ ...item, i, controlLabel: item.node && meaning(item.node) }));
+  const overview = entries.find((e) => e.group === "Pages" && e.icon === "overview");
+  if (overview) defaults.push({ ...overview, group: "Factory", label: "What is going on" });
+  const open = itemId ? { key: ticket ?? itemId, label: ticket ?? itemId, itemId, hash: location.hash } : undefined;
+  function commands(ticket: Destination) {
+    const { itemId, key, hash } = ticket;
+    const same = itemId && itemId === state.itemId;
+    return ticketCommands(state, ticket, onBoard).map((command): Result & TicketCommand => ({
+      ...command,
+      ticket,
+      group: key,
+      icon: "right",
+      run: ({ connection, now }) => {
+        const { action } = command;
+        if (action.kind === "pull") return window.open(action.url, "_blank", "noopener,noreferrer");
+        if (action.kind === "review") {
+          if (!itemId) return;
+          if (same && target?.tab === 2 && connection.state === "shown") {
+            const { open } = itemOf(connection.board, itemId, now);
+            if (open[(target.place?.request ?? 1) - 1]) return place.controls.get("approve")?.focus();
+          }
+          const review = { name: itemId, tab: 2 } as const;
+          return navigate(
+            hashOf(same && route.kind === "page" ? { ...route, peek: review } : { kind: "ticket", ticket: review }),
+          );
+        }
+        if (!same) navigate(hash);
+        setWish({ ticket, action });
+      },
+    }));
+  }
+  const { rows, first, message } = resolve(tickets, commands, entries, open, query, defaults);
+  const matches = rows.map((r) => ("hash" in r ? openTicket(r) : r));
+  const groups: { group: string; start: number; options: Result[] }[] = [];
+  for (const [start, row] of matches.entries()) {
+    const last = groups.at(-1);
+    if (last?.group === row.group) last.options.push(row);
+    else groups.push({ group: row.group, start, options: [row] });
+  }
+  return { matches, groups, first, message };
 }
 
 interface Props {
+  ticket: string | undefined;
   place: Place;
   state: BoardSnapshot;
   palette: boolean;
   close: () => void;
+  onBoard: boolean;
+  setWish: (wish: Wish) => void;
 }
 export default function Commands(props: Props) {
   return props.palette ? <Palette {...props} /> : <Help place={props.place} />;
 }
 
-function Palette({ place, state, close }: Props) {
+function identity({ ticket, action, href, group, label }: Result) {
+  return JSON.stringify([ticket?.key, ticket?.itemId, action ?? ticket?.hash ?? href ?? group, label]);
+}
+
+function Palette(props: Props) {
+  const { state, close } = props;
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   const [query, filter] = useState("");
-  const [index, select] = useState(0);
-  // Keep the order stable as new answers arrive. A vanished control cannot be invoked.
-  const [items] = useState(() => results(place, state));
-  const [expired, expire] = useState<Set<Result>>(new Set());
-  useLayoutEffect(() => {
-    function check() {
-      const lost = items.filter((item) => !valid(item) && !expired.has(item));
-      if (lost.length) expire(new Set([...expired, ...lost]));
-    }
-    const observer = new MutationObserver(check);
-    observer.observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["disabled", "hidden", "aria-disabled", "aria-label", "data-palette", "data-action"],
-    });
-    window.addEventListener("resize", check);
-    check();
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", check);
-    };
-  }, [items, expired]);
-  const search = query.trim().toLowerCase();
-  const matches = items.filter((item) => item.label.toLowerCase().includes(search));
+  const [entries] = useState(() => menu(props.place));
+  const { groups, matches, message, first } = results(props, entries, query);
+  const initial = { query, key: matches[first] && identity(matches[first]) };
+  const [picked, select] = useState<{ query: string; key: string | undefined; chosen?: boolean; changed?: boolean }>(
+    initial,
+  );
+  const index = matches.findIndex((row) => !row.disabled && identity(row) === picked.key);
+  if (picked.query !== query) select(initial);
+  else if (picked.key && (index < 0 || (!picked.chosen && index !== first)))
+    select({ query, key: undefined, changed: true });
   const selected = matches[index];
-  const active = selected ? id + selected.i : undefined;
+  const active = selected ? id + index : undefined;
   useEffect(() => {
     input.current?.focus();
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: other words put another row at the same place
   useLayoutEffect(() => {
     if (active) document.getElementById(active)?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+  }, [active, query]);
   function choose(item: Result) {
-    if (expired.has(item) || !valid(item)) return;
+    if (item.disabled) return;
     flushSync(close);
-    if (valid(item)) item.run();
+    item.run(state);
   }
   return (
     <div className="palette">
@@ -212,63 +255,66 @@ function Palette({ place, state, close }: Props) {
         aria-autocomplete="list"
         aria-activedescendant={active}
         aria-label="Find a command or ticket"
-        placeholder="Search pages, projects, tickets and actions…"
+        placeholder="Ticket, action or page…"
         value={query}
         autoComplete="off"
-        onChange={(e) => {
-          filter(e.target.value);
-          select(0);
-        }}
+        onChange={(e) => filter(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || !selected) return;
+          if (e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || !matches.length) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
-            select((index + matches.length + (e.key === "ArrowDown" ? 1 : -1)) % matches.length);
-          } else if (e.key === "Enter" && !e.repeat) {
+            const step = e.key === "ArrowDown" ? 1 : -1;
+            let next = index < 0 && step < 0 ? 0 : index;
+            for (let i = 0; i < matches.length; i++) {
+              next = (next + step + matches.length) % matches.length;
+              const row = matches[next];
+              if (row && !row.disabled) return select({ query, key: identity(row), chosen: true });
+            }
+          } else if (e.key === "Enter" && selected && !e.repeat) {
             e.preventDefault();
             choose(selected);
           }
         }}
       />
       <div id={id} role="listbox" aria-label="Matches">
-        {Array.from(
-          Map.groupBy(matches, (r) => r.group),
-          ([group, options]) => (
-            <fieldset key={group}>
-              <legend className="small">{group}</legend>
-              {options.map((item) => {
-                const option = id + item.i;
-                return (
-                  <button
-                    disabled={expired.has(item)}
-                    type="button"
-                    role="option"
-                    aria-selected={item === selected}
-                    key={option}
-                    id={option}
-                    tabIndex={-1}
-                    className="row plain"
-                    onClick={() => choose(item)}
-                  >
-                    <Icon name={item.icon} />
-                    <span className="grow">{item.label}</span>
-                    {item.hint && <kbd>{item.hint}</kbd>}
-                  </button>
-                );
-              })}
-            </fieldset>
-          ),
-        )}
+        {groups.map(({ group, start, options }) => (
+          <fieldset key={start} aria-label={group === props.ticket ? group : undefined}>
+            {group !== props.ticket && <legend className="small">{group}</legend>}
+            {options.map((item, i) => {
+              const option = id + (start + i);
+              return (
+                <button
+                  disabled={item.disabled}
+                  type="button"
+                  role="option"
+                  aria-selected={item === selected}
+                  key={identity(item)}
+                  id={option}
+                  tabIndex={-1}
+                  className="row plain"
+                  onClick={() => choose(item)}
+                >
+                  <Icon name={item.icon} />
+                  <span className="grow">{item.label}</span>
+                  {item.hint && <kbd>{item.hint}</kbd>}
+                </button>
+              );
+            })}
+          </fieldset>
+        ))}
       </div>
       <div className="small row">
         <span className="grow" role="status">
-          {expired.size > 0
-            ? "Actions changed. Reopen for updates."
-            : matches.length
-              ? `${matches.length} ${matches.length === 1 ? "result" : "results"}`
-              : "No results"}
+          {message ??
+            (picked.changed ? (
+              "The list changed. Choose again."
+            ) : (
+              <span className="count">
+                {matches.length} {matches.length === 1 ? "result" : "results"}
+              </span>
+            ))}
         </span>
-        ↑ ↓ Move · Enter Open · Esc Close
+        <span className="hints">↑ ↓ Move · Enter Open · Esc Close</span>
       </div>
     </div>
   );

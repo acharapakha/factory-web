@@ -155,7 +155,6 @@ function List(props: Props) {
       type="button"
       id="addProject"
       className={empty ? "primary" : ""}
-      data-palette="Add project"
       onClick={blocked ? undefined : add}
       aria-disabled={!!blocked}
     >

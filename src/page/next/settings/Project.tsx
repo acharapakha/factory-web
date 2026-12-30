@@ -224,7 +224,6 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
               key={action.revision}
               disabled={!!blocked || pending || !(canAsk(control) || control.state === "asking")}
               aria-label={`${verb} ${name}`}
-              data-palette=""
               onClick={() => projects.ask(action, name)}
             >
               {sending ? "Sending…" : verb}

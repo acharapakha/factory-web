@@ -1,22 +1,129 @@
 import type { Board, TicketQueue } from "../../client.ts";
 import { hashOf } from "../../routes.ts";
+import { currentAttempts } from "../../view.ts";
+import type { Ticket, TicketCommand } from "./ticket-commands.ts";
+
+export interface Destination extends Ticket {
+  label: string;
+  hash: string;
+  older?: boolean;
+}
+
+function titleOf({ key, title }: { key: string; title?: string | undefined }) {
+  return title ? `${key} · ${title}` : key;
+}
 
 // A tracker-only ticket has no attempt to inspect. Show its row, leaving Start to the board.
 export function destinations(board: Board, queue?: TicketQueue) {
-  const attempts = Map.groupBy(board.items, (item) => item.ticket.key);
-  const links = board.items.map(({ ticket: { key, title }, status: { itemId } }) => {
-    const label = title ? `${key} · ${title}` : key;
+  const current = currentAttempts(board.items);
+  const keys = new Set(board.items.map((item) => item.ticket.key));
+  const links: Destination[] = board.items.map(({ ticket, status: { itemId } }) => {
+    const label = titleOf(ticket);
+    const older = !current.has(itemId);
     return {
-      label: attempts.get(key)?.length === 1 ? label : `${label} · ${itemId}`,
+      key: ticket.key,
+      itemId,
+      older,
+      label: older ? `${label} · ${itemId}` : label,
       hash: hashOf({ kind: "ticket", ticket: { name: itemId, tab: 0 } }),
     };
   });
   if (queue?.projectId === board.projectId)
-    for (const { key, title } of queue.answer?.list.tickets ?? [])
-      if (!attempts.has(key))
+    for (const ticket of queue.answer?.list.tickets ?? [])
+      if (!keys.has(ticket.key))
         links.push({
-          label: title ? `${key} · ${title}` : key,
-          hash: hashOf({ kind: "page", page: "board", choices: { list: "1", q: key } }),
+          key: ticket.key,
+          label: titleOf(ticket),
+          hash: hashOf({ kind: "page", page: "board", choices: { list: "1", q: ticket.key } }),
         });
   return links;
+}
+
+const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
+const numberOf = (key: string) => key.match(/\d+$/)?.[0];
+
+const vocabulary = {
+  stop: ["stop kill halt pause", "agent"],
+  review: ["review approve accept merge send return decide", "the change back"],
+  instruct: ["tell instruct write say steer", "the agent"],
+  resume: ["resume continue", ""],
+  start: ["start restart retry", "again"],
+  pull: ["pull pr github", "open request"],
+  cancel: ["cancel", "run"],
+  open: ["open", "ticket"],
+} as const;
+
+export function resolve<C extends TicketCommand, P extends { label: string; group: string }>(
+  tickets: Destination[],
+  commands: (ticket: Destination) => C[],
+  places: P[],
+  open: Destination | undefined,
+  query: string,
+  defaults: P[] = [],
+) {
+  const words = wordsOf(query);
+  const terms = [...words];
+  const namedBy = (word: string) =>
+    tickets.filter((t) => !t.older && (t.key.toLowerCase() === word || numberOf(t.key) === word));
+  let named: Destination | undefined;
+  for (const [i, word] of words.entries()) {
+    const found = namedBy(word);
+    if (found.length > 1) return { rows: found, first: 0 };
+    if (found.length) {
+      named = found[0];
+      terms.splice(i, 1);
+      break;
+    }
+  }
+
+  const ticket = named ?? open;
+  const link = named && { ...named, label: `Open ${named.label}` };
+  const offered = ticket ? commands(ticket) : [];
+  function fits(kind: keyof typeof vocabulary) {
+    const [verbs, extra] = vocabulary[kind];
+    const matches = (word: string) => (candidate: string) => (named ? candidate.startsWith(word) : candidate === word);
+    const all = wordsOf(`${verbs} ${extra}`);
+    const verb = verbs.split(" ");
+    return (
+      terms.every((w) => all.some(matches(w))) &&
+      terms.some((w) => (kind !== "cancel" || w.length >= 3) && verb.some(matches(w)))
+    );
+  }
+  if (!terms.length) {
+    if (!ticket) return { rows: defaults, first: defaults.length ? 0 : -1 };
+    const rows = offered.filter((c) => c.action.kind !== "cancel");
+    if (link) return { ticket, rows: [link, ...rows], first: 0 };
+    const first = rows.findIndex((c) => !c.disabled && c.action.kind !== "stop");
+    return { ticket, rows, first, message: rows.length ? undefined : "No commands here, so try a ticket or page." };
+  }
+  const actions = offered.filter((c) => fits(c.action.kind));
+  const rows = link && fits("open") ? [link, ...actions] : actions;
+  if (rows.length) return { ticket, rows, first: rows.length === 1 && !actions[0]?.disabled ? 0 : -1 };
+
+  const matches = ({ label }: { label: string }) => {
+    const candidates = [...wordsOf(label), ...label.toLowerCase().split(/[^\p{L}\p{N}]+/u)];
+    return words.every((word) => candidates.some((c) => c.startsWith(word)));
+  };
+  const found = places.filter((p) => matches({ label: p.group === "Help" ? `${p.label} help` : p.label }));
+  const exact = (p: P) =>
+    (p.group === "Pages" || p.group === "Projects") && p.label.split(" · ", 1)[0]?.toLowerCase() === words.join(" ");
+  const links = [
+    ...found.filter(exact),
+    ...(named && link && matches(named) ? [link] : []),
+    ...tickets.filter((t) => t !== named && matches(t)),
+    ...found.filter((p) => !exact(p)),
+  ];
+  if (links.length) return { rows: links, first: 0 };
+  if (link) return { rows: [link], first: 0, message: "Nothing matches." };
+  const example = tickets.find((t) => !t.older && numberOf(t.key));
+  const number = example && numberOf(example.key);
+  const stop =
+    number && namedBy(number).length === 1 && commands(example).some((c) => c.action.kind === "stop" && !c.disabled);
+  return {
+    rows: [],
+    first: -1,
+    message: number
+      ? `Nothing matches. Try a ticket (${number}), a ticket and what to do${stop ? ` (${number} stop)` : ""}, or a page (agents).`
+      : "Nothing matches. Try a page (agents) or a project.",
+  };
 }

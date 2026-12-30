@@ -13,18 +13,6 @@
   border-bottom: 1px solid var(--border);
   padding-bottom: 6px;
 }
-kbd {
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--muted);
-  background: var(--soft);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 1px 6px;
-  min-width: 23px;
-  text-align: center;
-  white-space: nowrap;
-}
 .palette {
   display: grid;
   gap: 12px;
@@ -61,4 +49,21 @@ kbd {
 }
 .palette button svg {
   color: var(--muted);
+}
+
+.palette button:disabled {
+  color: var(--muted);
+}
+.palette .count {
+  position: absolute;
+  clip-path: inset(50%);
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .palette button.plain {
+    min-height: max(44px, var(--control));
+  }
+  .palette kbd,
+  .palette .hints {
+    display: none;
+  }
 }

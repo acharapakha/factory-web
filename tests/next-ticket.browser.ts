@@ -137,6 +137,18 @@ const presses = (page: Page) =>
     () => (window as unknown as { presses: { commandId: string; action: Record<string, string> }[] }).presses,
   );
 
+test("Tell the agent leaves Chat and focuses the instruction without sending it", async (t) => {
+  const { page, open } = await setup(t);
+  await open("chat", "#overview?peek=item-1&tab=4");
+  await page.getByRole("textbox", { name: "Question" }).waitFor();
+  await page.keyboard.press("Control+k");
+  await page.locator(".palette input:focus").fill("tell the agent");
+  await page.keyboard.press("Enter");
+  await page.getByRole("tab", { name: "Activity", selected: true }).waitFor();
+  await page.locator(".instruction textarea:focus").waitFor();
+  assert.deepEqual(await presses(page), []);
+});
+
 test("Chat follows one conversation through an answer and a failed follow-up", async (t) => {
   const { page, open } = await setup(t);
   for (const width of [1280, 400]) {
@@ -675,15 +687,26 @@ test("an open confirmation detects revision, stopped run and cancellation risk c
 });
 
 // Why: the same label can cancel a different revision after a refresh.
-test("a palette action expires when its run changes under the same name", async (t) => {
+test("the palette clears the selection when a run changes under the same name", async (t) => {
   const { page, open } = await setup(t);
   await open("revision", "#ticket/item-1/0");
   await page.getByRole("button", { name: "Cancel run", exact: true }).waitFor();
   await page.keyboard.press("Control+k");
-  await page.locator(".palette input:focus").fill("Cancel run");
-  await page.locator(".palette button:enabled").waitFor();
+  const field = page.locator(".palette input:focus");
+  await field.waitFor();
+  const option = page.getByRole("option", { name: "Cancel run…", exact: true });
+  await field.fill("Cancel run");
+  await option.waitFor();
+  assert.ok(await option.isEnabled());
+  await option.hover();
+  await page.mouse.down();
   await update(page, "revision");
-  await page.locator(".palette button:disabled").waitFor();
+  await page.locator(".palette [role=status]").filter({ hasText: "The list changed. Choose again." }).waitFor();
+  // The press began on the row of the earlier revision.
+  await page.mouse.up();
+  await page.getByLabel("Find a command or ticket").focus();
+  assert.ok(await option.isEnabled());
+  assert.equal(await field.getAttribute("aria-activedescendant"), null);
   await page.keyboard.press("Enter");
   await page.locator(".palette input:focus").waitFor();
   assert.deepEqual(await presses(page), []);

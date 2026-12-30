@@ -34,7 +34,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const { list, problem } = snapshot;
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
-  const { page, full, target, missing } = useNavigation(controller);
+  const { page, full, target, missing, setWish, pending } = useNavigation(controller);
   const onBoard = page.page === "board";
   const agents = page.page === "agents";
   const inbox = page.page === "inbox";
@@ -230,7 +230,13 @@ export function App({ controller, projects }: { controller: BoardController; pro
               )}
             </div>
             <span className="grow" />
-            <Tools key={JSON.stringify([current, location.hash])} state={state} name={title} />
+            <Tools
+              key={JSON.stringify([current, location.hash])}
+              state={state}
+              name={title}
+              setWish={setWish}
+              onBoard={onBoard}
+            />
             {!global && !all && (
               <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
                 <i className={fresh ? "health" : "health warn"} />
@@ -257,7 +263,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               <Notice>
                 {connection.problem && PROBLEMS[connection.problem]}{" "}
                 {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
-                <button type="button" data-palette="Refresh board" onClick={controller.refresh}>
+                <button type="button" onClick={controller.refresh}>
                   Refresh
                 </button>
               </Notice>
@@ -286,7 +292,12 @@ export function App({ controller, projects }: { controller: BoardController; pro
               </Suspense>
             ) : onBoard && !global && board && data ? (
               <Suspense fallback={<p role="status">Opening board…</p>}>
-                <BoardPage key={board.projectId} {...{ board, data, controller, state }} base={page} />
+                <BoardPage
+                  key={board.projectId}
+                  {...{ board, data, controller, state }}
+                  pending={target ? undefined : pending}
+                  base={page}
+                />
               </Suspense>
             ) : (
               !global &&
@@ -323,6 +334,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 rows={data.rows}
                 inbox={data}
                 key={JSON.stringify([current, itemId])}
+                pending={pending}
+                setWish={setWish}
                 {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
               />
             </Suspense>

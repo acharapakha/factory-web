@@ -402,28 +402,6 @@ test("settings load on demand and the tracker follows the named project, includi
   assert.deepEqual(await main.locator("a, button, section").allInnerTexts(), ["All projects"]);
 });
 
-// Why: the project button survives the poll, but its label and action can reverse.
-test("a palette entry for Stop expires when the same button becomes Start", async (t) => {
-  const rows: ProjectRow[] = [shop, docs];
-  const { page, base, button, presses } = await setup(t, 1280, rows);
-  await page.goto(`${base}?project=docs#settings/project`);
-  await button("Stop project Docs").waitFor();
-  await page.keyboard.press("Control+k");
-  await page.locator(".palette input:focus").fill("Stop project Docs");
-  const selected = page.getByRole("option", { name: "Stop project Docs" });
-  await selected.waitFor();
-  assert.ok(await selected.isEnabled());
-  // Keep the node and revision so only the label gives away the change.
-  rows[1] = { ...docs, state: "paused" };
-  await page.locator('main [aria-label="Start project Docs"]').waitFor();
-  await page.locator(".palette button:disabled").waitFor();
-  assert.ok(await selected.isDisabled());
-  await page.keyboard.press("Enter");
-  await page.locator(".palette input:focus").waitFor();
-  assert.equal(await page.getByText("Start this project?").count(), 0);
-  assert.deepEqual(presses, []);
-});
-
 // Why: selecting a project must neither move it nor lend its numbers or a failed read to another row.
 test("Settings keeps engine order and retries one project from an old System link", async (t) => {
   const { page, base, button, data, fits } = await setup(t, 1280, [shop, docs]);

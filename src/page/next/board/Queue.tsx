@@ -66,12 +66,7 @@ export function Queue({
           <>
             {!answer && !old && !busy && "No tracker answer yet"}
             {later && !busy && <span>Try again at {clock(later)}</span>}
-            <button
-              type="button"
-              disabled={busy || !!later}
-              data-palette={old ? "Retry queue sync" : `Sync ${name}`}
-              onClick={retry}
-            >
+            <button type="button" disabled={busy || !!later} onClick={retry}>
               {busy ? "Syncing…" : old ? "Retry" : `Sync ${name}`}
             </button>
           </>

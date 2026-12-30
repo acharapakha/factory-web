@@ -4,13 +4,29 @@ import { PageBoundary } from "../ui/Boundary.tsx";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { here } from "./keys.ts";
+import type { Wish } from "./ticket-commands.ts";
 
 const Commands = lazy(() => import("./Commands.tsx"));
 
-export function Tools({ name, state }: { name: string; state: BoardSnapshot }) {
+const hint = navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K";
+
+export function Tools({
+  name,
+  state,
+  ticket,
+  onBoard,
+  setWish,
+}: {
+  name: string;
+  state: BoardSnapshot;
+  ticket?: string;
+  onBoard: boolean;
+  setWish: (wish?: Wish) => void;
+}) {
   const [place, show] = useState<ReturnType<typeof here>>();
   const [palette, setPalette] = useState(false);
   function open(search: boolean) {
+    setWish();
     setPalette(search);
     show(here());
   }
@@ -21,12 +37,13 @@ export function Tools({ name, state }: { name: string; state: BoardSnapshot }) {
         type="button"
         className="commandButton"
         data-command="commands"
-        aria-label="Commands"
-        title="Commands (Ctrl or Cmd K)"
+        aria-label={`Find or do… ${hint}`}
+        title={`Find or do… (${hint})`}
         onClick={() => open(true)}
       >
         <Icon name="search" />
-        <span>Commands</span>
+        <span>Find or do…</span>
+        <kbd>{hint}</kbd>
       </button>
       <button
         className="plain square"
@@ -39,10 +56,18 @@ export function Tools({ name, state }: { name: string; state: BoardSnapshot }) {
         ?
       </button>
       {place && (
-        <Dialog title={palette ? "Commands" : `${name} shortcuts`} close={close}>
+        <Dialog title={palette ? (ticket ?? "Find or do") : `${name} shortcuts`} close={close}>
           <PageBoundary address="commands">
             <Suspense fallback={<p role="status">Opening…</p>}>
-              <Commands place={place} state={state} palette={palette} close={close} />
+              <Commands
+                ticket={ticket}
+                onBoard={onBoard}
+                setWish={setWish}
+                place={place}
+                state={state}
+                palette={palette}
+                close={close}
+              />
             </Suspense>
           </PageBoundary>
         </Dialog>
