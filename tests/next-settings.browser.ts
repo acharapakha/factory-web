@@ -348,7 +348,10 @@ test("settings load on demand and the tracker follows the named project, includi
   data.partial = true;
   // Becoming visible asks again for every active read, including the tracker if it was left running.
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.getByText("0 of 3 open · Waiting count couldn't be read").waitFor();
+  const unknown = main.getByText("0 of 3 open · Waiting count couldn't be read");
+  const reason = "Incomplete information about approvals. More decisions may be waiting.";
+  await unknown.getByTitle(reason).hover();
+  assert.ok((await unknown.ariaSnapshot()).includes(`Waiting count couldn't be read. ${reason}`));
   assert.ok(!loaded.some((url) => url.endsWith("/data/queue")));
   await main.getByRole("link", { name: "Docs", exact: true }).click();
   await page.waitForURL(`${base}?project=docs#settings/project`);
@@ -410,7 +413,9 @@ test("Settings keeps engine order and retries one project from an old System lin
   const main = page.locator("main");
   data.docsWork = true;
   const shopFacts = main.getByText("0 of 3 open · 0 waiting for you · Automatic · New starts open");
-  const docsFacts = main.getByText("2 of 8 open · at least 1 waiting for you · Manual · New starts closed");
+  const docsFacts = main
+    .getByText("2 of 8 open · at least 1 waiting for you")
+    .filter({ hasText: " · Manual · New starts closed" });
   // Why: a ticket cancels the other project's read. Closing it must start that read again.
   await page.goto(`${base}#settings?peek=item-1`);
   await shopFacts.waitFor();
@@ -421,6 +426,10 @@ test("Settings keeps engine order and retries one project from an old System lin
     await page.getByRole("heading", { name: "Settings" }).waitFor();
     await shopFacts.waitFor();
     await docsFacts.waitFor();
+    assert.equal(await shopFacts.locator("[title]").count(), 0);
+    const reason = "2 open tickets aren't loaded.";
+    await docsFacts.getByTitle(reason).hover();
+    assert.ok((await docsFacts.ariaSnapshot()).includes(`at least 1 waiting for you. ${reason}`));
     // Why: a lower bound is an answer, so the row needs no retry.
     assert.equal(await button("Retry Docs").count(), 0);
     assert.equal(await page.getByRole("link", { name: "System" }).count(), 0);
@@ -437,7 +446,7 @@ test("Settings keeps engine order and retries one project from an old System lin
   await main.getByText("This project couldn't be read.").waitFor();
   await docsFacts.waitFor();
   data.unavailable = "";
-  await button("Retry Shop").click();
+  await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry Shop").click()]);
   await shopFacts.waitFor({ timeout: 3000 });
   await docsFacts.waitFor();
   assert.deepEqual(
@@ -541,11 +550,18 @@ test("the project page saves and closes starts on a phone", async (t) => {
   data.unavailable = "shop";
   await close.click();
   await page.getByText(/Old board answer/).waitFor();
+  const tickets = page.locator("#starts dd").first();
+  const reason = "Waiting for the new start settings.";
+  assert.equal(await tickets.getByTitle(reason).innerText(), "Unknown");
+  assert.ok((await tickets.ariaSnapshot()).includes(`Unknown. ${reason}`));
   assert.ok(await close.isDisabled());
+  assert.equal(await page.getByText("New starts open").count(), 0);
+  assert.equal(await page.getByText("0 of 8 open").count(), 0);
   assert.ok(await close.evaluate((node) => node === document.activeElement));
   data.unavailable = "";
-  await button("Retry").click();
+  await button("Retry").press("Enter");
   await button("Open new starts").waitFor();
+  await page.locator("main h2:focus").filter({ hasText: "Shop" }).waitFor({ timeout: 1000 });
   assert.ok(await button("Open new starts").isEnabled());
   assert.partialDeepStrictEqual(presses, [
     { kind: "set_starts", projectId: "shop", mode: "manual", maxOpen: 7 },
@@ -566,12 +582,43 @@ test("the project page saves and closes starts on a phone", async (t) => {
   await page.reload();
   await page.getByText("Starts couldn't be read.").waitFor();
   data.missing = false;
-  await button("Retry").click();
+  await button("Retry").press("Enter");
   await page.getByText("0 of 8 open").waitFor({ timeout: 3000 });
+  await page.locator("section:focus").filter({ hasText: "Starts" }).waitFor({ timeout: 1000 });
   data.missing = true;
   await page.getByRole("link", { name: "All projects" }).click();
   await button("Retry Shop").waitFor();
   data.missing = false;
-  await button("Retry Shop").click();
+  await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry Shop").click()]);
   await page.getByText(/0 of 8 open/).waitFor({ timeout: 3000 });
+});
+
+// Why: another tab can change the untouched field while this page holds an edit.
+test("Save combines each edit with the latest policy", async (t) => {
+  const { page, base, button, data, answers, presses } = await setup(t, 1280, [shop]);
+  await page.goto(`${base}#settings/project`);
+  const limit = page.getByLabel("Open tickets at most");
+  await limit.fill("7");
+  data.mode = "manual";
+  data.maxOpen = 5;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.getByText("0 of 5 open").waitFor();
+  answers.push({ state: "done" }, { state: "done" });
+  await button("Save").click();
+  await page.getByText("0 of 7 open").waitFor();
+  assert.equal(presses[0]?.mode, "manual");
+  await button("Automatic").click();
+  data.maxOpen = 8;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.getByText("0 of 8 open").waitFor();
+  await Promise.all([page.waitForResponse("**/data/actions"), button("Save").click()]);
+  assert.equal(presses[1]?.maxOpen, 8);
+});
+
+test("archived settings stay readable even if the board still offers writes", async (t) => {
+  const { page, base, button } = await setup(t, 1280, [{ ...shop, state: "archived" }]);
+  await page.goto(`${base}#settings/project`);
+  await page.getByText("New starts closed", { exact: true }).waitFor();
+  assert.equal(await button("Save").count(), 0);
+  assert.equal(await button("Close new starts").count(), 0);
 });

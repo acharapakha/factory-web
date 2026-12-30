@@ -50,8 +50,8 @@ export function navigate(hash: string, replace = false) {
 export function closeTicket() {
   if (history.state?.depth) history.go(-history.state.depth);
   else {
-    const { page } = current();
-    navigate(hashOf({ kind: "page", page: page.page, choices: page.choices }), true);
+    const { peek, ...page } = current().page;
+    navigate(hashOf(page), true);
   }
 }
 

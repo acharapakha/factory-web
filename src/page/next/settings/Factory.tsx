@@ -17,10 +17,13 @@ import {
   unready,
 } from "../../project-words.ts";
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
+import { openElsewhere } from "../../queue-view.ts";
 import { isFresh } from "../../view.ts";
 import { useBoards } from "../all/useBoards.ts";
+import { openTicketsReason } from "../board/model.ts";
 import { countText, summary } from "../overview/summary.ts";
 import type { Options } from "../shell/Scope.tsx";
+import { Count } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Addition, address, Progress } from "./Addition.tsx";
@@ -76,18 +79,23 @@ function Facts({
       </div>
     );
   const { admission } = board;
-  const { total } = summary(board, now, true);
+  const { total, incomplete } = summary(board, now, true);
+  const reason = incomplete
+    ? (openTicketsReason(board.older, openElsewhere(board)) ??
+      `Incomplete information about ${incomplete}. More decisions may be waiting.`)
+    : undefined;
   const status = old ? unreadableStarts : starts(row?.state, admission);
-  const facts = [
-    admission && capacity(admission),
-    total === "?" ? "Waiting count couldn't be read" : `${countText(total)} waiting for you`,
-    admission && policy(admission),
-    status,
-    !admission && status !== unreadableStarts && unreadableStarts,
-  ];
+  const facts = [admission && policy(admission), status, !admission && status !== unreadableStarts && unreadableStarts];
   return (
     <div className="row wrap">
-      <p>{facts.filter(Boolean).join(" · ")}</p>
+      <p>
+        {admission && `${capacity(admission)} · `}
+        <Count inline="text" value={total} reason={reason}>
+          {total === "?" ? "Waiting count couldn't be read" : `${countText(total)} waiting for you`}
+        </Count>
+        {" · "}
+        {facts.filter(Boolean).join(" · ")}
+      </p>
       {(!admission || total === "?") && again}
     </div>
   );

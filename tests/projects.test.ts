@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { json } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import applied from "@acharapakha/factory-client/examples/commands/CommandReceipt/applied.json" with { type: "json" };
+import draining from "@acharapakha/factory-client/examples/intake/Admission/draining.json" with { type: "json" };
 import { type AddProject, type ControlProject, type Outcome, type Press, pressIn } from "../src/actions.ts";
 import { addingAnswered, addingListed, controlAnswered } from "../src/page/project-presses.ts";
 import {
@@ -23,6 +29,10 @@ import { createProjectsStore } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { ReadQuery } from "../src/page/source.ts";
 import { boardProjects, type ProjectRow } from "../src/projects.ts";
+
+import { serveBoard } from "../src/server.ts";
+import { sessions } from "../src/sessions.ts";
+import { freePort } from "./start-board.ts";
 
 const SHOP = "00000000-0000-4000-8000-000000000001";
 const DOCS = "00000000-0000-4000-8000-000000000002";
@@ -720,8 +730,84 @@ test("start settings go straight to the project and wait only for their own rece
   source.update({ receipts: { [press.commandId]: { state: "done" } } });
   await later(5000);
   assert.deepEqual([control().state, heard, store.getSnapshot().awaitingList], ["none", ["starts"], []]);
+  source.update({ projects: { ...list, rows: [row({ projectId: DOCS, state: "archived" })] } });
+  await later(5000);
+  store.changeStarts(action, "docs");
+  assert.equal(sent.length, 1);
   jump(61000);
   store.changeStarts(action, "docs");
   assert.equal(sent.length, 1);
   assert.match(controlNotice(control())?.text ?? "", /list is old/);
+});
+
+// Why: the command may take effect after a board was requested, even after its answer was cached.
+test("a successful admission receipt retires both finished and pending boards", async (t) => {
+  const held = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let reads = 0;
+  const { login } = await factory(t, async (path) => {
+    if (path.endsWith("/work")) return { projectId: "proj-1", items: [] };
+    if (path.endsWith("/commands/cmd-1"))
+      return {
+        ...applied.value,
+        operationName: "DrainAdmission",
+        originalSchemaId: "urn:factory:intake:DrainAdmission:1",
+        resultingRef: { ...applied.value.resultingRef, kind: "admission", schemaId: "urn:factory:intake:Admission:1" },
+      };
+    if (!path.endsWith("/admission")) return;
+    const drainingNow = ++reads > 2;
+    if (reads === 2) {
+      started.resolve();
+      await held.promise;
+    }
+    return { ...draining.value, draining: drainingNow };
+  });
+  const project = await boardProjects({ ...login, projectId: "proj-1" }, 4000).open();
+  assert.ok(project);
+  const { board, receipt } = project.reads;
+  assert.equal((await board()).admission?.draining, false);
+  assert.deepEqual(await receipt("cmd-1"), { state: "done" });
+  const earlier = board();
+  await Promise.race([earlier, started.promise]);
+  assert.equal(reads, 2);
+  const retry = board(true);
+  await receipt("cmd-1");
+  const later = board();
+  held.resolve();
+  assert.equal((await retry).admission?.draining, false, "Retry shares the read in progress");
+  assert.equal((await later).admission?.draining, true);
+  assert.equal(reads, 3);
+});
+
+// Why: a page retry must reach the engine before the four-second cache expires.
+test("Retry through the server skips a failed board and then a missing policy", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let reads = 0;
+  const { login } = await factory(t, (path) => {
+    if (path.endsWith("/work") && ++reads > 1) return { projectId: SHOP, items: [] };
+    if (path.endsWith("/admission") && reads > 2) return { ...draining.value, projectId: SHOP };
+  });
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "board-retry-")));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const known = sessions(folder);
+  const entry = known.enter(known.newCode());
+  assert.ok(entry.ok);
+  const port = Number(await freePort());
+  t.after(await serveBoard({ port, files: new Map(), sessions: known, projects: boardProjects(login, 4000) }));
+  const headers = {
+    Host: `factory.localhost:${port}`,
+    "Sec-Fetch-Site": "same-origin",
+    Cookie: `board-${port}=${entry.session}`,
+    "X-Board-Key": entry.key,
+  };
+  const read = (path: string) =>
+    new Promise<unknown>((resolve, reject) => {
+      request({ host: "127.0.0.1", port, path, headers }, (response) => resolve(json(response)))
+        .on("error", reject)
+        .end();
+    });
+  assert.deepEqual(await read("/data/board"), { problem: "no_answer" });
+  assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { items: [] });
+  assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { admission: { draining: true } });
+  assert.equal(reads, 3);
 });

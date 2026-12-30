@@ -9,7 +9,7 @@ const KEY = "board-key";
 function pathFor(query: ReadQuery) {
   switch (query.kind) {
     case "board":
-      return "/data/board";
+      return query.retry ? "/data/board?retry=1" : "/data/board";
     case "approval":
       return isId(query.approvalId) ? `/data/${query.whole ? "whole" : "approvals"}/${query.approvalId}` : undefined;
     case "manual":

@@ -2,11 +2,14 @@ import * as words from "@acharapakha/factory-client/words";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ControlProject, Starts } from "../../../actions.ts";
 import type { Admission, Board } from "../../../reads.ts";
+import { WAITING_FOR_STARTS } from "../../controller.ts";
+import { useKeptPlace } from "../../kept-place.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import { canAsk } from "../../project-presses.ts";
-import { canOpen, controlOf, hasNoControl, isOld, NO_CONTROL } from "../../project-words.ts";
+import { canChangeStarts, canOpen, controlOf, hasNoControl, isOld, NO_CONTROL } from "../../project-words.ts";
 import { syncTiming } from "../../queue-rules.ts";
 import { clock, isFresh } from "../../view.ts";
+import { Count } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { address } from "./Addition.tsx";
@@ -15,7 +18,9 @@ import { capacity, github, policy, starts, tracker, unreadableStarts, when } fro
 import { ControlResult, ListStatus, Pill } from "./Status.tsx";
 
 function StartSettings({
-  board,
+  admission: current,
+  previous,
+  operations,
   retry,
   sending,
   disabled,
@@ -23,7 +28,9 @@ function StartSettings({
   status,
   projectId,
 }: {
-  board: Board | undefined;
+  admission: Admission | undefined;
+  previous: Admission | undefined;
+  operations: Board["operations"];
   retry: () => void;
   sending: ControlProject["kind"] | undefined;
   disabled: boolean;
@@ -31,8 +38,10 @@ function StartSettings({
   status: string;
   projectId: string;
 }) {
-  const [draft, edit] = useState<{ mode: Admission["mode"]; limit: string }>();
-  if (!board?.admission)
+  const [editedMode, setMode] = useState<Admission["mode"]>();
+  const [editedLimit, setLimit] = useState<string>();
+  const admission = current ?? previous;
+  if (!admission)
     return (
       <div className="row wrap">
         <p>Starts couldn't be read.</p>
@@ -41,11 +50,12 @@ function StartSettings({
         </button>
       </div>
     );
-  const { admission, operations } = board;
-  const { mode, limit } = draft ?? { mode: admission.mode, limit: String(admission.maxOpen) };
+  const mode = editedMode ?? admission.mode;
+  const limit = editedLimit ?? String(admission.maxOpen);
   const maxOpen = Number(limit);
   const changed = mode !== admission.mode || maxOpen !== admission.maxOpen;
-  if (draft && !changed) edit(undefined);
+  if (editedMode === admission.mode) setMode(undefined);
+  if (editedLimit !== undefined && maxOpen === admission.maxOpen) setLimit(undefined);
   const valid = Number.isInteger(maxOpen) && maxOpen >= 1 && maxOpen <= 2147483647;
   const { draining } = admission;
   const editable = operations?.includes("SetAdmission");
@@ -53,10 +63,18 @@ function StartSettings({
     <>
       <dl>
         <dt>Tickets</dt>
-        <dd>{capacity(admission)}</dd>
+        <dd>
+          {current ? (
+            capacity(current)
+          ) : (
+            <Count inline="text" value="?" reason={WAITING_FOR_STARTS}>
+              Unknown
+            </Count>
+          )}
+        </dd>
         <dt>Status</dt>
         <dd>{status}</dd>
-        {!editable && (
+        {!editable && current && (
           <>
             <dt>Mode</dt>
             <dd>{policy(admission)}</dd>
@@ -84,7 +102,7 @@ function StartSettings({
                     type="button"
                     aria-pressed={mode === value}
                     onClick={() => {
-                      if (mode !== value) edit({ mode: value, limit });
+                      if (mode !== value) setMode(value);
                     }}
                   >
                     {value === "auto" ? "Automatic" : "Manual"}
@@ -103,7 +121,7 @@ function StartSettings({
                 max="2147483647"
                 required
                 value={limit}
-                onChange={(event) => edit({ mode, limit: event.target.value })}
+                onChange={(event) => setLimit(event.target.value)}
               />
               <button
                 type="submit"
@@ -144,6 +162,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const { control, list, awaitingList } = snapshot;
   const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
+  const previous = connection.state === "shown" ? connection.previousAdmission : undefined;
   const old = isOld(snapshot, now);
   const pending = awaitingList.includes(current);
   const row = list?.state === "listed" ? list.rows.find((r) => r.projectId === current) : undefined;
@@ -156,6 +175,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const verb = stops ? "Stop project" : "Start project";
   const closed = list?.state === "listed" ? list.closedBecause : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
+  const place = useKeptPlace("#starts, #retryBoard", heading);
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
     scrollTo(0, 0);
@@ -183,7 +203,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
       </div>
     );
   return (
-    <div className="projectSettings stack">
+    <div className="projectSettings stack" {...place}>
       {back}
       <div className="row wrap">
         <h2 ref={heading} tabIndex={-1}>
@@ -205,7 +225,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
         <Notice>
           {"problem" in connection && connection.problem && PROBLEMS[connection.problem]}{" "}
           {board && `Old board answer from ${when(board.asOf, now)}.`}
-          <button type="button" onClick={controller.refresh}>
+          <button id="retryBoard" type="button" onClick={controller.retryBoard}>
             Retry
           </button>
         </Notice>
@@ -272,21 +292,23 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
           )}
         </dl>
       </section>
-      <section className="surface pad stack">
+      <section className="surface pad stack" id="starts" tabIndex={-1}>
         <h2>Starts</h2>
         <StartSettings
-          board={board}
-          retry={controller.refresh}
+          admission={board?.admission}
+          previous={previous}
+          operations={row && canChangeStarts(row) ? board?.operations : undefined}
+          retry={controller.retryBoard}
           sending={control.state === "sending" ? control.press.action.kind : undefined}
           status={
-            pending
+            pending || previous
               ? "Refreshing…"
               : old || (!row && list?.state !== "older")
                 ? unreadableStarts
                 : starts(row?.state, board?.admission)
           }
           projectId={current}
-          disabled={!fresh || connection.awaitingStarts || old || !row || !canOpen(row) || !canAsk(control)}
+          disabled={!fresh || !board?.admission || old || !canAsk(control)}
           change={(action) => projects.changeStarts(action, name)}
         />
       </section>

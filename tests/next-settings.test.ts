@@ -43,7 +43,7 @@ test("tracker reports the last failure and last success separately and only for 
   assert.equal(tracker("shop", read, now), "Tracker couldn't be read");
   assert.equal(
     tracker("docs", { ...read, queue: { projectId, asking: false, source: "linear" } }, now),
-    "Linear · Not read yet",
+    "Linear · Last sync unknown",
   );
   assert.equal(tracker("docs", { ...read, queue: { projectId, asking: false } }, now), "No readable tracker");
   const asking = { ...read, queue: { projectId, asking: true, source: "linear" } };

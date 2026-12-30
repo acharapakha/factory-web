@@ -21,6 +21,8 @@ export const markOf = ({ state }: ProjectRow): string =>
 export const canOpen = ({ projectId, state }: ProjectRow): boolean =>
   projectId !== undefined && ["ready", "down", "paused", "archived"].includes(state);
 
+export const canChangeStarts = (row: ProjectRow): boolean => canOpen(row) && row.state !== "archived";
+
 /** What can be done with it now. A list without its revision comes from a factory that can't do it. */
 export function controlOf({ projectId, revision, state }: ProjectRow): Lifecycle | undefined {
   if (projectId === undefined || revision === undefined) return undefined;
@@ -107,7 +109,7 @@ export function outdated(action: ControlProject, listed: Listed, now: number): O
   const why = unready(listed, now);
   if (listed.list?.state !== "listed" || why === "old") return "old";
   const row = listed.list.rows.find(({ projectId }) => projectId === action.projectId);
-  if (!("revision" in action)) return row && canOpen(row) ? undefined : "changed";
+  if (!("revision" in action)) return row && canChangeStarts(row) ? undefined : "changed";
   if (why) return why;
   const offered = row && controlOf(row);
   return offered?.kind === action.kind && offered.revision === action.revision ? undefined : "changed";

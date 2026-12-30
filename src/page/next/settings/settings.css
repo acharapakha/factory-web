@@ -63,6 +63,7 @@
   border-color: var(--purple);
 }
 .projectEntry .button,
+.projectEntry span[title],
 .projectEntry button {
   position: relative;
 }

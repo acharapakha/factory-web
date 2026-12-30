@@ -808,6 +808,11 @@ export function boardReads(
     }
   }
 
+  /** Also detach a read begun before the change, even if it has yet to answer. */
+  function forget() {
+    last = undefined;
+  }
+
   /** What became of one press. `unknown` when the factory has none with this ID, or none of the board. */
   async function receipt(commandId: string): Promise<Outcome> {
     try {
@@ -817,7 +822,10 @@ export function boardReads(
           throw error;
         },
       );
-      return stored ? outcomeOf(stored) : { state: "unknown" };
+      if (!stored) return { state: "unknown" };
+      const outcome = outcomeOf(stored);
+      if (outcome.state === "done" && ["SetAdmission", "DrainAdmission"].includes(stored.operationName)) forget();
+      return outcome;
     } catch (error) {
       return failed(error);
     }
@@ -951,9 +959,9 @@ export function boardReads(
     return asked.answer;
   }
 
-  const board = (): Promise<Board> => {
+  const board = (retryBoard = false): Promise<Board> => {
     // However long the factory takes, all tabs together ask it one question at a time.
-    if (last && (!last.over || (!retry && performance.now() - last.at <= keepMs))) return last.answer;
+    if (last && (!last.over || (!retryBoard && !retry && performance.now() - last.at <= keepMs))) return last.answer;
     const asked = { answer: ask(), at: performance.now(), over: false };
     const end = () => {
       asked.over = true;
@@ -972,10 +980,7 @@ export function boardReads(
     research,
     talk,
     receipt,
-    /** After a command the kept answer is no longer how it is now. */
-    forget() {
-      last = undefined;
-    },
+    forget,
     review,
     checkpoints,
     activity,

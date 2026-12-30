@@ -14,7 +14,7 @@ export interface PageFile {
 /** What the board reads in one project. */
 export interface ServedProject {
   readonly reads: {
-    readonly board: () => Promise<object>;
+    readonly board: (retry?: boolean) => Promise<object>;
     readonly approval: (id: string) => Promise<object>;
     readonly whole: (id: string) => Promise<object>;
     readonly usage: (itemId: string) => Promise<object>;
@@ -124,6 +124,7 @@ const isKind = (kind: string | undefined): kind is keyof typeof KINDS =>
 type Read = (reads: ServedProject["reads"]) => Promise<object>;
 const READS: ReadonlyMap<string, Read> = new Map<string, Read>([
   ["/data/board", (reads) => reads.board()],
+  ["/data/board?retry=1", (reads) => reads.board(true)],
   ["/data/numbers", (reads) => reads.numbers()],
   ["/data/queue", (reads) => reads.queue(false)],
   ["/data/queue/now", (reads) => reads.queue(true)],

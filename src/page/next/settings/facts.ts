@@ -37,6 +37,6 @@ export function tracker(projectId: string, { queue, readAt, failed }: QueueState
   if (failure) messages.push(`No answer at ${when(failure.at, now)}. ${failureText(failure.reason)}`);
   if (answer)
     messages.push(`${isAnswerOld(answer.at, now) ? "Old answer" : "Last reached"} at ${when(answer.at, now)}`);
-  if (!answer && !failure && !asking) messages.push("Not read yet");
+  if (!answer && !failure && !asking) messages.push("Last sync unknown");
   return messages.join(" · ");
 }

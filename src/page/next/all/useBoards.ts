@@ -29,5 +29,5 @@ export function useBoards({
   useLayoutEffect(() => () => follow([]), [follow]);
   const answers = new Map(others);
   if (current) answers.set(current, connection.state === "shown" && !connection.problem ? connection.board : null);
-  return { answers, retry: (id: string) => (id === current ? controller.refresh() : retry(id)) };
+  return { answers, retry: (id: string) => (id === current ? controller.retryBoard() : retry(id)) };
 }
