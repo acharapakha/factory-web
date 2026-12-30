@@ -111,7 +111,9 @@ function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boo
       return { state: agents.every((agent) => agent.quiet) ? "quiet" : "working", agents };
     }
   }
-  if (!knownTasks(row.status)) return { state: "unknown" };
+  // The factory records no tasks until the first run of a stage.
+  const beforeRun = tasks.variant === "unknown" && (row.status.stage || currentWait(row)?.kind === "code_host");
+  if (!beforeRun && !knownTasks(row.status)) return { state: "unknown" };
   return retryOf(row) ?? { state: "idle", reason: card.says };
 }
 
@@ -196,9 +198,9 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
   if (wait === "resume" || phase === "stopped") return "waiting";
   if (over) return "stuck";
   if (retryOf(row)) return "waiting";
+  if (status.stage?.stageId === "ship") return openApprovals === null ? "unknown" : "working";
   if (WORKING.includes(phase) || phase === "finishing") return "working";
   if (!status.stage) return knownTasks(status) && (!task || phase === "completed") ? "working" : "unknown";
-  if (status.stage.stageId === "ship") return openApprovals === null ? "unknown" : "working";
   if (!task) return "waiting";
   // The owner chooses the direction of the research.
   if (status.stage.stageId === "brief" && phase === "completed") return "needs_you";
@@ -279,7 +281,10 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     state === "working" && !isMerged(progress) && (!status.stage || agentTask(status)?.run?.phase === "finishing");
   if (betweenSteps) {
     says = "The factory is preparing the next step.";
-  } else if (waitingRun && (wait === "resume" || (!wait && agentTask(status)?.run?.phase === "stopped"))) {
+  } else if (
+    waitingRun &&
+    (wait === "resume" || ((!wait || wait === "run_slot") && agentTask(status)?.run?.phase === "stopped"))
+  ) {
     // The full run list can include a stopped run omitted from the tasks on this page.
     if (way !== "resume") {
       says = "The agent's run was stopped. It doesn't go on by itself.";

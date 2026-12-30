@@ -36,6 +36,8 @@ export interface Colors {
 const TONES: Record<NodeState, Tone> = {
   ready: "green",
   working: "blue",
+  waiting: "grey",
+  code_host: "grey",
   owner: "amber",
   blocked: "red",
   failed: "red",
@@ -113,7 +115,11 @@ function drawCard(ctx: CanvasRenderingContext2D, card: PlacedCard, colors: Color
   }
 
   ctx.font = `600 12px ${FONT}`;
-  const word = card.paused ? "Paused" : labels[state === "owner" ? "needs_you" : state];
+  const word = card.paused
+    ? "Paused"
+    : state === "code_host"
+      ? "Waiting for code host"
+      : labels[state === "owner" ? "needs_you" : state];
   const wordWidth = ctx.measureText(word).width;
   ctx.fillStyle = colors.tones.grey.ink;
   ctx.fillText(key, left, y + 18, room - wordWidth - PADDING);

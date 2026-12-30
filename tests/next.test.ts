@@ -146,7 +146,8 @@ test("a ticket the owner stopped stays in progress as Paused with Resume and no 
   const waiting = itemRow("work", "work", "Work", "running", { stageId: "ship", phase: "stopping" });
   waiting.progress.waitsFor = { kind: "resume" };
   const both = { ...stopped, progress: waiting.progress };
-  for (const row of [paused, stopped, waiting, both]) {
+  const slot = { ...stopped, progress: { ...stopped.progress, waitsFor: { kind: "run_slot" } } };
+  for (const row of [paused, stopped, waiting, both, slot]) {
     const data = { ...board, items: [row], approvals: [] };
     const { card } = itemOf(data, "work", BASE_NOW);
     assert.ok(card);
@@ -193,6 +194,18 @@ test("only complete, fresh answers can clear the inbox", () => {
 });
 
 const covered = { ...board, admission: { mode: "manual" as const, activeItemIds: [], maxOpen: 4, draining: false } };
+
+for (const stageId of ["review", "ship"]) {
+  test(`a fresh ${stageId} stage can be waiting for its first run`, () => {
+    const item = itemRow("work", "TICKET-12", "Work", "running", { stageId });
+    const data = { ...covered, items: [item], approvals: [] };
+    const { card } = itemOf(data, "work", BASE_NOW);
+    assert.ok(card);
+    assert.notEqual(card.state, "unknown");
+    assert.deepEqual(card.agentWork, { state: "idle", reason: card.says });
+    assert.equal(itemOf(data, "work", BASE_NOW, false).card?.agentWork?.state, "unknown");
+  });
+}
 
 test("a reviewer is working from the request until the factory takes over", () => {
   const item = itemRow("work", "TICKET-12", "Work", "running", { stageId: "review", phase: "requested" });
@@ -356,10 +369,13 @@ test("partial lists retain ages and stable keys while the count stays open", () 
 
 // Why: shipping can be waiting for approval even when the item itself reports no obstacle.
 test("an incomplete inbox leaves work and delivery counts open for a shipping item", () => {
-  const ship = itemRow("ship", "TICKET-12", "Shipping", "running", { stageId: "ship" });
   for (const inbox of [{ approvals: null }, { approvals: [], allApprovals: false }]) {
-    const alone = summary({ ...board, ...inbox, items: [ship] }, BASE_NOW, true);
-    assert.deepEqual([alone.unknown.length, alone.active, alone.deliveries], [1, "?", "?"]);
+    for (const phase of ["", "in_turn", "finishing"]) {
+      const ship = itemRow("ship", "TICKET-12", "Shipping", "running", { stageId: "ship", phase });
+      const alone = summary({ ...board, ...inbox, items: [ship] }, BASE_NOW, true);
+      assert.deepEqual([alone.unknown.length, alone.active, alone.deliveries], [1, "?", "?"]);
+      assert.match(alone.unknown[0]?.note ?? "", /may wait for your approval/);
+    }
     const beside = summary({ ...board, ...inbox }, BASE_NOW, true);
     assert.deepEqual([beside.active, beside.deliveries], ["1+", "1+"]);
   }

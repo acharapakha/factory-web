@@ -21,7 +21,7 @@ const LEGEND = {
   blue: "Working",
   orange: "Needs you",
   red: "Blocked or failed",
-  grey: "Paused, delivered or unknown",
+  grey: "Waiting, paused, delivered or unknown",
 };
 
 interface Scene {
