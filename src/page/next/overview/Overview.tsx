@@ -11,6 +11,8 @@ import { Icon } from "../ui/Icon.tsx";
 import type { Need, Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
+const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
+const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
 const Manual = lazy(() => import("./Manual.tsx"));
 function peek(base: ListRoute, name: string, request?: number) {
   return hashOf({
@@ -36,6 +38,7 @@ type Entry = Need & { project?: { url: string; name: string } };
 type Inbox = Pick<Summary, "now" | "fresh" | "total" | "incomplete"> & { needs: Entry[] };
 function DecisionRow({
   need: n,
+  controls,
   base,
   data,
   inspect,
@@ -43,6 +46,7 @@ function DecisionRow({
   /** Only the page of the project itself can report its steps. */
   inspect: ((id: string) => void) | undefined;
   need: Entry;
+  controls: ReactNode;
   base: ListRoute;
   data: Inbox;
 }) {
@@ -60,7 +64,7 @@ function DecisionRow({
       <span className="grow">
         <span className="row">
           {n.project && <span className="purple">{n.project.name}</span>}
-          <strong>{n.title}</strong>
+          <strong>{controls && n.item ? <a href={peek(base, n.item)}>{n.title}</a> : n.title}</strong>
           {n.ticket && n.ticket !== n.title && <span className="key">{n.ticket}</span>}
         </span>
         <span className="sub">
@@ -80,13 +84,20 @@ function DecisionRow({
       )}
     </>
   );
+  if (controls)
+    return (
+      <div className="need">
+        {body}
+        <div className="stack">{controls}</div>
+      </div>
+    );
   const step = n.step;
   if (step && inspect)
     return (
       <button type="button" className="need" onClick={() => inspect(step)}>
         {body}
         <span className="button">
-          Inspect
+          Read step
           <Icon name="right" size={13} />
         </span>
       </button>
@@ -100,7 +111,7 @@ function DecisionRow({
     >
       {body}
       <span className="button">
-        {!n.item ? "Open inbox" : shield || n.kind === "Approval" ? "Review diff" : "Inspect"}
+        {!n.item ? "Open inbox" : n.request ? "Review diff" : n.kind === "Direction" ? "Read brief" : "Open ticket"}
         <Icon name="right" size={13} />
       </span>
     </a>
@@ -123,12 +134,14 @@ export function Decisions({
   data,
   base,
   inbox,
+  controls,
   inspect,
   children,
 }: {
   data: Inbox;
   base: ListRoute;
   inbox: boolean;
+  controls?: (card: Card) => ReactNode;
   inspect?: (id: string) => void;
   children?: ReactNode;
 }) {
@@ -190,6 +203,7 @@ export function Decisions({
               data={data}
               base={base}
               need={n}
+              controls={n.card && controls?.(n.card)}
               inspect={inspect}
             />
           ))}
@@ -203,6 +217,38 @@ export function Decisions({
       )}
     </>
   );
+}
+
+export function runControls(card: Card, state: BoardSnapshot, controller: BoardController, fresh: boolean) {
+  if (!card.resume && !card.cancel) return null;
+  return (
+    <Suspense fallback="Loading actions…">
+      <RunControls {...{ controller, state, fresh, card }} itemId={card.itemId} />
+    </Suspense>
+  );
+}
+
+export function RunResults({
+  board,
+  state,
+  controller,
+  fresh,
+}: {
+  board: Board;
+  state: BoardSnapshot;
+  controller: BoardController;
+  fresh: boolean;
+}) {
+  if (state.itemId) return null;
+  const results = Object.fromEntries(
+    Object.entries(state.sent).filter(([, p]) => p.action.kind === "resume" || p.action.kind === "cancel"),
+  );
+  return [...new Set(Object.values(results).map((p) => p.about))].map((itemId) => (
+    <Suspense key={itemId} fallback="Reading result…">
+      <strong>{board.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? itemId}</strong>
+      <Results {...{ controller, itemId, fresh }} state={{ ...state, sent: results }} />
+    </Suspense>
+  ));
 }
 
 export function Overview({
@@ -221,11 +267,13 @@ export function Overview({
   inbox: boolean;
 }) {
   const [selected, inspect] = useState<string>();
-  const { work, unknown, today, agents, deliveries } = data;
+  const { work, unknown, today, agents, deliveries, fresh } = data;
+  const controls = (card: Card) => runControls(card, state, controller, fresh);
   const week = !inbox && data.fresh && state.connection.state === "shown" && weekOf(state.connection.board);
   return (
     <>
-      <Decisions {...{ data, base, inbox, inspect }}>
+      <Decisions {...{ data, base, inbox, inspect, controls }}>
+        <RunResults {...{ board, state, controller, fresh }} />
         {!state.itemId && (selected || Object.values(state.sent).some((p) => p.action.kind === "report")) && (
           <Suspense fallback={<p role="status">Opening manual step…</p>}>
             <Manual {...{ controller, state, board, selected }} fresh={data.fresh} close={() => inspect(undefined)} />

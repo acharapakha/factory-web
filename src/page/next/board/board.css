@@ -113,6 +113,7 @@
   color: var(--purple);
 }
 .lane .extras,
+.lane .runActions,
 .lane .blockers {
   padding: 0 var(--inset) 7px;
 }
@@ -164,6 +165,7 @@
 .ticketrow .face .key {
   flex-basis: 100px;
 }
+.projectBoard .ticketrow .runActions,
 .projectBoard .ticketrow .blockers {
   text-align: left;
   font-size: var(--text-sm);

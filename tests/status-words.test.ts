@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import cases from "@acharapakha/factory-client/cases/words.json" with { type: "json" };
 import openapi from "@acharapakha/factory-client/http/openapi.public.v1.json" with { type: "json" };
-import { itemOf, type State, type View, viewOf } from "../src/page/view.ts";
+import { lanesOf } from "../src/page/lanes.ts";
+import { summary } from "../src/page/next/overview/summary.ts";
+import { itemOf, type State, viewOf } from "../src/page/view.ts";
 import type { Board } from "../src/reads.ts";
 import { openApproval, sampleBoard } from "./examples.ts";
 
@@ -79,7 +81,7 @@ function boardOf(facts: Facts): Board {
 }
 
 // Why: both take their words from one place, but the board could still give it other facts or another time.
-test("the board says the same as the terminal in every case of the client package", () => {
+test("the board uses the client’s words except for what follows a failed check", () => {
   assert.ok(status.length > 0);
   for (const { facts, now: says, next } of status) {
     const example = JSON.stringify(facts);
@@ -89,12 +91,15 @@ test("the board says the same as the terminal in every case of the client packag
     const listed =
       view.approvals[0]?.card ?? [...view.look, ...view.failed, ...view.underWay, ...view.ended, ...view.unknown][0];
     assert.ok(card && listed, example);
-    assert.deepEqual([card.says, card.next], [says, next], example);
+    assert.equal(card.says, says, example);
     assert.equal(listed.says, says, example);
+    if (card.state === "waiting" && facts.waitsFor?.reason?.split(":")[0] === "ci_failed") {
+      assert.match(card.next ?? "", /may rerun the check once or send the change back to the agent/, example);
+    } else assert.equal(card.next, next, example);
     const phases = facts.tasks?.map(({ phase }) => phase) ?? [];
     // The list leaves the second line out where it is no news. Whoever lets a stopped run go on must know what is lost.
     if (listed.next !== undefined || (phases[0] === "stopped" && !facts.openApprovals))
-      assert.equal(listed.next, next, example);
+      assert.equal(listed.next, card.next, example);
     // Such a question can't be answered here, but the owner can still end the item.
     if (phases.includes("awaiting_input") || phases.includes("awaiting_approval"))
       assert.deepEqual(card.cancel, { kind: "cancel", itemId: "item", revision: "1" }, example);
@@ -104,25 +109,85 @@ test("the board says the same as the terminal in every case of the client packag
   }
 });
 
-// Why: a wait that the board doesn't know stands among the unknown items, although the factory knows it.
-test("every kind of wait has its part of the board, also one that only the contract names", () => {
-  const parts: Readonly<Record<string, readonly [State, keyof View]>> = {
-    workflow_missing: ["stuck", "look"],
-    run_slot: ["waiting", "underWay"],
-    checks: ["waiting", "underWay"],
-    code_host: ["waiting", "underWay"],
-    resume: ["needs_you", "look"],
+// The open enum in the released client names only some of the waits the API can return.
+test("every wait has the same place on the board, in the inbox and on the ticket", () => {
+  const parts: Record<string, State> = {
+    workflow_missing: "stuck",
+    resume: "needs_you",
+    run_slot: "waiting",
+    checks: "waiting",
+    code_host: "waiting",
+    approval: "needs_you",
+    main_repair: "waiting",
+    from_a_newer_factory: "waiting",
   };
   const named = openapi.components.schemas.WorkProgress_v1.properties.waitsFor.properties.kind["x-extensible-enum"];
-  assert.ok(named.length > 0);
-  const placeOf = (kind: string) => {
-    const board = boardOf({ status: "running", stage: "ship", waitsFor: { kind }, openApprovals: 0 });
-    const view = viewOf(board, NOW);
-    const sections = (["approvals", "look", "underWay", "unknown", "ended"] as const).flatMap((name) =>
-      view[name].map(() => name),
-    );
-    return [itemOf(board, "item", NOW).card?.state, ...sections];
-  };
-  for (const kind of new Set([...named, ...Object.keys(parts)])) assert.deepEqual(placeOf(kind), parts[kind], kind);
-  assert.deepEqual(placeOf("from_a_newer_factory"), ["unknown", "unknown"]);
+  for (const kind of named) assert.ok(parts[kind], kind);
+  for (const [kind, state] of Object.entries(parts)) {
+    const board = boardOf({
+      status: "running",
+      stage: "ship",
+      waitsFor: { kind },
+      merged: kind === "main_repair",
+      openApprovals: 0,
+    });
+    const waiting = state === "waiting";
+    const { total, needs, work } = summary(board, NOW, true);
+    const { rows } = lanesOf(board, { failed: false, refreshing: false }, NOW, true);
+    assert.equal(rows[0]?.lane, waiting ? "progress" : "attention", kind);
+    assert.equal(itemOf(board, "item", NOW).card?.state, state, kind);
+    assert.equal(total, waiting ? "0" : "1", kind);
+    assert.equal(work.length, waiting ? 1 : 0, kind);
+    if (!waiting) assert.equal(needs[0]?.card?.cancel?.kind, "cancel", kind);
+  }
+});
+
+test("a held approval offers only cancellation unless a request is open", () => {
+  const facts = { status: "running", stage: "ship", waitsFor: { kind: "approval" } };
+  const held = summary(boardOf({ ...facts, openApprovals: 0 }), NOW, true).needs[0];
+  assert.match(held?.reason ?? "", /approval.*cancel this run/);
+  assert.deepEqual(held?.card?.cancel, { kind: "cancel", itemId: "item", revision: "1" });
+  assert.equal(held?.card?.resume, undefined);
+  const pending = boardOf({ ...facts, openApprovals: 1 });
+  assert.equal(summary(pending, NOW, true).needs[0]?.request, 1);
+  assert.equal(itemOf(pending, "item", NOW).card?.cancel, undefined);
+});
+
+test("a failed check can be rerun or sent back without a decision", () => {
+  for (const reason of ["ci_failed:build", "ci_return", "ci_return:build:lint"]) {
+    const board = boardOf({
+      status: "running",
+      stage: "ship",
+      waitsFor: { kind: "checks", reason },
+      waitUntil: new Date(NOW + 60_000).toISOString(),
+      openApprovals: 0,
+    });
+    const { total, work } = summary(board, NOW, true);
+    assert.equal(total, "0");
+    assert.equal(work[0]?.state, "waiting");
+    assert.match(work[0]?.says ?? "", /failed/);
+    assert.equal(work[0]?.resume, undefined);
+    if (reason.startsWith("ci_return"))
+      assert.equal(work[0]?.next, "The factory is sending the failed check back to the agent.");
+    else assert.match(work[0]?.next ?? "", /may rerun the check once/);
+    const pending = { ...board, approvals: [openApproval({ itemId: "item" })] };
+    assert.equal(summary(pending, NOW, true).total, "1");
+    assert.doesNotMatch(itemOf(pending, "item", NOW).card?.next ?? "", /rerun|back to the agent/);
+  }
+});
+
+test("expired checks and code host waits need attention", () => {
+  for (const kind of ["checks", "code_host", undefined]) {
+    const board = boardOf({
+      status: "running",
+      stage: "ship",
+      ...(kind && { waitsFor: { kind } }),
+      waitUntil: now,
+      openApprovals: 0,
+    });
+    const { needs, work } = summary(board, NOW, true);
+    assert.equal(work.length, 0);
+    assert.equal(needs[0]?.card?.state, "stuck");
+    assert.match(needs[0]?.reason ?? "", /worker/);
+  }
 });

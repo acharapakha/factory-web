@@ -23,7 +23,6 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
   } = props;
   const { start, ...rest } = found;
   const card = allowStart ? found : rest;
-  const [asked, ask] = useState<RunAction>();
   const writer = told.state === "read" && told.talk.writer;
   const connection = props.state.connection;
   const instruction = writer && ({ kind: "instruct", itemId, ...writer } as const);
@@ -120,8 +119,17 @@ export function WorkDock({ card: found, allowStart, ...props }: Controls & { car
       )}
       <div className="row wrap runControls">
         <TicketStops {...props} />
-        <RunButtons {...props} card={card} ask={ask} />
+        <RunControls {...props} card={card} />
       </div>
+    </>
+  );
+}
+
+export function RunControls({ card, ...props }: Controls & { card: Card }) {
+  const [asked, ask] = useState<RunAction>();
+  return (
+    <>
+      <RunButtons {...props} card={card} ask={ask} />
       {asked && <RunDialog {...props} card={card} asked={asked} current={card} close={() => ask(undefined)} />}
     </>
   );
