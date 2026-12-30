@@ -20,7 +20,7 @@ export function TakeOver({ ticket, status, ...props }: Controls & { ticket: stri
   if (
     state.connection.state !== "shown" ||
     !state.connection.board.operations?.includes("TakeOverWork") ||
-    ["delivered", "closed", "taken_over", "unknown"].includes(status)
+    (status !== "failed" && status !== "cancelled")
   )
     return null;
   const action = { kind: "take_over", itemId } as const;
@@ -33,11 +33,7 @@ export function TakeOver({ ticket, status, ...props }: Controls & { ticket: stri
       {asked && (
         <Dialog title={`Take over · ${ticket}?`} close={() => ask(false)}>
           <div className="stack">
-            <p>
-              {status === "failed" || status === "cancelled"
-                ? "The factory will mark this ticket as taken over and won’t start it again."
-                : "The factory will stop the agents and prepare a working folder and handover log so you can continue outside the factory. It won’t start this ticket again."}
-            </p>
+            <p>Once you take over, the factory won’t start this ticket again.</p>
             {!fresh && <Notice>Out of date. Wait for a fresh board.</Notice>}
             <div className="row">
               <button

@@ -121,8 +121,9 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
       ? { state: "idle", reason: "The factory has no open attempt for this ticket." }
       : { state: "unknown" };
   for (const [key, cards] of Map.groupBy(work, ({ ticket }) => ticket)) {
-    const [card, ...history] = cards.toSorted(byNewestStart);
+    const card = cards.find(({ itemId }) => view.currentAttempts.has(itemId));
     if (!card) continue;
+    const history = cards.filter((other) => other !== card).toSorted(byNewestStart);
     const record = records.get(card.itemId);
     const approvals = requests.get(card.itemId) ?? [];
     const started = ticketOfKey.get(key)?.state === "started";

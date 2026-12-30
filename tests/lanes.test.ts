@@ -10,7 +10,7 @@ import { type Lane, type LaneRow, type Lanes, lanesOf } from "../src/page/lanes.
 import { startOf } from "../src/page/next/board/model.ts";
 import { graphOf } from "../src/page/next/graph/model.ts";
 import { summary } from "../src/page/next/overview/summary.ts";
-import { hasRoom, looks } from "../src/page/view.ts";
+import { hasRoom, itemNamed, looks } from "../src/page/view.ts";
 import { boardReads } from "../src/reads.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
@@ -85,6 +85,28 @@ test("the released client reads a takeover even when the queue and approval stil
   assert.equal(row.tracker, undefined);
   assert.equal(row.card?.start, undefined);
   assert.equal(graphOf([row], []).nodes[0]?.state, "taken_over");
+});
+
+test("taking over an older attempt keeps later attempts in history", () => {
+  const key = "TICKET-12";
+  const taken = itemRow("item-1", key, "One", "taken_over", { minutesAgo: 60 });
+  const cancelled = itemRow("item-2", key, "One", "cancelled", { minutesAgo: 30 });
+  const failed = itemRow("item-3", key, "One", "failed", { minutesAgo: 1 });
+  for (const items of [
+    [failed, cancelled, taken],
+    [taken, failed, cancelled],
+  ]) {
+    const board = boardOf(items);
+    const row = only(lanes(board), key);
+    assert.deepEqual(place(row), ["progress", "taken_over"]);
+    assert.equal(row.itemId, "item-1");
+    assert.deepEqual(
+      row.history.map((card) => card.itemId),
+      ["item-3", "item-2"],
+    );
+    assert.equal(itemNamed(board, key), "item-1");
+    assert.deepEqual(summary(board, BASE_NOW, true).failed, []);
+  }
 });
 
 test("ready work that already runs stands once, and its dependent sees it in progress", () => {

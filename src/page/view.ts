@@ -139,6 +139,7 @@ export interface ApprovalCard extends OpenApproval {
 }
 export interface View {
   readonly now: number;
+  readonly currentAttempts: ReadonlySet<string>;
   readonly approvals: readonly ApprovalCard[];
   /** What goes on only when the owner does something. */
   readonly look: readonly Card[];
@@ -321,7 +322,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
   const again =
     (state === "failed" || state === "cancelled") &&
     isId(ticket.key) &&
-    lastAttempts(board.items).has(status.itemId) &&
+    currentAttempts(board.items).has(status.itemId) &&
     !board.items.some((other) => other.ticket.key === ticket.key && !FREE.includes(other.status.status)) &&
     hasRoom(board);
   return {
@@ -481,12 +482,14 @@ export function failureSettled(card: Card, toDo: ToDo | undefined): boolean {
   );
 }
 
-/** The latest start of each ticket. */
-function lastAttempts(items: Board["items"]): ReadonlySet<string> {
+/** A takeover covers the whole ticket. Otherwise the latest start counts. */
+function currentAttempts(items: Board["items"]): ReadonlySet<string> {
   const last = new Map<string, Row>();
+  const taken = (row: Row) => row.status.status === "taken_over";
   for (const row of items) {
     const known = last.get(row.ticket.key);
-    if (!known || byNewestStart(row, known) < 0) last.set(row.ticket.key, row);
+    if (!known || (taken(row) !== taken(known) ? taken(row) : byNewestStart(row, known) < 0))
+      last.set(row.ticket.key, row);
   }
   return new Set([...last.values()].map(({ status }) => status.itemId));
 }
@@ -497,7 +500,7 @@ function lastAttempts(items: Board["items"]): ReadonlySet<string> {
  */
 export function itemNamed({ items }: Board, name: string | undefined): string | undefined {
   if (name === undefined || items.some(({ status }) => status.itemId === name)) return name;
-  const [id] = lastAttempts(items.filter(({ ticket }) => ticket.key === name));
+  const [id] = currentAttempts(items.filter(({ ticket }) => ticket.key === name));
   return id ?? name;
 }
 
@@ -531,7 +534,7 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): 
     .toSorted(byNeed);
   const rest = cards.filter(({ itemId }) => !byItem.has(itemId));
   const of = (...states: State[]) => rest.filter(({ state }) => states.includes(state));
-  const last = lastAttempts(board.items);
+  const last = currentAttempts(board.items);
   const failedToday = (card: Card) =>
     card.state === "failed" &&
     card.at !== undefined &&
@@ -540,6 +543,7 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): 
     !failureSettled(card, toDo);
   return {
     now,
+    currentAttempts: last,
     approvals: open,
     look: of("stuck", "needs_you"),
     failed: rest.filter(failedToday),
