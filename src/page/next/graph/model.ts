@@ -7,7 +7,16 @@ type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
 
 /** `owner`: waits for the owner. */
 export type NodeState =
-  "ready" | "working" | "waiting" | "code_host" | "owner" | "blocked" | "failed" | "unknown" | "delivered";
+  | "ready"
+  | "working"
+  | "taken_over"
+  | "waiting"
+  | "code_host"
+  | "owner"
+  | "blocked"
+  | "failed"
+  | "unknown"
+  | "delivered";
 
 export interface GraphNode {
   readonly key: string;
@@ -40,6 +49,7 @@ const UNDER_WAY: Partial<Record<Group, NodeState>> = {
   needs_you: "owner",
   stuck: "owner",
   waiting: "unknown",
+  taken_over: "taken_over",
   delivered: "delivered",
 };
 

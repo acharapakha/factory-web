@@ -76,15 +76,17 @@ export function TicketCard({
       ? "red"
       : waiting
         ? "orange"
-        : card?.state === "delivered" || label === "Ready"
-          ? "green"
-          : card?.state !== "working" || work?.state === "unknown"
-            ? "orange"
-            : stage === "Review"
-              ? "purple"
-              : stage === "Write"
-                ? "blue"
-                : "teal";
+        : card?.state === "taken_over"
+          ? "blue"
+          : card?.state === "delivered" || label === "Ready"
+            ? "green"
+            : card?.state !== "working" || work?.state === "unknown"
+              ? "orange"
+              : stage === "Review"
+                ? "purple"
+                : stage === "Write"
+                  ? "blue"
+                  : "teal";
   const key = (
     <>
       <span className="pi">
@@ -203,14 +205,14 @@ export function TicketCard({
   );
   const link = card && (
     <a
-      className={board ? "face" : cls}
+      className={board ? "face" : project ? cls : "attempt"}
       href={(project?.url ?? "") + hashOf({ ...base, peek: { name: card.itemId, tab: 0 } })}
       aria-describedby={list ? undefined : id}
     >
       {contents}
     </a>
   );
-  if (!board) return link;
+  if (project) return link;
   return (
     <div className={cls}>
       {link || <div className="face">{contents}</div>}

@@ -2,13 +2,17 @@ import { lazy, type ReactNode, Suspense, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { weekOf } from "../../delivery.ts";
+import { TrackerLink } from "../../parts.tsx";
+import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
 import { age, type Card } from "../../view.ts";
 import { duration } from "../analytics/time.ts";
+import { trackerOf } from "../board/model.ts";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
+import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import type { Need, Summary } from "./summary.ts";
+import { agentCount, count, countText, type Need, type Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
@@ -27,9 +31,22 @@ export function Section({ title, count, children }: { title: string; count?: str
   return (
     <div className="section">
       <h2>{title}</h2>
-      {count && <span className="count">{count}</span>}
+      {count && <Count value={count} />}
       <span className="grow" />
       {children}
+    </div>
+  );
+}
+
+export function AgentLink({ agents, href }: { agents: string; href: string }) {
+  return (
+    <div className="pulse">
+      <a className="link" href={href} aria-description={countReason(agents)}>
+        <Icon name="agents" />
+        <Count inline="link" value={agents}>
+          {agentCount(agents)}
+        </Count>
+      </a>
     </div>
   );
 }
@@ -120,16 +137,6 @@ function DecisionRow({
   );
 }
 
-function Attempts({ cards, base, data }: { cards: readonly Card[]; base: ListRoute; data: Summary }) {
-  return (
-    <div className="surface rows">
-      {cards.map((c) => (
-        <TicketCard key={c.itemId} card={c} base={base} data={data} list />
-      ))}
-    </div>
-  );
-}
-
 export function Decisions({
   data,
   base,
@@ -165,7 +172,11 @@ export function Decisions({
           )
         ) : (
           <a className="link" href={hashOf({ ...inboxRoute, choices: scope })}>
-            {needs.length > 3 && total !== "?" ? `View all ${total}` : "View inbox"}
+            {needs.length > 3 && total !== "?"
+              ? partial
+                ? `View inbox · ${countText(total)}`
+                : `View all ${total}`
+              : "View inbox"}
             <Icon name="arrow" size={14} />
           </a>
         )}
@@ -180,13 +191,12 @@ export function Decisions({
             <option value="">All decisions</option>
             {kind && !kinds.includes(kind) && (
               <option value={kind}>
-                {kind} · {partial ? "?" : "0"}
+                {kind} · {countText(count(0, partial))}
               </option>
             )}
             {kinds.map((k) => (
               <option key={k} value={k}>
-                {k} · {needs.filter((n) => n.kind === k).length}
-                {partial && "+"}
+                {k} · {total === "?" ? "unknown" : countText(count(needs.filter((n) => n.kind === k).length, partial))}
               </option>
             ))}
           </select>
@@ -269,6 +279,21 @@ export function Overview({
   const [selected, inspect] = useState<string>();
   const { work, unknown, today, agents, deliveries, fresh } = data;
   const controls = (card: Card) => runControls(card, state, controller, fresh);
+  const tracker = trackerOf(board, state.queue);
+  function attempts(cards: readonly Card[], list = false) {
+    return (
+      <div className={list ? "surface rows" : "cards"}>
+        {cards.map((card) => {
+          const url = trackerUrl(tracker, card.ticket);
+          return (
+            <TicketCard key={card.itemId} {...{ state, card, base, data, list }}>
+              {url && <TrackerLink url={url} />}
+            </TicketCard>
+          );
+        })}
+      </div>
+    );
+  }
   const week = !inbox && data.fresh && state.connection.state === "shown" && weekOf(state.connection.board);
   return (
     <>
@@ -285,34 +310,17 @@ export function Overview({
       </Decisions>
       {!inbox && (
         <>
-          <div className="pulse">
-            <a className="link" href="#agents">
-              <Icon name="agents" />
-              {agents === "?" ? "Agent count unknown" : `${agents} ${agents === "1" ? "agent" : "agents"}`}
-            </a>
-          </div>
+          <AgentLink agents={agents} href="#agents" />
           <Section title="In progress" count={data.active}>
             <a className="link" href={hashOf(boardRoute)}>
               Open board <Icon name="arrow" size={14} />
             </a>
           </Section>
-          {work.length ? (
-            <div className="cards">
-              {work.map((c) => (
-                <TicketCard state={state} card={c} base={base} data={data} key={c.itemId} />
-              ))}
-            </div>
-          ) : (
-            <p>{data.active === "0" ? "No active runs" : "Active work is unknown."}</p>
-          )}
+          {work.length ? attempts(work) : <p>{data.active === "0" ? "No active runs" : "Active work is unknown."}</p>}
           {unknown.length > 0 && (
             <>
               <Section title="State unknown" count={String(unknown.length)} />
-              <div className="cards">
-                {unknown.map((c) => (
-                  <TicketCard state={state} card={c} base={base} data={data} key={c.itemId} />
-                ))}
-              </div>
+              {attempts(unknown)}
             </>
           )}
           {week && (
@@ -330,12 +338,12 @@ export function Overview({
           {data.failed.length > 0 && (
             <>
               <Section title="Failed today" />
-              <Attempts cards={data.failed} base={base} data={data} />
+              {attempts(data.failed, true)}
             </>
           )}
           <Section title="Delivered today" count={deliveries} />
           {today.length ? (
-            <Attempts cards={today} base={base} data={data} />
+            attempts(today, true)
           ) : (
             <p>{deliveries === "0" ? "Nothing delivered yet." : "Today’s deliveries are unknown."}</p>
           )}

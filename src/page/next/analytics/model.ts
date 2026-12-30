@@ -1,5 +1,5 @@
 import type { Numbers } from "../../../reads.ts";
-import { ENDS, failureCode, failureReason, sum, usd } from "../../numbers.ts";
+import { ENDS, endWord, failureCode, failureReason, sum, usd } from "../../numbers.ts";
 import {
   type Completion,
   endsIn,
@@ -10,6 +10,7 @@ import {
   type Range,
 } from "../../periods.ts";
 import { comparisonOf, statisticsOf } from "../../statistics.ts";
+import { looks } from "../../view.ts";
 import { duration } from "./time.ts";
 
 export const ranges = { 1: "24 hours", 7: "7 days", 30: "30 days", 90: "90 days", custom: "Custom dates" };
@@ -95,6 +96,11 @@ function figures(numbers: Numbers, period: Period, usage: ReturnType<typeof usag
       "Cancelled",
       rows.filter((r) => r.end === "cancelled"),
     ),
+    taken_over: make(
+      "taken_over",
+      looks.taken_over.word,
+      rows.filter((r) => r.end === "taken_over"),
+    ),
     tokens: measured.length ? make("tokens", "Reported tokens", measured, tokenCount(tokens, partial)) : undefined,
     cost: money && make("cost", "Estimated cost", priced, usd(money)),
   };
@@ -141,6 +147,7 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
           value: speed,
           rows: [...(now.values.median?.rows ?? []), ...(before.values.median?.rows ?? [])],
         };
+  const ends = ENDS.filter((end) => end !== "taken_over" || now.values.taken_over.rows.length > 0);
   const columns = intervalsOf(options.current, options.step).map(({ from, until }, i) => {
     // The last 24 hours move with every answer, so only the place of a bar in them stays.
     const key = options.rolling ? i : from;
@@ -152,9 +159,15 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
       : options.step === "week"
         ? periodLabel({ from, until }, false)
         : tick;
-    const groups = ENDS.map((end) => {
+    const groups = ends.map((end) => {
       const rows = matches.filter((r) => r.end === end);
-      return { id: `${end}-${key}`, label: `${label} · ${end}`, value: String(rows.length), rows };
+      return {
+        word: looks[end].word,
+        id: `${end}-${key}`,
+        label: `${label} · ${endWord(end)}`,
+        value: String(rows.length),
+        rows,
+      };
     });
     return { tick, groups, id: `bin-${key}`, label, value: String(matches.length), rows: matches };
   });

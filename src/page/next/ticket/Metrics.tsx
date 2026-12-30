@@ -2,7 +2,7 @@ import { usageLines } from "@acharapakha/factory-client/words";
 import { useEffect } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { lasted } from "../../live.ts";
-import { attemptCost, counted, numbersAreOld } from "../../numbers.ts";
+import { attemptCost, counted, ENDS, numbersAreOld } from "../../numbers.ts";
 import { type Card, clock } from "../../view.ts";
 
 export default function Metrics({
@@ -23,6 +23,7 @@ export default function Metrics({
   const ticket = spend?.tickets.find(({ tries }) => tries.some((attempt) => attempt.itemId === itemId));
   const cost = ticket?.tries.find((attempt) => attempt.itemId === itemId)?.cost;
   const estimate = cost && attemptCost(cost);
+  const end = ENDS.some((status) => status === card.state);
   const elapsed = card.at ? Date.parse(card.at) - Date.parse(card.startedAt) : Number.NaN;
   return (
     <>
@@ -45,8 +46,7 @@ export default function Metrics({
         <h2>This attempt</h2>
         {elapsed > 0 && (
           <div>
-            Start to {["failed", "delivered", "cancelled"].includes(card.state) ? "end" : "last step"} ·{" "}
-            {lasted(elapsed)}
+            Start to {card.state === "taken_over" ? "takeover" : end ? "end" : "last step"} · {lasted(elapsed)}
           </div>
         )}
         {usage.state === "read" ? (

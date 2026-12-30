@@ -4,14 +4,17 @@ import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { RowPage } from "../../filters.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { type Lane, type LaneRow, laneOrder, lanesOf } from "../../lanes.ts";
+import { TrackerLink } from "../../parts.tsx";
 import type { Sent } from "../../presses.ts";
+import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
 import { isPaused } from "../../view.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
-import type { Summary } from "../overview/summary.ts";
+import { count, type Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
 import { PageBoundary } from "../ui/Boundary.tsx";
+import { Count } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
@@ -140,7 +143,9 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
     asked &&
     rows.find((r) => r.id === asked.id && r.key === asked.key && r.title === asked.title && r.group === asked.group);
   const action = found && startOf(found, board, state, coverage, fresh);
+  const tracker = trackerOf(board, state.queue);
   function entry(row: LaneRow) {
+    const url = trackerUrl(tracker, row.key);
     // A busy button still takes up its space in the row.
     const start = startButton(row, board, state, coverage, fresh);
     const needs = row.lane === "attention" ? data.needs.filter((n) => n.item === row.itemId) : [];
@@ -170,14 +175,10 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           {stopped && <div className="stack runActions">{runControls(stopped, state, controller, fresh)}</div>}
           {warning && <span className="small blockers">{warning}</span>}
           <Blockers row={row} rows={rows} base={base} />
-          {(start || row.tracker?.url || (!list && row.priority)) && (
+          {(start || url || (!list && row.priority)) && (
             <div className="row wrap extras">
               {!list && row.priority && <Priority value={row.priority} />}
-              {row.tracker?.url && (
-                <a href={row.tracker.url} target="_blank" rel="noreferrer" className="link">
-                  Tracker ↗
-                </a>
-              )}
+              {url && <TrackerLink url={url} />}
               {start && (
                 <button
                   type="button"
@@ -216,7 +217,6 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       {folded.map(entry)}
     </details>
   );
-  const tracker = trackerOf(board, state.queue);
   const tickets = tracker?.answer?.list.tickets;
   const content = (
     <div className="projectBoard" {...place} onFocusCapture={(e) => select(e.target.closest(".entryRow")?.id)}>
@@ -386,28 +386,29 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           </select>
           <div className="lanes">
             {laneOrder.map((l) => {
-              const { rows: shown } = pages[l];
-              const total = pages[l].total + (l === "queue" ? folded.length : 0);
-              const count = laneCount(l, {
+              const { rows: shown, total } = pages[l];
+              const { total: known, reason } = laneCount(l, {
                 board,
                 all,
-                total,
+                matches,
                 filtered,
+                priority,
                 numbers: state.numbers,
                 now: state.now,
                 fresh,
                 incomplete: !!data.incomplete,
                 unplaced,
               });
+              const value = count(known, !!reason);
               return (
                 <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
                   <h2 className="row">
                     <i className={`dot-${l}`} />
-                    {names[l]} <span className="count">{count}</span>
+                    {names[l]} <Count value={value} reason={reason} />
                   </h2>
                   <div className="laneBody">
-                    {!shown.length && !total && (
-                      <p>{filtered ? "No loaded matches" : count === "0" ? "No tickets" : "None loaded"}</p>
+                    {!total && !(l === "queue" && past) && (
+                      <p>{filtered ? "No loaded matches" : value === "0" ? "No tickets" : "None loaded"}</p>
                     )}
                     {Array.from(
                       Map.groupBy(shown, (r) => r.group),

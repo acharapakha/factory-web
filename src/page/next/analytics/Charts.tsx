@@ -1,9 +1,7 @@
 import { useState } from "react";
-import { ENDS } from "../../numbers.ts";
 import type { Figure, Report } from "./model.ts";
 
 export type Inspect = (figure: Figure) => void;
-const outcomes = ["Delivered", "Failed", "Cancelled"];
 
 function move(e: React.KeyboardEvent<HTMLButtonElement>) {
   const buttons = [...(e.currentTarget.parentElement?.querySelectorAll("button") ?? [])];
@@ -85,7 +83,7 @@ export function History({ columns, inspect }: { columns: Report["columns"]; insp
             <button
               type="button"
               key={c.id}
-              aria-label={`${c.value} ${c.tick}${c.tick === c.label ? "" : ` · ${c.label}`} UTC · ${c.groups.map((g, j) => `${g.value} ${ENDS[j]}`).join(", ")}`}
+              aria-label={`${c.value} ${c.tick}${c.tick === c.label ? "" : ` · ${c.label}`} UTC · ${c.groups.map((g) => `${g.value} ${g.word}`).join(", ")}`}
               className="plain"
               tabIndex={active === c ? 0 : -1}
               onFocus={() => select(i)}
@@ -116,7 +114,7 @@ export function History({ columns, inspect }: { columns: Report["columns"]; insp
       {active && (
         <div className="row wrap legend">
           <strong>{active.label} UTC</strong>
-          {active.groups.map((f, i) => (
+          {active.groups.map((f) => (
             <button
               key={f.id}
               type="button"
@@ -125,14 +123,14 @@ export function History({ columns, inspect }: { columns: Report["columns"]; insp
               onClick={() => inspect(f)}
             >
               <i />
-              {outcomes[i]} <b>{f.value}</b>
+              {f.word} <b>{f.value}</b>
             </button>
           ))}
         </div>
       )}
       <Table
         name="Finished work"
-        headers={["UTC", ...outcomes, "Total"]}
+        headers={["UTC", ...(active?.groups.map((g) => g.word) ?? []), "Total"]}
         rows={columns.map((c) => ({ label: c.label, cells: [...c.groups, c] }))}
         inspect={inspect}
       />
