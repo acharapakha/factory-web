@@ -50,11 +50,17 @@ export default function Ticket(props: Props) {
   function agentControls(runId: string, name: string) {
     const { live } = state;
     const current = live.state === "read" && live.activity.runId === runId ? live.activity : undefined;
-    if (current && !WORKING.includes(current.phase)) return;
-    const actions = controller.runActions?.({ projectId: board.projectId, itemId, runId });
-    if (!actions?.attachCommand?.trim() && !actions?.canOpen) return;
+    if (!board.runTools || (current && !WORKING.includes(current.phase))) return;
     const role = live.state === "read" && !live.old && current?.role;
-    return <RunTools label={role ? `${name} · ${role}` : name} actions={actions} />;
+    return (
+      <RunTools
+        label={role ? `${name} · ${role}` : name}
+        controller={controller}
+        itemId={itemId}
+        runId={runId}
+        asOf={board.asOf}
+      />
+    );
   }
   const attempts = card
     ? board.items

@@ -14,16 +14,21 @@ item.status.tasks.items.push(
  {assignmentId:"task-3",state:"running",run:{runId:"third",phase:"in_turn"}},
  {assignmentId:"task-4",state:"done",run:{runId:"finished",phase:"completed"}}
 );
-const board={...sampleBoard({asOf,approvals:[]}),items:[item]};
-const source=scenarioSource({now,initial:{board,projects:{state:"older",projectIds:["proj-1"]},
- activity:{"run-item-1":sampleActivity([],{runId:"run-item-1",asOf})}}});
+const board={...sampleBoard({asOf,approvals:[]}),items:[item],runTools:!location.search};
 window.opened=[];
-if(!location.search)source.runActions=target=>{
- const open=async()=>{window.opened.push(target);return {variant:"refused",reason:"The folder is unavailable."}};
- if(target.runId==="second")return {canOpen:false,attachCommand:"factory --project proj-1 attach 'second'"};
- if(target.runId==="third")return {canOpen:true,open};
- return {canOpen:true,open,attachCommand:"factory --project proj-1 attach 'run-item-1'"};
-};
+const source=scenarioSource({now,initial:{board,projects:{state:"older",projectIds:["proj-1"]},
+ activity:{"run-item-1":sampleActivity([],{runId:"run-item-1",asOf})},
+ runActions:{
+  "run-item-1":{canOpen:true,attachCommand:"factory --project proj-1 attach 'run-item-1'"},
+  second:{canOpen:false,attachCommand:"factory --project proj-1 attach 'second'"},
+  third:{canOpen:true}
+ }},
+ act:async({action})=>{
+  window.opened.push(action);
+  return action.runId==="third"
+   ? {state:"done",opened:{editor:"Code",warning:"Keep the editor in restricted mode."}}
+   : {state:"refused",code:"open_refused",reason:"The folder is unavailable."};
+ }});
 Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
  if(window.copied)throw new Error("Copy denied");
  window.copied=text;
@@ -67,7 +72,7 @@ test("ticket tools follow each working agent and leave the exact command selecte
     await page.keyboard.press("Space");
     await first.getByText("The folder is unavailable.").waitFor();
     assert.deepEqual(await page.evaluate("window.opened"), [
-      { projectId: "proj-1", itemId: "item-1", runId: "run-item-1" },
+      { kind: "open_folder", itemId: "item-1", runId: "run-item-1" },
     ]);
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
@@ -82,6 +87,8 @@ test("ticket tools follow each working agent and leave the exact command selecte
           el.selectionEnd === el.value.length,
       ),
     );
+    await third.getByRole("button", { name: "Open in editor" }).click();
+    await third.getByText("Opened in Code. Keep the editor in restricted mode.", { exact: true }).waitFor();
     assert.ok(await ticket.locator(".reading").evaluate((el) => el.scrollWidth <= el.clientWidth));
     await page.evaluate("finish()");
     await copy.or(open).first().waitFor({ state: "detached" });

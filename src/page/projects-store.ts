@@ -2,6 +2,7 @@
 // because the list belongs to the factory and not to the project that the page shows.
 import type { AddProject, ControlProject, Outcome, Press } from "../actions.ts";
 import type { ProjectList } from "../projects.ts";
+import { newId } from "./ids.ts";
 import {
   type Adding,
   addingAnswered,
@@ -33,14 +34,6 @@ const RECEIPT_EVERY_MS = 5_000;
 const READ_WITHIN_MS = 35_000;
 /** Longer than the board's server gives the factory. */
 const ACT_WITHIN_MS = 60_000;
-
-/** The factory wants a UUID. This works in every browser that shows the page, also at an address it calls not secure. */
-function newId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  const variant = "89ab"[Number.parseInt(hex.charAt(16), 16) % 4];
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20)}`;
-}
 
 const PROJECTS = { kind: "projects" } as const;
 const EMPTY: ProjectsSnapshot = { awaitingList: [], adding: { state: "none" }, control: { state: "none" } };

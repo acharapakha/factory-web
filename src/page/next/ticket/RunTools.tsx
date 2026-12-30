@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { RunActions } from "../../source.ts";
+import type { BoardController } from "../../controller.ts";
+import { useDetail } from "../ui/detail.ts";
 
 function selectCommand(field: HTMLInputElement | null) {
   field?.focus();
@@ -33,30 +34,39 @@ function CopyCommand({ command }: { command: string }) {
   );
 }
 
-export function RunTools({ label, actions }: { label: string; actions: RunActions }) {
+interface Props {
+  label: string;
+  controller: BoardController;
+  itemId: string;
+  runId: string;
+  asOf: string;
+}
+
+export function RunTools({ label, controller, itemId, runId, asOf }: Props) {
+  const actions = useDetail(controller, "run-actions", runId, asOf);
   const [opening, setOpening] = useState(false);
   const [message, show] = useState<string>();
   async function open() {
-    if (!actions.canOpen || opening) return;
+    if (!actions?.canOpen || opening) return;
     setOpening(true);
     show(undefined);
-    try {
-      const answer = await actions.open();
-      show(answer.variant === "refused" ? answer.reason : answer.warning || undefined);
-    } catch {
-      show("Couldn’t confirm whether the editor opened.");
-    } finally {
-      setOpening(false);
-    }
+    const answer = await controller.openFolder(itemId, runId);
+    setOpening(false);
+    if (answer.state === "done" && answer.opened) {
+      show(`Opened in ${answer.opened.editor}. ${answer.opened.warning}`);
+    } else if (answer.state === "refused") {
+      show(answer.reason ?? "The factory refused to open the folder.");
+    } else show("Couldn’t confirm whether the editor opened.");
   }
-  const command = actions.attachCommand?.trim() ? actions.attachCommand : undefined;
+  const command = actions?.attachCommand?.trim() ? actions.attachCommand : undefined;
+  if (!command && !actions?.canOpen && !message && !opening) return <strong>{label}</strong>;
   return (
     // biome-ignore lint/a11y/useSemanticElements: the agent line accepts phrasing content only, so no fieldset
     <span role="group" aria-label={label} className="runTools">
       <span className="row wrap">
         <strong>{label}</strong>
         {command && <CopyCommand key={command} command={command} />}
-        {actions.canOpen && (
+        {actions?.canOpen && (
           <button type="button" aria-disabled={opening} onClick={open}>
             Open in editor
           </button>

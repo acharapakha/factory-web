@@ -1,6 +1,7 @@
 // What the owner can do on the board, each as one command of the factory's API.
 import { randomUUID } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
+import { type Opened, runClient } from "./run-actions.ts";
 
 /** What the owner does with the work of one project. */
 export type TicketAction =
@@ -52,7 +53,9 @@ export type ControlProject = {
 };
 export type ProjectAction = AddProject | ControlProject;
 /** Everything here names exactly what the page showed, so the factory can refuse it once that has changed. */
-export type Action = TicketAction | ProjectAction;
+export type Action = TicketAction | ProjectAction | OpenFolder;
+/** Opening a local editor has an immediate answer and no command receipt. */
+type OpenFolder = { readonly kind: "open_folder"; readonly itemId: string; readonly runId: string };
 
 /** One press of a button. The same ID again is the same press, so the factory carries it out once. */
 export interface Press<A extends Action = Action> {
@@ -67,7 +70,13 @@ interface Handover {
   readonly command: string;
 }
 export type Outcome =
-  | { readonly state: "done"; readonly itemId?: string; readonly already?: true; readonly handover?: Handover }
+  | {
+      readonly state: "done";
+      readonly itemId?: string;
+      readonly already?: true;
+      readonly handover?: Handover;
+      readonly opened?: Opened;
+    }
   /** The factory has stored it, and its worker still has to carry it out. */
   | { readonly state: "accepted" }
   /**
@@ -112,6 +121,7 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   start: { ticket: id },
   take_over: { itemId: id },
   stop: { itemId: id, runId: id },
+  open_folder: { itemId: id, runId: id },
   report: { stepId: id, revision: id, outcome: (v) => v === "done" || v === "failed" || v === "unsure" },
   direction: {
     itemId: id,
@@ -142,7 +152,7 @@ export function pressIn(body: Readonly<Record<string, unknown>> | undefined): Pr
   return known && good ? { commandId, action: action as unknown as Action } : undefined;
 }
 
-const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project">, string>> = {
+const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project" | "open_folder">, string>> = {
   approve: "SubmitApprovalDecision",
   reject: "SubmitApprovalDecision",
   send_back: "SendBackApproval",
@@ -285,7 +295,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
 
   async function send(
     commandId: Receipt["commandId"],
-    action: Exclude<Action, AddProject>,
+    action: Exclude<Action, AddProject | OpenFolder>,
     onHandover: (details: Handover) => void,
   ): Promise<Receipt> {
     if (
@@ -430,6 +440,19 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     const commandId = given as Receipt["commandId"];
     try {
       if (action.kind === "add_project") return await add(commandId, action);
+      if (action.kind === "open_folder") {
+        const runs = runClient(client);
+        if (!runs) throw new Refused("unsupported");
+        const { itemId, runId } = action;
+        const { requestId, answer } = await runs.openRunFolder(
+          { requestId: given, targetProjectId: login.projectId, itemId, runId },
+          call,
+        );
+        if (requestId !== given) return { state: "unknown" };
+        if (answer.variant === "refused") return { state: "refused", code: "open_refused", reason: answer.reason };
+        if (answer.runId !== runId) return { state: "unknown" };
+        return { state: "done", opened: { editor: answer.editor, warning: answer.warning } };
+      }
       let handover: Handover | undefined;
       let receipt = await send(commandId, action, ({ checkout, file, command }) => {
         handover = { checkout, file, command };

@@ -19,6 +19,7 @@ export interface ScenarioWorld {
   readonly reviews?: Readonly<Record<string, Answer<"review">>>;
   readonly checkpoints?: Readonly<Record<string, Answer<"checkpoints">>>;
   /** By run. */
+  readonly runActions?: Readonly<Record<string, Answer<"run-actions">>>;
   readonly activity?: Readonly<Record<string, Answer<"activity">>>;
   readonly numbers?: Answer<"numbers">;
   readonly queue?: Answer<"queue"> | ((askNow: boolean) => Answer<"queue">);
@@ -105,6 +106,8 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
         return asResult<"review">(world.reviews?.[query.itemId], at) as ReadResult<Q["kind"]>;
       case "checkpoints":
         return asResult<"checkpoints">(world.checkpoints?.[query.itemId], at) as ReadResult<Q["kind"]>;
+      case "run-actions":
+        return asResult<"run-actions">(world.runActions?.[query.id], at) as ReadResult<Q["kind"]>;
       case "activity":
         return asResult<"activity">(world.activity?.[query.runId], at) as ReadResult<Q["kind"]>;
       case "numbers":

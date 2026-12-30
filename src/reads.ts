@@ -3,6 +3,7 @@ import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { changeText } from "@acharapakha/factory-client/words";
 import { canTakeOver, type Outcome, outcomeOf } from "./actions.ts";
 import { queueLinks, queueRead } from "./queue-read.ts";
+import { type RunActions, runClient } from "./run-actions.ts";
 
 type Client = ReturnType<typeof createClient>;
 type Inline = Extract<
@@ -137,6 +138,8 @@ export type Research =
       Record<Exclude<keyof Report, "references">, Lines>
     >);
 export interface Board {
+  /** The installed client can ask which controls a run offers. */
+  readonly runTools?: true;
   /** The operations offered to this caller in this project. Missing if the check failed. */
   readonly operations?: readonly string[];
   readonly projectId: string;
@@ -406,6 +409,7 @@ export function boardReads(
   keepMs: number,
 ) {
   const client = createClient({ baseUrl, token, projectId });
+  const runs = runClient(client);
   let withLinks = queueLinks(projectId);
   let active = new AbortController();
   const deadline = () => AbortSignal.any([active.signal, AbortSignal.timeout(WITHIN_MS)]);
@@ -619,6 +623,14 @@ export function boardReads(
     return { operations: reply.operations.filter((op) => used.includes(op)) };
   }
 
+  async function runActions(id: string): Promise<RunActions> {
+    if (!runs) throw new ReadFailed("no_answer");
+    const reply = await read(deadline(), (signal) => runs.getRunActions(id, { signal }), "item").catch(failed);
+    if (reply.projectId !== projectId || reply.runId !== id) throw new ReadFailed("no_answer");
+    const { canOpen, attachCommand } = reply;
+    return { canOpen, ...(attachCommand && { attachCommand }) };
+  }
+
   async function step(id: string): Promise<Step> {
     const { view, revision } = await read(
       deadline(),
@@ -682,6 +694,7 @@ export function boardReads(
         asOf,
         items,
         older: next !== undefined,
+        ...(runs && { runTools: true }),
         ...open,
         ...asked,
         ...own,
@@ -977,6 +990,7 @@ export function boardReads(
     review,
     checkpoints,
     activity,
+    runActions,
     numbers,
     queue: (askNow: boolean) =>
       read(

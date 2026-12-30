@@ -12,6 +12,7 @@ import brief from "@acharapakha/factory-client/examples/work/ResearchBrief/brief
 import work from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import { boardActions, pressIn } from "../src/actions.ts";
 import { outcomeText } from "../src/page/action-words.ts";
+import { createBoardController } from "../src/page/controller.ts";
 import { liveSource } from "../src/page/live-source.ts";
 import { summary } from "../src/page/next/overview/summary.ts";
 import { actionKey, answered, begun, boardRead, busyFor, mayStop, shown, startsToRead } from "../src/page/presses.ts";
@@ -274,7 +275,8 @@ test("a confirmed stop holds its button until its run has stopped or was resumed
 });
 
 // Why: the scenarios replace the browser's own transport, so only this sees an address that belongs to another read.
-test("the page reads each detail at its own address", async (t) => {
+test("the page reads each detail and opens a run in the selected project", async (t) => {
+  const bodies: string[] = [];
   const asked: string[] = [];
   const globals = { location: { search: "?project=proj-1" }, localStorage: { getItem: () => "key" } };
   for (const [name, value] of Object.entries(globals)) {
@@ -285,11 +287,28 @@ test("the page reads each detail at its own address", async (t) => {
     );
   }
   t.mock.method(globalThis, "fetch", async (path: string, init: RequestInit) => {
+    if (init.method === "POST") bodies.push(String(init.body));
     asked.push(`${path} ${new Headers(init.headers).get("X-Board-Project")}`);
     return Response.json({});
   });
   const source = liveSource();
-  for (const kind of ["manual", "step", "research"] as const)
+  for (const kind of ["manual", "step", "research", "run-actions"] as const)
     await source.read({ kind, id: "one" }, new AbortController().signal);
-  assert.deepEqual(asked, ["/data/manual/one proj-1", "/data/steps/one proj-1", "/data/research/one proj-1"]);
+  const controller = createBoardController(source);
+  await controller.openFolder("item-1", "one");
+  await controller.openFolder("item-1", "one");
+  assert.deepEqual(asked, [
+    "/data/manual/one proj-1",
+    "/data/steps/one proj-1",
+    "/data/research/one proj-1",
+    "/data/run-actions/one proj-1",
+    "/data/actions proj-1",
+    "/data/actions proj-1",
+  ]);
+  assert.equal(new Set(bodies).size, 2);
+  for (const body of bodies) {
+    const { commandId, ...action } = JSON.parse(body);
+    assert.match(commandId, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    assert.deepEqual(action, { kind: "open_folder", itemId: "item-1", runId: "one" });
+  }
 });

@@ -26,6 +26,7 @@ export interface ServedProject {
     readonly forget: () => void;
     readonly review: (itemId: string) => Promise<object>;
     readonly checkpoints: (itemId: string) => Promise<object>;
+    readonly runActions: (runId: string) => Promise<object>;
     readonly activity: (runId: string) => Promise<object>;
     readonly numbers: () => Promise<object>;
     readonly queue: (askNow: boolean) => Promise<object>;
@@ -75,7 +76,7 @@ const KEY_HEADER = "x-board-key";
 const PROJECT_HEADER = "x-board-project";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
 const ONE =
-  /^\/data\/(approvals|whole|usage|talk|receipts|reviews|checkpoints|activity|steps|manual|research)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
+  /^\/data\/(approvals|whole|usage|talk|receipts|reviews|checkpoints|activity|steps|manual|research|run-actions)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 /**
@@ -117,6 +118,7 @@ const KINDS = {
   reviews: "review",
   checkpoints: "checkpoints",
   activity: "activity",
+  "run-actions": "runActions",
 } as const;
 const isKind = (kind: string | undefined): kind is keyof typeof KINDS =>
   kind !== undefined && Object.hasOwn(KINDS, kind);
