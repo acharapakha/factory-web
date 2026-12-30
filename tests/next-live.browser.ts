@@ -18,13 +18,14 @@ const source=scenarioSource({now,initial:{
 }});
 const message=(sequence,...lines)=>({sequence,lines,cut:sequence===5,at:new Date(now-60000+sequence*1000).toISOString()});
 let messages=Array.from({length:48},(_,i)=>message(i+1,i===4?"<b>plain text</b>"+"x".repeat(300):"Line "+(i+1)+(i%10===0?" sample":"")));
-function show(said,turn=1){
- const activity=sampleActivity([["read_file",2,3],["checkpoint",4,5]],{runId:"run-item-1",startedAt:new Date(now-60000).toISOString(),asOf:at,turn,said});
+function show(said,turn=1,calls=[["read_file",2,3],["checkpoint",4,5]]){
+ const activity=sampleActivity(calls,{runId:"run-item-1",startedAt:new Date(now-60000).toISOString(),asOf:at,turn,said});
  source.update({activity:{"run-item-1":activity}},false);
 }
 const text=()=>show({state:"text",messages,omitted:true});
 text();
 window.text=text;
+window.command=failed=>show({state:"text",messages,omitted:true},1,[failed?["run",2,3,"error"]:["run",2]]);
 window.more=()=>{
  const n=messages.at(-1).sequence+1;
  messages=[...messages.slice(messages.length<48?0:1),message(n,"Line "+n+" sample","and another")];
@@ -217,6 +218,63 @@ test("only the owner's own search moves Live, and scrolling to the end follows a
     await page.evaluate('change("long")');
     await box.getByText("reply 30 ").waitFor();
     assert.ok(await end());
+    await page.close();
+  }
+});
+
+// Why: the selected line can leave the rolling window before the reader finishes copying it.
+test("Live keeps selected lines and resumes following on clearing the selection or releasing the mouse", async (t) => {
+  const address = await scenarioPage(t, SOURCE.replace("length:48", "length:2"));
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  for (const width of [1280, 400]) {
+    const page = await browser.newPage({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(6000);
+    await page.goto(`${address}/#ticket/item-1/1`);
+    const box = page.getByRole("region", { name: "Agent output" });
+    const line = box.locator('[data-line="2"] bdi');
+    const top = () => line.evaluate((el) => el.getBoundingClientRect().top);
+    const jump = page.getByRole("button", { name: /Jump to latest/ });
+    const followed = async (last: number) => {
+      await box.locator(`[data-line="${last}"]`).waitFor();
+      assert.ok(await box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2));
+      assert.equal(await jump.count(), 0);
+    };
+    await line.selectText();
+    const before = await top();
+    for (const count of [48, 96]) {
+      await page.evaluate("for(let i=0;i<24;i++)more()");
+      await jump.getByText(`${count} new lines`).waitFor();
+      assert.equal(await page.evaluate(() => getSelection()?.toString()), "“Line 2”");
+      assert.ok(Math.abs((await top()) - before) < 2);
+    }
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    await followed(50);
+    assert.equal(await line.count(), 0);
+    // Let the box grow again with the mouse down, before the drag selects text.
+    await page.reload();
+    await line.hover();
+    await page.mouse.down();
+    const held = await box.evaluate((el) => el.scrollTop);
+    await page.evaluate("for(let i=0;i<12;i++)more()");
+    await jump.getByText("24 new lines").waitFor();
+    assert.equal(await box.evaluate((el) => el.scrollTop), held);
+    await page.mouse.up();
+    await followed(14);
+    await page.evaluate("more()");
+    await followed(15);
+    // A call can fail without adding a line. The selected words stay only while the factory allows them.
+    await page.evaluate("command(false)");
+    await box.getByText(/Runs a command/).waitFor();
+    await line.selectText();
+    await page.getByText("Output paused").waitFor();
+    await page.evaluate("command(true)");
+    await box.getByText(/run a command.*failed/).waitFor();
+    assert.equal(await page.locator(".console .signal").count(), 0);
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), "“Line 2”");
+    await page.evaluate('change("withheld")');
+    await page.getByText(/is withheld/).waitFor();
+    assert.equal(await line.count(), 0);
     await page.close();
   }
 });
