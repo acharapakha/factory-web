@@ -6,7 +6,7 @@ import { PROBLEMS, PullRequest } from "../../parts.tsx";
 import { recordedEnd } from "../../periods.ts";
 import { actionKey } from "../../presses.ts";
 import { hashOf, type Tab } from "../../routes.ts";
-import { age, byLatestStart, clock, itemOf, looks } from "../../view.ts";
+import { age, agentBadge, byNewestStart, clock, itemOf, looks } from "../../view.ts";
 import { utc } from "../analytics/time.ts";
 import { canStart } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
@@ -17,6 +17,7 @@ import { IconButton, moveTab, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
 import { Timeline, Visits } from "./Activity.tsx";
+import { AgentWorkStatus } from "./AgentWork.tsx";
 import { type Controls, Remarks, WorkDock } from "./Dock.tsx";
 import "./ticket.css";
 
@@ -42,14 +43,15 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId, inbox } = props;
   const item = itemOf(board, itemId, state.now, fresh);
   const { card, open } = item;
+  const attempts = card
+    ? board.items
+        .filter((row) => row.ticket.key === card.ticket && row.status.itemId !== itemId)
+        .toSorted(byNewestStart)
+    : [];
   const statusOfItem = board.items.find((row) => row.status.itemId === itemId)?.status;
   const research = statusOfItem?.workTypeId === "research" || statusOfItem?.stage?.stageId === "brief";
   const { historical } = props;
   const record = historical && recordedEnd(historical);
-  const ticket = card?.ticket ?? historical?.ticket;
-  const attempts = board.items
-    .filter((row) => row.ticket.key === ticket && row.status.itemId !== itemId)
-    .toSorted(byLatestStart);
   // A peek over the board must respect the same tracker answer as its row.
   let allowStart = true;
   if (page.page === "board" && card && (card.start || state.sent[actionKey({ kind: "start", ticket: card.ticket })])) {
@@ -126,7 +128,7 @@ export default function Ticket(props: Props) {
   const color =
     card?.state === "delivered"
       ? "green"
-      : card?.state === "working"
+      : card?.state === "working" && card.agentWork?.state === "working"
         ? "blue"
         : card?.state === "failed"
           ? "red"
@@ -186,18 +188,6 @@ export default function Ticket(props: Props) {
           <h1 id="ticketTitle" ref={heading} tabIndex={-1}>
             {card?.title || card?.ticket || historical?.title || historical?.ticket || itemId}
           </h1>
-          {attempts.length > 0 && (
-            <details>
-              <summary>Other attempts · {attempts.length}</summary>
-              <ul>
-                {attempts.map(({ startedAt, status }) => (
-                  <li key={status.itemId}>
-                    <a href={address({ name: status.itemId, tab: 0 })}>{clock(startedAt)}</a>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
           {!fresh && (
             <Notice>
               {problem && PROBLEMS[problem]} Out of date · Last read {age(board.asOf, state.now)}. You can still inspect
@@ -212,7 +202,7 @@ export default function Ticket(props: Props) {
             <div className="row wrap">
               <span className={`pill ${color}`}>
                 <i />
-                {looks[card.state].word}
+                {agentBadge(card) ?? looks[card.state].word}
               </span>
               <span className="small">Started {clock(card.startedAt)}</span>
               {card.at && <span className="muted">Last step {clock(card.at)}</span>}
@@ -231,6 +221,7 @@ export default function Ticket(props: Props) {
               )}
             </Notice>
           )}
+          {card?.agentWork && <AgentWorkStatus work={card.agentWork} />}
           <Results
             {...props}
             allowStart={() => allowStart}
@@ -311,6 +302,20 @@ export default function Ticket(props: Props) {
                             {!full && timeline}
                             <Visits state={state} item={item} />
                             <Remarks state={state} />
+                            {attempts.length > 0 && (
+                              <details className="surface pad small">
+                                <summary>Other attempts · {attempts.length}</summary>
+                                <ul>
+                                  {attempts.map(({ status, startedAt }) => (
+                                    <li key={status.itemId}>
+                                      <a className="link" href={address({ name: status.itemId, tab: 0 })}>
+                                        {clock(startedAt)} · {status.itemId}
+                                      </a>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </details>
+                            )}
                           </>
                         ) : tab === 1 ? (
                           <Live live={state.live} />

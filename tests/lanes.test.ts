@@ -90,7 +90,7 @@ test("a cancelled dependency and a started ticket with a problem keep their expl
   assert.deepEqual(rowsOf(result, "EX-42"), [], "the tracker alone doesn't prove that an agent is at work");
 });
 
-test("a ticket in progress only in the tracker stands after the factory's own work", () => {
+test("a tracker-only problem stands in progress before active work", () => {
   const dependsOn: Ticket["dependsOn"] = [{ key: "EX-9", state: "cancelled" }];
   const queue = queueWith([ticket("TICKET-12", { state: "started", ready: false, dependsOn }), ticket("EX-50")]);
   const board = boardOf([
@@ -104,9 +104,9 @@ test("a ticket in progress only in the tracker stands after the factory's own wo
   assert.deepEqual(
     result.rows.map(({ key, lane }) => [key, lane]),
     [
-      ["EX-1", "progress"],
       ["EX-2", "progress"],
       ["TICKET-12", "progress"],
+      ["EX-1", "progress"],
       ["EX-50", "queue"],
     ],
   );
@@ -124,30 +124,54 @@ test("two approvals on one item give one work card", () => {
   assert.equal(result.rows.filter(({ itemId }) => itemId === "item-99").length, 0);
 });
 
-test("the newest start stands for the ticket even when an earlier attempt delivered", () => {
-  const prior = itemRow("early", "TICKET-12", "First delivery", "delivered", { minutesAgo: 60 });
-  const latest = itemRow("late", "TICKET-12", "Retry failed", "failed", { minutesAgo: 1 });
-  const row = only(lanes(boardOf([prior, latest])), "TICKET-12");
-  assert.equal(row.itemId, "late");
-  assert.equal(row.group, "failed");
+test("a later delivery replaces its failed attempts on the board", () => {
+  const first = itemRow("item-1", "TICKET-12", "One", "failed", { minutesAgo: 60 });
+  const second = itemRow("item-2", "TICKET-12", "One", "closed", { minutesAgo: 1 });
+  const row = only(lanes(boardOf([second, first])), "TICKET-12");
+  assert.deepEqual([row.itemId, row.lane], ["item-2", "delivered"]);
   assert.deepEqual(
     row.history.map(({ itemId }) => itemId),
-    ["early"],
+    ["item-1"],
   );
 });
 
-test("a later delivery keeps the earlier failures in history", () => {
-  const items = [
-    itemRow("first", "TICKET-12", "First failure", "failed", { minutesAgo: 90 }),
-    itemRow("last", "TICKET-12", "Delivered", "delivered", { minutesAgo: 1 }),
-    itemRow("second", "TICKET-12", "Second failure", "failed", { minutesAgo: 60 }),
-  ];
-  const row = only(lanes(boardOf(items)), "TICKET-12");
-  assert.equal(row.group, "delivered");
+test("a latest failure is shown even after an earlier delivery", () => {
+  const older = itemRow("item-1", "TICKET-12", "One", "closed", { minutesAgo: 60 });
+  const newer = itemRow("item-2", "TICKET-12", "One", "failed", { minutesAgo: 1 });
+  const row = only(lanes(boardOf([older, newer])), "TICKET-12");
+  assert.deepEqual([row.itemId, row.group, row.folded], ["item-2", "failed", undefined]);
+});
+
+test("a failure is folded only when the tracker knows it is done", () => {
+  const failure = itemRow("item-1", "TICKET-12", "One", "failed", { minutesAgo: 10 });
+  const board = boardOf([failure]);
+  const done = only(lanes(board, answered(queueWith([]))), "TICKET-12");
+  assert.deepEqual([done.group, done.folded], ["past_failure", true]);
+  const unknown = only(lanes(board, answered(queueWith([], false))), "TICKET-12");
+  assert.deepEqual([unknown.group, unknown.folded], ["failed", undefined]);
+});
+
+test("earlier attempts do not hide a stuck ticket or make it look active", () => {
+  const first = itemRow("item-1", "TICKET-12", "One", "running", {
+    phase: "in_turn",
+    stageId: "implement",
+    minutesAgo: 60,
+  });
+  const second = itemRow("item-2", "TICKET-12", "One", "parked_runtime", { minutesAgo: 1 });
+  const row = only(lanes(boardOf([first, second])), "TICKET-12");
+  assert.deepEqual([row.itemId, row.lane, row.group, row.agentWork?.state], ["item-2", "attention", "stuck", "idle"]);
   assert.deepEqual(
     row.history.map(({ itemId }) => itemId),
-    ["second", "first"],
+    ["item-1"],
   );
+});
+
+test("a tracker ticket still started after a cancellation stays visible", () => {
+  const first = itemRow("item-1", "TICKET-12", "One", "failed", { minutesAgo: 60 });
+  const second = itemRow("item-2", "TICKET-12", "One", "cancelled", { minutesAgo: 1 });
+  const tracker = answered(queueWith([ticket("TICKET-12", { state: "started" })]));
+  const row = only(lanes(boardOf([first, second]), tracker), "TICKET-12");
+  assert.deepEqual([row.group, row.agentWork?.state, row.folded], ["cancelled", "idle", undefined]);
 });
 
 test("two failed starts keep the latest first and the other accessible", () => {
@@ -163,15 +187,11 @@ test("two failed starts keep the latest first and the other accessible", () => {
   assert.equal(only(result, "EX-50").itemId, "EX-31");
 });
 
-test("an earlier open item with a decision is available from the latest card's history", () => {
+test("an earlier item with a decision remains accessible in history", () => {
   const asks = itemRow("item-1", "EX-2", "One", "paused", { minutesAgo: 60 });
   const runs = itemRow("item-2", "EX-2", "One", "running", { stageId: "implement", phase: "in_turn" });
-  const row = only(lanes(boardOf([asks, runs], { approvals: [openApproval({ itemId: "item-1" })] })), "EX-2");
-  assert.deepEqual([row.itemId, row.lane], ["item-2", "progress"]);
-  assert.deepEqual(
-    row.history.map(({ itemId }) => itemId),
-    ["item-1"],
-  );
+  const row = only(lanes(boardOf([asks, runs])), "EX-2");
+  assert.deepEqual([row.itemId, row.lane, row.history[0]?.itemId], ["item-2", "progress", "item-1"]);
 });
 
 test("waiting, working, failed, cancelled, unknown and delivered work are told apart", () => {
@@ -190,13 +210,13 @@ test("waiting, working, failed, cancelled, unknown and delivered work are told a
     result.rows.map((row) => [row.key, row.lane, row.group, row.state]),
     [
       ["EX-7", "attention", "needs_you", "needs_you"],
-      ["EX-5", "progress", "working", "working"],
       ["EX-6", "progress", "waiting", "waiting"],
+      ["EX-5", "progress", "working", "working"],
       ["EX-31", "queue", "ready", undefined],
       ["EX-33", "queue", "blocked", undefined],
+      ["EX-3", "queue", "cancelled", "cancelled"],
       ["EX-2", "queue", "unknown", "unknown"],
       ["EX-4", "queue", "past_failure", "failed"],
-      ["EX-3", "queue", "cancelled", "cancelled"],
       ["EX-1", "delivered", "delivered", "delivered"],
     ],
   );

@@ -116,6 +116,12 @@
 .lane .blockers {
   padding: 0 var(--inset) 7px;
 }
+.projectBoard summary {
+  cursor: pointer;
+}
+.folded > summary {
+  margin-block: 7px;
+}
 .extras button {
   min-height: var(--compact);
   padding: 3px 10px;
@@ -148,7 +154,12 @@
 }
 .ticketrow .face {
   flex: 1 1 400px;
+  flex-wrap: wrap;
   padding-block: 6px;
+}
+.ticketrow .face > .agentWork {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
 }
 .ticketrow .face .key {
   flex-basis: 100px;
@@ -221,7 +232,7 @@
     grid-template-columns: auto 1fr auto auto;
     gap: 6px;
   }
-  .ticketrow .face time {
+  .ticketrow .face > time {
     display: none;
   }
   .ticketrow .pill {
@@ -278,7 +289,7 @@
     justify-self: start;
     grid-row: 1;
   }
-  .ticketrow .face time {
+  .ticketrow .face > time {
     display: none;
   }
   .ticketrow .extras {
@@ -291,7 +302,7 @@
   .ticketrow .face strong {
     grid-column: 3;
   }
-  .ticketrow .face:has(time):not(:has(.priority)) time {
+  .ticketrow .face:has(time):not(:has(.priority)) > time {
     grid-row: 1;
     grid-column: 4;
     text-align: right;
@@ -311,7 +322,7 @@
   .ticketrow .extras {
     gap: 4px;
   }
-  .ticketrow .face:has(time):not(:has(.priority)) time {
+  .ticketrow .face:has(time):not(:has(.priority)) > time {
     display: none;
   }
 }

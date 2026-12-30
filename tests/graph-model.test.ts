@@ -64,7 +64,7 @@ test("a blocker outside the rows gets a small node, with its title if it is know
     ticket("EX-8", [], { state: "started" }),
   ]);
   assert.deepEqual(result.nodes.slice(2), [
-    { key: "EX-8", title: "Title of EX-8", state: "working" },
+    { key: "EX-8", title: "Title of EX-8", state: "unknown" },
     { key: "EX-9", state: "unknown" },
   ]);
   assert.deepEqual(arrows(result), ["EX-8>EX-2 holds", "EX-9>EX-2 holds", "EX-9>EX-3 holds"]);
@@ -99,7 +99,7 @@ test("a missing answer of the tracker gives nodes, no arrows and says so", () =>
   assert.deepEqual([result.edges, result.links], [[], "unknown"]);
 });
 
-test("an open blocker makes a ticket blocked unless the factory has it under way", () => {
+test("a waiting ticket never looks like it is working", () => {
   const before = ["EX-9"];
   const result = graph(
     [ticket("EX-1", before), ticket("EX-2", before), ticket("EX-3", before), ticket("EX-4", before)],
@@ -113,7 +113,7 @@ test("an open blocker makes a ticket blocked unless the factory has it under way
   assert.deepEqual(states(result), {
     "EX-1": "blocked",
     "EX-2": "owner",
-    "EX-3": "working",
+    "EX-3": "unknown",
     "EX-4": "blocked",
     "EX-9": "unknown",
   });
@@ -134,23 +134,41 @@ test("a delivered ticket is there only while an open one still names it", () => 
   assert.deepEqual(arrows(result), ["EX-1>EX-4 holds"]);
 });
 
-test("a ticket with two open items has one node for its newest attempt", () => {
+test("a ticket with two open items has one node for the newest attempt", () => {
   const result = graph(
     [ticket("EX-1"), ticket("EX-2", ["EX-1"])],
-    [
-      { ...running("item-1", "EX-2"), startedAt: new Date(BASE_NOW - 60 * 60_000).toISOString() },
-      running("item-2", "EX-2"),
-    ],
-    { approvals: [openApproval({ itemId: "item-1" })] },
+    [running("item-1", "EX-2"), { ...running("item-2", "EX-2"), startedAt: new Date(BASE_NOW).toISOString() }],
+    { approvals: [openApproval({ itemId: "item-2" })] },
   );
   assert.deepEqual(
     result.nodes.map(({ key, state, row }) => [key, state, row?.itemId]),
     [
-      ["EX-2", "working", "item-2"],
+      ["EX-2", "owner", "item-2"],
       ["EX-1", "ready", undefined],
     ],
   );
   assert.deepEqual(arrows(result), ["EX-1>EX-2"]);
+});
+
+// Why: searching by an earlier attempt ID cannot substitute that attempt for the current card.
+test("graph search shows the same current attempt as the list", () => {
+  const items = [running("a", "EX-1"), { ...running("b", "EX-1"), startedAt: new Date(BASE_NOW).toISOString() }];
+  const { rows } = lanesOf(
+    { ...sampleBoard(), items },
+    { readAt: BASE_NOW, failed: false, refreshing: false },
+    BASE_NOW,
+    true,
+  );
+  for (const [itemId, expected] of [
+    ["a", []],
+    ["b", ["b"]],
+  ] as const) {
+    const shown = rows.filter((row) => row.itemId === itemId);
+    assert.deepEqual(
+      graphOf(rows, undefined, shown).nodes.map((node) => node.row?.itemId),
+      expected,
+    );
+  }
 });
 
 // Why: the Delivered filter and a search choose the cards, as in the list.

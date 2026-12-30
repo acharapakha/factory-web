@@ -2,15 +2,15 @@
 import type { Board } from "../reads.ts";
 import type { QueueState } from "./controller.ts";
 import { evaluateQueue, openElsewhere, type QueueCard, queueBeside, ticketsToDo } from "./queue-view.ts";
-import { type ApprovalCard, byLatestStart, type Card, trackerEnded, viewOf } from "./view.ts";
+import { type AgentWork, type ApprovalCard, byNewestStart, type Card, failureSettled, viewOf } from "./view.ts";
 
 export type Lane = "queue" | "progress" | "attention" | "delivered";
 
 /** The groups of each lane, in the order of their rows. */
 const GROUPS = {
   attention: ["approval", "needs_you", "stuck"],
-  progress: ["working", "waiting", "started_problem"],
-  queue: ["failed", "ready", "was_ready", "blocked", "unknown", "past_failure", "cancelled"],
+  progress: ["waiting", "started_problem", "working"],
+  queue: ["failed", "ready", "was_ready", "blocked", "cancelled", "unknown", "past_failure"],
   delivered: ["delivered"],
 } as const satisfies Record<Lane, readonly string[]>;
 export type Group = (typeof GROUPS)[Lane][number];
@@ -28,15 +28,16 @@ export interface LaneRow {
   readonly state?: Card["state"];
   /** The work, and what the factory said of it. Absent for a ticket that is only in the tracker. */
   readonly card?: Card;
+  readonly agentWork?: AgentWork;
   readonly record?: Board["items"][number];
   /** The open requests of this item. */
   readonly approvals: readonly ApprovalCard[];
   /** The tracker's card of the ticket, when it has one. */
   readonly tracker?: QueueCard;
-  /** Other loaded attempts of the ticket, the last start first. */
-  readonly history: readonly Card[];
-  /** A cancellation, or a failure that is older or resolved in the tracker. */
+  /** Ended row hidden under the board’s summary. */
   readonly folded?: true;
+  /** Other attempts of the ticket, the last start first. */
+  readonly history: readonly Card[];
 }
 
 export interface Lanes {
@@ -53,15 +54,16 @@ export interface Lanes {
 }
 
 const RECENT = 3;
-const LANES = Object.keys(GROUPS) as Lane[];
+export const laneOrder = Object.keys(GROUPS) as Lane[];
 
-function placeOf({ state }: Card, asked: boolean): Pick<LaneRow, "lane" | "group"> {
+function placeOf({ state, agentWork }: Card, asked: boolean): Pick<LaneRow, "lane" | "group"> {
   if (asked) return { lane: "attention", group: "approval" };
   switch (state) {
     case "needs_you":
     case "stuck":
       return { lane: "attention", group: state };
     case "working":
+      return { lane: "progress", group: agentWork?.state === "idle" ? "waiting" : state };
     case "waiting":
       return { lane: "progress", group: state };
     case "delivered":
@@ -73,7 +75,7 @@ function placeOf({ state }: Card, asked: boolean): Pick<LaneRow, "lane" | "group
 
 const endOf = ({ card }: LaneRow): number => (card?.at === undefined ? -Infinity : Date.parse(card.at));
 const rank = ({ lane, group }: LaneRow): number =>
-  LANES.indexOf(lane) * 100 + (GROUPS[lane] as readonly Group[]).indexOf(group);
+  laneOrder.indexOf(lane) * 100 + (GROUPS[lane] as readonly Group[]).indexOf(group);
 
 export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boolean): Lanes {
   const { readAt, failed } = queue;
@@ -98,7 +100,7 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
     };
   };
 
-  const work = new Map(
+  const cardsById = new Map(
     [
       ...view.approvals.flatMap(({ card }) => card ?? []),
       ...view.look,
@@ -108,31 +110,40 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
       ...view.ended,
     ].map((card) => [card.itemId, card]),
   );
+  const work = board.items.flatMap(({ status }) => cardsById.get(status.itemId) ?? []);
   const records = new Map<string, Board["items"][number]>(board.items.map((row) => [row.status.itemId, row]));
   const requests = Map.groupBy(view.approvals, ({ itemId }) => itemId);
 
   const rows: LaneRow[] = [];
-  const cards = board.items.flatMap(({ status }) => work.get(status.itemId) ?? []);
-  for (const [key, attempts] of Map.groupBy(cards, ({ ticket }) => ticket)) {
-    const [card, ...history] = attempts.toSorted(byLatestStart);
+  const noAttempt: AgentWork =
+    fresh && (!board.older || openElsewhere(board) === 0)
+      ? { state: "idle", reason: "The factory has no open attempt for this ticket." }
+      : { state: "unknown" };
+  for (const [key, cards] of Map.groupBy(work, ({ ticket }) => ticket)) {
+    const [card, ...history] = cards.toSorted(byNewestStart);
     if (!card) continue;
     const record = records.get(card.itemId);
     const approvals = requests.get(card.itemId) ?? [];
+    const started = ticketOfKey.get(key)?.state === "started";
+    const agentWork =
+      card.agentWork ??
+      (card.state !== "delivered" && started && cards.every(({ agentWork }) => !agentWork) ? noAttempt : undefined);
     const place = placeOf(card, approvals.length > 0);
-    const resolved = place.group === "failed" && trackerEnded(card, toDo);
-    const folded = place.group === "cancelled" || (place.group === "failed" && !view.failed.includes(card));
+    const group = place.group === "failed" && failureSettled(card, toDo) ? "past_failure" : place.group;
+    const folded = !started && (group === "past_failure" || group === "cancelled");
     rows.push({
       id: `item:${card.itemId}`,
       ...place,
-      ...(resolved && { group: "past_failure" }),
+      group,
       ...factsOf(key, card.title),
       itemId: card.itemId,
       state: card.state,
       card,
+      ...(agentWork && { agentWork }),
       ...(record && { record }),
+      ...(folded && { folded: true }),
       approvals,
       history,
-      ...(folded && { folded: true }),
     });
   }
 
@@ -148,6 +159,7 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
       id: `ticket:${card.key}`,
       lane: group === "started_problem" ? "progress" : "queue",
       group,
+      ...(group === "started_problem" && { agentWork: noAttempt }),
       ...factsOf(card.key, card.title),
       approvals: [],
       history: [],

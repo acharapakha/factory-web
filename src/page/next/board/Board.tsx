@@ -3,10 +3,9 @@ import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { RowPage } from "../../filters.ts";
 import { useKeptPlace } from "../../kept-place.ts";
-import { type Lane, type LaneRow, lanesOf } from "../../lanes.ts";
+import { type Lane, type LaneRow, laneOrder, lanesOf } from "../../lanes.ts";
 import type { Sent } from "../../presses.ts";
 import { hashOf } from "../../routes.ts";
-import { clock } from "../../view.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import type { Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
@@ -14,6 +13,7 @@ import { PageBoundary } from "../ui/Boundary.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
+  batchLanes,
   canStart,
   labels,
   laneCount,
@@ -34,8 +34,6 @@ import "./board.css";
 
 const Graph = lazy(() => import("../graph/Graph.tsx"));
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
-const lanes = Object.keys(names) as Lane[];
-const batchLanes: readonly Lane[] = ["queue", "progress", "attention", "delivered"];
 interface Props {
   board: Board;
   data: Summary;
@@ -71,11 +69,14 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const { rows, coverage } = all;
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
-  const { pages, matches, folded, failed, query, priority, status, filtered } = resultsOf(all, choices, selected);
+  const { pages, matches, folded, query, priority, status, filtered } = resultsOf(all, choices, selected);
   const wantNumbers =
     !!rows.length && !filtered && !list && !graph && coverage.work.older && (!state.itemId || !!base.peek);
   useEffect(() => (wantNumbers ? controller.openNumbers() : undefined), [controller, wantNumbers]);
-  const lane = lanes.find((l) => l === choices.lane) ?? lanes.find((l) => pages[l].total) ?? "queue";
+  const lane =
+    laneOrder.find((l) => l === choices.lane) ??
+    laneOrder.find((l) => matches.some((row) => row.lane === l)) ??
+    "attention";
   const search = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
 
@@ -102,14 +103,16 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   function filter(patch: Record<string, string>, replace = false) {
     change({ batch0: "", batch1: "", batch2: "", batch3: "", batch4: "", lane: "", ...patch }, replace);
   }
-  function pager(page: RowPage, index: number, lane?: Lane) {
+  function pager(page: RowPage, lane: Lane | "list") {
     if (!page.hasNext && !page.hasPrevious) return null;
     function go(n: number) {
       // The page of a selected row would win. Not every browser moves the focus to a pressed button.
       select(undefined);
+      const index = lane === "list" ? batchLanes.length : batchLanes.indexOf(lane);
       change({ [`batch${index}`]: n ? String(n) : "" });
       requestAnimationFrame(() => {
-        const column = lane && document.querySelector<HTMLElement>(`[data-lane="${lane}"] .laneBody`);
+        const column =
+          lane === "list" ? undefined : document.querySelectorAll<HTMLElement>(".laneBody")[laneOrder.indexOf(lane)];
         if (column) column.scrollTop = 0;
         (column?.querySelector<HTMLElement>(".entryRow") ?? top.current)?.focus();
       });
@@ -152,34 +155,22 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
         <TicketCard
           {...{ data, state, base, list }}
           card={row.card}
+          work={row.agentWork}
           waitsSince={row.card && waitOf(data.rows, row.card.itemId)}
           ticket={row.key}
           title={row.title}
           priority={list ? row.priority : undefined}
           {...(label && { badge: label })}
-          neutral={row.group === "started_problem"}
         >
           {warning && <span className="small blockers">{warning}</span>}
           <Blockers row={row} rows={rows} base={base} />
-          {(start || row.tracker?.url || (!list && row.priority) || row.history.length > 0) && (
+          {(start || row.tracker?.url || (!list && row.priority)) && (
             <div className="row wrap extras">
               {!list && row.priority && <Priority value={row.priority} />}
               {row.tracker?.url && (
                 <a href={row.tracker.url} target="_blank" rel="noreferrer" className="link">
                   Tracker ↗
                 </a>
-              )}
-              {row.history.length > 0 && (
-                <details>
-                  <summary>History · {row.history.length}</summary>
-                  {row.history.map((c) => (
-                    <div key={c.itemId}>
-                      <a className="link" href={hashOf({ ...base, peek: { name: c.itemId, tab: 0 } })}>
-                        {labels[c.state]} · {clock(c.startedAt)}
-                      </a>
-                    </div>
-                  ))}
-                </details>
               )}
               {start && (
                 <button
@@ -195,13 +186,27 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
               )}
             </div>
           )}
+          {row.history.length > 0 && (
+            <details className="extras small">
+              <summary>History · {row.history.length}</summary>
+              <ul>
+                {row.history.map((c) => (
+                  <li key={c.itemId}>
+                    <a className="link" href={hashOf({ ...base, peek: { name: c.itemId, tab: 0 } })}>
+                      {labels[c.state]} · {c.itemId}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </TicketCard>
       </div>
     );
   }
-  const olderRows = folded.length > 0 && (
-    <details className="foldedTickets">
-      <summary>Older failures and cancellations · {folded.length}</summary>
+  const past = folded.length > 0 && (
+    <details className="folded stack" open={filtered || undefined}>
+      <summary>Old failures and cancellations · {folded.length}</summary>
       {folded.map(entry)}
     </details>
   );
@@ -232,7 +237,6 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           {Object.entries(statuses).map(([v, name]) => (
             <option key={v} value={v}>
               {name}
-              {v === "failed" && ` · ${failed}`}
             </option>
           ))}
         </select>
@@ -257,13 +261,13 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           </button>
         )}
         <span className="small" role="status">
-          {filtered && `${pages.list.total} of `}
+          {filtered && `${matches.length} of `}
           {rows.length} loaded
         </span>
         <span className="grow" />
         {!graph && pages.list.total > 0 && (
           <span className="small hints">
-            J K rows{!list && lanes.filter((l) => pages[l].total).length > 1 && " · H L columns"}
+            J K rows{!list && laneOrder.filter((l) => pages[l].total).length > 1 && " · H L columns"}
           </span>
         )}
         <div className="switch">
@@ -338,23 +342,26 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           <p>Try a different search or clear the filters.</p>
         </div>
       ) : graph ? (
-        <PageBoundary address="graph">
-          <Suspense fallback={<p role="status">Drawing the graph…</p>}>
-            <Graph
-              rows={filtered ? rows : rows.filter((row) => !row.folded)}
-              shown={filtered ? matches : undefined}
-              sought={JSON.stringify([query, status, priority])}
-              {...{ tickets }}
-              answered={!!tickets || state.queue.failed || (!!tracker && !tracker.asking)}
-              open={(itemId) => navigate(hashOf({ ...base, peek: { name: itemId, tab: 0 } }))}
-            />
-          </Suspense>
-        </PageBoundary>
+        <>
+          <PageBoundary address="graph">
+            <Suspense fallback={<p role="status">Drawing the graph…</p>}>
+              <Graph
+                rows={all.rows.filter((row) => !row.folded)}
+                shown={filtered ? matches.filter((row) => !row.folded) : undefined}
+                sought={JSON.stringify([query, status, priority])}
+                {...{ tickets }}
+                answered={!!tickets || state.queue.failed || (!!tracker && !tracker.asking)}
+                open={(itemId) => navigate(hashOf({ ...base, peek: { name: itemId, tab: 0 } }))}
+              />
+            </Suspense>
+          </PageBoundary>
+          {past}
+        </>
       ) : list ? (
         <>
           <div className="surface rows">{pages.list.rows.map(entry)}</div>
-          {pager(pages.list, 4)}
-          {olderRows}
+          {pager(pages.list, "list")}
+          {past}
         </>
       ) : (
         <>
@@ -364,19 +371,20 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
             value={lane}
             onChange={(e) => change({ lane: e.target.value })}
           >
-            {lanes.map((l) => (
+            {laneOrder.map((l) => (
               <option key={l} value={l}>
                 {names[l]}
               </option>
             ))}
           </select>
           <div className="lanes">
-            {lanes.map((l) => {
-              const { rows: shown, total } = pages[l];
+            {laneOrder.map((l) => {
+              const { rows: shown } = pages[l];
+              const total = pages[l].total + (l === "queue" ? folded.length : 0);
               const count = laneCount(l, {
                 board,
                 all,
-                total: total + (l === "queue" ? folded.length : 0),
+                total,
                 filtered,
                 numbers: state.numbers,
                 now: state.now,
@@ -385,13 +393,13 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                 unplaced,
               });
               return (
-                <section key={l} className="lane" data-lane={l} data-selected={lane === l} aria-label={names[l]}>
+                <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
                   <h2 className="row">
                     <i className={`dot-${l}`} />
                     {names[l]} <span className="count">{count}</span>
                   </h2>
                   <div className="laneBody">
-                    {!shown.length && !(l === "queue" && olderRows) && (
+                    {!shown.length && !total && (
                       <p>{filtered ? "No loaded matches" : count === "0" ? "No tickets" : "None loaded"}</p>
                     )}
                     {Array.from(
@@ -401,15 +409,15 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                           {l !== "delivered" && (
                             <h3 className="small">
                               {labels[group]}
-                              {group === "failed" && ` · ${failed}`}
+                              {group === "failed" && ` · ${matches.filter((row) => row.group === "failed").length}`}
                             </h3>
                           )}
                           {items.map(entry)}
                         </div>
                       ),
                     )}
-                    {pager(pages[l], batchLanes.indexOf(l), l)}
-                    {l === "queue" && olderRows}
+                    {pager(pages[l], l)}
+                    {l === "queue" && past}
                     {l === "attention" && steps > 0 && (
                       <a className="link small" href={hashOf(inboxRoute)}>
                         {steps} manual {steps === 1 ? "step" : "steps"} in the inbox
@@ -419,7 +427,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                       <button
                         className="plain muted"
                         type="button"
-                        onClick={() => change({ batch3: "", older: older ? "" : "1" })}
+                        onClick={() => change({ [`batch${batchLanes.indexOf(l)}`]: "", older: older ? "" : "1" })}
                       >
                         {older ? "Show newest" : `Show older · ${pages.delivered.more}`}
                       </button>

@@ -8,14 +8,10 @@ import {scenarioSource} from "./scenario-source.ts";
 import {itemRow,openApproval,sampleBoard,sampleQueue,visit} from "../../tests/examples.ts";
 const now=Date.now();
 const at=m=>new Date(now-m*60000).toISOString();
-const attempt=(id,key,title,status,minutes)=>{
- const row=itemRow(id,key,title,status);
- return {...row,startedAt:at(minutes+25),status:{...row.status,lastTransitionAt:at(minutes)}};
-};
 const board=sampleBoard({asOf:at(0),approvals:[]});
 board.items=[
  itemRow("active","working","Review a change","running",{stageId:"review",phase:"in_turn",traversalSeq:2}),
- attempt("last","failed","An earlier attempt","failed",0),
+ itemRow("last","failed","An earlier attempt","failed"),
  itemRow("pause","paused","Waiting for input","paused"),
  ...Array.from({length:5},(_,i)=>itemRow("closed"+i,"done"+i,"Delivery "+i,"closed",{minutesAgo:i+1}))
 ];
@@ -27,17 +23,20 @@ ready.title="Ready for work";
 blocked.key="dependent";
 blocked.dependsOn=[{key:"working",state:"open"},{key:"missing",state:"cancelled"}];
 const params=new URLSearchParams(location.search);
+board.items[1].status.lastTransitionAt=at(1);
 if(params.has("history")){
  board.items.push(
-   attempt("old-failure","done0","Failure before delivery","failed",1500),
-   attempt("tracker-done","tracker-done","Closed in tracker","failed",60),
-   attempt("cancelled","cancelled","Cancelled attempt","cancelled",20)
+   itemRow("earlyDelivery","done0","Earlier failure","failed",{minutesAgo:25}),
+   itemRow("earlyFailure","failed","First attempt","failed",{minutesAgo:15}),
+   itemRow("oldFailure","past","A settled ticket","failed",{minutesAgo:20})
  );
- q.answer.list.tickets.push({...ready,key:"failed"});
+ board.items.at(-1).status.lastTransitionAt=at(20);
 }
 if(params.has("many"))q.answer.list.tickets=Array.from({length:60},(_,i)=>({...ready,key:"task"+i,title:"A long "+ "word".repeat(45)+i}));
 if(params.has("restart")){
  board.items.push(itemRow("cancelled",ready.key,ready.title,"cancelled"));
+ board.items[1].startedAt=at(10);
+ board.items[1].status.lastTransitionAt=at(1);
  q.answer.list.tickets.push({...ready,key:"failed",state:"started"});
 }
 const presses=[];
@@ -55,9 +54,10 @@ window.presses=presses;
 window.reads=source.reads;
 window.change=mode=>{
  if(mode==="more")source.update({queue:{...q,answer:{...q.answer,list:{...q.answer.list,tickets:[ready,...q.answer.list.tickets]}}}});
- if(mode==="sync")source.update({queue:{...q,answer:{...q.answer,at:at(0),list:{...q.answer.list,tickets:[ready,{...ready,key:"failed"},{...ready,key:"other"}]}}}});
+ if(mode==="sync")source.update({queue:{...q,answer:{...q.answer,at:at(0),list:{...q.answer.list,tickets:[ready,{...ready,key:"failed"}]}}}});
  if(["title","key","group","restore"].includes(mode)){
-   const last=attempt("last",mode==="key"?"other":"failed",mode==="title"?"Different work":"An earlier attempt",mode==="group"?"cancelled":"failed",0);
+   const last=itemRow("last",mode==="key"?"other":"failed",mode==="title"?"Different work":"An earlier attempt",mode==="group"?"cancelled":"failed");
+   last.status.lastTransitionAt=new Date().toISOString();
    source.update({board:{...board,items:[last]}});
  }
  if(mode==="unknown")source.update({board:{...board,items:[itemRow("unknown","unknown","Unclear","unknown"),...board.items.slice(1)],
@@ -130,6 +130,7 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
     if (width === 400) await button("Open navigation").click();
     await page.getByRole("link", { name: "Example", exact: true }).click();
     await detached();
+    await page.locator(".lanes").waitFor();
     if (width === 400) await page.getByLabel("Lane", { exact: true }).selectOption("queue");
     await button("Start TICKET-12").waitFor();
     assert.ok((await boardFiles()) > 0);
@@ -179,36 +180,34 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
   }
 });
 
-// Why: the board should surface the current result while keeping older attempts accessible at either width.
-test("one current card per ticket keeps its earlier attempts in history", async (t) => {
-  const { page, button, url, detached } = await setup(t);
-  const lane = page.getByLabel("Lane", { exact: true });
+test("the board shows one current card per ticket with folded history and an unresolved failure count", async (t) => {
+  const { page, url, detached } = await setup(t);
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(`${url}?history#board`);
-    const state = page.getByLabel("State", { exact: true });
-    await state.getByRole("option", { name: "Failed · 1", exact: true }).waitFor({ state: "attached" });
-    if (width === 400) {
-      assert.equal(await lane.inputValue(), "attention");
-      await lane.selectOption("delivered");
-    }
-    await page.locator('a.face[href*="peek=closed0"]').click();
-    await page.getByRole("heading", { name: "Delivery 0" }).waitFor();
-    await page.getByText("Other attempts · 1", { exact: true }).click();
-    await page.locator('.peek a[href*="peek=old-failure"]').click();
-    await page.getByRole("heading", { name: "Failure before delivery" }).waitFor();
-    await button("Close peek").click();
+    await page.goto(`${url}?history&width=${width}#board`);
+    await page.getByRole("region", { name: "Needs you" }).waitFor();
+    assert.deepEqual(
+      await page.locator(".lane").evaluateAll((lanes) => lanes.map((lane) => lane.getAttribute("aria-label"))),
+      ["Needs you", "In progress", "Queue", "Delivered"],
+    );
+    const choice = page.getByLabel("Lane", { exact: true });
+    if (width === 400) await choice.selectOption("delivered");
+    const delivered = page.locator('[id="item:closed0"]');
+    await delivered.getByText("History · 1").click();
+    await delivered.getByRole("link", { name: "Failed · earlyDelivery" }).click();
+    await page.getByText("Other attempts · 1").waitFor();
+    await page.keyboard.press("Escape");
     await detached();
-    if (width === 400) await lane.selectOption("queue");
-    const older = page.getByText("Older failures and cancellations · 2", { exact: true });
-    await older.waitFor();
-    assert.equal(await page.locator(".foldedTickets .entryRow:visible").count(), 0);
-    await older.click();
-    assert.equal(await page.locator(".foldedTickets .entryRow:visible").count(), 2);
-    await state.selectOption("failed");
-    assert.deepEqual(await page.locator(".entryRow:visible").evaluateAll((rows) => rows.map((row) => row.id)), [
-      "item:last",
-    ]);
+
+    if (width === 400) await choice.selectOption("queue");
+    await page.getByRole("heading", { name: "Failed · 1" }).waitFor();
+    const folded = page.getByText("Old failures and cancellations · 1");
+    await folded.waitFor();
+    await page.getByText("A settled ticket", { exact: true }).waitFor({ state: "hidden" });
+    await folded.click();
+    await page.getByText("A settled ticket", { exact: true }).waitFor();
+    assert.equal(await page.locator('[id="item:earlyFailure"], [id="item:earlyDelivery"]').count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   }
 });
 
@@ -231,6 +230,7 @@ test("the list keeps fifty rows at a time", async (t) => {
   assert.equal(await page.locator(".ticketrow").count(), 18);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await button("Previous 50").click();
+  await page.locator(".ticketrow").first().getByText("paused", { exact: true }).waitFor();
   await button("Start task0").waitFor();
 });
 
@@ -324,7 +324,7 @@ test("both layouts search the whole loaded board and remember each filter", asyn
 test("a pager press without focus can return to the page already in the address", async (t) => {
   const { page, button, url } = await setup(t);
   await page.goto(`${url}?many#board`);
-  await button("Start task48").focus();
+  await button("Start task49").focus();
   await change(page, "more");
   await button("Previous 50").evaluate((el) => (el as HTMLButtonElement).click());
   await button("Start TICKET-12").waitFor();
@@ -343,7 +343,7 @@ test("a changed title, key or group withdraws confirmation even when the row can
     assert.equal(await button("Confirm start").count(), 0);
     await page.keyboard.press("Escape");
     await detached();
-    if (field === "group") await page.getByText("Older failures and cancellations · 1", { exact: true }).click();
+    if (field === "group") await page.getByText("Old failures and cancellations · 1").click();
     await button(field === "key" ? "Start again other" : "Start again failed").waitFor();
     await change(page, "restore");
   }
@@ -365,7 +365,7 @@ test("a failed row and its peek wait for sync and a ready cancellation can resta
   await page.keyboard.press("Escape");
   await detached();
   await button("Start again failed").waitFor();
-  await page.getByText("Older failures and cancellations · 1", { exact: true }).click();
+  await page.getByText("Old failures and cancellations · 1").press("Enter");
   await button("Start again TICKET-12").click();
   assert.doesNotMatch(await page.getByRole("dialog").innerText(), /fail/i);
   await button("Confirm start").click();
@@ -409,8 +409,8 @@ test("J and K move by row and L and H cross empty lanes", async (t) => {
   for (const [key, id] of [
     ["j", "ticket:dependent"],
     ["k", "ticket:TICKET-12"],
-    ["l", "item:pause"],
-    ["h", "ticket:TICKET-12"],
+    ["h", "item:pause"],
+    ["l", "ticket:TICKET-12"],
   ] as const) {
     await page.keyboard.press(key);
     await page.locator(`[id="${id}"]:focus-within`).waitFor();

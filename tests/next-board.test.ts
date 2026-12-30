@@ -150,7 +150,7 @@ test("the queue survives a peek and a visit is never invented", async () => {
 // Why: filtering by priority must narrow the same loaded rows before either layout pages them.
 test("board filters combine real priority, state and text before paging", () => {
   const all = lanesOf(
-    { ...board, items: [itemRow("last", "failed", "Failed work", "failed", { minutesAgo: 1 })] },
+    { ...board, items: [itemRow("last", "failed", "Failed work", "failed")] },
     current,
     BASE_NOW,
     true,
@@ -162,38 +162,40 @@ test("board filters combine real priority, state and text before paging", () => 
   assert.equal(pages.list.page, 0);
   assert.equal(resultsOf(all, { ...choices, filter: "blocked" }).pages.list.total, 0);
   assert.equal(resultsOf(all, { priority: "none" }).pages.list.total, 0);
-  assert.equal(resultsOf(all, { filter: "failed" }).pages.list.total, 1);
-  assert.equal(resultsOf(all, {}).pages.list.total, 2);
-});
-
-// Why: a count of unresolved tickets must exclude superseded attempts and tracker-confirmed endings.
-test("Failed counts unresolved tickets, with older failures and cancellations folded", () => {
-  const cases = {
-    ...board,
-    items: [
-      itemRow("running", "running", "Work in progress", "running", { stageId: "implement", phase: "in_turn" }),
-      itemRow("paused", "paused", "Paused work", "paused"),
-      itemRow("first", key, "First failure", "failed", { minutesAgo: 2000 }),
-      itemRow("last", key, "Latest failure", "failed", { minutesAgo: 1500 }),
-      itemRow("ended", "ended", "Closed in tracker", "failed"),
-      itemRow("cancelled", "cancelled", "Cancelled work", "cancelled"),
-    ],
-  };
-  const all = lanesOf(cases, current, BASE_NOW, true);
-  const { pages, folded, failed } = resultsOf(all, {});
-  assert.equal(failed, 1);
+  assert.equal(resultsOf(all, { filter: "failed" }).matches.length, 0);
+  assert.equal(resultsOf(all, {}).pages.list.total, 1);
   assert.deepEqual(
-    pages.list.rows.map(({ itemId }) => itemId),
-    ["paused", "running"],
-  );
-  assert.deepEqual(folded.map(({ itemId }) => itemId).sort(), ["cancelled", "ended", "last"]);
-  assert.deepEqual(
-    resultsOf(all, { filter: "failed" }).pages.list.rows.map(({ itemId }) => itemId),
+    resultsOf(all, {}).folded.map(({ itemId }) => itemId),
     ["last"],
   );
+  const unresolved = lanesOf(
+    {
+      ...board,
+      items: [
+        itemRow("early", "failed", "Failed work", "failed", { minutesAgo: 20 }),
+        itemRow("last", "failed", "Failed work", "failed", { minutesAgo: 1 }),
+      ],
+    },
+    { ...current, failed: true },
+    BASE_NOW,
+    true,
+  );
+  assert.deepEqual(
+    resultsOf(unresolved, { filter: "failed" }).matches.map(({ itemId }) => itemId),
+    ["last"],
+  );
+});
 
-  const old = { ...current, readAt: BASE_NOW - 60_001 };
-  assert.equal(resultsOf(lanesOf(cases, old, BASE_NOW, true), {}).failed, 2);
+test("an unresolved failure stays on the first queue page full of ready tickets", () => {
+  const backlog = structuredClone(current);
+  backlog.queue.answer.list.tickets.push(
+    ...Array.from({ length: 50 }, (_, index) => ({ ...ready, key: `task-${index}` })),
+  );
+  const items = [itemRow("last", key, "Failed work", "failed")];
+  const all = lanesOf({ ...board, items }, backlog, BASE_NOW, true);
+  const { queue } = resultsOf(all, {}).pages;
+  assert.equal(queue.total, 51);
+  assert.equal(queue.rows[0]?.itemId, "last");
 });
 
 // Why: an address that was kept or shared must open the same view of the board again.

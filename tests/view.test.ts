@@ -255,7 +255,6 @@ test("a failed attempt stands apart only while it is the ticket's last one and t
   assert.deepEqual(ids([first]), [["item-9"], []]);
   assert.deepEqual(ids([attempt("item-10", row.startedAt, "delivered"), first])[0], []);
   assert.deepEqual(ids([first, attempt("item-10", row.startedAt, "running")]), [[], ["item-9"]]);
-  // A newer failure stands for the ticket even when an earlier attempt is still running or delivered.
   for (const status of ["running", "delivered"] as const)
     assert.deepEqual(ids([attempt("item-10", row.startedAt, "failed"), attempt("item-9", EARLIER, status)])[0], [
       "item-10",

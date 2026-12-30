@@ -151,6 +151,7 @@ export interface Board {
   readonly closed?: string;
   /** What each agent at work said last. Those whose words can't be read are missing. */
   readonly checkpoints?: readonly { readonly runId: string; readonly now: string }[];
+  readonly agentSignals?: readonly AgentSignal[];
   /** Absent when it can't be read. */
   readonly admission?: Admission;
   /** Absent when they can't be read. */
@@ -161,6 +162,17 @@ export interface Board {
   readonly steps?: readonly OpenStep[];
   /** Instead of `steps` when the factory's list goes on. There may be more. */
   readonly partialSteps?: readonly OpenStep[];
+}
+export interface AgentSignal {
+  readonly runId: string;
+  readonly lastActiveAt?: string;
+  readonly silent?: true;
+  readonly report?: {
+    readonly activity: string;
+    readonly percent: number;
+    readonly minutes: number;
+    readonly at: string;
+  };
 }
 /** What the agents of one item used. A unit that is absent is not known. */
 export interface ItemUsage {
@@ -325,6 +337,35 @@ function saidIn({ turn, state, omitted, messages }: RunOutput, present: number):
   };
 }
 
+/** The installed SDK exposes the live messages. Keep only complete progress lines from the current turn. */
+export function agentSignal(
+  activity: Activity,
+  output?: Pick<RunOutput, "runId" | "turn" | "state" | "messages">,
+): AgentSignal | undefined {
+  const { runId, turn, phase, freshness, rows, startedAt } = activity;
+  if (phase !== "in_turn" || turn === null || freshness === "finished") return;
+  const last = rows.at(-1);
+  const active = new Date(startedAt === null || !last ? NaN : Date.parse(startedAt) + last.elapsedMs);
+  const messages = output?.runId === runId && output.turn === turn && output.state === "text" ? output.messages : [];
+  const report = messages.reduceRight<AgentSignal["report"]>((found, { at, text, cut }) => {
+    if (found) return found;
+    const lines = text.split(/\r?\n/);
+    if (cut) lines.pop();
+    for (const line of lines.reverse()) {
+      const match = /^Progress: ([A-Za-z]+(?:[ -][A-Za-z]+)*) \| (100|[1-9]?\d)% \| (0|[1-9]\d{0,3}) min$/.exec(line);
+      if (match?.[1] && match[1].length <= 60 && Number(match[3]) <= 1440)
+        return { activity: match[1], percent: Number(match[2]), minutes: Number(match[3]), at };
+    }
+    return undefined;
+  }, undefined);
+  return {
+    runId,
+    ...(Number.isFinite(active.getTime()) && { lastActiveAt: active.toISOString() }),
+    ...(freshness === "stale" && { silent: true }),
+    ...(report && { report }),
+  };
+}
+
 function shorten(text: string): string {
   const signs = [...text];
   return signs.length > TITLE_LIMIT ? `${signs.slice(0, TITLE_LIMIT).join("")}…` : text;
@@ -479,6 +520,36 @@ export function boardReads(
     });
   }
 
+  async function lastSignals(items: Board["items"], within: AbortSignal): Promise<AgentSignal[]> {
+    const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
+    const runs = [
+      ...new Set(
+        items.flatMap(({ status: { status, tasks } }) =>
+          status === "running" && tasks.variant === "known"
+            ? tasks.items.flatMap(({ state, run }) =>
+                state === "running" && run?.phase === "in_turn" ? [run.runId] : [],
+              )
+            : [],
+        ),
+      ),
+    ];
+    const signals: AgentSignal[] = [];
+    for (let i = 0; i < runs.length && !signal.aborted; i += 6) {
+      const batch = await Promise.all(
+        runs.slice(i, i + 6).map(async (runId) => {
+          const [activity, output] = await Promise.all([
+            read(signal, (signal) => client.getRunActivity(runId, { signal }), "item").catch(optional),
+            outputOf(runId, signal).catch(optional),
+          ]);
+          if (activity?.runId === runId && activity.projectId === projectId)
+            return agentSignal(activity, output?.projectId === projectId ? output : undefined);
+        }),
+      );
+      signals.push(...batch.flatMap((signal) => signal ?? []));
+    }
+    return signals;
+  }
+
   async function admission(within: AbortSignal): Promise<Pick<Board, "admission">> {
     const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const answer = await read(signal, (signal) => client.getAdmission({ signal }), "item").catch(optional);
@@ -590,13 +661,14 @@ export function boardReads(
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
       const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
-      const [open, asked, own, starts, checkpoints, offered] = await Promise.all([
+      const [open, asked, own, starts, checkpoints, offered, agentSignals] = await Promise.all([
         approvals(signal),
         questions(items, signal),
         steps(signal),
         admission(signal),
         lastCheckpoints(items, signal),
         capabilities(signal),
+        lastSignals(items, signal),
       ]);
       return {
         projectId,
@@ -609,6 +681,7 @@ export function boardReads(
         ...starts,
         ...offered,
         checkpoints,
+        ...(agentSignals.length > 0 && { agentSignals }),
       };
     } catch (error) {
       return failed(error);

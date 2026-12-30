@@ -37,14 +37,14 @@ const UNDER_WAY: Partial<Record<Group, NodeState>> = {
   approval: "owner",
   needs_you: "owner",
   stuck: "owner",
-  working: "working",
-  waiting: "working",
+  waiting: "unknown",
   delivered: "delivered",
 };
 
-function stateOf({ group, tracker }: LaneRow, blocked: boolean): NodeState {
+function stateOf({ group, tracker, agentWork }: LaneRow, blocked: boolean): NodeState {
   const underWay = UNDER_WAY[group];
   if (underWay) return underWay;
+  if (group === "working") return agentWork?.state === "working" ? "working" : "unknown";
   if (blocked) return "blocked";
   if (group === "failed") return "failed";
   // `was_ready` comes from an old answer, so it doesn't say that the ticket is ready.
@@ -55,7 +55,7 @@ function stateOf({ group, tracker }: LaneRow, blocked: boolean): NodeState {
  * `tickets` is the tracker's list for the project of the rows, undefined without an answer. The rows alone don't do: a
  * ticket that is worked on usually has no tracker card there, so what it waits for is only in the list.
  *
- * `shown` are the rows that search and filters leave. Only their tickets are in the graph, each with one of these rows.
+ * `shown` are the rows that search and filters leave. Only their tickets are in the graph.
  * The arrows and circles are still those of all tickets. A delivered ticket is there if it is among them, or if an open
  * ticket waits for it.
  */
@@ -103,7 +103,7 @@ export function graphOf(
   for (const key of named) {
     if (rowOfKey.has(key)) continue;
     const ticket = listed.get(key);
-    nodes.push(nodeOf(key, ticket?.state === "started" ? "working" : "unknown", ticket?.title));
+    nodes.push(nodeOf(key, "unknown", ticket?.title));
   }
 
   const stateOfKey = new Map(nodes.map(({ key, state }) => [key, state]));
