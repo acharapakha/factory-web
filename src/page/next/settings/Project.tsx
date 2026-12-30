@@ -5,14 +5,13 @@ import { PROBLEMS } from "../../parts.tsx";
 import { canAsk } from "../../project-presses.ts";
 import { canOpen, controlOf, hasNoControl, isOld, NO_CONTROL, unready } from "../../project-words.ts";
 import { syncTiming } from "../../queue-rules.ts";
-import { clock, isFresh } from "../../view.ts";
+import { capacity, clock, isFresh } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
 import { address } from "./Addition.tsx";
 import type { ProjectProps } from "./Factory.tsx";
 import {
-  capacity,
   github,
   missingState,
   oldList,

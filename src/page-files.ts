@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "vite";
 import { build } from "vite";
+import manifest from "../package.json" with { type: "json" };
 import { pageFile } from "./built-page.ts";
 import type { PageFile } from "./server.ts";
 
@@ -14,6 +15,7 @@ export async function pageFiles(plugins: Plugin[] = []): Promise<Map<string, Pag
     plugins,
     configFile: false,
     logLevel: "error",
+    define: { "import.meta.env.BOARD_VERSION": JSON.stringify(manifest.version) },
     // Nothing in the page may be a data address of its own, which the page's policy would refuse.
     build: {
       write: false,

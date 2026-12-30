@@ -3,8 +3,8 @@
 import { isMerged } from "@acharapakha/factory-client/words";
 import type { Board } from "../reads.ts";
 import { openElsewhere } from "./queue-view.ts";
-import { FINISHED, knownTasks, WAITING, WORKING, workingRun } from "./run-state.ts";
-import { currentWait, OVER, untold, waiting } from "./view.ts";
+import { FINISHED, knownTasks, WAITING, WAITS_FOR_ANSWER, WORKING, workingRun } from "./run-state.ts";
+import { currentWait, itemOf, OVER, untold } from "./view.ts";
 
 export { PREPARING, WORKING } from "./run-state.ts";
 
@@ -38,8 +38,8 @@ export interface HeldItem extends Place {
 }
 export interface Runs {
   readonly running: readonly RunRow[];
-  /** Runs that wait for somebody. */
-  readonly waiting: readonly RunRow[];
+  /** What waits for somebody: runs, and items that need a person where no waiting run accounts for it. */
+  readonly waiting: readonly (RunRow | HeldItem)[];
   readonly other: readonly RunRow[];
   readonly automated: readonly AutomatedWait[];
   readonly held: readonly HeldItem[];
@@ -64,7 +64,9 @@ type Group = "running" | "waiting" | "other";
 function groupOf({ status: { status }, progress }: Row, taskState: string, phase: string): Group {
   if (status === "running" && workingRun(taskState, phase)) return "running";
   if (OVER.includes(status) || isMerged(progress) || FINISHED.includes(taskState)) return "other";
-  return WAITING.includes(phase) || (status === "paused" && WORKING.includes(phase)) ? "waiting" : "other";
+  return WAITING.includes(phase) || taskState === WAITS_FOR_ANSWER || (status === "paused" && WORKING.includes(phase))
+    ? "waiting"
+    : "other";
 }
 
 /** Each run once, also when more than one assignment holds it. The one that runs now counts before a retained one. */
@@ -100,16 +102,14 @@ function runRows(items: Board["items"]) {
 }
 
 /** Whether an item without a recorded wait still waits, when none of its runs is at work or asks. */
-function rests({ status: { itemId, status, stage, tasks }, progress }: Row, board: Board): boolean {
+function rests({ status: { status, stage, tasks }, progress }: Row): boolean {
   if (OVER.includes(status) || isMerged(progress)) return false;
   const known = tasks.variant === "known" ? tasks.items : [];
   return (
     RESTING.includes(status) ||
     known.some(({ state, run }) => !run && !FINISHED.includes(state)) ||
     // A finished brief waits for its owner to choose a direction.
-    (stage?.stageId === "brief" && known.some(({ run }) => run?.phase === "completed")) ||
-    waiting(board).some((approval) => approval.itemId === itemId) ||
-    (board.questions ?? board.partialQuestions ?? []).some((question) => question.itemId === itemId)
+    (stage?.stageId === "brief" && known.some(({ run }) => run?.phase === "completed"))
   );
 }
 
@@ -117,11 +117,20 @@ export function runsOf(board: Board, fresh: boolean): Runs {
   const runs = runRows(board.items);
   const automated: AutomatedWait[] = [];
   const held: HeldItem[] = [];
+  const asking: HeldItem[] = [];
+  const asOf = Date.parse(board.asOf);
   for (const row of board.items) {
     const { itemId, status } = row.status;
     const wait = currentWait(row);
     const on = (rows: readonly RunRow[]) => rows.some((run) => run.itemId === itemId);
-    const hold = () => held.push({ ...placeOf(row), status, ...(wait && { wait }) });
+    const item: HeldItem = { ...placeOf(row), status, ...(wait && { wait }) };
+    const hold = () => held.push(item);
+    const over = OVER.includes(status) || isMerged(row.progress);
+    if (!over && itemOf(board, itemId, asOf, fresh).card?.state === "needs_you") {
+      // A run at work doesn't answer for it: the question can be newer than what was read of the run.
+      if (!on(runs.waiting)) asking.push(item);
+      continue;
+    }
     switch (wait?.kind) {
       case "checks":
       case "code_host":
@@ -138,7 +147,7 @@ export function runsOf(board: Board, fresh: boolean): Runs {
         if (!on(runs.waiting)) hold();
         break;
       case undefined:
-        if (!on(runs.running) && !on(runs.waiting) && rests(row, board)) hold();
+        if (!on(runs.running) && !on(runs.waiting) && rests(row)) hold();
         break;
       default:
         // Nothing tells whether a known run accounts for a code that is new here.
@@ -149,11 +158,10 @@ export function runsOf(board: Board, fresh: boolean): Runs {
   const unlisted = open.flatMap(({ status: { itemId, tasks } }) =>
     tasks.variant !== "known" || tasks.omitted > 0 ? [itemId] : [],
   );
-  const asOf = Date.parse(board.asOf);
   const complete =
     fresh &&
     openElsewhere(board) === 0 &&
     unlisted.length === 0 &&
     open.every((row) => row.status.status !== "unknown" && !untold(row, asOf) && knownTasks(row.status));
-  return { ...runs, automated, held, fresh, complete, unlisted };
+  return { ...runs, waiting: [...runs.waiting, ...asking], automated, held, fresh, complete, unlisted };
 }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { chromium, type Locator } from "playwright-core";
+import manifest from "../package.json" with { type: "json" };
 import type { ProjectList, ProjectRow } from "../src/projects.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
@@ -377,12 +378,12 @@ test("settings load on demand and the tracker follows the named project, includi
   await page.getByText(/Try again at/).waitFor();
   assert.ok(await button("Sync now").isDisabled());
   await page.getByRole("link", { name: "All projects" }).click();
-  await page.getByText("0 of 3 open · 0 waiting for you").waitFor();
+  await page.getByText("0 open · 3 places · 0 waiting for you").waitFor();
   loaded.length = 0;
   data.partial = true;
   // Becoming visible asks again for every active read, including the tracker if it was left running.
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  const unknown = main.getByText("0 of 3 open · Waiting count unknown");
+  const unknown = main.getByText("0 open · 3 places · Waiting count unknown");
   const reason = "Incomplete information about approvals. More decisions may be waiting.";
   await unknown.getByTitle(reason).hover();
   assert.ok((await unknown.ariaSnapshot()).includes(`Waiting count unknown. ${reason}`));
@@ -425,9 +426,9 @@ test("Settings keeps engine order and retries one project from an old System lin
   const { page, base, button, data, fits } = await setup(t, 1280, [shop, docs]);
   const main = page.locator("main");
   data.docsWork = true;
-  const shopFacts = main.getByText("0 of 3 open · 0 waiting for you · Automatic · New starts open");
+  const shopFacts = main.getByText("0 open · 3 places · 0 waiting for you · Automatic · New starts open");
   const docsFacts = main
-    .getByText("2 of 8 open · Waiting count unknown")
+    .getByText("2 open · 8 places · Waiting count unknown")
     .filter({ hasText: " · Manual · New starts closed" });
   // A missing board can't display the peek, so there is no ticket to close before reading the list.
   await page.goto(`${base}?project=missing#settings?peek=item-1`);
@@ -444,6 +445,7 @@ test("Settings keeps engine order and retries one project from an old System lin
     await shopFacts.waitFor();
     await docsFacts.waitFor();
     assert.equal(await shopFacts.locator("[title]").count(), 0);
+    await main.getByText(`Board ${manifest.version}`, { exact: true }).waitFor();
     const reason = "2 open tickets aren't loaded.";
     await docsFacts.getByTitle(reason).hover();
     assert.ok((await docsFacts.ariaSnapshot()).includes(`Waiting count unknown. ${reason}`));
@@ -499,7 +501,7 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
   await page.getByText("When it was added").waitFor();
   const starts = page.locator("#starts");
   const facts = starts.locator("dd");
-  assert.deepEqual(await facts.allInnerTexts(), ["0 of 3 open", "Automatic", "New starts open"]);
+  assert.deepEqual(await facts.allInnerTexts(), ["0 open · 3 places", "Automatic", "New starts open"]);
   assert.equal(await starts.locator("button, input, select").count(), 0);
   data.unavailable = "shop";
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -511,7 +513,7 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
     assert.equal(await fact.getByTitle(reason).innerText(), "Unknown");
     assert.ok((await fact.ariaSnapshot()).includes(`Unknown. ${reason}`));
   }
-  assert.doesNotMatch(await starts.innerText(), /0 of 3 open|Automatic|New starts open/);
+  assert.doesNotMatch(await starts.innerText(), /0 open · 3 places|Automatic|New starts open/);
   data.unavailable = "";
   await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry").press("Enter")]);
   await starts.getByText("New starts open").waitFor({ timeout: 3000 });
@@ -527,7 +529,7 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
   await explained(starts, "Starts couldn't be read", unreported);
   data.missing = false;
   await button("Retry").press("Enter");
-  await page.getByText("0 of 3 open").waitFor({ timeout: 3000 });
+  await page.getByText("0 open · 3 places").waitFor({ timeout: 3000 });
   await page.locator("section:focus").filter({ hasText: "Starts" }).waitFor({ timeout: 1000 });
   data.missing = true;
   await page.getByRole("link", { name: "All projects" }).click();
@@ -539,7 +541,7 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
   await row.getByText("0 waiting for you", { exact: true }).waitFor();
   data.missing = false;
   await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry Shop").click()]);
-  await page.getByText(/0 of 3 open/).waitFor({ timeout: 3000 });
+  await page.getByText(/0 open · 3 places/).waitFor({ timeout: 3000 });
 });
 
 // A list update can remove links or block additions while the owner is using the keyboard.

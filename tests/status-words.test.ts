@@ -4,6 +4,7 @@ import cases from "@acharapakha/factory-client/cases/words.json" with { type: "j
 import openapi from "@acharapakha/factory-client/http/openapi.public.v1.json" with { type: "json" };
 import { lanesOf } from "../src/page/lanes.ts";
 import { summary } from "../src/page/next/overview/summary.ts";
+import { runsOf } from "../src/page/runs.ts";
 import { itemOf, type State, viewOf } from "../src/page/view.ts";
 import type { Board } from "../src/reads.ts";
 import { openApproval, sampleBoard } from "./examples.ts";
@@ -155,6 +156,63 @@ test("every wait has the same place on the board, in the inbox and on the ticket
     if (kind === "resume") assert.equal(work[0]?.cancel?.kind, "cancel", kind);
     if (!waiting) assert.equal(needs[0]?.card?.cancel?.kind, "cancel", kind);
   }
+});
+
+// Why: such a plan stood under "In progress", so nobody saw that something was asked.
+test("a plan that waits for a person needs you on every page", () => {
+  const publication = (reason: string) => ({ waitsFor: { kind: "plan_publication", reason }, tasks: [] });
+  const idle = [{ state: "waiting_answer", phase: "idle" }];
+  const cases = [
+    [{ tasks: idle }, /question/, /cancel this run/],
+    [{ tasks: [{ state: "waiting_answer" }] }, /question/, /cancel this run/],
+    [{ tasks: idle, waitsFor: { kind: "from_a_newer_factory" } }, /question/, /cancel this run/],
+    [publication("3:5:confirm_absent:fourth"), /3 of 5/, /Check the tracker for fourth/],
+    [publication("3:5:repair:fourth"), /3 of 5/, /Check the plan publisher log/],
+  ] as const;
+  for (const [facts, says, reason] of cases) {
+    const example = JSON.stringify(facts);
+    const board = boardOf({ status: "running", stage: "plan", openApprovals: 0, ...facts });
+    const { needs, total, work } = summary(board, NOW, true);
+    assert.deepEqual([total, work.length], ["1", 0], example);
+    assert.match(needs[0]?.reason ?? "", reason, example);
+    assert.equal(lanesOf(board, { failed: false, refreshing: false }, NOW, true).rows[0]?.lane, "attention", example);
+    const { card } = itemOf(board, "item", NOW);
+    assert.deepEqual([card?.state, card?.presentation.word], ["needs_you", "Needs you"], example);
+    assert.match(card?.says ?? "", says, example);
+    const { waiting, held } = runsOf(board, true);
+    assert.deepEqual([waiting.map(({ itemId }) => itemId), held], [["item"], []], example);
+  }
+  for (const step of ["retry", "search"]) {
+    const board = boardOf({ status: "running", openApprovals: 0, ...publication(`3:5:${step}:fourth`) });
+    assert.equal(itemOf(board, "item", NOW).card?.state, "waiting", step);
+  }
+});
+
+// Why: the step stood in the inbox while its ticket stood in the queue. After the report the factory goes on by itself.
+test("a ticket that waits for a manual step needs you only while a person has the step", () => {
+  const board = boardOf({
+    status: "running",
+    stage: "implement",
+    tasks: [{ state: "waiting_human_step" }],
+    openApprovals: 0,
+  });
+  const step = { stepId: "step", goal: "Add the key", createdAt: now, waitingCount: 1 };
+  const lane = (steps: NonNullable<Board["steps"]>) =>
+    lanesOf({ ...board, steps }, { failed: false, refreshing: false }, NOW, true).rows[0]?.lane;
+  assert.equal(lane([{ ...step, itemIds: ["item"] }]), "attention");
+  assert.equal(lane([{ ...step, itemIds: ["other"] }]), "queue");
+  const asked = { ...board, steps: [{ ...step, itemIds: ["item"] }] };
+  const { card } = itemOf(asked, "item", NOW);
+  assert.deepEqual([card?.presentation.word, card?.says], ["Needs you", "A step that only a person can do is open."]);
+  assert.deepEqual(
+    runsOf(asked, true).waiting.map(({ itemId }) => itemId),
+    ["item"],
+  );
+  // The step and its ticket are one thing to do.
+  assert.deepEqual(
+    summary(asked, NOW, true).needs.map(({ kind }) => kind),
+    ["Manual step"],
+  );
 });
 
 // The step is done at the factory's own computer, so the board can only name it.

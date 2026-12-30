@@ -146,7 +146,7 @@ test("Agents opens Live, quotes the checkpoint and confirms the displayed revisi
     "Stopped",
     "Needs you",
     "Held work",
-    "10 / 12 tickets open",
+    "10 open · 12 places",
     "New starts open",
     "“Reading <b>export</b> tests”",
   ])
@@ -291,6 +291,6 @@ test("Agents bounds activity reads and stops when hidden, stale or left", async 
   assert.deepEqual(await calls(), []);
   await page.goto(`${address}/?case=projects-old#agents`);
   await page.getByText("Project list unavailable").waitFor();
-  await page.getByText("10 / 12 tickets open").waitFor();
+  await page.getByText("10 open · 12 places").waitFor();
   await page.getByText("New starts unknown").waitFor();
 });

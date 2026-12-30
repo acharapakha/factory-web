@@ -320,8 +320,8 @@ test("the list keeps fifty rows at a time", async (t) => {
   await button("Start task0").waitFor();
 });
 
-// Why: losing capacity or the tracker answer while a question is open must withdraw the action.
-test("a start needs confirmation against a current queue and available capacity", async (t) => {
+// Why: closed starts or a lost tracker answer while a question is open must withdraw the action.
+test("a start needs confirmation against a current queue and open starts", async (t) => {
   const { page, button, url, detached } = await setup(t);
   await page.goto(`${url}#board`);
   const start = button("Start TICKET-12");

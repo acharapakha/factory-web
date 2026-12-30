@@ -11,7 +11,7 @@ import { type Lane, type LaneRow, type Lanes, lanesOf } from "../src/page/lanes.
 import { startOf } from "../src/page/next/board/model.ts";
 import { graphOf } from "../src/page/next/graph/model.ts";
 import { summary } from "../src/page/next/overview/summary.ts";
-import { hasRoom, itemNamed, looks } from "../src/page/view.ts";
+import { itemNamed, looks, takesStarts } from "../src/page/view.ts";
 import { boardReads } from "../src/reads.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
@@ -79,7 +79,10 @@ test("the released client reads a takeover even when the queue and approval stil
   assert.deepEqual(result.operations, "takeOverWork" in createClient(login) ? ["TakeOverWork"] : []);
   const board = boardOf(result.items, { approvals: [openApproval({ itemId: item.status.itemId })] });
   const { work: progress, needs, runs } = summary(board, BASE_NOW, true);
-  assert.deepEqual([progress[0]?.state, needs.length, runs.running.length, hasRoom(board)], [undefined, 0, 0, true]);
+  assert.deepEqual(
+    [progress[0]?.state, needs.length, runs.running.length, takesStarts(board)],
+    [undefined, 0, 0, true],
+  );
   const { key } = item.ticket;
   const row = only(lanes(board, answered(queueWith([ticket(key)]))), key);
   assert.deepEqual(place(row), ["taken_over", "taken_over"]);

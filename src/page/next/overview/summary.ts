@@ -70,6 +70,7 @@ export const caughtUp = (
 function attention(card: Card, row: Board["items"][number] | undefined) {
   const status = row?.status.status;
   if (status === "running" && row?.progress.waitsFor?.kind === "approval") return heldApprovalNext;
+  if (row?.progress.waitsFor?.kind === "plan_publication" && card.next) return card.next;
   if (card.way === "workflow_missing") return "Check the missing workflow before deciding whether to end this item.";
   if (status === "awaiting_type") return "Choose the kind of work for this ticket.";
   if (status === "parked_migration" || status === "parked_runtime")
@@ -252,6 +253,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     unknown,
     today,
     runs,
+    waiting: count(runs.waiting.length, !runs.complete || !allRead),
     held: count(runs.held.length, !runs.complete || !allRead),
     agents: count(runs.running.length, !fresh || !runs.complete),
     total: count(total.known, !total.complete || missingTasks.length > 0),

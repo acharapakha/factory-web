@@ -4,6 +4,8 @@ import type { Board } from "../reads.ts";
 export const PREPARING = ["requested", "admitting", "provisioning"];
 export const WORKING = ["in_turn", "idle", "recovering", ...PREPARING, "attached"];
 export const ASKING = ["awaiting_input", "awaiting_approval"];
+/** The state of a task. Its run can be in any phase then, or gone. */
+export const WAITS_FOR_ANSWER = "waiting_answer";
 export const WAITING = [...ASKING, "stopped"];
 export const FINISHED = ["done", "failed", "cancelled"];
 
@@ -14,7 +16,7 @@ const INACTIVE = [
   "ready",
   "waiting_capacity",
   "waiting_lease",
-  "waiting_answer",
+  WAITS_FOR_ANSWER,
   "waiting_approval",
   "waiting_human_step",
   "waiting_linked_item",

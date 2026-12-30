@@ -5,13 +5,13 @@ import { github, policy, starts, tracker } from "../src/page/next/settings/facts
 import { syncTiming } from "../src/page/queue-rules.ts";
 import type { Admission } from "../src/reads.ts";
 
-// Why: a ready project can be draining or full. Missing admission doesn't prove that a slot is free.
-test("new starts distinguish closure, capacity and a missing policy", () => {
+// Why: a ready project can be draining. Open tickets may only wait, so their number doesn't close new starts.
+test("new starts distinguish closure and a missing policy", () => {
   const free: Admission = { mode: "auto", maxOpen: 1, activeItemIds: [], draining: false };
   assert.equal(starts("ready", free), "New starts open");
   assert.equal(
     starts("ready", { ...free, activeItemIds: ["work" as Admission["activeItemIds"][number]] }),
-    "No room for new starts",
+    "New starts open",
   );
   assert.equal(starts("ready", { ...free, draining: true }), "New starts closed · Draining");
   for (const state of ["paused", "archived"]) assert.equal(starts(state, free), "New starts closed");

@@ -407,13 +407,13 @@ test("a question of an agent needs the owner until its item has ended", () => {
   assert.equal(itemOf({ ...board, items: [paused, ...others] }, "item-1", NOW).card?.resume?.kind, "resume");
 });
 
-// Why: the factory works on one ticket at a time and refuses another start.
-test("a failed ticket can start again only while no other one is open", () => {
+// Why: an open ticket can be one that only waits, so it must not hide the start of another.
+test("a failed ticket can start again while another one is open", () => {
   const board = sampleBoard({ approvals: [] });
   const [row, other] = board.items;
   assert.ok(row && other);
   const failed = { ...row, status: { ...row.status, status: "failed" as const } };
   const start = (items: typeof board.items) => itemOf({ ...board, items }, "item-1", NOW).card?.start;
   assert.deepEqual(start([failed]), { kind: "start", ticket: "EX-1" });
-  assert.equal(start([failed, other]), undefined);
+  assert.deepEqual(start([failed, other]), { kind: "start", ticket: "EX-1" });
 });
