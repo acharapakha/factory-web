@@ -149,7 +149,10 @@ function Decision({
                 </label>
                 {current && controls}
                 {answer === "send_back" && returns && (
-                  <p>The agent reads this word for word. Returns left after this one · {returns.left}</p>
+                  <p>
+                    The agent reads this word for word.
+                    {returns.used > 0 && ` Sent back so far: ${returns.used} ${returns.used === 1 ? "time" : "times"}`}
+                  </p>
                 )}
               </>
             )}

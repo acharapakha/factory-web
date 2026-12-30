@@ -1,8 +1,31 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import approvalReturns from "@acharapakha/factory-client/examples/human-desk/ApprovalReturns/basic.json" with {
+  type: "json",
+};
+import approvalView from "@acharapakha/factory-client/examples/human-desk/ApprovalView/replacement.json" with {
+  type: "json",
+};
 import stepList from "@acharapakha/factory-client/examples/human-desk/HumanStepList/basic.json" with { type: "json" };
 import workList from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import { boardReads } from "../src/reads.ts";
+
+// Why: the engine's compatibility limit can be much larger than the count the board displays.
+test("approval details keep the engine's return count and eligibility", async (t) => {
+  const view = approvalView.value;
+  const { approvalId, scopeDigest } = view.scope;
+  let returns = { ...approvalReturns.value, scopeDigest, used: 3, limit: Number.MAX_SAFE_INTEGER };
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input);
+    if (pathname.endsWith(`/approvals/${approvalId}`)) return Response.json(view);
+    if (pathname.endsWith(`/approvals/${approvalId}/returns`)) return Response.json(returns);
+    return new Response("", { status: 404 });
+  });
+  const reads = boardReads({ baseUrl: "http://127.0.0.1:1", token: "t".repeat(43), projectId: "proj-1" }, -1);
+  assert.deepEqual((await reads.approval(approvalId)).returns, { state: "possible", used: 3 });
+  returns = { ...returns, state: "used_up", used: 2, limit: 2 };
+  assert.deepEqual((await reads.approval(approvalId)).returns, { state: "used_up", used: 2 });
+});
 
 const [exampleStep] = stepList.value.items;
 assert.ok(exampleStep);

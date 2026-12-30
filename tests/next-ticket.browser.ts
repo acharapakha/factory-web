@@ -30,6 +30,8 @@ if(mode==="questions")board.questions=[1,2].map(sequence=>({
 }));
 board.admission={maxOpen:6,activeItemIds:["item-1","item-2","paused"]};
 const detail=sampleApprovalDetail();
+if(mode==="returned")detail.returns={state:"possible",used:3};
+if(mode==="returns-used-up")detail.returns={state:"used_up",used:2};
 const change={...detail.change,fileCount:2,lines:[...detail.change.lines,"diff --git a/later.sql b/later.sql","@@ -1 +1 @@","+select 2;"]};
 detail.change=mode==="partial"?{...change,leftOut:3,lines:change.lines.slice(0,4)}:change;
 if(mode==="names")detail.change={...change,fileCount:3,lines:["diff --git a/a b b/a b","@@ -12,2 +12,3 @@"," kept","-old","+new","+more","diff --git a/a  b b/a  b","@@ -1 +1 @@","-a","+b","diff --git a/pkg/py.typed  b/pkg/py.typed ","new file mode 100644"]};
@@ -259,6 +261,31 @@ test("the board repeats the same decision until its receipt takes focus", async 
     .getByText(/Approved\./)
     .waitFor();
   assert.equal(await page.locator(".review,.dock [data-key]").count(), 0);
+});
+
+// Why: the engine can represent unlimited returns with a large limit that should stay out of the dialog.
+test("send back shows the history at both widths and respects an older engine's exhausted limit", async (t) => {
+  const { page, open } = await setup(t);
+  const sendBack = page.getByRole("button", { name: "Send back", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Send back to the agent?" });
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 840 });
+    for (const [mode, history] of [
+      ["returned", "Sent back so far: 3 times"],
+      ["first-return", undefined],
+    ] as const) {
+      await open(mode);
+      await sendBack.click();
+      await dialog.getByLabel("Your reason").waitFor();
+      const text = await dialog.innerText();
+      if (history) assert.ok(text.includes(history), text);
+      else assert.doesNotMatch(text, /Sent back so far/);
+      assert.doesNotMatch(await page.locator("body").innerText(), /Returns left after|900719925474/);
+    }
+    await open("returns-used-up");
+    await page.getByText("No returns left.", { exact: true }).waitFor();
+    assert.equal(await sendBack.count(), 0);
+  }
 });
 
 // Why: every command must name the reviewed item, agent or revision, including when started from a card.
