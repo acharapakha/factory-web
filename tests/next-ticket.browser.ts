@@ -210,8 +210,17 @@ test("the owner can inspect objections and send them back by keyboard", async (t
 });
 
 // Why: the review and the approval arrive independently. Even an intentional deletion is an edit.
-test("a late review fills only an untouched Send back draft", async (t) => {
+test("a late review shows objections in Approve and fills only an untouched Send back draft", async (t) => {
   const { page, open } = await setup(t);
+  const releaseReview = () => page.evaluate(() => (window as unknown as { releaseReview: () => void }).releaseReview());
+  await open("late", "#ticket/item-2/2");
+  await page.locator('.approvalChoices [data-key="a"]').click();
+  const dialog = page.locator("dialog.modal");
+  await dialog.waitFor();
+  await releaseReview();
+  await dialog.getByText(/No backup is made/).waitFor();
+  assert.match(await dialog.innerText(), /The export still reads the old table.*src\/export.ts/);
+
   for (const edit of [undefined, "My reason", ""]) {
     await page.goto("about:blank"); // Reopening the same hash can keep the dialog and the released review.
     await open("late", "#ticket/item-2/2");
@@ -222,7 +231,7 @@ test("a late review fills only an untouched Send back draft", async (t) => {
       await field.fill("My reason");
       if (!edit) await field.fill("");
     }
-    await page.evaluate(() => (window as unknown as { releaseReview: () => void }).releaseReview());
+    await releaseReview();
     await page.locator(".review .objections").waitFor();
     assert.equal(await page.locator(".approvalChoices button").first().getAttribute("data-key"), "s");
     if (edit === undefined) assert.match(await field.inputValue(), /No backup is made/);

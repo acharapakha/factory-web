@@ -152,6 +152,11 @@ function Decision({
                 <strong>{detail.title}</strong>
                 {detail.change.state === "shown" && <code>{detail.change.commit}</code>}
                 <CriticalWord critical={detail.critical} reasons={explanation?.reasons ?? []} />
+                {answer === "approve" && note && (
+                  <p className="lines" role="alert">
+                    {note}
+                  </p>
+                )}
               </>
             ) : (
               <Notice>
