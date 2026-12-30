@@ -55,16 +55,47 @@ const vocabulary = {
 
 export function resolve<C extends TicketCommand, P extends { label: string; group: string }>(
   tickets: Destination[],
-  commands: (ticket: Destination) => C[],
+  commands: (ticket: Destination, showTitle?: boolean) => C[],
   places: P[],
   open: Destination | undefined,
   query: string,
   defaults: P[] = [],
 ) {
   const words = wordsOf(query);
-  const terms = [...words];
+  const matches = ({ label }: { label: string }, terms = words) => {
+    const candidates = [...wordsOf(label), ...label.toLowerCase().split(/[^\p{L}\p{N}]+/u)];
+    return terms.every((word) => candidates.some((c) => c.startsWith(word)));
+  };
+
   const namedBy = (word: string) =>
     tickets.filter((t) => !t.older && (t.key.toLowerCase() === word || numberOf(t.key) === word));
+
+  // "Open pull request" uses the pull command. A leading verb otherwise names the search.
+  const pull = words[0] === "open" && vocabulary.pull[0].split(" ").some((verb) => verb === words[1]);
+  const verbIndex = pull ? 1 : 0;
+  const command = (Object.keys(vocabulary) as (keyof typeof vocabulary)[]).find((kind) =>
+    vocabulary[kind][0].split(" ").some((verb) => verb === words[verbIndex]),
+  );
+  if (command) {
+    const extra = wordsOf(vocabulary[command][1]);
+    const search = words.slice(verbIndex + 1).filter((word) => !extra.includes(word));
+    const named = search.map(namedBy).find((found) => found.length);
+    const candidates = named ?? (open && !tickets.some((t) => t.itemId === open.itemId) ? [...tickets, open] : tickets);
+    const rows = candidates
+      .filter((t) => !t.older && matches(t, search))
+      .flatMap((t): (C | Destination)[] =>
+        command === "open"
+          ? [{ ...t, label: `Open ${t.label}` }]
+          : commands(t, true).filter((c) => c.action.kind === command && !c.disabled),
+      );
+    return {
+      rows,
+      first: rows.length === 1 ? 0 : -1,
+      message: rows.length ? undefined : "No tickets match this command right now.",
+    };
+  }
+
+  const terms = [...words];
   let named: Destination | undefined;
   for (const [i, word] of words.entries()) {
     const found = namedBy(word);
@@ -100,10 +131,6 @@ export function resolve<C extends TicketCommand, P extends { label: string; grou
   const rows = link && fits("open") ? [link, ...actions] : actions;
   if (rows.length) return { ticket, rows, first: rows.length === 1 && !actions[0]?.disabled ? 0 : -1 };
 
-  const matches = ({ label }: { label: string }) => {
-    const candidates = [...wordsOf(label), ...label.toLowerCase().split(/[^\p{L}\p{N}]+/u)];
-    return words.every((word) => candidates.some((c) => c.startsWith(word)));
-  };
   const found = places.filter((p) => matches({ label: p.group === "Help" ? `${p.label} help` : p.label }));
   const exact = (p: P) =>
     (p.group === "Pages" || p.group === "Projects") && p.label.split(" · ", 1)[0]?.toLowerCase() === words.join(" ");

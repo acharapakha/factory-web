@@ -161,13 +161,13 @@ function results({ state, place, onBoard, setWish, ticket }: Props, entries: Res
   const overview = entries.find((e) => e.group === "Pages" && e.icon === "overview");
   if (overview) defaults.push({ ...overview, group: "Factory", label: "What is going on" });
   const open = itemId ? { key: ticket ?? itemId, label: ticket ?? itemId, itemId, hash: location.hash } : undefined;
-  function commands(ticket: Destination) {
+  function commands(ticket: Destination, showTitle = false) {
     const { itemId, key, hash } = ticket;
     const same = itemId && itemId === state.itemId;
     return ticketCommands(state, ticket, onBoard).map((command): Result & TicketCommand => ({
       ...command,
       ticket,
-      group: key,
+      group: showTitle ? ticket.label : key,
       icon: "right",
       run: ({ connection, now }) => {
         const { action } = command;

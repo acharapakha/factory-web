@@ -102,8 +102,11 @@ test("the palette resolves a ticket, then its actions, then places", () => {
     ["7 stop", "work", seven, seven[0]],
     ["9 start", none, ["Start…"], "Start…"],
     ["9 stop", "work", [`Open ${readyLabel}`], `Open ${readyLabel}`],
-    ["stop", none, [title, readyLabel, docs], title],
-    ["stop", "work", [stop], stop],
+    ["stop", none, [stop, ...runs], none],
+    ["stop", "work", [stop, ...runs], none],
+    ["stop EXPORT", none, [stop], stop],
+    ["stop fix exp", none, [stop], stop],
+    ["stop TICKET-12 export", none, [stop], stop],
     ["sto", none, [title, readyLabel, docs], title],
     ["sto", "work", [title, readyLabel, docs], title],
     ["agent", none, ["agent", "Agents"], "agent"],
@@ -115,19 +118,21 @@ test("the palette resolves a ticket, then its actions, then places", () => {
     ["se", "longer", ["Settings"], "Settings"],
     ["docs", none, [docs, update, "Docs-site"], docs],
     ["doc", none, [update, docs, "Docs-site"], update],
-    ["stop docs", "work", [docs], docs],
+    ["stop docs", "work", [], none],
     ["export", none, [current, old, title], current],
     ["nothing here", none, [], none],
     ["8 stop", "work", [`Open ${update}`], `Open ${update}`],
     ["6 stop", none, runs, none],
-    ["stop", "build", runs, none],
+    ["stop", "build", [stop, ...runs], none],
     ["6 stop run-build", none, [openBuild], openBuild],
     ["6 open pr", none, [pull], pull],
     ["6 open", none, [openBuild], openBuild],
     ["123 send back", none, [review], review],
     ["123 approve", none, [review], review],
     ["tell the agent", "work", [tell], tell],
-    ["cancel run", "work", ["Cancel run…"], "Cancel run…"],
+    ["cancel run", "work", ["Cancel run…", "Cancel run…"], none],
+    ["start ready", none, ["Start…"], "Start…"],
+    ["open pull request build", none, [pull], pull],
     ["", "build", [...runs, pull], pull],
     ["", "done", [], none],
   ];
@@ -146,6 +151,36 @@ test("the palette resolves a ticket, then its actions, then places", () => {
       JSON.stringify({ query, itemId }),
     );
   }
+});
+
+// Why: a run that is already stopping has no available stop command.
+test("a command with no eligible ticket explains the empty list", () => {
+  const state = snapshot();
+  const action = ticketCommands(state, work, false).find((c) => c.action.kind === "stop")?.action;
+  assert.ok(action?.kind === "stop");
+  const pending = {
+    ...state,
+    sent: {
+      [actionKey(action)]: {
+        action,
+        about: "work",
+        commandId: "press",
+        again: false,
+        doubt: false,
+        outcome: "sending",
+      },
+    },
+  } satisfies BoardSnapshot;
+  const { rows, first, message } = resolve(
+    destinations(board),
+    (ticket) => ticketCommands(pending, ticket, false),
+    [],
+    undefined,
+    "stop",
+  );
+  assert.deepEqual(rows, []);
+  assert.equal(first, -1);
+  assert.equal(message, "No tickets match this command right now.");
 });
 
 // Why: a takeover covers the ticket even when a later attempt failed.
