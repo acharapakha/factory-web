@@ -4,7 +4,7 @@ import { isId } from "../../ids.ts";
 import { lanesOf } from "../../lanes.ts";
 import { actionKey, busyFor, isStarted } from "../../presses.ts";
 import { type RunRow, runsOf, WORKING } from "../../runs.ts";
-import { type Card, isFresh, itemOf } from "../../view.ts";
+import { type Card, isFresh, itemOf, obstacle } from "../../view.ts";
 import { canStart, startOf } from "../board/model.ts";
 
 export type RunAction = Extract<TicketAction, { kind: "resume" | "cancel" | "start" }>;
@@ -61,22 +61,23 @@ export function stopButton({ sent }: BoardSnapshot, fresh: boolean, { itemId, ru
   return { action, stopping, label, disabled: !!stopping || !fresh || busyFor(sent, itemId)(action) };
 }
 
-export function ticketCommands(state: BoardSnapshot, itemId: string, onBoard: boolean, shown = 1): TicketCommand[] {
+export function ticketCommands(state: BoardSnapshot, itemId: string, onBoard: boolean, request = 1): TicketCommand[] {
   const { connection, now } = state;
   if (connection.state !== "shown") return [];
   const fresh = isFresh(connection, now);
   const { board } = connection;
   const { card, open } = itemOf(board, itemId, now, fresh);
   const rows: TicketCommand[] = [];
-  const request = open[shown - 1] ? shown : 1;
   const approval = open[request - 1];
   if (approval) {
     const target = { request, approvalId: approval.approvalId, digest: approval.scopeDigest };
     const action = { kind: "approve", ...target } as const;
-    const disabled = !fresh || busyFor(state.sent, itemId)(action);
-    rows.push({ label: "Review and approve…", action, disabled });
     const asked = state.approvals[approvalKey(target.approvalId, target.digest)];
-    if (asked?.state !== "read" || asked.detail.returns?.state === "possible")
+    const detail = asked?.state === "read" ? asked.detail : undefined;
+    const blocked = detail ? !!obstacle(approval, detail, fresh) : !fresh || !approval.decidable;
+    const disabled = blocked || busyFor(state.sent, itemId)(action);
+    rows.push({ label: "Review and approve…", action, disabled });
+    if (!detail || detail.returns?.state === "possible")
       rows.push({ label: "Send back…", action: { kind: "send_back", ...target }, disabled });
   }
   if (!card) return rows;

@@ -508,7 +508,7 @@ export function failureSettled(card: Card, toDo: ToDo | undefined): boolean {
 }
 
 /** A takeover covers the whole ticket. Otherwise the latest start counts. */
-function currentAttempts(items: Board["items"]): ReadonlySet<string> {
+export function currentAttempts(items: Board["items"]): ReadonlySet<string> {
   const last = new Map<string, Row>();
   const taken = (row: Row) => row.status.status === "taken_over";
   for (const row of items) {

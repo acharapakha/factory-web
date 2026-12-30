@@ -1,6 +1,6 @@
 import type { Board, TicketQueue } from "../../client.ts";
 import { hashOf } from "../../routes.ts";
-import { byNewestStart } from "../../view.ts";
+import { currentAttempts } from "../../view.ts";
 import type { TicketCommand } from "./ticket-commands.ts";
 
 interface Destination {
@@ -17,11 +17,11 @@ function titleOf({ key, title }: { key: string; title?: string | undefined }) {
 
 // A tracker-only ticket has no attempt to inspect. Show its row, leaving Start to the board.
 export function destinations(board: Board, queue?: TicketQueue) {
-  const attempts = Map.groupBy(board.items.toSorted(byNewestStart), (item) => item.ticket.key);
+  const current = currentAttempts(board.items);
+  const keys = new Set(board.items.map((item) => item.ticket.key));
   const links: Destination[] = board.items.map(({ ticket, status: { itemId } }) => {
-    const group = attempts.get(ticket.key);
     const label = titleOf(ticket);
-    const older = group?.[0]?.status.itemId !== itemId;
+    const older = !current.has(itemId);
     return {
       key: ticket.key,
       itemId,
@@ -32,7 +32,7 @@ export function destinations(board: Board, queue?: TicketQueue) {
   });
   if (queue?.projectId === board.projectId)
     for (const ticket of queue.answer?.list.tickets ?? [])
-      if (!attempts.has(ticket.key))
+      if (!keys.has(ticket.key))
         links.push({
           key: ticket.key,
           label: titleOf(ticket),

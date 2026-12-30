@@ -210,11 +210,16 @@ function results(snapshot: ReturnType<typeof initial>, query: string) {
   if (!typed && !itemId) rows.push(...defaults);
   if (typed) {
     if (named && !terms.length) rows.unshift(openTicket(named));
-    for (const ticket of others) rows.push(openTicket(ticket, "Tickets"));
+    const later = others.map((ticket) => openTicket(ticket, "Tickets"));
     for (const entry of entries) {
-      const byNumber = named && !named.itemId && entry.node && entry.label.endsWith(` ${named.key}`);
-      if (matches(byNumber ? terms : words, entry.label)) rows.push(entry);
+      const { node, label, group } = entry;
+      if (named && node && !label.endsWith(` ${named.key}`)) continue;
+      if (!matches(named && node ? terms : words, label)) continue;
+      if (others.length && (group === "Pages" || group === "Projects") && label.toLowerCase() === words.join(" "))
+        rows.push(entry);
+      else later.push(entry);
     }
+    rows.push(...later);
   }
   let message: string | undefined;
   if (!rows.length) {

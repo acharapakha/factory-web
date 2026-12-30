@@ -10,12 +10,14 @@ const now=Date.now(), asOf=new Date(now).toISOString();
 const board=sampleBoard({asOf});
 board.admission={mode:"manual",activeItemIds:["item-1","item-2"],maxOpen:6,draining:false};
 board.items[2].ticket.title="Check <b>tags</b>";
+board.items[3].ticket.title="Fix board documentation";
 const projects={state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Storefront"},{projectId:"docs",name:"Documentation",state:"ready"}]};
 const queue=sampleQueue({at:asOf});
 queue.answer.list.tickets[0].key="TICKET-12";
 const talk=(revision,runId="writer")=>({"item-1":{writer:{runId,revision},remarks:[]}});
 if (mode==="stop") {
   board.items[0].ticket.key="TICKET-12";
+  queue.answer.list.tickets[0].key+="3";
   board.operations=["StopWork"];
 }
 if (mode==="approval") board.items[1].ticket.key="TICKET-12";
@@ -249,6 +251,35 @@ test("commands group loaded destinations, move, announce and restore focus", asy
   await page.locator("dialog.modal").waitFor({ state: "detached" });
   await page.locator(".full h1:focus").waitFor();
   assert.equal(new URL(page.url()).hash, "#ticket/item-1/0");
+});
+
+// Why: a running ticket's number and key can both be prefixes of a different ticket ready to start.
+test("naming a ticket excludes another ticket's Start button", async (t) => {
+  const { page, open, press } = await setup(t, "stop");
+  await open("board");
+  await page.getByRole("button", { name: /^Start TICKET-12/ }).waitFor();
+  await press("Control+k");
+  for (const query of ["12 start", "TICKET-12 start"]) {
+    await page.locator(".palette input:focus").fill(query);
+    assert.match(await page.locator(".palette [role=option]").innerText(), /^Open TICKET-12 ·/);
+  }
+});
+
+// Why: a ticket title can contain the whole name of a page or project.
+test("exact destinations come before title matches, prefixes stay after them", async (t) => {
+  const { page, open, press } = await setup(t);
+  await open("overview");
+  await page.locator("aside .projects").getByText("Documentation").waitFor();
+  await press("Control+k");
+  const field = page.locator(".palette input:focus");
+  const selected = page.locator(".palette [aria-selected=true]");
+  await field.fill("doc");
+  assert.match(await selected.innerText(), /Fix board documentation/);
+  await field.fill("documentation");
+  assert.equal(await selected.innerText(), "Documentation");
+  await field.fill("board");
+  await press("Enter");
+  await page.waitForURL((url) => url.hash === "#board");
 });
 
 // Why: even a highlighted action cannot bypass the question or act after its button is lost.

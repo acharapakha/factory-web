@@ -45,6 +45,14 @@ test("whole keys and numbers name the latest attempt, ambiguous numbers only lis
   assert.equal(shared.others.length, 2);
 });
 
+// Why: a takeover covers the ticket even when a later attempt failed.
+test("a ticket number opens the taken-over attempt", () => {
+  const taken = itemRow("taken", "TICKET-12", "Fix the export", "taken_over", { minutesAgo: 60 });
+  const failed = itemRow("failed", "TICKET-12", "Fix the export", "failed");
+  const links = destinations({ ...board, items: [failed, taken] });
+  assert.equal(findTickets(links, ["12"]).itemId, "taken");
+});
+
 // Why: an accidental Enter must never interrupt a run, and a short prefix must not even expose Cancel.
 test("only deliberate words select Stop or reveal Cancel", () => {
   const commands = ticketCommands(snapshot(), "work", false);
@@ -85,6 +93,25 @@ test("only the open ticket can restart a cancelled or settled attempt absent fro
       assert.equal(ticketCommands({ ...state, itemId: "work" }, "work", onBoard)[0]?.action.kind, "start");
     }
   }
+});
+
+// Why: the Changes tab can still name a request that just left the board.
+test("a missing second request never offers decisions on the first", () => {
+  const state = snapshot({ items: [], approvals: [openApproval()] });
+  assert.equal(ticketCommands(state, "item-2", false).length, 2);
+  assert.deepEqual(ticketCommands(state, "item-2", false, 2), []);
+});
+
+// Why: the board can rule out a decision before the page reads the change, or the change itself can prevent it.
+test("approval commands respect both the board and the verified change", () => {
+  const state = snapshot({ items: [], approvals: [openApproval({ decidable: false })] });
+  assert.ok(ticketCommands(state, "item-2", false).every((c) => c.disabled));
+  const { change } = sampleApprovalDetail();
+  assert.equal(change.state, "shown");
+  const detail = sampleApprovalDetail({ change: { ...change, binaryFiles: 1 } });
+  const approvals = { [approvalKey(detail.approvalId, detail.scopeDigest)]: { state: "read", detail } } as const;
+  const read = { ...snapshot({ items: [], approvals: [openApproval()] }), approvals };
+  assert.ok(ticketCommands(read, "item-2", false).every((c) => c.disabled));
 });
 
 test("approval commands follow freshness, a pending decision and the exact request's returns", () => {
