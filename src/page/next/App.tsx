@@ -8,7 +8,7 @@ import { hashOf } from "../routes.ts";
 import { age, isFresh } from "../view.ts";
 import { boardRoute, closeTicket, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
-import { summary } from "./overview/summary.ts";
+import { countText, summary } from "./overview/summary.ts";
 import { entries } from "./shell/entries.ts";
 import { listen } from "./shell/keys.ts";
 import { options, Scope } from "./shell/Scope.tsx";
@@ -121,7 +121,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
           >
             <Icon name={e.page} size={17} />
             {e.label}
-            {e.page === "inbox" && !all && data && data.total !== "0" && <span className="badge">{data.total}</span>}
+            {e.page === "inbox" && !all && data && data.total !== "0" && (
+              <span className="badge">{countText(data.total)}</span>
+            )}
           </a>
         ))}
       </nav>

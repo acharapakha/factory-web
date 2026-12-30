@@ -57,12 +57,15 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     await main.locator("a").filter({ hasText: "Shop" }).filter({ hasText: "Unavailable" }).waitFor();
     await main.getByText("Shipped portal").waitFor();
     const totals = main.locator(".projectTotals");
-    assert.deepEqual(await totals.locator("div b").allTextContents(), ["2+", "3+", "2+"]);
+    assert.deepEqual(await totals.locator("div b").allTextContents(), ["at least 2", "at least 3", "at least 2"]);
     assert.deepEqual(await totals.locator("a").filter({ hasText: "Portal" }).locator("b").allTextContents(), [
       "1",
       "2",
       "1",
     ]);
+    const decisions = main.locator(".section").filter({ hasText: "Needs you" }).locator(".count");
+    assert.equal(await decisions.innerText(), "at least 3");
+    assert.equal(await decisions.getAttribute("title"), "Not everything could be read, so there may be more.");
     assert.equal(await main.locator(".need").count(), 3);
     // A manual step is reported in its own project.
     const step = main.locator(".need").filter({ hasText: "Add the key" });

@@ -9,10 +9,11 @@ import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { type AutomatedWait, type HeldItem, type RunRow, WORKING } from "../../runs.ts";
 import { type Card, itemOf, looks } from "../../view.ts";
-import type { Summary } from "../overview/summary.ts";
+import { count, countText, type Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
 import { type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
 import { StopAgent } from "../ticket/Stop.tsx";
+import { Count } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
@@ -241,12 +242,9 @@ export default function Agents(props: Props) {
         ))}
       <div className="section">
         <h2>{fresh ? "Running agents" : "Last reported agents"}</h2>
-        <span className="count">{agents}</span>
+        <Count value={agents} />
         {stale.known > 0 && (
-          <span className="pill orange">
-            {stale.known}
-            {stale.complete ? "" : "+"} silent
-          </span>
+          <span className="pill orange">{countText(count(stale.known, !stale.complete))} silent</span>
         )}
         <span className="grow" />
         <time dateTime={board.asOf} className="small">
@@ -322,7 +320,7 @@ export default function Agents(props: Props) {
           <Icon name="cube" />
         </span>
         <strong className="grow">{name}</strong>
-        <span>{agents === "?" ? "Agent count unknown" : `${agents} running`}</span>
+        <span>{agents === "?" ? "Agent count unknown" : `${countText(agents)} running`}</span>
         <span>
           {fresh && admission
             ? `${admission.activeItemIds.length} / ${admission.maxOpen} tickets open`

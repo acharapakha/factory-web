@@ -129,6 +129,7 @@ test("the board keeps project and appearance across documents and returns focus 
     await usable(page);
     await change(page, "many");
     await page.getByLabel("Decision type").selectOption("Approval");
+    assert.equal(await page.locator('option[value="Approval"]').textContent(), "Approval · at least 19");
     assert.equal(await page.locator("a.need").count(), 19);
     await page.getByRole("heading", { name: "Inbox" }).click();
     await page.keyboard.down("j");

@@ -8,6 +8,7 @@ import { hashOf } from "../../routes.ts";
 import { automated, phaseName } from "../agents/phase.ts";
 import { type ListRoute, overview } from "../navigation.ts";
 import { Decisions, Section } from "../overview/Overview.tsx";
+import { agentCount, countText } from "../overview/summary.ts";
 import { TicketCard } from "../overview/TicketCard.tsx";
 import type { Options } from "../shell/Scope.tsx";
 import { Notice } from "../ui/controls.tsx";
@@ -55,13 +56,13 @@ function Counts({ data }: { data: Counts }) {
   return (
     <span className="row small">
       <span>
-        <b>{data.agents}</b> at work
+        <b>{countText(data.agents)}</b> at work
       </span>
       <span>
-        <b>{data.total}</b> {data.total === "1" ? "needs" : "need"} you
+        <b>{countText(data.total)}</b> {data.total === "1" || data.total === "1+" ? "needs" : "need"} you
       </span>
       <span>
-        <b>{data.deliveries}</b> delivered today
+        <b>{countText(data.deliveries)}</b> delivered today
       </span>
     </span>
   );
@@ -193,7 +194,7 @@ export default function AllProjects(props: Props) {
           </a>
         ))}
       </div>
-      {gaps && <p className="muted small">Only fresh answers count. A + marks a minimum and ? means unknown.</p>}
+      {gaps && <p className="muted small">Only fresh answers count.</p>}
       {agents ? (
         <>
           {runs("running", "Running agents")}
@@ -210,9 +211,7 @@ export default function AllProjects(props: Props) {
               <div className="pulse">
                 <a className="link" href="#agents?all=1">
                   <Icon name="agents" />
-                  {all.agents === "?"
-                    ? "Agent count unknown"
-                    : `${all.agents} ${all.agents === "1" ? "agent" : "agents"}`}
+                  {agentCount(all.agents)}
                 </a>
               </div>
               {attempts("work", "In progress", all.active)}

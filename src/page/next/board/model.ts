@@ -51,27 +51,6 @@ export function unplacedOf(needs: readonly Pick<Need, "kind" | "item">[], rows: 
   return { warns: unplaced.length > steps, steps };
 }
 
-/** Whether a lane may hold more than its number says. */
-export function partialLane(
-  lane: Lane,
-  {
-    coverage,
-    fresh,
-    unknown,
-    incomplete,
-    unplaced,
-  }: { coverage: Lanes["coverage"]; fresh: boolean; unknown: boolean; incomplete: boolean; unplaced: boolean },
-) {
-  return (
-    !fresh ||
-    coverage.work.older ||
-    ((lane === "progress" || lane === "delivered") && unknown) ||
-    (lane === "attention" && (incomplete || unplaced)) ||
-    // Both hold tickets that only the tracker knows of.
-    ((lane === "queue" || lane === "progress") && (!coverage.queue?.current || !coverage.queue.complete))
-  );
-}
-
 const isDelivered = (status: string) => status === "delivered" || status === "closed";
 const ENDED = new Set(["delivered", "closed", "failed", "cancelled"]);
 const UNFINISHED = new Set([
@@ -107,10 +86,8 @@ function deliveredIn(board: Pick<Board, "asOf" | "items">, full: Numbers) {
     else if (!ENDED.has(status) && !UNFINISHED.has(status)) uncertain.push(ticket);
   }
   const unknown = uncertain.some((ticket) => !delivered.has(ticket));
-  return { total: delivered.size, partial: full.older || unknown };
+  return { total: delivered.size, unknown, older: full.older };
 }
-
-const countText = (total: number, partial: boolean) => (partial ? (total ? `${total}+` : "?") : String(total));
 
 /** What the heading of a lane says of its total. */
 export function laneCount(
@@ -118,7 +95,7 @@ export function laneCount(
   {
     board,
     all,
-    total,
+    matches,
     filtered,
     numbers,
     now,
@@ -128,7 +105,7 @@ export function laneCount(
   }: {
     board: Pick<Board, "asOf" | "items">;
     all: Lanes;
-    total: number;
+    matches: readonly LaneRow[];
     filtered: boolean;
     numbers: Counted;
     now: number;
@@ -136,17 +113,42 @@ export function laneCount(
     incomplete: boolean;
     unplaced: boolean;
   },
-): string {
-  if (lane === "delivered" && !filtered && numbers.state === "read" && !numbersAreOld(numbers, now)) {
-    const counted = deliveredIn(board, numbers.numbers);
-    return countText(counted.total, counted.partial);
+) {
+  const deliveries = lane === "delivered" && !filtered;
+  const full =
+    deliveries && numbers.state === "read" && !numbersAreOld(numbers, now)
+      ? deliveredIn(board, numbers.numbers)
+      : undefined;
+  const total = deliveries
+    ? (full?.total ??
+      new Set(board.items.flatMap(({ ticket, status }) => (isDelivered(status.status) ? [ticket.key] : []))).size)
+    : matches.filter((r) => r.lane === lane && r.group !== "cancelled" && r.group !== "past_failure").length;
+
+  function reason() {
+    if (!fresh) return "The board is out of date.";
+    const {
+      work: { older, openElsewhere },
+      queue,
+    } = all.coverage;
+    if (lane === "delivered") {
+      if (full?.older ?? older) return "Older deliveries may be missing.";
+    } else {
+      if (openElsewhere === undefined && older) return "Older tickets may still be open.";
+      if (openElsewhere)
+        return openElsewhere === 1 ? "1 open ticket isn't loaded." : `${openElsewhere} open tickets aren't loaded.`;
+    }
+    if (lane === "progress" || lane === "delivered") {
+      if (full?.unknown ?? all.rows.some((r) => r.group === "unknown")) return "Some tickets have an unknown state.";
+    }
+    if (lane === "attention") {
+      if (unplaced) return "Some decisions have no ticket on this board.";
+      if (incomplete) return "Some decisions may be missing.";
+    }
+    // Both hold tickets that only the tracker knows of.
+    if ((lane === "queue" || lane === "progress") && (!queue?.current || !queue.complete))
+      return "The tracker's list is out of date or incomplete, so there may be more.";
   }
-  const unknown = all.rows.some((r) => r.group === "unknown");
-  const count =
-    lane === "delivered" && !filtered
-      ? new Set(board.items.flatMap(({ ticket, status }) => (isDelivered(status.status) ? [ticket.key] : []))).size
-      : total;
-  return countText(count, partialLane(lane, { coverage: all.coverage, fresh, unknown, incomplete, unplaced }));
+  return { total, reason: reason() };
 }
 
 /** Since when the oldest open approval or question of an item waits. */

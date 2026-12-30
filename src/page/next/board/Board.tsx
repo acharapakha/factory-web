@@ -9,9 +9,10 @@ import { hashOf } from "../../routes.ts";
 import { isPaused } from "../../view.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
-import type { Summary } from "../overview/summary.ts";
+import { count, type Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
 import { PageBoundary } from "../ui/Boundary.tsx";
+import { Count } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
@@ -386,12 +387,11 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           </select>
           <div className="lanes">
             {laneOrder.map((l) => {
-              const { rows: shown } = pages[l];
-              const total = pages[l].total + (l === "queue" ? folded.length : 0);
-              const count = laneCount(l, {
+              const { rows: shown, total } = pages[l];
+              const { total: known, reason } = laneCount(l, {
                 board,
                 all,
-                total,
+                matches,
                 filtered,
                 numbers: state.numbers,
                 now: state.now,
@@ -399,15 +399,16 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                 incomplete: !!data.incomplete,
                 unplaced,
               });
+              const value = count(known, !!reason);
               return (
                 <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
                   <h2 className="row">
                     <i className={`dot-${l}`} />
-                    {names[l]} <span className="count">{count}</span>
+                    {names[l]} <Count value={value} reason={reason} />
                   </h2>
                   <div className="laneBody">
-                    {!shown.length && !total && (
-                      <p>{filtered ? "No loaded matches" : count === "0" ? "No tickets" : "None loaded"}</p>
+                    {!total && !(l === "queue" && past) && (
+                      <p>{filtered ? "No loaded matches" : value === "0" ? "No tickets" : "None loaded"}</p>
                     )}
                     {Array.from(
                       Map.groupBy(shown, (r) => r.group),
