@@ -143,8 +143,9 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     board.items.flatMap(({ status: { itemId, status } }) => (["running", "paused"].includes(status) ? [itemId] : [])),
   );
   const asked = new Set(rows.flatMap(({ itemId }) => (itemId && rests.has(itemId) ? [itemId] : [])));
+  const takenOver = view.underWay.filter(({ state }) => state === "taken_over");
   const work = view.underWay
-    .filter((c) => !asked.has(c.itemId))
+    .filter((c) => c.state !== "taken_over" && !asked.has(c.itemId))
     .toSorted((a, b) => Number(waitingForAgent(b.agentWork)) - Number(waitingForAgent(a.agentWork)));
   const unknown = view.unknown.filter((c) => !asked.has(c.itemId));
   const incomplete = fresh
@@ -244,6 +245,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     now: view.now,
     fresh,
     work,
+    takenOver,
     failed: view.failed,
     working,
     preparing,
