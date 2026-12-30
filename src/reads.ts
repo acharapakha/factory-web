@@ -316,13 +316,15 @@ const linesOf = (text: string): Lines => text.replaceAll("\t", "  ").split(/\r\n
 
 /** The answers for the actions and the words can be of two turns. Words of another one don't belong here. */
 function saidIn({ turn, state, omitted, messages }: RunOutput, present: number): Said {
-  if (turn !== present)
+  if (turn !== present) {
+    const earlier = turn !== null && turn < present;
     return {
-      state: "none",
+      state: earlier && state === "withheld" ? state : "none",
       omitted: false,
       messages: [],
-      ...(turn !== null && turn < present && { earlierTurn: turn }),
+      ...(earlier && { earlierTurn: turn }),
     };
+  }
   return {
     state,
     omitted,

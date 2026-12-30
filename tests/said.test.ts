@@ -125,10 +125,15 @@ test("an older factory isn't asked for words, and a failed answer leaves the act
 
 // Why: the activity can advance before the separate output read does. Don't pass on words from the previous turn.
 test("an earlier output answer is identified without disclosing its text", async (t) => {
+  let output = { ...outputExample.value, turn: 1 };
   const { reads } = factory(t, {
     capabilities: () => withOutput,
     activity: () => ({ ...activityNow(), turn: 2 }),
-    output: () => ({ ...outputExample.value, turn: 1 }),
+    output: () => output,
   });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   assert.deepEqual((await reads.activity("run-1")).said, { ...said(), earlierTurn: 1 });
+  t.mock.timers.tick(1_000);
+  output = { ...output, state: "withheld", messages: [] };
+  assert.deepEqual((await reads.activity("run-1")).said, said({ state: "withheld", earlierTurn: 1 }));
 });
