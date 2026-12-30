@@ -8,7 +8,7 @@ import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { type AutomatedWait, type HeldItem, type RunRow, WORKING } from "../../runs.ts";
-import { type Card, itemOf } from "../../view.ts";
+import { type Card, capacity, itemOf } from "../../view.ts";
 import { count, type Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
 import { type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
@@ -288,7 +288,7 @@ export default function Agents(props: Props) {
             <section key={title}>
               <div className="section">
                 <h2>{title}</h2>
-                <Count value={list === "held" ? props.data.held : count(runs[list].length, !runs.complete)} />
+                <Count value={list === "automated" ? count(runs.automated.length, !runs.complete) : props.data[list]} />
               </div>
               <div className="surface rows">
                 {runs[list].map((row) => {
@@ -320,7 +320,7 @@ export default function Agents(props: Props) {
         </span>
         <span>
           {fresh && admission ? (
-            `${admission.activeItemIds.length} / ${admission.maxOpen} tickets open`
+            capacity(admission)
           ) : (
             <>
               Open tickets and limit <Count inline="text" value="?" />

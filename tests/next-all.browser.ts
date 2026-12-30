@@ -108,11 +108,12 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     await page.waitForURL(`${address}/?project=portal#inbox?peek=same&tab=2`);
     await page.getByRole("dialog").getByText("Fix portal", { exact: true }).first().waitFor();
     await page.goto(`${address}/${hashes[2]}`);
-    await main.getByText("Fix portal", { exact: true }).waitFor();
+    const running = main.locator('a[href="/?project=portal#agents?peek=same&tab=1"]');
+    await running.getByText("Fix portal", { exact: true }).waitFor();
     assert.equal(await main.locator("button").count(), 0);
     await main.getByRole("heading", { name: "Stopping" }).waitFor();
     await main.getByText("Ends portal", { exact: true }).waitFor();
-    assert.equal(await main.locator('a[href="/?project=portal#agents?peek=same&tab=1"]').count(), 1);
+    assert.equal(await running.count(), 1);
     assert.ok(
       await page.evaluate(() =>
         (window as unknown as { source: { reads: { kind: string }[] } }).source.reads.every((q) =>

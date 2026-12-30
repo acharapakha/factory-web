@@ -4,7 +4,7 @@ import draining from "@acharapakha/factory-client/examples/intake/Admission/drai
 import workList from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import { policy } from "../src/page/next/settings/facts.ts";
 import { evaluateQueue, isOpen, openElsewhere, queueBeside } from "../src/page/queue-view.ts";
-import { hasRoom, itemOf } from "../src/page/view.ts";
+import { itemOf, takesStarts } from "../src/page/view.ts";
 import { type Admission, type Board, boardReads } from "../src/reads.ts";
 import { BASE_NOW, itemRow, sampleBoard, sampleQueue } from "./examples.ts";
 
@@ -27,26 +27,14 @@ const board = (open: number, known?: Admission): Board => ({
   ...(known && { admission: known }),
 });
 
-// Why: a limit of one that is only taken for granted hides room that is there, or offers a start that is refused.
-test("another ticket can be started as long as a place is free and new starts are open", () => {
-  const possible = (open: number, known?: Admission) => hasRoom(board(open, known));
-  assert.ok(possible(1, admission(1)));
-  assert.ok(possible(0, admission(0, { maxOpen: 1 })));
-  assert.ok(!hasRoom({ ...board(0, admission(0)), closed: "Its project is stopped." }));
-  // One ended and another began while the board was read.
-  assert.ok(
-    !possible(
-      1,
-      admission(1, { maxOpen: 1, activeItemIds: OPEN.slice(1, 2) as unknown as Admission["activeItemIds"] }),
-    ),
-  );
-  assert.ok(!possible(3, admission(3)));
-  assert.ok(!possible(1, admission(1, { maxOpen: 1 })));
-  // A delivered ticket that is still watched takes a place too.
-  assert.ok(!possible(0, admission(1, { maxOpen: 1 })));
+// Why: an open ticket that only waits takes no place, and the factory doesn't say which ones do.
+test("another ticket can be started beside any number of open ones unless new starts are closed", () => {
+  const possible = (open: number, known?: Admission) => takesStarts(board(open, known));
+  assert.ok(possible(0, admission(0)));
+  assert.ok(possible(3, admission(3)));
+  assert.ok(possible(1));
+  assert.ok(!takesStarts({ ...board(0, admission(0)), closed: "Its project is stopped." }));
   assert.ok(!possible(1, admission(1, { draining: true })));
-  assert.ok(!possible(1));
-  assert.ok(possible(0));
 });
 
 test("who starts the tickets is said only when it is known", () => {
@@ -64,7 +52,7 @@ test("tickets that are not on the board have ended only if none of them takes a 
 });
 
 // Why: both buttons start a ticket, and the tracker's list can still call one ready that has begun.
-test("a failed ticket can be started again beside an open one while there is room, and an open one can't", () => {
+test("a failed ticket can be started again beside an open one, and an open one can't", () => {
   const items = [
     itemRow("item-1", "EX-1", "Title", "running", { stageId: "implement", phase: "in_turn" }),
     itemRow("item-2", "EX-2", "Title", "failed"),
@@ -73,10 +61,10 @@ test("a failed ticket can be started again beside an open one while there is roo
   const again = (known?: Admission) =>
     itemOf({ ...sampleBoard(), items, ...(known && { admission: known }) }, "item-2", BASE_NOW).card?.start?.ticket;
   assert.equal(again(admission(1)), "EX-2");
-  assert.equal(again(admission(1, { maxOpen: 1 })), undefined);
+  assert.equal(again(admission(1, { maxOpen: 1 })), "EX-2");
   assert.equal(again(admission(1, { draining: true })), undefined);
-  assert.equal(again(), undefined);
-  // There is room, but its ticket is at work in a later attempt.
+  assert.equal(again(), "EX-2");
+  // Its ticket is at work in a later attempt.
   const earlier = itemOf({ ...sampleBoard(), items, admission: admission(1) }, "item-0", BASE_NOW).card;
   assert.deepEqual([earlier?.state, earlier?.start], ["failed", undefined]);
   assert.deepEqual(

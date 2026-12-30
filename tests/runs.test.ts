@@ -123,7 +123,7 @@ test("a stopped, ended or unknown run is listed and is no working agent", () => 
   const found = runsOf(boardOf([row("a", { tasks })]), true);
   assert.deepEqual(found.running, []);
   assert.deepEqual(
-    found.waiting.map(({ phase }) => phase),
+    found.waiting.map((each) => "phase" in each && each.phase),
     ["stopped", "awaiting_input", "awaiting_approval"],
   );
   assert.deepEqual(
@@ -143,7 +143,10 @@ test("a paused item, a completed assignment and a task without a run hold no wor
   const missing = row("m", { tasks: [["t", "running"]] });
   const found = runsOf(boardOf([paused, done, missing]), true);
   assert.deepEqual(found.running, []);
-  assert.deepEqual(runIds(found.waiting), ["r1"]);
+  assert.deepEqual(
+    found.waiting.map((each) => "runId" in each && each.runId),
+    ["r1"],
+  );
   assert.deepEqual(runIds(found.other), ["r2", "r3"]);
   assert.deepEqual(places(found.held), ["m"]);
 });
@@ -219,7 +222,23 @@ test("work that waits for somebody is listed once without a run", () => {
     approvals: [openApproval({ itemId: "approval" })],
     questions: [{ itemId: "asks" } as NonNullable<Board["questions"]>[number]],
   });
-  assert.deepEqual(places(runsOf(board, true).held), ["paused", "type", "approval", "asks", "brief", "step"]);
+  const { waiting, held } = runsOf(board, true);
+  assert.deepEqual(
+    [places(waiting), places(held)],
+    [
+      ["type", "approval", "asks", "brief"],
+      ["paused", "step"],
+    ],
+  );
+});
+
+// Why: work is read before its questions, so a run can still count as at work when its question is known.
+test("a question stands among the waits also while its run is still reported at work", () => {
+  const board = boardOf([row("a", { stage: "plan", tasks: [["t", "running", "r1", "in_turn"]] })], {
+    questions: [{ itemId: "a" } as NonNullable<Board["questions"]>[number]],
+  });
+  const { running, waiting, held } = runsOf(board, true);
+  assert.deepEqual([runIds(running), places(waiting), held], [["r1"], ["a"], []]);
 });
 
 test("a merged or ended item supplies no current wait", () => {

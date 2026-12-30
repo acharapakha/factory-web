@@ -100,6 +100,8 @@ export interface OpenStep {
   readonly goal: string;
   readonly createdAt: string;
   readonly waitingCount: number;
+  /** The items at work that are known to wait for it. */
+  readonly itemIds?: readonly string[];
 }
 export interface Chat {
   readonly state: "idle" | "answering" | "failed";
@@ -622,6 +624,29 @@ export function boardReads(
     return list.nextCursor === undefined ? { steps: waiting } : { partialSteps: waiting };
   }
 
+  /** The project's list doesn't name the items that a step blocks, so each blocked item is asked for its own steps. */
+  async function namedSteps(
+    items: Board["items"],
+    signal: AbortSignal,
+  ): Promise<Pick<Board, "steps" | "partialSteps">> {
+    const blocked = items.filter(
+      ({ status: { status, tasks } }) =>
+        status === "running" &&
+        tasks.variant === "known" &&
+        tasks.items.some(({ state }) => state === "waiting_human_step"),
+    );
+    const [all, ...own] = await Promise.all([
+      steps(signal),
+      ...blocked.map(async ({ status: { itemId } }) => ({ itemId, ...(await steps(signal, itemId)) })),
+    ]);
+    const found = new Map((all.steps ?? all.partialSteps)?.map((step) => [step.stepId, step]));
+    for (const { itemId, steps, partialSteps } of own)
+      for (const step of steps ?? partialSteps ?? [])
+        found.set(step.stepId, { ...step, itemIds: [...(found.get(step.stepId)?.itemIds ?? []), itemId] });
+    if (all.steps) return { steps: [...found.values()] };
+    return all.partialSteps || found.size > 0 ? { partialSteps: [...found.values()] } : {};
+  }
+
   async function capabilities(within: AbortSignal): Promise<Pick<Board, "operations">> {
     const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
@@ -701,7 +726,7 @@ export function boardReads(
       const [open, asked, own, starts, checkpoints, offered, agentSignals] = await Promise.all([
         approvals(signal),
         questions(items, signal),
-        steps(signal),
+        namedSteps(items, signal),
         admission(signal),
         lastCheckpoints(items, signal),
         capabilities(signal),

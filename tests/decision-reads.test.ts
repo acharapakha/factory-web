@@ -62,18 +62,23 @@ const steps = (items: readonly object[], nextCursor?: string) => ({
 
 /** A factory with two items at work. What is undefined here it doesn't answer. */
 function factory(t: TestContext) {
-  const answers: { threads: Record<string, object | undefined>; steps: object | undefined } = {
-    threads: {},
-    steps: undefined,
-  };
+  const answers: {
+    threads: Record<string, object | undefined>;
+    steps: object | undefined;
+    stepsOf: Record<string, object | undefined>;
+    items: readonly object[];
+  } = { threads: {}, steps: undefined, stepsOf: {}, items };
   t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
-    const { pathname } = new URL(input instanceof Request ? input.url : input);
+    const { pathname, searchParams } = new URL(input instanceof Request ? input.url : input);
+    const blocked = searchParams.get("itemId");
     const itemId = /\/([^/]+)\/talk\/thread$/.exec(pathname)?.[1];
     const answer = pathname.endsWith("/work")
-      ? { projectId: "proj-1", items }
+      ? { projectId: "proj-1", items: answers.items }
       : pathname.endsWith("/human-steps")
-        ? answers.steps
+        ? blocked
+          ? answers.stepsOf[blocked]
+          : answers.steps
         : answers.threads[itemId ?? ""];
     if (!answer) return new Response("", { status: 500 });
     return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
@@ -127,6 +132,32 @@ test("a step that waits for a person keeps when it was asked for and how much wa
     { stepId: "hs-2", goal, createdAt: "2026-12-23T10:00:00.000Z", waitingCount: 0 },
   ]);
   assert.equal("partialSteps" in seen, false);
+});
+
+// Why: the project's list doesn't say which tickets a step blocks, and one step can block several.
+test("a step names the tickets at work that wait for it", async (t) => {
+  const { answers, board } = factory(t);
+  const tasks = {
+    variant: "known",
+    items: [{ assignmentId: "task", state: "waiting_human_step" }],
+    omitted: 0,
+  };
+  answers.items = items.map((row) => ({ ...row, status: { ...row.status, tasks } }));
+  answers.steps = steps([step("hs-1"), step("hs-2")]);
+  answers.stepsOf = {
+    "item-1": steps([step("hs-1")]),
+    "item-2": steps([step("hs-1"), step("hs-3", { state: "verifying" })]),
+  };
+  const named = async () => (await board()).steps?.map(({ stepId, itemIds }) => [stepId, itemIds]);
+  assert.deepEqual(await named(), [
+    ["hs-1", ["item-2", "item-1"]],
+    ["hs-2", undefined],
+  ]);
+  answers.stepsOf = {};
+  assert.deepEqual(await named(), [
+    ["hs-1", undefined],
+    ["hs-2", undefined],
+  ]);
 });
 
 // Why: a list with a gap must neither be lost nor pass for all there is.

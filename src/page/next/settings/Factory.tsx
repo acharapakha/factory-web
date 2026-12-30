@@ -18,7 +18,7 @@ import {
 } from "../../project-words.ts";
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
 import { openElsewhere } from "../../queue-view.ts";
-import { isFresh } from "../../view.ts";
+import { capacity, isFresh } from "../../view.ts";
 import { useBoards } from "../all/useBoards.ts";
 import { openTicketsReason } from "../board/model.ts";
 import { countText, summary } from "../overview/summary.ts";
@@ -29,7 +29,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
 import { Addition, address, Progress } from "./Addition.tsx";
 import { Appearance } from "./Appearance.tsx";
-import { capacity, oldList, policy, unreported, when } from "./facts.ts";
+import { oldList, policy, unreported, when } from "./facts.ts";
 import { Project } from "./Project.tsx";
 import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
 import "./settings.css";
@@ -284,6 +284,10 @@ function List(props: Props) {
           );
         })}
       </div>
+      <div className="section">
+        <h2>Version</h2>
+      </div>
+      <div className="surface pad">Board {import.meta.env.BOARD_VERSION}</div>
       {dialog && <Addition {...{ adding, projects, draft, edit, blocked, old }} close={closeForm} />}
     </>
   );

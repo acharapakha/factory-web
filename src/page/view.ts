@@ -11,11 +11,11 @@ import {
   stoppedNext,
 } from "@acharapakha/factory-client/words";
 import type { TicketAction as Action } from "../actions.ts";
-import type { AgentSignal, ApprovalDetail, Board, OpenApproval, OpenQuestion } from "../reads.ts";
+import type { Admission, AgentSignal, ApprovalDetail, Board, OpenApproval, OpenQuestion } from "../reads.ts";
 import { sayingOf } from "./checkpoints.ts";
 import { isId } from "./ids.ts";
 import { type Path, pathOf } from "./path.ts";
-import { ASKING, knownTasks, WORKING, workingRun } from "./run-state.ts";
+import { ASKING, knownTasks, WAITS_FOR_ANSWER, WORKING, workingRun } from "./run-state.ts";
 
 // The released client reads open statuses before it has words for them.
 export const unknownTrackerState = "The tracker’s state is unknown for taken-over tickets.";
@@ -217,13 +217,25 @@ export function currentWait({ status, progress }: Row) {
   return wait;
 }
 
-// A stopped run or a wait for a free slot must not mask another agent's request.
+// Neither a stopped run nor another wait may mask an agent's request.
 function askingWork({ status, progress }: Row) {
   const { tasks } = status;
   if (status.status !== "running" || tasks.variant !== "known" || isMerged(progress)) return;
   const task = tasks.items.find(({ run }) => run && ASKING.includes(run.phase));
   if (task) return { ...status, tasks: { ...tasks, items: [task] } };
+  const waits = tasks.items.find(({ state }) => state === WAITS_FOR_ANSWER);
+  // The client has words for a question only in the phase of a run.
+  if (waits) {
+    const run = { ...waits.run, phase: "awaiting_input" } as NonNullable<typeof waits.run>;
+    return { ...status, tasks: { ...tasks, items: [{ ...waits, run }] } };
+  }
 }
+
+/** A reviewed plan whose tickets can't be created before somebody has looked. The other steps go on by themselves. */
+const planNeedsPerson = (row: Row) => {
+  const wait = currentWait(row);
+  return wait?.kind === "plan_publication" && /^\d+:\d+:(repair|confirm_absent):/.test(wait.reason ?? "");
+};
 
 /** Which part of the board an item belongs to. The words themselves come from the terminal. */
 function stateOf(row: Row, now: number, openApprovals: number | null, asked: boolean | null): State {
@@ -259,7 +271,7 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
     default:
       return "unknown";
   }
-  if ((!wait || wait === "resume" || wait === "run_slot") && askingWork(row)) return "needs_you";
+  if (askingWork(row) || planNeedsPerson(row)) return "needs_you";
   if (wait && wait !== "resume") return wait === "approval" ? "needs_you" : "waiting";
   if (isMerged(progress)) return "working";
   const task = agentTask(status);
@@ -305,16 +317,21 @@ function cancelOf({ status, progress }: Row, openApprovals: number | null, missi
 
 /** After these the ticket can be started again. */
 export const FREE: readonly string[] = ["closed", "failed", "cancelled"];
-/** Whether the factory takes another start. Without its answer about that, only when no item is open. */
-export const hasRoom = ({ items, admission, closed }: Board): boolean =>
-  closed === undefined &&
-  (admission
-    ? !admission.draining && admission.activeItemIds.length < admission.maxOpen
-    : items.every(({ status }) => status.status === "taken_over" || FREE.includes(status.status)));
+/**
+ * Whether new starts are open. The factory counts a ticket that only waits as open, too, and doesn't say how many places
+ * are free. So the number of open tickets closes nothing here, and the factory itself refuses a start.
+ */
+export const takesStarts = ({ admission, closed }: Board): boolean => closed === undefined && !admission?.draining;
+export const capacity = (a: Admission) =>
+  `${a.activeItemIds.length} open · ${a.maxOpen} ${a.maxOpen === 1 ? "place" : "places"}`;
 
 /** Whether the writer of an item asks something. Null when that can't be read. */
 export const askedOn = ({ questions, partialQuestions }: Board, itemId: string): boolean | null =>
   (questions ?? partialQuestions)?.some((question) => question.itemId === itemId) || (questions ? false : null);
+
+/** Whether a person has a step that this item waits for. Before and after that the step is the factory's. */
+const stepAsks = ({ steps, partialSteps }: Board, itemId: string) =>
+  (steps ?? partialSteps)?.some(({ itemIds }) => itemIds?.includes(itemId)) ?? false;
 
 export const heldApprovalNext = "Make the approval valid again or cancel this run.";
 
@@ -327,13 +344,14 @@ function cardOf(
 ): CardFacts {
   const { ticket, status, progress, reason } = row;
   const asked = askedOn(board, status.itemId);
-  const state = stateOf(row, now, openApprovals, asked);
+  const step = stepAsks(board, status.itemId);
+  const state = stateOf(row, now, openApprovals, asked || step);
   const at = status.lastTransitionAt ?? (state === "failed" ? row.startedAt : undefined);
   const { kind: wait, reason: why } = currentWait(row) ?? {};
   const retry = state === "waiting" && !wait ? retryOf(row) : undefined;
   // A real request takes precedence over a wait left on the change.
   const asking = state === "needs_you" && askingWork(row);
-  const showWait = wait === "workflow_missing" || (wait && !openApprovals && !(wait === "run_slot" && asking));
+  const showWait = wait === "workflow_missing" || (wait && !openApprovals && (wait === "resume" || !asking));
   const sentence = statusSentence(
     {
       work: asking || status,
@@ -386,6 +404,9 @@ function cardOf(
         next = "The factory is sending the failed check back to the agent.";
       }
     }
+  } else if (state === "needs_you" && step && !asked && !asking && !openApprovals && !way) {
+    says = "A step that only a person can do is open.";
+    next = "Do the manual step and report its result.";
   } else if (openApprovals && way !== "workflow_missing") way = undefined;
   else if (!asked && status.status === "running" && wait === "approval") {
     says = "The approval no longer applies.";
@@ -410,7 +431,7 @@ function cardOf(
     isId(ticket.key) &&
     currentAttempts(board.items).has(status.itemId) &&
     !board.items.some((other) => other.ticket.key === ticket.key && !FREE.includes(other.status.status)) &&
-    hasRoom(board);
+    takesStarts(board);
   return {
     ...(sentence.action === "direction" && { direction: true as const }),
     ...(asked && state === "needs_you" && { asks: true as const }),
@@ -487,7 +508,7 @@ export const untold = (row: Row, now: number): boolean => stateOf(row, now, 0, f
 
 /** Work that would still be stuck or stopped if its questions and requests were out of the way. */
 export function stoppedReason(row: Row, board: Board, now: number): string | undefined {
-  const card = cardOf(row, { ...board, questions: [] }, now, 0, "list");
+  const card = cardOf(row, { ...board, questions: [], steps: [] }, now, 0, "list");
   return card.state === "stuck" || card.way === "resume" ? card.says : undefined;
 }
 

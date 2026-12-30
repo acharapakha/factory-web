@@ -5,7 +5,7 @@ import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
-import { hasRoom, looks, type StatusPresentation } from "../../view.ts";
+import { looks, type StatusPresentation, takesStarts } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
 
 /** The ways to see the board's tickets. `list` is what the address says of the choice. */
@@ -103,7 +103,7 @@ function queueAllows(board: Board, queue: BoardSnapshot["queue"], coverage: Lane
 export function canStart(row: LaneRow, board: Board, queue: BoardSnapshot["queue"], coverage: Lanes["coverage"]) {
   return (
     row.state !== "taken_over" &&
-    hasRoom(board) &&
+    takesStarts(board) &&
     queueAllows(board, queue, coverage) &&
     (!row.tracker || row.tracker.state === "ready") &&
     !startWarning(row, board, queue)

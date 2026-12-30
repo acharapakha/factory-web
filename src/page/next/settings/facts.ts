@@ -20,12 +20,10 @@ export function starts(state: ProjectRow["state"] | undefined, admission?: Admis
     return ["checking", "setting_up", "starting", "down", "refused"].includes(state)
       ? "Nothing starts until the project is ready"
       : unknownStarts;
-  if (admission.draining) return "New starts closed · Draining";
-  return admission.activeItemIds.length >= admission.maxOpen ? "No room for new starts" : "New starts open";
+  return admission.draining ? "New starts closed · Draining" : "New starts open";
 }
 
 export const policy = ({ mode }: Admission) => (mode === "auto" ? "Automatic" : "Manual");
-export const capacity = (a: Admission) => `${a.activeItemIds.length} of ${a.maxOpen} open`;
 
 export function github(repository: string) {
   const path = /^(?:https:\/\/github\.com\/)?([a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+)$/i.exec(repository)?.[1];

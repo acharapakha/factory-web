@@ -104,7 +104,9 @@ export function decisionsOf(
   for (const record of board.steps ?? board.partialSteps ?? [])
     add({ kind: "step", id: idOf("step", record.stepId), record, ...waited(record.createdAt, view.now) });
 
-  const represented = new Set([...rows.values()].map(({ itemId }) => itemId));
+  const represented = new Set(
+    [...rows.values()].flatMap((row) => (row.kind === "step" ? (row.record.itemIds ?? []) : (row.itemId ?? []))),
+  );
   // The time on a card is that of its last step, which needn't be when it began to wait.
   for (const record of view.look)
     if (!represented.has(record.itemId))

@@ -6,7 +6,7 @@ import type { LaneRow, Lanes } from "../../lanes.ts";
 import { syncTiming } from "../../queue-rules.ts";
 import { trackerName } from "../../queue-view.ts";
 import { hashOf } from "../../routes.ts";
-import { age, clock, hasRoom } from "../../view.ts";
+import { age, capacity, clock } from "../../view.ts";
 import { boardRoute, type ListRoute } from "../navigation.ts";
 import { Notice } from "../ui/controls.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
@@ -38,15 +38,9 @@ export function Queue({
       <div className="row wrap admission small">
         {a ? (
           <>
-            <b>
-              {a.activeItemIds.length} of {a.maxOpen} open
-            </b>
+            <b>{capacity(a)}</b>
             <span>{a.mode === "auto" ? "Automatic" : "Manual"} starts</span>
-            {a.draining ? (
-              <b className="orange">No new starts</b>
-            ) : !hasRoom(board) && !board.closed ? (
-              <b className="orange">At capacity</b>
-            ) : null}
+            {a.draining && <b className="orange">No new starts</b>}
           </>
         ) : (
           <span>Capacity and start mode unknown</span>

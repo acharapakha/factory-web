@@ -72,18 +72,18 @@ test("a tracker address reassigned to another key stops linking the old ticket",
   assert.equal(trackerUrl(renamed, ticket.key), ready.url);
 });
 
-// Why: a ready ticket can lose its place while confirmation is open.
-test("board starts require fresh answers, capacity and a free press", () => {
+// Why: new starts can close while confirmation is open. Another open ticket doesn't close them.
+test("board starts require fresh answers, open starts and a free press", () => {
   assert.deepEqual(start(), action);
   assert.equal(start({ ...board, closed: "Stopped" }), undefined);
   assert.ok(board.admission);
   assert.equal(start({ ...board, admission: { ...board.admission, draining: true } }), undefined);
-  assert.equal(
+  assert.deepEqual(
     start({
       ...board,
       admission: { ...board.admission, activeItemIds: [itemRow("busy", "busy", "Work", "running").status.itemId] },
     }),
-    undefined,
+    action,
   );
   assert.equal(start(board, current, {}, false), undefined);
   assert.equal(start(board, { ...current, failed: true }), undefined);
