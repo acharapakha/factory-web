@@ -16,6 +16,7 @@ import { options, Scope } from "./shell/Scope.tsx";
 import { SignIn, SignOut } from "./shell/Session.tsx";
 import { Tools } from "./shell/Tools.tsx";
 import { Failed, PageBoundary } from "./ui/Boundary.tsx";
+import { Count, countReason } from "./ui/Count.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
 
@@ -121,10 +122,15 @@ export function App({ controller, projects }: { controller: BoardController; pro
             onClickCapture={e.page === "overview" ? () => keepSetup(undefined) : undefined}
             className={e.marked ? "nav selected" : "nav"}
             aria-current={e.marked ? "page" : undefined}
+            aria-description={e.page === "inbox" && !all && data ? countReason(data.total) : undefined}
           >
             <Icon name={e.page} size={17} />
             {e.label}
-            {e.page === "inbox" && !all && data && data.total !== "0" && <span className="badge">{data.total}</span>}
+            {e.page === "inbox" && !all && data && data.total !== "0" && (
+              <span className="badge">
+                <Count inline="link" value={data.total} />
+              </span>
+            )}
           </a>
         ))}
       </nav>
