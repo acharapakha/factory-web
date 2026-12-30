@@ -19,7 +19,16 @@ test("every page address opens the board", () => {
   assert.equal(pagePath("/data/board"), "/data/board");
 });
 
-const board = { ...sampleBoard(), items: sampleBoard().items.filter((row) => row.status.status !== "unknown") };
+const board = {
+  ...sampleBoard(),
+  items: sampleBoard()
+    .items.filter((row) => row.status.status !== "unknown")
+    .map((row) =>
+      row.status.status === "running" && row.status.tasks.variant === "unknown"
+        ? { ...row, status: { ...row.status, tasks: { variant: "known" as const, items: [], omitted: 0 } } }
+        : row,
+    ),
+};
 
 const question = {
   itemId: "work",
@@ -488,6 +497,26 @@ test("there is no next decision when none is left or the answer is old", () => {
   assert.equal(caughtUp(inboxOf([], false), new Set()), false);
   const partial = summary({ ...covered, items: [], approvals: [], allApprovals: false }, BASE_NOW, true);
   assert.equal(caughtUp(partial, new Set()), false);
+});
+
+// Why: a hidden task can still wait for the owner even when every other Inbox read is complete.
+test("unknown and truncated task lists prevent a caught-up Inbox", () => {
+  const unknown = itemRow("work", "TICKET-12", "Work", "running", { stageId: "implement" });
+  const known = itemRow("work", "TICKET-12", "Work", "running", { stageId: "implement", phase: "in_turn" });
+  const { tasks } = known.status;
+  assert.equal(tasks.variant, "known");
+  const truncated = { ...known, status: { ...known.status, tasks: { ...tasks, omitted: 1 } } };
+  const read = { ...covered, approvals: [], questions: [], steps: [] };
+  for (const item of [unknown, truncated]) {
+    const data = summary({ ...read, items: [item] }, BASE_NOW, true);
+    assert.equal(caughtUp(data, new Set()), false);
+    assert.deepEqual(data.missingTasks, ["TICKET-12"]);
+    const approval = openApproval({ itemId: "work" });
+    const withApproval = summary({ ...read, items: [item], approvals: [approval] }, BASE_NOW, true);
+    assert.equal(withApproval.needs.length, 1);
+    assert.equal(caughtUp(withApproval, new Set([keyOf(withApproval, "work")])), false);
+  }
+  assert.equal(caughtUp(summary({ ...read, items: [known] }, BASE_NOW, true), new Set()), true);
 });
 
 // Why: a chosen direction answers one brief, so only the row of that revision may be passed over.

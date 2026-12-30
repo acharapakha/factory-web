@@ -137,6 +137,7 @@ test("every wait has the same place on the board, in the inbox and on the ticket
       status: "running",
       stage: "ship",
       waitsFor: { kind },
+      tasks: [],
       merged: kind === "main_repair",
       openApprovals: 0,
     });
@@ -169,6 +170,7 @@ test("a failed check can be rerun or sent back without a decision", () => {
       status: "running",
       stage: "ship",
       waitsFor: { kind: "checks", reason },
+      tasks: [],
       waitUntil: new Date(NOW + 60_000).toISOString(),
       openApprovals: 0,
     });
