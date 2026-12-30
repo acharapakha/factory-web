@@ -78,7 +78,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  checkpoints:{"item-1":[visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
  activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
- numbers:{asOf:at,spend:{priceListDate:"2026-01-01",tickets:[ticket]}}},
+ numbers:{attempts:[],asOf:at,older:false,spend:{priceListDate:"2026-01-01",tickets:[ticket]}}},
  intercept:async q=>{
   if(mode==="late"&&q.kind==="review")await new Promise(resolve=>window.releaseReview=resolve);
   if(q.kind==="approval"&&q.whole)return {ok:true,at,value:{...detail,change}};

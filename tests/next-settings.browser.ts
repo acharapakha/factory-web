@@ -329,7 +329,9 @@ test("settings load on demand and the tracker follows the named project, includi
   assert.match(response?.headers()["content-security-policy"] ?? "", /font-src 'self'/);
   await page.locator("aside .projects a").first().waitFor();
   const html = (await response?.text()) ?? "";
-  for (const url of loaded.filter((url) => /\.(js|css)$/.test(url)))
+  // Overview reads the week's cost after the first view.
+  const later = /\/(Costs|model|periods)-/;
+  for (const url of loaded.filter((url) => /\.(js|css)$/.test(url) && !later.test(url)))
     assert.ok(html.includes(new URL(url).pathname), url);
   assert.ok(!loaded.some((url) => url.includes("/Factory-") || url.endsWith("/data/queue")));
   await page.getByRole("link", { name: "Settings" }).click();

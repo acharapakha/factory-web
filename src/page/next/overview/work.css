@@ -358,6 +358,20 @@
   background: var(--soft);
 }
 
+.cost {
+  max-width: 280px;
+  text-align: right;
+  font-size: var(--text-xs);
+  line-height: var(--line-xs);
+}
+@media (max-width: 760px) {
+  .cost {
+    grid-column: 1 / -1;
+    max-width: none;
+    text-align: left;
+  }
+}
+
 .agentWork {
   display: grid;
   gap: 3px;

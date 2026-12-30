@@ -598,7 +598,11 @@ test("Overview and back drops ended starts and keeps an open one", async (t) => 
   await page.getByRole("link", { name: "Overview" }).click();
   await page.getByRole("heading", { name: "Overview" }).waitFor();
   await change(page, "waiting");
-  await page.locator(".card .pill").filter({ hasText: "Write" }).waitFor();
+  const waiting = page.locator(".card").filter({ hasText: "Still waiting" });
+  await waiting
+    .locator(".pill.grey")
+    .filter({ hasText: /^Waiting$/ })
+    .waitFor();
   await page.goBack();
   await results.getByText("Outcome unknown").waitFor();
   await button("Start again failed").waitFor();

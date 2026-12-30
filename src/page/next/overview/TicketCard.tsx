@@ -180,6 +180,7 @@ export function TicketCard({
           Next · {delay}
         </span>
       )}
+      {project && children}
     </>
   );
   const link = card && (

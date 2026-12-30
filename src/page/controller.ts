@@ -126,6 +126,7 @@ export interface BoardController {
   /** Reads a change to its end that was too long to show at once. */
   showWhole(approvalId: string, scopeDigest: string): void;
   setItemId(itemId: string | undefined): void;
+  /** Each view that shows them says true once and false when it closes. They stay for the others. */
   setNumbersOpen(open: boolean): void;
   setQueueOpen(open: boolean): void;
   /** A list shares the ticket's transport, deadline and handling of a refused login. */
@@ -239,7 +240,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let countedState: Counted = { state: "closed" };
   let cancelNumbers: Cancel | undefined;
   let numbersTimer: TimerHandle | undefined;
-  let numbersOpen = false;
+  let numbersViews = 0;
   let projects: ProjectList | undefined;
 
   let queueOpen = false;
@@ -570,7 +571,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
     if (!canList()) for (const cancel of listReads) cancel();
 
-    const wantNumbers = board !== undefined && numbersOpen;
+    const wantNumbers = board !== undefined && numbersViews > 0;
     if (wantNumbers !== (countedState.state !== "closed")) {
       countedState = { state: wantNumbers ? "loading" : "closed" };
       pollNumbers();
@@ -924,8 +925,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       return listRead({ kind: "board", projectId, ...(retry && { retry }) }, receive);
     },
     setNumbersOpen(open) {
-      if (numbersOpen === open) return;
-      numbersOpen = open;
+      numbersViews += open ? 1 : -1;
       syncEffects();
       notify();
     },

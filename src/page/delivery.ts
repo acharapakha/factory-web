@@ -33,5 +33,5 @@ export function weekOf({ items, asOf, older }: Board) {
       else partial = true;
     }
   }
-  if (count) return { count, medianMs: middleTime(times.sort((a, b) => a - b)), partial };
+  return { count, medianMs: middleTime(times.sort((a, b) => a - b)), partial };
 }
