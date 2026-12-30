@@ -299,6 +299,22 @@ test("a project press stays with its revision and receipt through list changes",
   assert.equal(await page.getByText(/Connected · Last read/).count(), 0);
 });
 
+// Why: a failed first read has no previous list and needs a retry of the list itself.
+test("project settings can retry a failed first project list read", async (t) => {
+  const { page, base, data, button, fits } = await setup(t, 400, [shop, docs]);
+  data.failed = true;
+  await page.goto(`${base}?project=docs#settings/project`);
+  await page.getByText("Projects couldn't be read.", { exact: true }).waitFor();
+  assert.equal(await page.getByText(/Old project list|The project list is old/).count(), 0);
+  assert.equal(await button("Stop project Docs").count(), 0);
+  await fits();
+
+  data.failed = false;
+  await Promise.all([page.waitForRequest("**/data/projects"), button("Retry project list").click()]);
+  await page.getByRole("heading", { name: "Docs", exact: true }).waitFor();
+  assert.ok(await button("Stop project Docs").isEnabled());
+});
+
 // Why: a stopped tracker must be visible even when the board answers. Project links must start a new document.
 test("settings load on demand and the tracker follows the named project, including an older factory", async (t) => {
   const rows: ProjectRow[] = [

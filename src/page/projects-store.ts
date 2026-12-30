@@ -23,7 +23,7 @@ export interface ProjectsSnapshot {
   readonly problem?: Problem;
   readonly adding: Adding;
   readonly control: Controlling;
-  /** These projects need a list asked for after the command succeeded. */
+  /** These projects need a list asked for after the command succeeded or its answer was uncertain. */
   readonly awaitingList: readonly string[];
 }
 export type Mode = "off" | "page";
@@ -148,9 +148,14 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
   function controlled(commandId: string, outcome: Outcome) {
     const before = now.control;
     const control = controlAnswered(before, commandId, outcome);
-    if (control !== before && outcome.state === "done" && "press" in before) {
-      set({ control, awaitingList: [...now.awaitingList, before.press.action.projectId] });
-      board.refresh();
+    if (
+      control !== before &&
+      "press" in before &&
+      (outcome.state === "done" || (before.state === "sending" && control.state === "unknown"))
+    ) {
+      const { projectId } = before.press.action;
+      set({ control, awaitingList: [...new Set([...now.awaitingList, projectId])] });
+      if (outcome.state === "done") board.refresh();
     } else set({ control });
     if (control.state === before.state) return;
     void poll();
@@ -195,6 +200,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       };
     },
     getSnapshot: () => now,
+    retry: poll,
     run(next: Mode) {
       if (next === mode) return;
       mode = next;

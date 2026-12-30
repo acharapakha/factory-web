@@ -514,6 +514,36 @@ test("a completed control waits for a list asked for after its answer", async (t
   assert.equal(control().state, "asking");
 });
 
+// Why: dismissing an unknown outcome must not make the pre-press revision usable again.
+test("a lost stop waits for a new project list even after its notice is dismissed", async (t) => {
+  const { source, store, list, rows, sent, held, next, later, control } = await managed(t);
+  const refresh = Promise.withResolvers<undefined>();
+  held.list = refresh.promise;
+  next.answer = Promise.resolve({ state: "unknown" });
+  store.ask(stopOf(DOCS), "docs");
+  store.answer(true);
+  await later(0);
+  assert.match(controlNotice(control())?.text ?? "", /Nobody knows yet whether it was done/);
+  store.leaveControl();
+
+  store.ask(stopOf(DOCS), "docs");
+  store.answer(true);
+  assert.equal(sent.length, 1, "the previous revision cannot be pressed while the list is on its way");
+
+  source.update({
+    projects: {
+      ...list,
+      rows: rows.map((row) => (row.projectId === DOCS ? { ...row, state: "paused", revision: "2" } : row)),
+    },
+  });
+  refresh.resolve(undefined);
+  await later(0);
+  const start = { kind: "start_project", projectId: DOCS, revision: "2" } as const;
+  store.ask(start, "docs");
+  store.answer(true);
+  assert.deepEqual(sent[1]?.action, start);
+});
+
 test("a question expires while the next list is still on its way", async (t) => {
   const { store, held, later, jump, control, sent } = await managed(t);
   jump(59_000);
