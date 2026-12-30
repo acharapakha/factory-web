@@ -3,6 +3,7 @@
 
 /** What the words are about, as it was shown when typing began. */
 export type DraftTarget =
+  | { readonly projectId: string; readonly kind: "ask"; readonly itemId: string }
   | {
       readonly projectId: string;
       readonly kind: "send_back" | "reject";
@@ -38,6 +39,7 @@ export interface Drafts {
 /** Not `actionKey`: the answers to a request have their own words, and so has each state of a writer. */
 export function draftKey(target: DraftTarget): string {
   const { kind, projectId } = target;
+  if (target.kind === "ask") return JSON.stringify([kind, projectId, target.itemId]);
   return JSON.stringify(
     target.kind === "instruct"
       ? [kind, projectId, target.itemId, target.runId, target.revision]

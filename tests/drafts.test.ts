@@ -20,7 +20,8 @@ const instruct = {
   runId: "run-1",
   revision: "1",
 } as const satisfies DraftTarget;
-const all: readonly DraftTarget[] = [sendBack, reject, instruct];
+const ask = { projectId: "project-1", kind: "ask", itemId: "item-1" } as const;
+const all: readonly DraftTarget[] = [sendBack, reject, instruct, ask];
 
 async function withRefusedLogin(t: TestContext) {
   const board = { ...sampleBoard(), projectId: instruct.projectId };
@@ -88,6 +89,8 @@ test("another change or writer inherits no words, and the first one keeps its ow
       { ...target, approvalId: "approval-2" },
       { ...target, digest: "sha256:2" },
     ]),
+    { ...ask, projectId: "project-2" },
+    { ...ask, itemId: "item-2" },
     { ...instruct, projectId: "project-2" },
     { ...instruct, itemId: "item-2" },
     { ...instruct, runId: "run-2" },
@@ -193,7 +196,7 @@ test("only retired drafts of this item and kind can be offered for transfer", ()
   drafts.put(old, "reason");
   drafts.put({ ...old, approvalId: "pending" }, "still open");
   drafts.put({ ...old, itemId: "two", approvalId: "elsewhere" }, "unrelated");
-  const retired = (t: DraftTarget) => t.kind !== "instruct" && t.approvalId !== "pending";
+  const retired = (t: DraftTarget) => "approvalId" in t && t.approvalId !== "pending";
   assert.deepEqual(drafts.earlier(next, retired), old);
   for (const target of [old, { ...next, projectId: "other" }, { ...next, kind: "reject" }] as const)
     assert.equal(drafts.earlier(target, retired), undefined);

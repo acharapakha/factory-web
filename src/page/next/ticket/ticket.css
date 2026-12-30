@@ -423,3 +423,10 @@
   list-style: decimal;
   padding-inline-start: 24px;
 }
+.ticket .chat {
+  max-height: 45dvh;
+  overflow: auto;
+}
+.ticket .chat:empty {
+  display: none;
+}
