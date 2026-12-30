@@ -36,6 +36,7 @@ export interface Colors {
 const TONES: Record<NodeState, Tone> = {
   ready: "green",
   working: "blue",
+  taken_over: "blue",
   waiting: "grey",
   code_host: "grey",
   owner: "amber",
