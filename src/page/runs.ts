@@ -3,7 +3,7 @@
 import { isMerged } from "@acharapakha/factory-client/words";
 import type { Board } from "../reads.ts";
 import { openElsewhere } from "./queue-view.ts";
-import { ASKING, FINISHED, knownTasks, WORKING } from "./run-state.ts";
+import { FINISHED, knownTasks, WAITING, WORKING, workingRun } from "./run-state.ts";
 import { currentWait, OVER, untold, waiting } from "./view.ts";
 
 export { PREPARING, WORKING } from "./run-state.ts";
@@ -62,9 +62,9 @@ const placeOf = ({ ticket, status: { itemId, stage } }: Row): Place => ({
 
 type Group = "running" | "waiting" | "other";
 function groupOf({ status: { status }, progress }: Row, taskState: string, phase: string): Group {
-  if (status === "running" && taskState === "running" && WORKING.includes(phase)) return "running";
+  if (status === "running" && workingRun(taskState, phase)) return "running";
   if (OVER.includes(status) || isMerged(progress) || FINISHED.includes(taskState)) return "other";
-  return ASKING.includes(phase) || (status === "paused" && WORKING.includes(phase)) ? "waiting" : "other";
+  return WAITING.includes(phase) || (status === "paused" && WORKING.includes(phase)) ? "waiting" : "other";
 }
 
 /** Each run once, also when more than one assignment holds it. The one that runs now counts before a retained one. */

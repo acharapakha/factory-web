@@ -9,6 +9,7 @@ export interface PlacedCard extends Point, Size {
   readonly key: string;
   readonly title?: string;
   readonly state: NodeState;
+  readonly paused?: boolean;
   /** The parts of the attempt, as the bar on the board shows them. Absent without an attempt. */
   readonly steps?: readonly (PartState | "current")[];
 }
@@ -36,6 +37,8 @@ const TONES: Record<NodeState, Tone> = {
   ready: "green",
   working: "blue",
   taken_over: "blue",
+  waiting: "grey",
+  code_host: "grey",
   owner: "amber",
   blocked: "red",
   failed: "red",
@@ -113,7 +116,11 @@ function drawCard(ctx: CanvasRenderingContext2D, card: PlacedCard, colors: Color
   }
 
   ctx.font = `600 12px ${FONT}`;
-  const word = labels[state === "owner" ? "needs_you" : state];
+  const word = card.paused
+    ? "Paused"
+    : state === "code_host"
+      ? "Waiting for code host"
+      : labels[state === "owner" ? "needs_you" : state];
   const wordWidth = ctx.measureText(word).width;
   ctx.fillStyle = colors.tones.grey.ink;
   ctx.fillText(key, left, y + 18, room - wordWidth - PADDING);

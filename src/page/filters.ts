@@ -1,7 +1,7 @@
 // Which of the loaded rows the board and its list show: search, status, pages and the selected row. Pure.
 import type { Lane, LaneRow, Lanes } from "./lanes.ts";
 import { stageName } from "./path.ts";
-import { OVER } from "./view.ts";
+import { isPaused, OVER } from "./view.ts";
 
 type Status = "all" | Lane | "blocked" | "paused" | "stopped" | "failed" | "cancelled" | "taken_over" | "unknown";
 export interface Filter {
@@ -56,7 +56,7 @@ function hasStatus(row: LaneRow, status: Status): boolean {
     case "blocked":
       return row.tracker !== undefined && (row.tracker.state === "waiting" || row.tracker.blockers.length > 0);
     case "paused":
-      return row.record?.status.status === "paused";
+      return row.record?.status.status === "paused" || isPaused(row.card);
     case "stopped":
       return isStopped(row);
     case "failed":

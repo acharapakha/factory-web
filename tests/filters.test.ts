@@ -125,14 +125,15 @@ test("each status keeps what the records say, together with the text, and cleare
     row("waits", { group: "blocked", tracker: tracker("waiting") }),
     row("blocker", { lane: "progress", group: "started_problem", tracker: tracker("look", true) }),
     row("look", { group: "blocked", tracker: tracker("look") }),
-    row("paused", { lane: "attention", group: "needs_you", state: "needs_you", record: record("paused") }),
+    row("asks", { lane: "attention", group: "needs_you", state: "needs_you", record: record("awaiting_type") }),
+    row("paused", { lane: "progress", group: "waiting", state: "waiting", record: record("paused") }),
     row("stopped", {
-      lane: "attention",
-      group: "needs_you",
-      state: "needs_you",
+      lane: "progress",
+      group: "waiting",
+      state: "waiting",
       record: record("running", { stageId: "implement", phase: "stopped" }),
     }),
-    row("resume", { lane: "attention", group: "needs_you", record: record("running", {}, "resume") }),
+    row("resume", { lane: "progress", group: "waiting", record: record("running", {}, "resume") }),
     row("over", { group: "failed", state: "failed", record: record("failed", { phase: "stopped" }) }),
     row("cancelled", { group: "cancelled", state: "cancelled" }),
     row("unknown", { group: "unknown", state: "unknown" }),
@@ -147,8 +148,8 @@ test("each status keeps what the records say, together with the text, and cleare
   assert.deepEqual(of("cancelled"), ["cancelled"]);
   assert.deepEqual(of("unknown"), ["unknown"]);
   assert.deepEqual(of("queue"), ["waits", "look", "over", "cancelled", "unknown"]);
-  assert.deepEqual(of("progress"), ["blocker", "busy"]);
-  assert.deepEqual(of("attention"), ["paused", "stopped", "resume"]);
+  assert.deepEqual(of("progress"), ["blocker", "paused", "stopped", "resume", "busy"]);
+  assert.deepEqual(of("attention"), ["asks"]);
   assert.deepEqual(of("delivered"), ["done"]);
   assert.deepEqual(of("stopped", "resume"), ["resume"]);
   assert.deepEqual(of("failed", "resume"), []);
