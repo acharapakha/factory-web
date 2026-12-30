@@ -237,7 +237,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     runs,
     agents: count(runs.running.length, !fresh || !runs.complete),
     total: count(total.known, !fresh || !total.complete),
-    active: count(work.length, !fresh || partial),
+    active: count(work.length, partial || !counts.approval.complete || !counts.question.complete),
     deliveries: String(today.length),
     deliveriesComplete: fresh && !partial && !board.older && delivered.every((c) => !!c.at),
   };

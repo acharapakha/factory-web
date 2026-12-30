@@ -284,6 +284,9 @@ test("Agents bounds activity reads and stops when hidden, stale or left", async 
   assert.ok(await page.getByRole("button", { name: "Resume" }).isDisabled());
   assert.equal(await page.getByRole("button", { name: "Cancel run", disabled: false }).count(), 0);
   await page.getByText("New starts unknown").waitFor();
+  const reason = "Not everything could be read, so there may be more.";
+  assert.equal(await page.locator(".agents section .section").getByTitle(reason).count(), 3);
+  assert.equal(await page.getByText("Open tickets and limit unknown").getByTitle(reason).innerText(), "unknown");
   assert.equal(await page.locator(".silent").count(), 0);
   assert.deepEqual(await calls(), []);
   await page.goto(`${address}/?case=projects-old#agents`);

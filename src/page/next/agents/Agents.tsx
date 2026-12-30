@@ -296,7 +296,7 @@ export default function Agents(props: Props) {
             <section key={title}>
               <div className="section">
                 <h2>{title}</h2>
-                <span className="count">{runs[list].length}</span>
+                <Count value={count(runs[list].length, !fresh || !runs.complete)} />
               </div>
               <div className="surface rows">
                 {runs[list].map((row) => {
@@ -327,9 +327,13 @@ export default function Agents(props: Props) {
           Running · <Count inline="text" value={agents} />
         </span>
         <span>
-          {fresh && admission
-            ? `${admission.activeItemIds.length} / ${admission.maxOpen} tickets open`
-            : "Open tickets and limit unknown"}
+          {fresh && admission ? (
+            `${admission.activeItemIds.length} / ${admission.maxOpen} tickets open`
+          ) : (
+            <>
+              Open tickets and limit <Count inline="text" value="?" />
+            </>
+          )}
         </span>
         <span className="muted">{policyKnown ? starts(state.project?.state, admission) : "New starts unknown"}</span>
       </div>

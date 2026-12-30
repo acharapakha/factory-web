@@ -257,7 +257,8 @@ test("a project press stays with its revision and receipt through list changes",
   data.failed = true;
   await page.getByText(/Old project list/).waitFor();
   await page.locator("#entry-shop").getByText("Start mode unknown").waitFor();
-  await page.getByText("Open count unknown · Waiting count unknown").waitFor();
+  const counts = page.locator("#entry-shop").getByText("Open count unknown");
+  assert.equal(await counts.getByTitle("Not everything could be read, so there may be more.").count(), 2);
   assert.ok(await button("Add project").isDisabled());
   assert.ok(await button("Stop project Shop").isDisabled());
 });

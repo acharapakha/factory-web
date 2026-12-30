@@ -69,6 +69,8 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
       "2",
       "1",
     ]);
+    const delivered = main.locator(".section").filter({ hasText: "Delivered today" });
+    assert.equal(await delivered.locator(".count").innerText(), "2");
     const decisions = main.locator(".section").filter({ hasText: "Needs you" }).locator(".count");
     assert.equal(await decisions.innerText(), "unknown");
     assert.equal(await decisions.getAttribute("title"), reason);

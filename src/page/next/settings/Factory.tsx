@@ -272,7 +272,14 @@ export default function Factory({ projects, snapshot, state, first, total, secti
                       <span className="small">
                         {active ? (
                           <>
-                            {admission ? `${admission.activeItemIds.length} open` : "Open count unknown"} ·{" "}
+                            {admission ? (
+                              `${admission.activeItemIds.length} open`
+                            ) : (
+                              <>
+                                Open count <Count inline="text" value="?" />
+                              </>
+                            )}{" "}
+                            ·{" "}
                             {!pending && !old && waiting ? (
                               `${waiting} waiting for you`
                             ) : (

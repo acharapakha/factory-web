@@ -70,6 +70,11 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
 
   const all = lanesOf(board, state.queue, state.now, fresh);
   const { rows, coverage } = all;
+  const { openElsewhere } = coverage.work;
+  const missing =
+    openElsewhere === undefined
+      ? coverage.work.older && "Older open tickets may not be loaded."
+      : openElsewhere > 0 && "Open tickets aren't loaded.";
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
   const { pages, matches, folded, query, priority, status, filtered } = resultsOf(all, choices, selected);
@@ -426,6 +431,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                         {older ? "Show newest" : `Show older · ${pages.delivered.more}`}
                       </button>
                     )}
+                    {l !== "delivered" && missing && <p>{missing}</p>}
                     {l === "delivered" && fresh && board.older && <p>Older deliveries aren't loaded.</p>}
                     {(l === "queue" || l === "progress") && coverage.queue?.current && !coverage.queue.complete && (
                       <p>The tracker's list isn't complete.</p>

@@ -68,7 +68,8 @@ window.change=mode=>{
  }
  if(mode==="unknown")source.update({board:{...board,admission:{...board.admission,activeItemIds:["pause"]},items:[itemRow("unknown","unknown","Unclear","unknown"),...board.items.slice(1)],
    approvals:[openApproval({itemId:"pause",critical:{state:"unknown"}})]}});
- if(mode==="unplaced")source.update({board:{...board,items:board.items.slice(3),admission:{...board.admission,activeItemIds:[]},
+ if(mode==="older")source.update({board:{...board,older:true,admission:undefined}});
+ if(mode==="unplaced")source.update({board:{...board,items:board.items.slice(3),
    approvals:[openApproval({itemId:undefined})]}});
  if(mode==="waiting")source.update({board:{...board,items:[...board.items,itemRow("wait","waiting","Still waiting","running",{stageId:"implement"})]}});
  if(mode==="limit")source.update({board:{...board,admission:{...board.admission,mode:"auto",draining:true}}});
@@ -444,11 +445,15 @@ test("an unknown state and a decision without a ticket leave empty lanes at zero
   assert.equal(await progress.locator(".count").innerText(), "0");
   assert.equal(await progress.locator(".count").getAttribute("title"), "0 shown");
   await progress.getByRole("heading", { name: "In progress 0 shown", exact: true }).waitFor();
+  await change(page, "older");
+  await page.getByText("Capacity and start mode unknown").waitFor();
+  assert.equal(await page.locator(".lane").getByText("Older open tickets may not be loaded.").count(), 3);
   await change(page, "unplaced");
   const inbox = page.getByRole("link", { name: "Open Inbox" });
   await inbox.waitFor();
   assert.equal(await lane("Needs you").locator(".count").innerText(), "0");
-  assert.equal(await lane("Needs you").locator("p").innerText(), "None loaded");
+  await lane("Needs you").getByText("None loaded").waitFor();
+  assert.equal(await page.locator(".lane").getByText("Open tickets aren't loaded.").count(), 3);
   await inbox.click();
   await page.locator(".need").getByText("Critical approval").waitFor();
   await page

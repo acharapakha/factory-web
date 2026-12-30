@@ -5,7 +5,7 @@ import { BOARD_EVERY_MS, type BoardController, type Clock, realClock, type Timer
 import { compareDecisions } from "../../decisions.ts";
 import { canOpen } from "../../project-words.ts";
 import { isFresh } from "../../view.ts";
-import { count, summary } from "../overview/summary.ts";
+import { summary } from "../overview/summary.ts";
 
 export type Answers = ReadonlyMap<string, Board | null>;
 
@@ -120,7 +120,7 @@ export function together(
     needs,
     ...totals,
     gaps: Object.values(totals).includes("?"),
-    deliveries: count(today, missing),
+    deliveries: String(today),
     deliveriesComplete: !missing && !partialList && known.every(({ data }) => data.deliveriesComplete),
   };
 }

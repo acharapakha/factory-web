@@ -164,6 +164,11 @@ test("a stopped run leaves the ticket Paused unless another run needs the owner"
     assert.equal(filterRows(rows, { query: "", status: "paused" }).length, 1);
     const project = { id: data.projectId, name: "Example", href: "/" };
     const all = together([project], new Map([[project.id, data]]), BASE_NOW, false);
+    const { questions, ...unread } = data;
+    for (const partial of [unread, { ...data, approvals: null }]) {
+      const result = together([project], new Map([[project.id, partial]]), BASE_NOW, false);
+      assert.deepEqual([result.known[0]?.data.active, result.active], ["?", "?"]);
+    }
     const local = all.known[0]?.data;
     assert.ok(local?.work[0]);
     assert.equal(agentBadge(local.work[0]), "Paused");
