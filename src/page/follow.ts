@@ -4,6 +4,12 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
 /** So near to the end counts as at the end. */
 const NEAR_PX = 24;
 
+/** A drag starts before the selection spans any text. */
+export function selecting(box: HTMLElement) {
+  const selection = window.getSelection();
+  return box.matches(":active") || (!!selection && !selection.isCollapsed && selection.containsNode(box, true));
+}
+
 interface Follow {
   readonly ref: RefObject<HTMLElement | null>;
   readonly onScroll: () => boolean;
@@ -36,7 +42,7 @@ export function useFollow(turn: unknown, lines: unknown, held = false): Follow {
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
-    if (follows.current && !held) {
+    if (follows.current && !held && !selecting(box)) {
       box.scrollTop = box.scrollHeight;
       return;
     }

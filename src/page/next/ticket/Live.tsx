@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Live as LiveState } from "../../controller.ts";
 import { findIn, hitAfter, moveHit } from "../../find.ts";
-import { useFollow } from "../../follow.ts";
+import { selecting, useFollow } from "../../follow.ts";
 import { liveOf } from "../../live.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type Answer, advance, type Line, outputOf } from "./output.ts";
@@ -93,7 +93,7 @@ function Output({ live }: { live: Answer }) {
     const box = ref.current;
     if (!box) return;
     const size = new ResizeObserver(() => {
-      if (!follows.current) return;
+      if (!follows.current || selecting(box)) return;
       box.scrollTop = box.scrollHeight;
       // A short window can have the newest line below its edge. A reader who scrolled the page keeps their place.
       const page = box.closest(".reading");

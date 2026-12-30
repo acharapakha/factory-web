@@ -221,6 +221,47 @@ test("only the owner's own search moves Live, and scrolling to the end follows a
   }
 });
 
+// Why: a growing box can move the page, then a full box can move the line under the reader's mouse.
+test("Live keeps a selection in place across updates and follows again at the end", async (t) => {
+  const address = await scenarioPage(t, SOURCE.replace("length:48", "length:2"));
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  for (const width of [1280, 400]) {
+    const page = await browser.newPage({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(6000);
+    await page.goto(`${address}/#ticket/item-1/1`);
+    const box = page.getByRole("region", { name: "Agent output" });
+    const line = box.locator('[data-line="2"] bdi');
+    const top = () => line.evaluate((el) => el.getBoundingClientRect().top);
+    const more = async (last: number) => {
+      await page.evaluate("for(let i=0;i<4;i++)more()");
+      await box.getByText(new RegExp(`Line ${last} sample`)).waitFor();
+    };
+    await line.selectText();
+    const before = await top();
+    for (const last of [6, 10, 14]) {
+      await more(last);
+      assert.equal(await page.evaluate(() => getSelection()?.toString()), "“Line 2”");
+      assert.ok(Math.abs((await top()) - before) < 2);
+    }
+    await box.evaluate((el) => {
+      getSelection()?.removeAllRanges();
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.getByRole("button", { name: /Jump to latest/ }).waitFor({ state: "hidden" });
+    await more(18);
+    assert.ok(await box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2));
+    // The mouse is down, but the drag hasn't selected any text yet.
+    await box.locator('[data-line="18"]').hover();
+    await page.mouse.down();
+    const held = await box.evaluate((el) => el.scrollTop);
+    await more(22);
+    assert.equal(await box.evaluate((el) => el.scrollTop), held);
+    await page.mouse.up();
+    await page.close();
+  }
+});
+
 // Why: on a short window the box grows under the instruction field while the first lines arrive.
 test("the newest line stays in sight while a short output grows", async (t) => {
   const address = await scenarioPage(t, SOURCE.replace("length:48", "length:2"));

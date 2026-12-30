@@ -60,6 +60,14 @@ test("stale signals come first, the longest known silence first and unknown ones
   assert.deepEqual(found.stale, { known: 4, complete: true });
 });
 
+test("polling one silent agent later leaves both in order of last signal", () => {
+  const runs = runsWith(["a", "b"]);
+  const a = activity("a", 20, { freshness: "stale" });
+  const b = activity("b", 20.5, { freshness: "stale" });
+  assert.deepEqual(ids(agentsOf(runs, lives(a, b))), ["a", "b"]);
+  assert.deepEqual(ids(agentsOf(runs, lives(a, { ...b, asOf: "2030-01-01T10:01:01Z" }))), ["a", "b"]);
+});
+
 test("a read keeps what the factory says, and the age is that of the last observation", () => {
   assert.deepEqual(signalOf("a", read(activity("a"))), {
     state: "read",
