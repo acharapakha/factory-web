@@ -45,11 +45,9 @@ test("whole keys and numbers name the latest attempt, ambiguous numbers only lis
 });
 
 // Why: one ticket's or run's number can begin another's. Only finding a place may go by its beginning.
-test("an action needs a typed number whole", () => {
-  for (const query of ["12 start", "TICKET-12 start"]) {
-    assert.ok(!matches(wordsOf(query), "Start TICKET-123", true));
-    assert.ok(matches(wordsOf(query), "Start TICKET-12", true));
-  }
+test("an action needs a typed key or run whole, and a bare number is no action", () => {
+  assert.ok(!matches(wordsOf("TICKET-12 start"), "Start TICKET-123", true));
+  assert.ok(matches(wordsOf("TICKET-12 start"), "Start TICKET-12", true));
   assert.ok(matches(["12"], "TICKET-123 · Fix the export"));
   const stop = (runId: string) => ({
     label: `Stop agent · ${runId}…`,
@@ -57,14 +55,7 @@ test("an action needs a typed number whole", () => {
   });
   assert.ok(!matchesCommand(["stop", "run-12"], stop("run-123")));
   assert.ok(matchesCommand(["stop", "run-12"], stop("run-12")));
-});
-
-// Why: a number in a title must not hide that ticket behind the one with this number.
-test("a number names its ticket and still finds a title with all the words", () => {
-  const phone = itemRow("phone", "TICKET-7", "Support Android 12", "running");
-  const links = destinations({ ...board, items: [running, phone] });
-  const found = (query: string) => findTickets(links, wordsOf(query)).others.map((t) => t.key);
-  assert.deepEqual([found("android 12"), found("12 stop"), found("12")], [["TICKET-7"], [], []]);
+  assert.ok(!matchesCommand(["stop", "12"], stop("run-12")));
 });
 
 // Why: a takeover covers the ticket even when a later attempt failed.

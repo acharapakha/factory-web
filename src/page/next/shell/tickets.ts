@@ -44,10 +44,16 @@ export function destinations(board: Board, queue?: TicketQueue) {
 export const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
 export const numberOf = (key: string) => key.match(/\d+$/)?.[0];
 
-/** An action must not take TICKET-123 for a typed 12. A place to go to may still be found while its number is typed. */
+/**
+ * A number alone names a ticket, so it says nothing of an action, and "run-12" must not mean run-123. A place to go to
+ * may still be found while its number is typed.
+ */
 export function matches(words: string[], label: string, acts = false) {
   const candidates = [...wordsOf(label.replace("…", "")), ...label.toLowerCase().split(/[^\p{L}\p{N}]+/u)];
-  return words.every((word) => candidates.some((c) => (acts && /\d$/.test(word) ? c === word : c.startsWith(word))));
+  return words.every((word) => {
+    if (acts && /^\d+$/.test(word)) return false;
+    return candidates.some((c) => (acts && /\d$/.test(word) ? c === word : c.startsWith(word)));
+  });
 }
 
 export function findTickets(tickets: Destination[], words: string[], open?: string) {
@@ -60,8 +66,7 @@ export function findTickets(tickets: Destination[], words: string[], open?: stri
       return {
         named,
         itemId: named.itemId,
-        // The number can also be a word of another ticket's title.
-        others: terms.length ? tickets.filter((t) => t !== named && matches(words, t.label)) : [],
+        others: tickets.filter((t) => t !== named && matches(words, t.label)),
         terms,
       };
     }

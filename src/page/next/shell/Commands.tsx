@@ -210,22 +210,22 @@ function results(snapshot: ReturnType<typeof initial>, query: string) {
     }
   }
   if (!typed && !itemId) rows.push(...defaults);
-  if (typed) {
-    if (named && !terms.length) rows.unshift(openTicket(named));
-    const later = others.map((ticket) => openTicket(ticket, "Tickets"));
-    for (const entry of entries) {
-      const { node, label, group } = entry;
-      if (named && node && !label.endsWith(` ${named.key}`)) continue;
-      if (!matches(named && node ? terms : words, label, !!node)) continue;
-      if (
-        others.length &&
-        (group === "Pages" || group === "Projects") &&
-        label.split(" · ", 1)[0]?.toLowerCase() === words.join(" ")
-      )
-        rows.push(entry);
-      else later.push(entry);
-    }
-    rows.push(...later);
+  if (named && typed) {
+    for (const entry of entries)
+      if (entry.node && entry.label.endsWith(` ${named.key}`) && matches(terms, entry.label, true)) rows.push(entry);
+    if (!terms.length) rows.unshift(openTicket(named));
+    else if (matches(terms, named.label)) rows.push(openTicket(named));
+  }
+  // A named ticket comes alone. Its number can still be a word of a title, a page or a project.
+  if (typed && !(named && rows.length)) {
+    const found = entries.filter(({ label, node }) => !(named && node) && matches(words, label, !!node));
+    const exact = (r: Result) =>
+      (r.group === "Pages" || r.group === "Projects") && r.label.split(" · ", 1)[0]?.toLowerCase() === words.join(" ");
+    rows.push(
+      ...found.filter(exact),
+      ...others.map((ticket) => openTicket(ticket, "Tickets")),
+      ...found.filter((r) => !exact(r)),
+    );
   }
   let message: string | undefined;
   if (!rows.length) {

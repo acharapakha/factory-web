@@ -9,13 +9,14 @@ import {sampleBoard,sampleQueue,sampleApprovalDetail,openApproval,DIGEST_B} from
 const now=Date.now(), asOf=new Date(now).toISOString();
 const board=sampleBoard({asOf});
 board.admission={mode:"manual",activeItemIds:["item-1","item-2"],maxOpen:6,draining:false};
-board.items[2].ticket.title="Check <b>tags</b>";
+board.items[2].ticket.title="Start <b>tags</b> 12";
 board.items[3].ticket.title="Update docs for board";
 const projects={state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Storefront"},{projectId:"docs",name:"Docs",state:"paused"},{projectId:"docs-site",name:"Docs-site",state:"ready"}]};
 const queue=sampleQueue({at:asOf});
 queue.answer.list.tickets[0].key="TICKET-12";
 const talk=(revision,runId="writer")=>({"item-1":{writer:{runId,revision},remarks:[]}});
 if (mode==="stop") {
+  board.items[2].ticket.title="Check tags";
   board.items[0].ticket.key="TICKET-12";
   queue.answer.list.tickets[0].key+="3";
   board.operations=["StopWork"];
@@ -291,7 +292,13 @@ test("the palette opens the real start question", async (t) => {
   await page.getByRole("button", { name: "Start TICKET-12", exact: true }).waitFor();
   assert.ok(!fetched.some((url) => /\/next\/(Commands|Results|live|facts)-/.test(url)));
   await press("Control+k");
-  await page.locator(".palette input:focus").fill("Start TICKET-12");
+  const field = page.locator(".palette input:focus");
+  const options = page.locator(".palette [role=option]");
+  // The number is also in a title. It names the ticket first, and finds the title when that ticket has no such row.
+  await field.fill("tags 12");
+  assert.match(await options.innerText(), /<b>tags<\/b> 12/);
+  await field.fill("12 start");
+  assert.equal(await options.innerText(), "Start TICKET-12");
   await press("Enter");
   await page.getByText("Confirm start").waitFor();
   await dismiss(page);
