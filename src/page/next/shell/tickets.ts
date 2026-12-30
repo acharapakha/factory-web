@@ -72,8 +72,7 @@ export function findTickets(tickets: Destination[], words: string[], open?: stri
 
 const aliases: Partial<Record<TicketCommand["action"]["kind"], string>> = {
   stop: "kill halt pause",
-  approve: "accept merge review",
-  send_back: "return",
+  review: "approve accept merge send back return decide",
   instruct: "write instruct say steer",
   resume: "continue",
   start: "retry restart",

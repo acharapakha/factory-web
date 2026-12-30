@@ -30,15 +30,12 @@ type Question = { answer: Answer; approvalId: string; digest: string };
 function Decision({
   detail,
   explanation,
-  pending,
-  loading,
   state,
   controller,
   itemId,
   fresh,
   hold,
-}: { loading: boolean; detail: ApprovalDetail | undefined; explanation: Explanation | undefined } & Controls &
-  Pick<Props, "hold">) {
+}: { detail: ApprovalDetail | undefined; explanation: Explanation | undefined } & Controls & Pick<Props, "hold">) {
   const [question, ask] = useState<Question>();
   const answer = question?.answer;
   const target = question ?? (detail && { approvalId: detail.approvalId, digest: detail.scopeDigest });
@@ -82,16 +79,6 @@ function Decision({
     hold(writing);
     return () => hold(false);
   }, [hold, writing]);
-  const approveButton = useRef<HTMLButtonElement>(null);
-  const sendButton = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (!pending || loading) return;
-    const { action } = pending;
-    if (action.kind !== "approve" && action.kind !== "send_back") return;
-    pending.take();
-    if (action.kind === "approve") approveButton.current?.focus();
-    else sendButton.current?.click();
-  }, [pending, loading]);
   if (!target || (!current && !writing)) return null;
   const { approvalId, digest } = target;
   const approve = { kind: "approve", approvalId, digest } as const;
@@ -135,7 +122,6 @@ function Decision({
                   type="button"
                   className={index === 0 ? "primary" : choice === "reject" ? "red" : ""}
                   data-key={shortcut}
-                  ref={choice === "approve" ? approveButton : choice === "send_back" ? sendButton : undefined}
                   aria-describedby={`result-${choice}`}
                   disabled={busy}
                   onClick={() => set(choice)}
@@ -303,7 +289,7 @@ function Review({
     if (complete) expanding.current = false;
     if (
       !target ||
-      document.activeElement?.matches(".requestChanged,textarea,[data-key=a]") ||
+      document.activeElement?.matches(".requestChanged,textarea") ||
       document.querySelector("dialog.modal[open]")
     )
       return;
@@ -403,11 +389,7 @@ export default function Changes(props: Props) {
   return (
     <>
       {/* Keep the question mounted while a replacement loads. Only the verified request can have buttons. */}
-      {dock &&
-        createPortal(
-          <Decision {...props} loading={asked?.state === "loading"} detail={detail} explanation={explanation} />,
-          dock,
-        )}
+      {dock && createPortal(<Decision {...props} detail={detail} explanation={explanation} />, dock)}
       {open.length > 1 && (
         <div className="row wrap">
           {open.map((a, i) => (

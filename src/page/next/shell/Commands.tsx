@@ -3,12 +3,12 @@ import { flushSync } from "react-dom";
 import type { BoardSnapshot } from "../../controller.ts";
 import { hashOf, routeOf } from "../../routes.ts";
 import { type Command, shortcutsFor } from "../../shortcuts.ts";
-import { isFresh } from "../../view.ts";
+import { isFresh, itemOf } from "../../view.ts";
 import { navigate } from "../navigation.ts";
 import { summary } from "../overview/summary.ts";
 import { type Glyph, Icon } from "../ui/Icon.tsx";
 import { available, type here, pageName } from "./keys.ts";
-import { offered, ticketCommands, type Wish } from "./ticket-commands.ts";
+import { offered, type TicketCommand, ticketCommands, type Wish } from "./ticket-commands.ts";
 import { destinations, findTickets, firstChoice, matches, matchesCommand, numberOf, wordsOf } from "./tickets.ts";
 import "./Commands.css";
 
@@ -80,9 +80,9 @@ interface Result {
   icon: Glyph;
   hint?: string | undefined;
   node?: HTMLElement;
-  action?: Wish["action"];
+  action?: TicketCommand["action"];
   disabled?: boolean;
-  run: () => void;
+  run: (state: BoardSnapshot) => void;
 }
 
 function labelOf(node: HTMLElement) {
@@ -173,36 +173,37 @@ function initial({ state, place, onBoard, setWish, ticket }: Props) {
   const entries = menu(place);
   const overview = entries.find((e) => e.group === "Pages" && e.icon === "overview");
   if (overview) defaults.push({ ...overview, group: "Factory", label: "What is going on" });
-  return { state, route, target, ticket, tickets, defaults, entries, number, onBoard, setWish };
+  return { state, route, target, place, ticket, tickets, defaults, entries, number, onBoard, setWish };
 }
 
 function results(snapshot: ReturnType<typeof initial>, query: string) {
-  const { state, route, target, tickets, defaults, entries, number, onBoard, setWish } = snapshot;
+  const { state, route, target, place, tickets, defaults, entries, number, onBoard, setWish } = snapshot;
   const words = wordsOf(query);
   const typed = !!words.length;
   const { named, others, terms, itemId } = findTickets(tickets, words, state.itemId);
   const same = itemId === state.itemId;
-  const shown = same ? target?.place?.request : undefined;
   const rows: Result[] = [];
   if (itemId) {
-    for (const command of ticketCommands(state, itemId, onBoard, shown)) {
+    for (const command of ticketCommands(state, itemId, onBoard)) {
       if (!matchesCommand(terms, command)) continue;
       const { action } = command;
       rows.push({
         ...command,
         group: named?.key ?? snapshot.ticket ?? itemId,
         icon: "right",
-        run: () => {
+        run: ({ connection, now }) => {
           if (action.kind === "pull") return window.open(action.url, "_blank", "noopener,noreferrer");
-          if (action.kind === "approve" || action.kind === "send_back") {
-            const ticket = {
-              name: itemId,
-              tab: 2,
-              ...(action.request > 1 && { place: { request: action.request, file: "decide" as const } }),
-            } as const;
-            if (!same || target?.tab !== 2 || (target.place?.request ?? 1) !== action.request)
-              navigate(hashOf(same && route.kind === "page" ? { ...route, peek: ticket } : { kind: "ticket", ticket }));
-          } else if (!same && named) navigate(named.hash);
+          if (action.kind === "review") {
+            if (same && target?.tab === 2 && connection.state === "shown") {
+              const { open } = itemOf(connection.board, itemId, now);
+              if (open[(target.place?.request ?? 1) - 1]) return place.controls.get("approve")?.focus();
+            }
+            const ticket = { name: itemId, tab: 2 } as const;
+            return navigate(
+              hashOf(same && route.kind === "page" ? { ...route, peek: ticket } : { kind: "ticket", ticket }),
+            );
+          }
+          if (!same && named) navigate(named.hash);
           setWish({ itemId, action });
         },
       });
@@ -236,7 +237,7 @@ function results(snapshot: ReturnType<typeof initial>, query: string) {
   }
   const groups = Map.groupBy(rows, (r) => r.group);
   const ordered = [...groups.values()].flat();
-  return { groups, matches: ordered, message, itemId, shown, first: firstChoice(ordered, typed) };
+  return { groups, matches: ordered, message, itemId, first: firstChoice(ordered, typed) };
 }
 
 interface Props {
@@ -259,11 +260,8 @@ function Palette(props: Props) {
   const [query, filter] = useState("");
   const [moved, select] = useState<number>();
   const [snapshot] = useState(() => initial(props));
-  const { groups, matches, message, itemId, shown, first } = useMemo(() => results(snapshot, query), [snapshot, query]);
-  const current = useMemo(
-    () => (itemId ? ticketCommands(state, itemId, onBoard, shown) : []),
-    [state, itemId, onBoard, shown],
-  );
+  const { groups, matches, message, itemId, first } = useMemo(() => results(snapshot, query), [snapshot, query]);
+  const current = useMemo(() => (itemId ? ticketCommands(state, itemId, onBoard) : []), [state, itemId, onBoard]);
   const [expired, expire] = useState<Set<Result | string>>(new Set());
   const identity = (item: Result) => (item.action ? JSON.stringify([itemId, item.action]) : item);
   const lost = matches.filter(
@@ -304,7 +302,7 @@ function Palette(props: Props) {
   function choose(item: Result) {
     if (disabled(item) || !valid(item)) return;
     flushSync(close);
-    if (valid(item)) item.run();
+    if (valid(item)) item.run(state);
   }
   return (
     <div className="palette">

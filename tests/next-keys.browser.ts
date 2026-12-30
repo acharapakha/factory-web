@@ -21,12 +21,9 @@ if (mode==="stop") {
   board.operations=["StopWork"];
 }
 if (mode==="approval") board.items[1].ticket.key="TICKET-12";
-let delay=false, answer, release;
+let delay=false, answer;
 window.presses=[];
 const source=scenarioSource({now,initial:{board,queue,projects,talk:talk("1"),approvals:{"appr-2":sampleApprovalDetail()}},
- intercept:async q=>{
-   if(mode==="approval" && q.kind==="approval" && !release) await new Promise(resolve=>{release=resolve});
- },
  act:async p=>{
    window.presses.push(p);
    if(delay) return new Promise(resolve=>{answer=resolve});
@@ -34,7 +31,6 @@ const source=scenarioSource({now,initial:{board,queue,projects,talk:talk("1"),ap
  }
 });
 window.change=what=>{
- if(what==="release")release();
  if(what==="delay")delay=true;
  if(what==="lost")answer({state:"unknown"});
  if(what==="delivered"){
@@ -286,47 +282,42 @@ test("exact destinations come before title matches, prefixes stay after them", a
   await page.waitForURL((url) => url.hash === "#board");
 });
 
-// Why: even a highlighted action cannot bypass the question or act after its button is lost.
-test("the palette opens the real start and decision questions and rechecks eligibility", async (t) => {
-  const { page, open, press, presses, change } = await setup(t);
-  const search = async (query: string) => {
-    await page
-      .locator(".ticket [data-command=commands],body:not(:has(.ticket)) header [data-command=commands]")
-      .click();
-    await page.locator(".palette input:focus").fill(query);
-    await page.locator("[role=option][aria-selected=true]").waitFor();
-  };
-  const palette = page.locator(".palette");
+// Why: a ticket without an attempt has no page of its own, so the board's question must open and nothing may be sent.
+test("the palette opens the real start question", async (t) => {
+  const { page, open, press, presses } = await setup(t);
   const fetched: string[] = [];
   page.on("request", (r) => fetched.push(r.url()));
   await open("board");
   await page.getByRole("button", { name: "Start TICKET-12", exact: true }).waitFor();
   assert.ok(!fetched.some((url) => /\/next\/(Commands|Results|live|facts)-/.test(url)));
-  await search("Start TICKET-12");
+  await press("Control+k");
+  await page.locator(".palette input:focus").fill("Start TICKET-12");
   await press("Enter");
-  await palette.waitFor({ state: "detached" });
   await page.getByText("Confirm start").waitFor();
   await dismiss(page);
-  await open("overview?peek=item-2&tab=2");
+  assert.deepEqual(await presses(), []);
+});
+
+// Why: the owner reads the change before deciding. Naming the decision must not make it.
+test("12 approve opens Changes, then focuses Approve without asking or sending", async (t) => {
+  const { page, open, press, presses } = await setup(t, "approval");
+  await open("board");
+  await page.getByLabel("Search tickets").waitFor();
+  const review = async () => {
+    await press("Control+k");
+    await page.locator(".palette input:focus").fill("12 approve");
+    await page.getByRole("option", { name: "Review the change…" }).waitFor();
+    await press("Enter");
+    await page.locator(".palette").waitFor({ state: "detached" });
+  };
+  await review();
+  await page.getByRole("tab", { name: "Changes", selected: true }).waitFor();
   await page.locator('[data-key="a"]').waitFor();
-  await search("approve");
-  await press("Enter");
-  await palette.waitFor({ state: "detached" });
+  assert.equal(await page.locator("dialog.modal").count(), 0);
+  assert.deepEqual(await presses(), []);
+  await review();
   await page.locator('[data-key="a"]:focus').waitFor();
-  assert.equal(await page.locator(".modal").count(), 0);
-  await press("Enter");
-  await page.getByRole("dialog", { name: "Approve & push?" }).waitFor();
-  await dismiss(page);
-  await search("return");
-  await press("Enter");
-  await page.getByRole("dialog", { name: "Send back to the agent?" }).waitFor();
-  await dismiss(page);
-  await search("send back");
-  await change("old");
-  await page.locator(".palette button:disabled").waitFor();
-  await press("Enter");
-  assert.equal(await page.locator(".modal textarea").count(), 0);
-  await dismiss(page);
+  assert.equal(await page.locator("dialog.modal").count(), 0);
   assert.deepEqual(await presses(), []);
 });
 
@@ -791,21 +782,25 @@ test("12 stop opens the existing question without stopping work", async (t) => {
   }
 });
 
-// Why: leaving before the change arrives cancels the question, even when Back returns to the same request.
-test("a delayed send-back choice is forgotten on leaving the ticket", async (t) => {
-  const { page, open, press, change, presses } = await setup(t, "approval");
+// Why: the ticket may still be loading when the owner leaves and returns.
+test("a delayed stop choice is forgotten on leaving the ticket", async (t) => {
+  const { page, open, press, presses } = await setup(t, "stop");
+  const ticket = Promise.withResolvers<void>();
+  await page.route("**/next/Ticket-*.js", async (route) => {
+    await ticket.promise;
+    await route.continue();
+  });
   await open("board");
   await page.getByLabel("Search tickets").waitFor();
   await press("Control+k");
-  await page.locator(".palette input:focus").fill("12 return");
+  await page.locator(".palette input:focus").fill("12 stop");
   await press("Enter");
-  await page.getByText("Reading the request…").waitFor();
-  await press("g");
-  await press("b");
-  await page.waitForURL((url) => url.hash === "#board");
-  await change("release");
+  await page.getByText("Opening ticket…").waitFor();
   await page.goBack();
-  await page.locator('[data-key="s"]').waitFor();
+  await page.getByLabel("Search tickets").waitFor();
+  ticket.resolve();
+  await page.goForward();
+  await page.locator(".ticket").getByRole("button", { name: "Stop agent" }).waitFor();
   assert.equal(await page.locator("dialog.modal").count(), 0);
   assert.deepEqual(await presses(), []);
 });

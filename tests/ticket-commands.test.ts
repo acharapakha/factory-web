@@ -1,19 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Board, createBoardController, scenarioSource } from "../src/page/client.ts";
-import { approvalKey, type BoardSnapshot } from "../src/page/controller.ts";
+import type { BoardSnapshot } from "../src/page/controller.ts";
 import { offered, ticketCommands } from "../src/page/next/shell/ticket-commands.ts";
 import { destinations, findTickets, firstChoice, matchesCommand, wordsOf } from "../src/page/next/shell/tickets.ts";
 import { actionKey } from "../src/page/presses.ts";
-import {
-  BASE_NOW,
-  DIGEST_B,
-  itemRow,
-  openApproval,
-  sampleApprovalDetail,
-  sampleBoard,
-  sampleQueue,
-} from "./examples.ts";
+import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
 const running = itemRow("work", "TICKET-12", "Fix the export", "running", { phase: "in_turn" });
 const board: Board = { ...sampleBoard({ approvals: [] }), operations: ["StopWork"], items: [running] };
@@ -95,53 +87,14 @@ test("only the open ticket can restart a cancelled or settled attempt absent fro
   }
 });
 
-// Why: the Changes tab can still name a request that just left the board.
-test("a missing second request never offers decisions on the first", () => {
-  const state = snapshot({ items: [], approvals: [openApproval()] });
-  assert.equal(ticketCommands(state, "item-2", false).length, 2);
-  assert.deepEqual(ticketCommands(state, "item-2", false, 2), []);
-});
-
-// Why: the board can rule out a decision before the page reads the change, or the change itself can prevent it.
-test("approval commands respect both the board and the verified change", () => {
-  const state = snapshot({ items: [], approvals: [openApproval({ decidable: false })] });
-  assert.ok(ticketCommands(state, "item-2", false).every((c) => c.disabled));
-  const { change } = sampleApprovalDetail();
-  assert.equal(change.state, "shown");
-  const detail = sampleApprovalDetail({ change: { ...change, binaryFiles: 1 } });
-  const approvals = { [approvalKey(detail.approvalId, detail.scopeDigest)]: { state: "read", detail } } as const;
-  const read = { ...snapshot({ items: [], approvals: [openApproval()] }), approvals };
-  assert.ok(ticketCommands(read, "item-2", false).every((c) => c.disabled));
-});
-
-test("approval commands follow freshness, a pending decision and the exact request's returns", () => {
-  const detail = sampleApprovalDetail({ returns: { state: "used_up", used: 1 } });
-  const { approvalId, scopeDigest: digest } = detail;
-  const approvals = { [approvalKey(approvalId, digest)]: { state: "read", detail } } as const;
-  const state = snapshot({ items: [], approvals: [openApproval()] });
-  const choices = (changes: Partial<BoardSnapshot>) =>
-    ticketCommands({ ...state, ...changes }, "item-2", false).map((c) => c.disabled);
-  assert.deepEqual(choices({}), [false, false]);
-  // Why: the ticket hides both decisions if reading the request fails.
-  assert.deepEqual(choices({ approvals: { [approvalKey(approvalId, digest)]: { state: "loading" } } }), [false, false]);
-  assert.deepEqual(choices({ approvals: { [approvalKey(approvalId, digest)]: { state: "unreadable" } } }), [
-    true,
-    true,
-  ]);
-  assert.deepEqual(choices({ now: BASE_NOW + 60000 }), [true, true]);
-  const action = { kind: "approve", approvalId, digest } as const;
-  const press = {
-    action,
-    about: "item-2",
-    commandId: "press",
-    again: false,
-    doubt: false,
-    outcome: "sending",
-  } as const;
-  assert.deepEqual(choices({ sent: { [actionKey(action)]: press } }), [true, true]);
-  assert.deepEqual(choices({ approvals }), [false]);
-  const updated = snapshot({ items: [], approvals: [openApproval({ scopeDigest: DIGEST_B })] });
-  assert.deepEqual(choices({ ...updated, approvals }), [false, false]);
+test("all decision words lead to the same review row", () => {
+  const state = snapshot({ items: [], approvals: [openApproval(), openApproval({ approvalId: "another" })] });
+  const commands = ticketCommands(state, "item-2", false);
+  assert.equal(commands.length, 1);
+  const review = commands[0];
+  assert.ok(review && review.label === "Review the change…");
+  for (const query of ["approve", "accept", "merge", "send back", "return", "decide"])
+    assert.ok(matchesCommand(wordsOf(query), review));
 });
 
 // Why: a conversation belongs to one open ticket, and a waiting approval replaces cancellation.
@@ -151,7 +104,7 @@ test("commands follow the request, writer, project operations and pending stop",
   const rows = ticketCommands({ ...state, itemId: "work", told }, "work", false);
   assert.deepEqual(
     rows.map((r) => r.label),
-    ["Review and approve…", "Send back…", "Tell the agent…", "Stop agent…"],
+    ["Review the change…", "Tell the agent…", "Stop agent…"],
   );
   assert.deepEqual(
     ticketCommands({ ...snapshot({ operations: [] }), told }, "work", false).map((r) => r.label),

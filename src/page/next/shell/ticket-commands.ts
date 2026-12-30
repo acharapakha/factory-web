@@ -1,27 +1,23 @@
 import type { TicketAction } from "../../../actions.ts";
-import { approvalKey, type BoardSnapshot } from "../../controller.ts";
+import type { BoardSnapshot } from "../../controller.ts";
 import { isId } from "../../ids.ts";
 import { lanesOf } from "../../lanes.ts";
 import { actionKey, busyFor, isStarted } from "../../presses.ts";
 import { type RunRow, runsOf, WORKING } from "../../runs.ts";
-import { type Card, isFresh, itemOf, obstacle } from "../../view.ts";
+import { type Card, isFresh, itemOf } from "../../view.ts";
 import { canStart, startOf } from "../board/model.ts";
 
 export type RunAction = Extract<TicketAction, { kind: "resume" | "cancel" | "start" }>;
-type Action =
-  | RunAction
-  | Extract<TicketAction, { kind: "stop" }>
-  | { kind: "approve" | "send_back"; request: number; approvalId: string; digest: string }
-  | { kind: "instruct"; runId: string; revision: string }
-  | { kind: "pull"; url: string };
+type WishAction =
+  RunAction | Extract<TicketAction, { kind: "stop" }> | { kind: "instruct"; runId: string; revision: string };
 
 export interface TicketCommand {
   label: string;
-  action: Action;
+  action: WishAction | { kind: "review" } | { kind: "pull"; url: string };
   disabled?: boolean;
 }
 
-export type Wish = { itemId: string; action: Action };
+export type Wish = { itemId: string; action: WishAction };
 
 export function canRestart(state: BoardSnapshot, card: Card, onBoard: boolean, fresh: boolean) {
   const open = card.itemId === state.itemId;
@@ -61,25 +57,14 @@ export function stopButton({ sent }: BoardSnapshot, fresh: boolean, { itemId, ru
   return { action, stopping, label, disabled: !!stopping || !fresh || busyFor(sent, itemId)(action) };
 }
 
-export function ticketCommands(state: BoardSnapshot, itemId: string, onBoard: boolean, request = 1): TicketCommand[] {
+export function ticketCommands(state: BoardSnapshot, itemId: string, onBoard: boolean): TicketCommand[] {
   const { connection, now } = state;
   if (connection.state !== "shown") return [];
   const fresh = isFresh(connection, now);
   const { board } = connection;
   const { card, open } = itemOf(board, itemId, now, fresh);
   const rows: TicketCommand[] = [];
-  const approval = open[request - 1];
-  if (approval) {
-    const target = { request, approvalId: approval.approvalId, digest: approval.scopeDigest };
-    const action = { kind: "approve", ...target } as const;
-    const asked = state.approvals[approvalKey(target.approvalId, target.digest)];
-    const detail = asked?.state === "read" ? asked.detail : undefined;
-    const blocked = detail ? !!obstacle(approval, detail, fresh) : !fresh || !approval.decidable;
-    const disabled = asked?.state === "unreadable" || blocked || busyFor(state.sent, itemId)(action);
-    rows.push({ label: "Review and approve…", action, disabled });
-    if (!detail || detail.returns?.state === "possible")
-      rows.push({ label: "Send back…", action: { kind: "send_back", ...target }, disabled });
-  }
+  if (open.length) rows.push({ label: "Review the change…", action: { kind: "review" } });
   if (!card) return rows;
   const writer = writerFor(state, card);
   if (writer) rows.push({ label: "Tell the agent…", action: { kind: "instruct", ...writer } });
@@ -105,6 +90,6 @@ export function ticketCommands(state: BoardSnapshot, itemId: string, onBoard: bo
   return rows;
 }
 
-export function offered(commands: TicketCommand[], action: Action) {
+export function offered(commands: TicketCommand[], action: TicketCommand["action"]) {
   return commands.some((c) => !c.disabled && JSON.stringify(c.action) === JSON.stringify(action));
 }
