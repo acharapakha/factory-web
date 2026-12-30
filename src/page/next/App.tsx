@@ -38,8 +38,10 @@ const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 
-function TicketDialog({ full, children }: { full: boolean; children: ReactNode }) {
+function TicketDialog({ full, outline, children }: { full: boolean; outline: ReactNode; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // The board answer replaces this pending child with Ticket, keeping the same focused fallback until both load.
+  const [waitingForBoard] = useState(() => new Promise<never>(() => {}));
   useLayoutEffect(() => {
     const el = dialog.current;
     if (!el) return;
@@ -63,7 +65,7 @@ function TicketDialog({ full, children }: { full: boolean; children: ReactNode }
       }}
     >
       <LoadingStatus />
-      {children}
+      <Suspense fallback={outline}>{children ?? waitingForBoard}</Suspense>
     </dialog>
   );
 }
@@ -402,21 +404,17 @@ export function App({ controller, projects }: { controller: BoardController; pro
               )
             }
           >
-            <TicketDialog full={full}>
+            <TicketDialog full={full} outline={ticketOutline}>
               {board && data && itemId ? (
-                <Suspense fallback={ticketOutline}>
-                  <Ticket
-                    rows={data.rows}
-                    inbox={data}
-                    key={JSON.stringify([current, itemId])}
-                    pending={pending}
-                    setWish={setWish}
-                    {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
-                  />
-                </Suspense>
-              ) : (
-                ticketOutline
-              )}
+                <Ticket
+                  rows={data.rows}
+                  inbox={data}
+                  key={JSON.stringify([current, itemId])}
+                  pending={pending}
+                  setWish={setWish}
+                  {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
+                />
+              ) : null}
             </TicketDialog>
           </PageBoundary>
         )}

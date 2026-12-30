@@ -117,6 +117,16 @@ test("a ticket address gives the tab but no ticket name before the board answers
   await page.getByRole("heading", { name: "Keep export fast" }).waitFor();
   assert.ok(await status.evaluate((node) => node.isConnected));
   assert.ok(await page.getByRole("tab", { name: "Metrics", selected: true }).isEnabled());
+
+  const peek = await browser.newPage();
+  peek.setDefaultTimeout(4000);
+  await peek.route("**/next/Ticket-*.js", () => {});
+  await peek.goto(`${address}/#overview?peek=item-1`);
+  const close = peek.getByRole("button", { name: "Close", exact: true });
+  await close.focus();
+  await peek.evaluate(() => window.dispatchEvent(new Event("answer")));
+  await peek.locator(".openingTicket #ticketTitle").filter({ hasNotText: "Ticket" }).waitFor();
+  assert.ok(await close.evaluate((node) => node === document.activeElement));
 });
 
 test("Board reserves the toolbar and lane picker before the board answers", async (t) => {
