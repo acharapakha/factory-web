@@ -44,8 +44,8 @@ test("whole keys and numbers name the latest attempt, ambiguous numbers only lis
   assert.equal(shared.others.length, 2);
 });
 
-// Why: one ticket's or run's number can begin another's. Only finding a place may go by its beginning.
-test("an action needs a typed key or run whole, and a bare number is no action", () => {
+// Why: one ticket's number can begin another's, and one run's name another run's. Only finding a place may go by its beginning.
+test("an action needs a typed key whole, and neither a number nor a run's name finds one", () => {
   assert.ok(!matches(wordsOf("TICKET-12 start"), "Start TICKET-123", true));
   assert.ok(matches(wordsOf("TICKET-12 start"), "Start TICKET-12", true));
   assert.ok(matches(["12"], "TICKET-123 · Fix the export"));
@@ -53,9 +53,8 @@ test("an action needs a typed key or run whole, and a bare number is no action",
     label: `Stop agent · ${runId}…`,
     action: { kind: "stop", itemId: "work", runId } as const,
   });
-  assert.ok(!matchesCommand(["stop", "run-12"], stop("run-123")));
-  assert.ok(matchesCommand(["stop", "run-12"], stop("run-12")));
-  assert.ok(!matchesCommand(["stop", "12"], stop("run-12")));
+  assert.ok(matchesCommand(["stop"], stop("run-12")));
+  for (const word of ["12", "run-12", "run"]) assert.ok(!matchesCommand(["stop", word], stop("run-12")));
 });
 
 // Why: a takeover covers the ticket even when a later attempt failed.

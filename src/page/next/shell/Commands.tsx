@@ -212,7 +212,7 @@ function results(snapshot: ReturnType<typeof initial>, query: string) {
   if (!typed && !itemId) rows.push(...defaults);
   if (named && typed) {
     for (const entry of entries)
-      if (entry.node && entry.label.endsWith(` ${named.key}`) && matches(terms, entry.label, true)) rows.push(entry);
+      if (entry.node && entry.label === `Start ${named.key}` && matches(terms, entry.label, true)) rows.push(entry);
     if (!terms.length) rows.unshift(openTicket(named));
     else if (matches(terms, named.label)) rows.push(openTicket(named));
   }
@@ -221,11 +221,8 @@ function results(snapshot: ReturnType<typeof initial>, query: string) {
     const found = entries.filter(({ label, node }) => !(named && node) && matches(words, label, !!node));
     const exact = (r: Result) =>
       (r.group === "Pages" || r.group === "Projects") && r.label.split(" · ", 1)[0]?.toLowerCase() === words.join(" ");
-    rows.push(
-      ...found.filter(exact),
-      ...others.map((ticket) => openTicket(ticket, "Tickets")),
-      ...found.filter((r) => !exact(r)),
-    );
+    rows.unshift(...found.filter(exact));
+    rows.push(...others.map((ticket) => openTicket(ticket, "Tickets")), ...found.filter((r) => !exact(r)));
   }
   let message: string | undefined;
   if (!rows.length) {

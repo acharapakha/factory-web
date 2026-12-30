@@ -45,8 +45,8 @@ export const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(
 export const numberOf = (key: string) => key.match(/\d+$/)?.[0];
 
 /**
- * A number alone names a ticket, so it says nothing of an action, and "run-12" must not mean run-123. A place to go to
- * may still be found while its number is typed.
+ * A number alone names a ticket, so it says nothing of an action, and "TICKET-12" must not mean TICKET-123. A place to
+ * go to may still be found while its number is typed.
  */
 export function matches(words: string[], label: string, acts = false) {
   const candidates = [...wordsOf(label.replace("…", "")), ...label.toLowerCase().split(/[^\p{L}\p{N}]+/u)];
@@ -90,7 +90,9 @@ const aliases: Partial<Record<TicketCommand["action"]["kind"], string>> = {
 
 export function matchesCommand(words: string[], { action, label }: TicketCommand) {
   if (action.kind === "cancel" && !words.some((word) => word.length >= 3 && "cancel".startsWith(word))) return false;
-  return matches(words, `${label} ${aliases[action.kind] ?? ""}`, true);
+  // A run's name is free text that can hold any word, so it is shown to choose by and not searched.
+  const text = action.kind === "stop" ? label.split(" · ", 1)[0] : label;
+  return matches(words, `${text} ${aliases[action.kind] ?? ""}`, true);
 }
 
 export function firstChoice(rows: Partial<TicketCommand>[], typed: boolean) {
