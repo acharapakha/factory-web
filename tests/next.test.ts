@@ -140,7 +140,7 @@ test("a critical row names the first file and counts the others once", () => {
   assert.doesNotMatch(reasonOf([[], 0]), / In |more/);
 });
 
-test("a ticket the owner stopped stays in progress as Paused with Resume and no inbox decision", () => {
+test("a stopped run leaves the ticket Paused unless another run needs the owner", () => {
   const paused = itemRow("work", "work", "Work", "paused");
   const stopped = itemRow("work", "work", "Work", "running", { stageId: "implement", phase: "stopped" });
   const waiting = itemRow("work", "work", "Work", "running", { stageId: "ship", phase: "stopping" });
@@ -171,6 +171,21 @@ test("a ticket the owner stopped stays in progress as Paused with Resume and no 
       assert.equal(scope.active, "1");
       assert.equal(scope.total, "0");
       assert.deepEqual(scope.needs, []);
+    }
+  }
+  const { tasks } = stopped.status;
+  assert.ok(tasks.variant === "known" && tasks.items[0]?.run);
+  const first = tasks.items[0].run;
+  const run = { ...first, runId: "second" as typeof first.runId };
+  tasks.items.push({ ...tasks.items[0], run });
+  for (const phase of ["awaiting_input", "awaiting_approval"]) {
+    run.phase = phase;
+    for (const row of [stopped, both, slot]) {
+      const data = { ...board, items: [row], approvals: [] };
+      const { card } = itemOf(data, "work", BASE_NOW);
+      assert.equal(card?.state, "needs_you");
+      assert.match(card.says, phase === "awaiting_input" ? /question/ : /permission/);
+      assert.equal(summary(data, BASE_NOW, true).needs[0]?.card?.says, card.says);
     }
   }
 });

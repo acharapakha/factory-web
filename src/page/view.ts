@@ -155,6 +155,14 @@ export function currentWait({ status, progress }: Row) {
   return wait;
 }
 
+// A stopped run or a wait for a free slot must not mask another agent's request.
+function askingWork({ status, progress }: Row) {
+  const { tasks } = status;
+  if (status.status !== "running" || tasks.variant !== "known" || isMerged(progress)) return;
+  const task = tasks.items.find(({ run }) => run && ASKING.includes(run.phase));
+  if (task) return { ...status, tasks: { ...tasks, items: [task] } };
+}
+
 /** Which part of the board an item belongs to. The words themselves come from the terminal. */
 function stateOf(row: Row, now: number, openApprovals: number | null, asked: boolean | null): State {
   const { status, progress, reason } = row;
@@ -188,11 +196,9 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
     default:
       return "unknown";
   }
+  if ((!wait || wait === "resume" || wait === "run_slot") && askingWork(row)) return "needs_you";
   if (wait && wait !== "resume") return wait === "approval" ? "needs_you" : "waiting";
   if (isMerged(progress)) return "working";
-  // A stopped run must not mask another agent's request.
-  if (status.tasks.variant === "known" && status.tasks.items.some(({ run }) => run && ASKING.includes(run.phase)))
-    return "needs_you";
   const task = agentTask(status);
   const phase = task?.run?.phase ?? "";
   if (wait === "resume" || phase === "stopped") return "waiting";
@@ -257,10 +263,11 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
   const { kind: wait, reason: why } = currentWait(row) ?? {};
   const retry = state === "waiting" && !wait ? retryOf(row) : undefined;
   // A real request takes precedence over a wait left on the change.
-  const showWait = wait === "workflow_missing" || (wait && !openApprovals);
+  const asking = state === "needs_you" && askingWork(row);
+  const showWait = wait === "workflow_missing" || (wait && !openApprovals && !(wait === "run_slot" && asking));
   const sentence = statusSentence(
     {
-      work: status,
+      work: asking || status,
       reason,
       progress: showWait ? progress : { pullRequest: progress.pullRequest },
       openApprovals,
