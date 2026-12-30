@@ -191,6 +191,7 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
 test("each heading counts the matching cards, including older deliveries and the closed fold", async (t) => {
   const { page, button, url } = await setup(t);
   const lanes = page.locator(".lane");
+  const incomplete = lanes.getByText("The tracker's list isn't complete.");
   for (const address of [
     "?history#board",
     "?partial#board",
@@ -208,9 +209,20 @@ test("each heading counts the matching cards, including older deliveries and the
     );
     assert.equal(cards.length, 4);
     assert.deepEqual(counts, cards);
-    if (address.includes("partial"))
-      assert.equal(await lanes.getByText("The tracker's list isn't complete.").count(), 2);
+    if (address.includes("partial")) assert.equal(await incomplete.count(), 2);
   }
+
+  await page.goto(`${url}?partial#board?priority=urgent`);
+  await button("Start TICKET-12").waitFor();
+  assert.equal(await incomplete.count(), 4);
+
+  await page.goto(`${url}?many#board`);
+  const queueCount = page.getByRole("region", { name: "Queue" }).locator("h2 .count");
+  await button("Show next 50").waitFor();
+  assert.equal(await queueCount.textContent(), "61");
+  await button("Show next 50").click();
+  await button("Previous 50").waitFor();
+  assert.equal(await queueCount.textContent(), "61");
 });
 
 // Why: older attempts can hide deliveries without changing what is open.

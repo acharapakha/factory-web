@@ -73,6 +73,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
 
   const all = lanesOf(board, state.queue, state.now, fresh);
   const { rows, coverage } = all;
+  const incompleteQueue = coverage.queue?.current && !coverage.queue.complete;
   const missing = openTicketsReason(coverage.work.older, coverage.work.openElsewhere);
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
@@ -438,10 +439,10 @@ export default function BoardPage({ board, data, base, state, controller, pendin
                       </button>
                     )}
                     {l !== "delivered" && missing && <p>{missing}</p>}
-                    {(l === "queue" || l === "progress") && coverage.queue?.current && !coverage.queue.complete && (
+                    {(l === "delivered" || l === "queue") && board.older && <p>Older attempts aren't loaded.</p>}
+                    {incompleteQueue && (priority || l === "queue" || l === "progress") && (
                       <p>The tracker's list isn't complete.</p>
                     )}
-                    {(l === "delivered" || l === "queue") && board.older && <p>Older attempts aren't loaded.</p>}
                   </div>
                 </section>
               );
