@@ -50,8 +50,9 @@ export interface Hearer {
   /** The login or the session is no longer good. The controller shows that and ends the rest. */
   readonly refusedElsewhere: (problem: "signed_out" | "login_refused", query: ReadQuery) => void;
   readonly setProjects: (list: ProjectList | undefined) => void;
-  /** A project or its start policy changed. */
+  /** A project stopped or started. */
   readonly refresh: () => void;
+  readonly startsChanged: () => void;
 }
 
 export function createProjectsStore(source: Pick<FactorySource, "read" | "act">, board: Hearer) {
@@ -157,8 +158,13 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     const control = controlAnswered(before, commandId, outcome);
     if (control !== before && outcome.state === "done" && "press" in before) {
       const { action } = before.press;
-      set({ control, ...("revision" in action && { awaitingList: [...now.awaitingList, action.projectId] }) });
-      board.refresh();
+      if ("revision" in action) {
+        set({ control, awaitingList: [...now.awaitingList, action.projectId] });
+        board.refresh();
+      } else {
+        board.startsChanged();
+        set({ control });
+      }
     } else set({ control });
     if (control.state === before.state) return;
     void poll();

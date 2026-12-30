@@ -222,6 +222,7 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   const store = createProjectsStore(source, {
     setProjects: () => {},
     refresh: () => {},
+    startsChanged: () => {},
     refusedElsewhere: (problem) => {
       refusals.push(problem);
       store.run("off");
@@ -404,6 +405,7 @@ async function managed(t: TestContext) {
   const store = createProjectsStore(source, {
     setProjects: () => {},
     refresh: () => heard.push("refresh"),
+    startsChanged: () => heard.push("starts"),
     refusedElsewhere: (problem, query) => {
       heard.push(problem);
       about.push(query);
@@ -717,7 +719,7 @@ test("start settings go straight to the project and wait only for their own rece
   assert.ok(press);
   source.update({ receipts: { [press.commandId]: { state: "done" } } });
   await later(5000);
-  assert.deepEqual([control().state, heard, store.getSnapshot().awaitingList], ["none", ["refresh"], []]);
+  assert.deepEqual([control().state, heard, store.getSnapshot().awaitingList], ["none", ["starts"], []]);
   jump(61000);
   store.changeStarts(action, "docs");
   assert.equal(sent.length, 1);

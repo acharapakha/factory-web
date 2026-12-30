@@ -273,12 +273,16 @@ test("a project press stays with its revision and receipt through list changes",
   answers.push({ state: "done" });
   await page.locator('main [aria-label="Stop project Docs"]:focus').waitFor();
   await stop.click();
+  // Why: the last ready row can't say how starts stand after Stop until a new list arrives.
+  data.failed = true;
   await button("Stop").click();
   await detached();
-  data.failed = true;
   await page.getByText(/Old project list/).waitFor();
+  await page.locator("dd").filter({ hasText: "Refreshing…" }).waitFor();
   assert.ok(await stop.isDisabled());
   await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByText(/Automatic · Starts couldn't be read/).waitFor();
+  assert.equal(await page.getByText(/New starts open/).count(), 0);
   assert.ok(await button("Add project").isDisabled());
   assert.equal(await page.getByText(/Connected · Last read/).count(), 0);
 });
@@ -350,10 +354,25 @@ test("settings load on demand and the tracker follows the named project, includi
   await page.waitForURL(`${base}?project=docs#settings/project`);
   await page.getByText(/New starts closed · Draining/).waitFor();
   await fits();
+  // Why: only an older factory can tell us about starts from the board alone.
+  data.failed = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.getByText(/Old project list/).waitFor();
+  await main.getByText("Starts couldn't be read", { exact: true }).waitFor();
+  data.failed = false;
+  data.list = { state: "listed", rows: [shop] };
+  await page.reload();
+  await page.getByRole("link", { name: "Shop", exact: true }).waitFor();
+  await main.getByText("State unavailable").waitFor();
+  await main.getByText("Starts couldn't be read", { exact: true }).waitFor();
   data.list = { state: "older", projectIds: ["shop", "docs"] };
   await page.setViewportSize({ width: 400, height: 820 });
   await page.goto(`${base}#/projects`);
   await page.getByText(/factory is older/).waitFor();
+  await main.getByText(/Automatic · New starts open/).waitFor();
+  await main.getByRole("link", { name: "shop", exact: true }).click();
+  await main.getByText("New starts open", { exact: true }).waitFor();
+  await main.getByRole("link", { name: "All projects" }).click();
   assert.equal(await button("Add project").count(), 0);
   assert.equal(await button("Stop project Shop").count(), 0);
   assert.equal(await page.getByRole("link", { name: "Open Docs" }).getAttribute("href"), "/?project=docs");
@@ -392,11 +411,18 @@ test("Settings keeps engine order and retries one project from an old System lin
   data.docsWork = true;
   const shopFacts = main.getByText("0 of 3 open · 0 waiting for you · Automatic · New starts open");
   const docsFacts = main.getByText("2 of 8 open · 1+ waiting for you · Manual · New starts closed");
+  // Why: a ticket cancels the other project's read. Closing it must start that read again.
+  await page.goto(`${base}#settings?peek=item-1`);
+  await shopFacts.waitFor();
+  await button("Close peek").click();
+  await docsFacts.waitFor({ timeout: 3000 });
   for (const id of ["shop", "docs"]) {
     await page.goto(`${base}?project=${id}#system?old=1`);
     await page.getByRole("heading", { name: "Settings" }).waitFor();
     await shopFacts.waitFor();
     await docsFacts.waitFor();
+    // Why: a lower bound is an answer, so the row needs no retry.
+    assert.equal(await button("Retry Docs").count(), 0);
     assert.equal(await page.getByRole("link", { name: "System" }).count(), 0);
     assert.equal(await main.getByRole("button", { name: /Stop project/ }).count(), 0);
     assert.deepEqual(await main.getByRole("link").allInnerTexts(), ["Shop", "Open", "Docs", "Open"]);
@@ -471,7 +497,32 @@ test("the project page saves and closes starts on a phone", async (t) => {
   assert.equal(await button("Manual").getAttribute("aria-pressed"), "true");
   await button("OK").click();
   answers.push({ state: "done" }, { state: "done" });
+  // Why: an earlier read can finish after Save succeeds. Enter must wait for the next board.
+  const close = button("Close new starts");
+  const earlier = Promise.withResolvers<void>();
+  const saved = Promise.withResolvers<void>();
+  const first = page.waitForRequest("**/data/board");
+  let reads = 0;
+  await page.route(
+    "**/data/board",
+    async (route) => {
+      await (++reads === 1 ? earlier : saved).promise;
+      return route.fallback();
+    },
+    { times: 2 },
+  );
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await first;
+  const next = page.waitForRequest("**/data/board");
+  await save.press("Enter");
+  await save.and(page.locator(":focus")).waitFor();
+  earlier.resolve();
+  await next;
+  assert.ok(await save.isDisabled());
+  assert.ok(await close.isDisabled());
+  await page.keyboard.press("Enter");
   await limit.press("Enter");
+  saved.resolve();
   await page.getByText("0 of 7 open").waitFor();
   assert.ok(await save.isDisabled());
   data.maxOpen = 8;
@@ -486,8 +537,16 @@ test("the project page saves and closes starts on a phone", async (t) => {
     },
     { times: 1 },
   );
-  await button("Close new starts").click();
+  // Why: if the first board after the change fails, the next good board must free the controls.
+  data.unavailable = "shop";
+  await close.click();
+  await page.getByText(/Old board answer/).waitFor();
+  assert.ok(await close.isDisabled());
+  assert.ok(await close.evaluate((node) => node === document.activeElement));
+  data.unavailable = "";
+  await button("Retry").click();
   await button("Open new starts").waitFor();
+  assert.ok(await button("Open new starts").isEnabled());
   assert.partialDeepStrictEqual(presses, [
     { kind: "set_starts", projectId: "shop", mode: "manual", maxOpen: 7 },
     { kind: "close_starts", projectId: "shop" },

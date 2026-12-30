@@ -7,7 +7,7 @@ export function useBoards({
   controller,
   choices,
   current,
-  state: { connection },
+  state: { connection, itemId },
 }: {
   controller: BoardController;
   state: BoardSnapshot;
@@ -19,12 +19,13 @@ export function useBoards({
   useLayoutEffect(() => {
     const ids = choices.map((p) => p.id).filter((id) => id !== current);
     function update() {
-      follow(document.hidden ? [] : ids);
+      // Opening a ticket cancels list reads in the controller. Forget them here too so they restart on close.
+      follow(document.hidden || itemId !== undefined ? [] : ids);
     }
     update();
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
-  }, [choices, current, follow]);
+  }, [choices, current, follow, itemId]);
   useLayoutEffect(() => () => follow([]), [follow]);
   const answers = new Map(others);
   if (current) answers.set(current, connection.state === "shown" && !connection.problem ? connection.board : null);

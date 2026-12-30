@@ -34,7 +34,7 @@ export type Connection =
   | { readonly state: "signed_out"; readonly ended?: true }
   | { readonly state: "failed"; readonly problem: Problem }
   /** With a problem, the board is the last one that arrived. */
-  | { readonly state: "shown"; readonly board: Board; readonly problem?: Problem };
+  | { readonly state: "shown"; readonly board: Board; readonly problem?: Problem; readonly awaitingStarts?: true };
 
 /** What an approval asks. While it is not `read`, the controller asks again by itself. */
 export type Asked =
@@ -140,6 +140,7 @@ export interface BoardController {
   refreshClock(): void;
   /** Reads the board anew, because something else has changed what it says. */
   refresh(): void;
+  startsChanged(): void;
   /**
    * A read about all projects was refused: their list, or a receipt that names its project. The board has the same login
    * and the same session, so it ends here, too, and comes back only once that read succeeds.
@@ -977,6 +978,14 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       notify();
     },
     refresh: pollBoardSoon,
+    startsChanged() {
+      if (connection.state !== "shown") return;
+      // Only a board asked for after the change can replace the settings still on the page.
+      clearBoardPoll();
+      connection = { ...connection, awaitingStarts: true };
+      notify();
+      pollBoard();
+    },
     refusedElsewhere(problem, query) {
       if (!started || connection.state === "signed_out") return;
       if (problem === "signed_out") reset("signed_out");

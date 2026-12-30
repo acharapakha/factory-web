@@ -7,7 +7,7 @@ export function syncTiming(projectId: string, state: QueueRead, now: number) {
   const later = state.refreshFrom ?? tracker?.refreshFrom;
   return {
     source: tracker?.source,
-    busy: state.refreshing || !!tracker?.asking,
+    busy: state.refreshing || (!state.failed && !!tracker?.asking),
     later: later && Date.parse(later) > now ? later : undefined,
   };
 }

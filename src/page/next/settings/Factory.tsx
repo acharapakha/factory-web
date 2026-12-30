@@ -50,12 +50,14 @@ export default function Factory(props: Props) {
 function Facts({
   board,
   row,
+  old,
   now,
   retry,
   name,
 }: {
   board: Board | null | undefined;
   row: ProjectRow | undefined;
+  old: boolean;
   now: number;
   retry: () => void;
   name: string;
@@ -75,7 +77,7 @@ function Facts({
     );
   const { admission } = board;
   const { total } = summary(board, now, true);
-  const status = starts(row?.state, admission);
+  const status = old ? unreadableStarts : starts(row?.state, admission);
   const facts = [
     admission && capacity(admission),
     total === "?" ? "Waiting count couldn't be read" : `${total} waiting for you`,
@@ -251,7 +253,9 @@ function List(props: Props) {
                       Change refused. {words.projectText(change, closed)}
                     </p>
                   ))}
-                {open && !pending && <Facts board={answers.get(id)} {...{ row, now, name }} retry={() => retry(id)} />}
+                {open && !pending && (
+                  <Facts board={answers.get(id)} {...{ row, old, now, name }} retry={() => retry(id)} />
+                )}
               </div>
               {row?.state === "refused" && !row.changeOf && row.repository && row.linearTeam && canAdd(adding) && (
                 <button

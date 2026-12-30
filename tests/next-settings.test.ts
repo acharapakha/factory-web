@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { QueueState } from "../src/page/controller.ts";
 import { github, policy, starts, tracker } from "../src/page/next/settings/facts.ts";
+import { syncTiming } from "../src/page/queue-rules.ts";
 import type { Admission } from "../src/reads.ts";
 
 // Why: a ready project can be draining or full. Missing admission doesn't prove that a slot is free.
@@ -45,7 +46,13 @@ test("tracker reports the last failure and last success separately and only for 
     "Linear · Not read yet",
   );
   assert.equal(tracker("docs", { ...read, queue: { projectId, asking: false } }, now), "No readable tracker");
-  assert.match(tracker("docs", { ...read, queue: { projectId, asking: true, source: "linear" } }, now), /Checking/);
+  const asking = { ...read, queue: { projectId, asking: true, source: "linear" } };
+  assert.match(tracker("docs", asking, now), /Checking/);
+  // Why: a failed read leaves the last answer in place. Its old "asking" mustn't prevent a retry.
+  assert.ok(syncTiming("docs", asking, now).busy);
+  const failed = { ...asking, failed: true };
+  assert.ok(!syncTiming("docs", failed, now).busy);
+  assert.ok(syncTiming("docs", { ...failed, refreshing: true }, now).busy);
 });
 
 // Why: an arbitrary repository string must not become a link to another host or a different path.

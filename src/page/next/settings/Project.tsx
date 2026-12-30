@@ -11,7 +11,7 @@ import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { address } from "./Addition.tsx";
 import type { ProjectProps } from "./Factory.tsx";
-import { capacity, github, policy, starts, tracker, when } from "./facts.ts";
+import { capacity, github, policy, starts, tracker, unreadableStarts, when } from "./facts.ts";
 import { ControlResult, ListStatus, Pill } from "./Status.tsx";
 
 function StartSettings({
@@ -278,9 +278,15 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
           board={board}
           retry={controller.refresh}
           sending={control.state === "sending" ? control.press.action.kind : undefined}
-          status={starts(row?.state, board?.admission)}
+          status={
+            pending
+              ? "Refreshing…"
+              : old || (!row && list?.state !== "older")
+                ? unreadableStarts
+                : starts(row?.state, board?.admission)
+          }
           projectId={current}
-          disabled={!fresh || old || !row || !canOpen(row) || !canAsk(control)}
+          disabled={!fresh || connection.awaitingStarts || old || !row || !canOpen(row) || !canAsk(control)}
           change={(action) => projects.changeStarts(action, name)}
         />
       </section>
