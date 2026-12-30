@@ -5,7 +5,7 @@ import { statusSentence } from "@acharapakha/factory-client/words";
 import { filterRows } from "../src/page/filters.ts";
 import { lanesOf } from "../src/page/lanes.ts";
 import { together } from "../src/page/next/all/boards.ts";
-import { caughtUp, countText, decisionKey, nextNeed, summary } from "../src/page/next/overview/summary.ts";
+import { caughtUp, countText, decisionKey, firstNeeds, nextNeed, summary } from "../src/page/next/overview/summary.ts";
 import { entries } from "../src/page/next/shell/entries.ts";
 import { destinations } from "../src/page/next/shell/tickets.ts";
 import { agentBadge, itemOf } from "../src/page/view.ts";
@@ -330,6 +330,36 @@ test("preparing counts as work and unrecognised states leave a gap", () => {
   }
   delete task.run;
   assert.equal(agents(), "?");
+});
+
+// Why: only a question has a deadline, so a short list must neither hide it nor put it behind other decisions.
+test("the overview shows up to five decisions, questions first, and counts the others", () => {
+  const shown = (approvals: number) => {
+    const { needs } = summary(
+      {
+        ...board,
+        approvals: Array.from({ length: approvals }, (_, i) => openApproval({ approvalId: `approval-${i}` })),
+        questions: [question],
+        items: [],
+      },
+      BASE_NOW,
+      true,
+    );
+    const { first, more } = firstNeeds(needs);
+    return [first.map((n) => n.kind), more];
+  };
+  const critical = "Critical approval";
+  assert.deepEqual(shown(3), [["Question", critical, critical, critical], 0]);
+  assert.deepEqual(shown(4), [["Question", critical, critical, critical, critical], 0]);
+  assert.deepEqual(shown(5), [["Question", critical, critical, critical, critical], 1]);
+});
+
+// Why: the row must not send the owner to the terminal when the ticket's page has the buttons.
+test("a question names the terminal only when the board can't send the answer", () => {
+  const reason = (operations: string[]) =>
+    summary({ ...board, operations, approvals: [], questions: [question] }, BASE_NOW, true).needs[0]?.reason;
+  assert.equal(reason(["AnswerAsk"]), "Answer the agent’s question.");
+  assert.equal(reason([]), "Answer the agent’s question in the terminal.");
 });
 
 // Why: a newer factory can name states that this page doesn't know, and they may hide an agent or a decision.

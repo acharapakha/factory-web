@@ -21,6 +21,7 @@ import { Results } from "../ui/Results.tsx";
 import { Timeline, Visits } from "./Activity.tsx";
 import { AgentWorkStatus } from "./AgentWork.tsx";
 import { type Controls, Remarks, TakeOver, WorkDock } from "./Dock.tsx";
+import { Question } from "./Question.tsx";
 import { RunTools } from "./RunTools.tsx";
 import "./ticket.css";
 
@@ -288,14 +289,7 @@ export default function Ticket(props: Props) {
             </Suspense>
           )}
           {questions.map((q) => (
-            <section className="surface pad stack" key={q.id}>
-              <strong>Agent question · Answer in the terminal</strong>
-              <bdi>“{q.text}”</bdi>
-              {q.options.map((option) => (
-                <bdi key={option}>“{option}”</bdi>
-              ))}
-              <p>Waits until {clock(q.waitUntil)}</p>
-            </section>
+            <Question {...props} key={q.id} question={q} />
           ))}
           <div className="ticketgrid">
             <div className="stack">

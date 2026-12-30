@@ -43,6 +43,7 @@ export interface Sent extends Known {
 export function actionKey(action: Action): string {
   if ("approvalId" in action) return `decide ${action.approvalId} ${action.digest}`;
   if (action.kind === "report") return `report ${action.stepId}`;
+  if (action.kind === "answer") return `answer ${action.itemId} ${action.questionId}`;
   if (action.kind === "stop") return `stop ${action.itemId} ${action.runId}`;
   return `${action.kind} ${"itemId" in action ? action.itemId : action.ticket}`;
 }
@@ -174,7 +175,8 @@ export function shown(
     Object.entries(presses).map(([key, known]): [string, Sent] => {
       if (known.outcome === "sending" || known.outcome.state !== "unknown") return [key, { ...known, again: false }];
       // These controls belong to a particular run or a detail outside the board. Only a receipt can settle them here.
-      if (["stop", "report", "direction"].includes(known.action.kind)) return [key, { ...known, again: false }];
+      if (["stop", "report", "direction", "answer"].includes(known.action.kind))
+        return [key, { ...known, again: false }];
       if (known.action.kind === "start" && seen.board.closed !== undefined) return [key, { ...known, again: false }];
       const request = "approvalId" in known.action ? requestNow(known.action, seen) : "decidable";
       return [key, request === "decidable" ? { ...known, again: true } : { ...known, again: false, request }];

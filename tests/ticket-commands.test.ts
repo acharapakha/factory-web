@@ -175,6 +175,28 @@ test("multiple approvals offer one review row", () => {
   assert.ok(review && review.label === "Review the change…");
 });
 
+// Why: words for the agent beside its open question look like the answer and aren't.
+test("the palette offers no instruction while the agent waits for an answer", () => {
+  const question = {
+    itemId: "work",
+    id: "question-1",
+    pipelineId: "pipeline-1",
+    runId: "writer",
+    revision: "1",
+    sequence: 1,
+    text: "Which table?",
+    options: ["The old one", "The new one"],
+    openedAt: board.asOf,
+    waitUntil: board.asOf,
+  };
+  const labels = (questions: Board["questions"]) =>
+    ticketCommands({ ...snapshot({ questions: questions ?? [] }), itemId: "work", told }, work, false).map(
+      (r) => r.label,
+    );
+  assert.ok(labels([{ ...question, itemId: "other" }]).includes("Tell the agent…"));
+  assert.ok(!labels([question]).includes("Tell the agent…"));
+});
+
 // Why: a conversation belongs to one open ticket, and a waiting approval replaces cancellation.
 test("commands follow the request, writer, project operations and pending stop", () => {
   const state = snapshot({ approvals: [openApproval({ itemId: "work" })] });

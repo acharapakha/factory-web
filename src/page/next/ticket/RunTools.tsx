@@ -7,7 +7,7 @@ function selectCommand(field: HTMLInputElement | null) {
   field?.select();
 }
 
-function CopyCommand({ command }: { command: string }) {
+export function CopyCommand({ command, name }: { command: string; name: string }) {
   const [state, set] = useState<"ready" | "copying" | "copied" | "manual">("ready");
   useEffect(() => {
     if (state !== "copied") return;
@@ -27,9 +27,9 @@ function CopyCommand({ command }: { command: string }) {
   return (
     <>
       <button type="button" className="copyCommand" onClick={copy} aria-live="polite">
-        {state === "copied" ? "Copied" : "Copy attach command"}
+        {state === "copied" ? "Copied" : `Copy ${name}`}
       </button>
-      {state === "manual" && <input ref={selectCommand} aria-label="attach command" readOnly value={command} />}
+      {state === "manual" && <input ref={selectCommand} aria-label={name} readOnly value={command} />}
     </>
   );
 }
@@ -65,7 +65,7 @@ export function RunTools({ label, controller, itemId, runId, asOf }: Props) {
     <span role="group" aria-label={label} className="runTools">
       <span className="row wrap">
         <strong>{label}</strong>
-        {command && <CopyCommand key={command} command={command} />}
+        {command && <CopyCommand key={command} command={command} name="attach command" />}
         {actions?.canOpen && (
           <button type="button" aria-disabled={opening} onClick={open}>
             Open run folder

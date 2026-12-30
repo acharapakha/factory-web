@@ -28,6 +28,12 @@ if(mode==="questions")board.questions=[1,2].map(sequence=>({
  itemId:"paused",pipelineId:"pipeline",runId:"writer",revision:"1",id:"question-"+sequence,
  sequence,text:"Which file "+sequence+"?",openedAt:at,waitUntil:at,options:[]
 }));
+if(mode==="question"||mode==="answerable"){
+ board.questions=[{itemId:"item-1",pipelineId:"pipeline",runId:"run-item-1",revision:"4",id:"question-1",sequence:1,
+  text:"Which table?",openedAt:at,waitUntil:at,options:["The old one","The new one"]}];
+ board.approvals=["a","b","c"].map(approvalId=>openApproval({approvalId}));
+ if(mode==="answerable")board.operations=["AnswerAsk"];
+}
 board.admission={maxOpen:6,activeItemIds:["item-1","item-2","paused"]};
 const detail=sampleApprovalDetail();
 if(mode==="returned")detail.returns={state:"possible",used:3};
@@ -235,6 +241,52 @@ test("ticket routes keep the list, focus and live text on both screens", async (
     await page.keyboard.press("Escape");
     await page.locator(".card a.attempt:focus").waitFor();
     assert.equal(await page.evaluate(() => scrollY), y);
+  }
+});
+
+// Why: a question is the only decision with a deadline, and its ticket has to hold all that answering it takes.
+test("a question stands first in Overview and is answered from its ticket", async (t) => {
+  const { page, address } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const mode of ["question", "answerable"]) {
+      await page.goto(`${address}/?case=${mode}&width=${width}`);
+      const rows = page.locator(".need");
+      await rows.first().waitFor();
+      assert.equal(await rows.count(), 4);
+      assert.match(await rows.first().innerText(), /Which table\?/);
+      await rows.first().click();
+      const asked = page.locator(".ticket section").filter({ hasText: "Agent question" });
+      await asked.waitFor();
+      const send = asked.getByRole("button", { name: "“The new one”" });
+      assert.equal(await page.getByLabel("Instruction", { exact: true }).count(), 0);
+      assert.ok(await page.locator(".ticket").evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+      if (mode === "question") {
+        assert.equal(await send.count(), 0);
+        assert.deepEqual(await asked.locator("code").allTextContents(), [
+          "node apps/cli/src/main.ts --project proj-1 answer item-1 question-1 1",
+          "node apps/cli/src/main.ts --project proj-1 answer item-1 question-1 2",
+        ]);
+        await asked.getByRole("button", { name: "Copy command 2" }).waitFor();
+        continue;
+      }
+      await send.click();
+      await page.getByText("Answer recorded.").waitFor();
+      assert.ok(await send.isDisabled());
+      assert.deepEqual(
+        (await presses(page)).map(({ action }) => action),
+        [
+          {
+            kind: "answer",
+            itemId: "item-1",
+            pipelineId: "pipeline",
+            questionId: "question-1",
+            revision: "4",
+            option: 2,
+          },
+        ],
+      );
+    }
   }
 });
 
