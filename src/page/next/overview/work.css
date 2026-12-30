@@ -169,6 +169,13 @@
   gap: 2px;
   height: 3px;
 }
+@media (pointer: coarse) {
+  .card .progress::after {
+    content: "";
+    position: absolute;
+    inset: -7px 0 -8px;
+  }
+}
 .progress i {
   /* CSS limits the radius to half of the 3px segment. */
   border-radius: var(--radius-sm);

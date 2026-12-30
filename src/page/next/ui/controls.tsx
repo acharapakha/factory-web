@@ -156,11 +156,14 @@ export function Tooltip({ id, text }: { id: string; text: string }) {
     const tip = ref.current;
     const target = tip?.parentElement;
     if (!tip || !target) return;
+    const bar = target.querySelector<HTMLElement>(".progress");
     const position = () => {
       const rect = (target.closest(".card") ?? target).getBoundingClientRect();
+      tip.style.setProperty("--card-width", `${rect.width}px`);
       tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, rect.left))}px`;
-      // Touch the card so the pointer can reach the popover without crossing a gap.
-      tip.style.top = `${rect.bottom + tip.offsetHeight < innerHeight ? rect.bottom : Math.max(0, rect.top - tip.offsetHeight)}px`;
+      // Use the card's own space above the bar first.
+      const bottom = bar?.getBoundingClientRect().top ?? rect.bottom;
+      tip.style.top = `${Math.max(8, Math.min(innerHeight, bottom) - tip.offsetHeight - 4)}px`;
     };
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -186,12 +189,27 @@ export function Tooltip({ id, text }: { id: string; text: string }) {
       window.addEventListener("scroll", position, true);
       window.addEventListener("resize", position);
     };
+    let hovering = false;
     const leave = () => {
-      if (hideCurrent !== hide || target.matches(":focus, :hover") || tip.matches(":hover")) return;
+      if (hideCurrent !== hide || showFocused === show || hovering) return;
       hide();
       showFocused?.();
     };
+    const hover = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      hovering = event.type === "pointerenter";
+      if (hovering) show();
+      else leave();
+    };
+    const tap = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return;
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+      if (hideCurrent === hide) hide();
+      else show();
+    };
     const focus = () => {
+      if (!target.matches(":focus-visible")) return;
       showFocused = show;
       show();
     };
@@ -201,15 +219,17 @@ export function Tooltip({ id, text }: { id: string; text: string }) {
     };
     target.addEventListener("focus", focus);
     target.addEventListener("blur", blur);
-    target.addEventListener("mouseenter", show);
-    target.addEventListener("mouseleave", leave);
+    bar?.addEventListener("pointerenter", hover);
+    bar?.addEventListener("pointerleave", hover);
+    bar?.addEventListener("click", tap);
     return () => {
       hide();
       if (showFocused === show) showFocused = undefined;
       target.removeEventListener("focus", focus);
       target.removeEventListener("blur", blur);
-      target.removeEventListener("mouseenter", show);
-      target.removeEventListener("mouseleave", leave);
+      bar?.removeEventListener("pointerenter", hover);
+      bar?.removeEventListener("pointerleave", hover);
+      bar?.removeEventListener("click", tap);
     };
   }, []);
   return (
