@@ -100,6 +100,12 @@ test("only the page itself, opened with a one-time code, gets the project's data
   assert.equal(page.status, 200);
   assert.match(String(page.headers["content-security-policy"]), /; font-src 'self'$/);
   assert.match(page.body, /next-theme.js/);
+  const icon = /<link rel="icon"[^>]*href="(\/[^"]+)"/.exec(page.body)?.[1];
+  assert.ok(icon);
+  const image = await send(port, "GET", icon, { Host: own.Host });
+  assert.equal(image.status, 200);
+  assert.equal(image.headers["content-type"], "image/svg+xml");
+  assert.match(image.body, /<svg\b/);
   const project = await send(port, "GET", "/?project=one", { Host: own.Host });
   assert.equal(project.body, page.body);
   assert.equal(project.headers["content-security-policy"], page.headers["content-security-policy"]);

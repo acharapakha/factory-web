@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import mark from "/assets/mark-light.svg";
 import type { Attempt } from "../../reads.ts";
 import type { BoardController } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
@@ -17,7 +18,6 @@ import { Tools } from "./shell/Tools.tsx";
 import { Failed, PageBoundary } from "./ui/Boundary.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
-import mark from "./ui/mark.svg";
 
 const AllProjects = lazy(() => import("./all/AllProjects.tsx"));
 const Analytics = lazy(() => import("./analytics/Analytics.tsx"));
