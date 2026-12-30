@@ -101,7 +101,7 @@ test("the overview preserves separate requests, risk and quoted questions on the
     data.needs.map((n) => n.reason),
     [
       "Yours to decide: whether this change is approved. Owner only. A revert does not bring the data back. In db/2.sql.",
-      "Yours to decide: whether this change is approved.",
+      "Yours to decide: whether this change is approved. Whether this change is critical is unknown. The board can’t take this decision. Check the terminal.",
       "Yours to decide: whether this change is approved.",
       "Answer the agent’s question in the terminal.",
       "Answer the agent’s question in the terminal.",
@@ -264,8 +264,10 @@ test("a question carries a stop or stuck warning, including alongside an approva
     ["Question"],
   );
   const paused = itemRow("work", "TICKET-12", "Work", "paused");
+  const pausedNeeds = summary({ ...data, items: [paused] }, BASE_NOW, true).needs;
+  assert.equal(pausedNeeds[0]?.reason, "The work is paused. Answer the agent’s question in the terminal.");
   assert.deepEqual(
-    summary({ ...data, items: [paused] }, BASE_NOW, true).needs.map((n) => n.kind),
+    pausedNeeds.map((n) => n.kind),
     ["Question"],
   );
   assert.deepEqual(
@@ -280,6 +282,8 @@ test("a question carries a stop or stuck warning, including alongside an approva
     const { needs, rows } = summary({ ...data, approvals }, BASE_NOW, true);
     assert.equal(needs.length, approvals.length + 1);
     for (const row of rows) assert.match(row.warning ?? "", /time to wait/);
+    for (const need of needs)
+      assert.match(need.reason, /^.*time to wait.* (Yours to decide:|Answer the agent’s question)/);
     assert.equal(needs.at(-1)?.kind, "Question");
   }
 });

@@ -92,7 +92,7 @@ function request(
   id: string,
   request: number,
   at: string | undefined,
-  { itemId, card, title, critical }: ApprovalCard,
+  { itemId, card, title, critical, decidable }: ApprovalCard,
 ): Need {
   return {
     id,
@@ -109,8 +109,10 @@ function request(
     at,
     reason: [
       "Yours to decide: whether this change is approved.",
-      critical.state === "critical" && `Owner only. ${found(critical)}`,
-      !itemId && "Decide in the terminal.",
+      critical.state === "unknown"
+        ? "Whether this change is critical is unknown."
+        : critical.state === "critical" && `Owner only. ${found(critical)}`,
+      !itemId ? "Decide in the terminal." : !decidable ? "The board can’t take this decision. Check the terminal." : "",
     ]
       .filter(Boolean)
       .join(" "),
@@ -146,7 +148,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
         .join(", ")
     : "";
   const needs = rows.map((row): Need => {
-    const { id, itemId: item, ticket, since: at } = row;
+    const { id, itemId: item, ticket, since: at, warning } = row;
     const common = { id, item, ticket, at };
     switch (row.kind) {
       case "approval": {
@@ -159,15 +161,14 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
           approvalId: row.record.approvalId,
           digest: row.record.scopeDigest,
         });
-        return { ...need, decides };
+        return { ...need, decides, reason: [warning, need.reason].filter(Boolean).join(" ") };
       }
       case "question": {
-        const paused = board.items.some(({ status }) => status.itemId === item && status.status === "paused");
         return {
           ...common,
           kind: "Question",
           title: `“${row.record.text}”`,
-          reason: `Answer the agent’s question in the terminal.${paused ? " Work is paused." : ""}`,
+          reason: [warning, "Answer the agent’s question in the terminal."].filter(Boolean).join(" "),
         };
       }
       case "step": {
