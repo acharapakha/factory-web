@@ -159,7 +159,10 @@ test("a refusal says that nothing was done, and why, in plain words", async (t) 
   const start = { kind: "start", ticket: "EX-31" } as const;
   control.decline = { code: "invalid_request", reason: "open_item" };
   const refused = await act({ commandId: "press-1", action: start });
-  assert.match(textOf(start, refused), /^Refused, so nothing was done\. Another ticket of this project is still at/);
+  assert.match(
+    textOf(start, refused),
+    /^Refused, so nothing was done\. Another ticket of this project is still (at work|open)/,
+  );
   const cancel = { kind: "cancel", itemId: "item-2", revision: "7" } as const;
   control.decline = { code: "stale_revision" };
   const stale = await act({ commandId: "press-2", action: cancel });

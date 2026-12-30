@@ -19,6 +19,7 @@ interface Facts {
   readonly waitUntil?: string;
   readonly waitsFor?: { readonly kind: string; readonly reason?: string };
   readonly merged?: boolean;
+  readonly hasPullRequest?: boolean;
   /** Null when the inbox can't be read in full. */
   readonly openApprovals: number | null;
 }
@@ -65,9 +66,15 @@ function boardOf(facts: Facts): Board {
     },
     progress: {
       ...ids,
-      pullRequest: facts.merged
-        ? { variant: "known", repository: "owner/repository", number: 1, mergeRevision: "revision" }
-        : { variant: "none" },
+      pullRequest:
+        facts.merged || facts.hasPullRequest
+          ? {
+              variant: "known",
+              repository: "owner/repository",
+              number: 1,
+              ...(facts.merged && { mergeRevision: "revision" }),
+            }
+          : { variant: "none" },
       ...(facts.waitsFor && { waitsFor: facts.waitsFor }),
     },
   };

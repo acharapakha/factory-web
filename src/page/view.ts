@@ -294,8 +294,9 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
         : sentence.action;
   let note: string | undefined;
   const waitingRun = state === "waiting" && status.status === "running";
-  const betweenSteps =
-    state === "working" && !isMerged(progress) && (!status.stage || agentTask(status)?.run?.phase === "finishing");
+  // The released client doesn't know yet that a run can be finishing.
+  const unread = () => agentTask(status)?.run?.phase === "finishing" && next === "Unknown.";
+  const betweenSteps = state === "working" && !isMerged(progress) && (!status.stage || unread());
   if (betweenSteps) {
     says = "The factory is preparing the next step.";
   } else if (
@@ -314,7 +315,8 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     if (retry) {
       says = retry.reason;
       next = `The factory retries at ${minute(retry.retryAt)}.`;
-    } else if (wait === "main_repair") {
+    } else if (wait === "main_repair" && reasonText(wait) === wait) {
+      // The released client reads this wait before it has words for it.
       says = "A check failed on the target branch after the merge.";
       next = "The factory waits for the repair to merge and pass its checks.";
     } else if (wait === "checks") {

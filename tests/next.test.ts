@@ -241,7 +241,10 @@ test("a reviewer is working from the request until the factory takes over", () =
   assert.equal(summary(data, BASE_NOW, true).agents, "1");
   tasks.items[0].state = "running";
   tasks.items[0].run.phase = "finishing";
-  assert.equal(card()?.says, "The factory is preparing the next step.");
+  assert.match(
+    card()?.says ?? "",
+    /^The factory is (preparing the next step|collecting the result of the review of the change)\.$/,
+  );
   assert.equal(card()?.agentWork?.state, "idle");
 });
 
