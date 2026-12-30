@@ -60,7 +60,7 @@ function Help({ place }: { place: Place }) {
             Map.groupBy(entries, (b) => b.command),
             ([command, bindings]) => (
               <div key={command} className="row">
-                <span className="grow">{names[command]}</span>
+                <span className="grow">{place.controls.get(command)?.dataset.commandLabel ?? names[command]}</span>
                 {bindings.map(({ keys }) => (
                   <kbd key={keys}>{keys.replace("Mod+", "Ctrl / ⌘ ")}</kbd>
                 ))}
@@ -109,7 +109,7 @@ function results(place: Place, state: BoardSnapshot) {
       continue;
     all.push({
       group: command === "help" ? "Help" : "Actions",
-      label: names[command],
+      label: node.dataset.commandLabel ?? names[command],
       node,
       hint: hint(command),
       icon: "right",

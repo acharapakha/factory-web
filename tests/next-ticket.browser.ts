@@ -32,6 +32,16 @@ board.admission={maxOpen:6,activeItemIds:["item-1","item-2","paused"]};
 const detail=sampleApprovalDetail();
 if(mode==="returned")detail.returns={state:"possible",used:3};
 if(mode==="returns-used-up")detail.returns={state:"used_up",used:2};
+const review={variant:"answered",answer:"ask_owner",summary:"Check the migration.",reasons:[]};
+if(mode==="objections"){
+ detail.review={runId:"review",joined:false};
+ detail.critical={state:"critical",hits:[{rule:"review_objection",reason:"Review required.",subjects:["unsure"],subjectCount:1}]};
+ board.approvals[0].critical=detail.critical;
+ detail.would=["Files changed: 2","More information."];
+ Object.assign(review,{runId:"review",headRevision:detail.change.commit,diffDigest:detail.change.digest,
+ reasons:[{code:"unsure",text:"The export still reads the old table.",paths:["src/export.ts"]},
+ {code:"unsure",text:"No backup is made.",paths:["later.sql"]}]});
+}
 const change={...detail.change,fileCount:2,lines:[...detail.change.lines,"diff --git a/later.sql b/later.sql","@@ -1 +1 @@","+select 2;"]};
 detail.change=mode==="partial"?{...change,leftOut:3,lines:change.lines.slice(0,4)}:change;
 if(mode==="names")detail.change={...change,fileCount:3,lines:["diff --git a/a b b/a b","@@ -12,2 +12,3 @@"," kept","-old","+new","+more","diff --git a/a  b b/a  b","@@ -1 +1 @@","-a","+b","diff --git a/pkg/py.typed  b/pkg/py.typed ","new file mode 100644"]};
@@ -51,7 +61,7 @@ if(mode==="retries"){
 window.presses=[];
 const source=scenarioSource({now,initial:{board,projects:{state:"older",projectIds:["proj-1"]},
  approvals:{"appr-2":detail,second:sampleApprovalDetail({approvalId:"second",scopeDigest:DIGEST_B})},usage:{"item-1":sampleUsage},
- reviews:{"item-2":{variant:"answered",answer:"ask_owner",summary:"Check the migration.",reasons:[]}},
+ reviews:{"item-2":review},
  checkpoints:{"item-1":[visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
  activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
@@ -155,6 +165,42 @@ test("the board restores the second question in a filtered inbox after reload", 
   await page.locator("a.need:focus").waitFor();
   assert.ok(await row.evaluate((node) => node === document.activeElement));
   assert.equal(new URL(page.url()).hash, "#inbox?kind=Question");
+});
+
+// Why: the reason, the reviewer's own words and the first action need to be visible together.
+test("the owner can inspect objections and send them back by keyboard", async (t) => {
+  const { page, open } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open("objections", "#ticket/item-2/2");
+    const review = page.locator(".review");
+    await review.getByText("The reviewer has 2 open objections.").waitFor();
+    assert.doesNotMatch(await review.innerText(), /unsure|sha256|More information/);
+    const files = review.locator(".objections code");
+    assert.deepEqual(await files.allTextContents(), ["src/export.ts", "later.sql"]);
+    const bottom = await files.last().boundingBox();
+    const first = page.locator(".approvalChoices button").first();
+    assert.equal(await first.getAttribute("data-key"), "s");
+    const button = await first.boundingBox();
+    assert.ok(button && bottom && bottom.y + bottom.height <= button.y && button.y + button.height <= 800);
+    await review.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await review.getByText("More information.").waitFor();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("s");
+    const field = page.getByLabel("Your reason");
+    const note = await field.inputValue();
+    assert.match(note, /The export still reads the old table.*src\/export.ts/);
+    assert.match(note, /No backup is made.*later.sql/);
+    const edited = `${note} Check both.`;
+    await field.fill(edited);
+    await page.keyboard.press("Escape");
+    await page.locator("dialog.modal").waitFor({ state: "detached" });
+    await page.keyboard.press("s");
+    assert.equal(await field.inputValue(), edited);
+    await page.getByRole("button", { name: "Send back to the agent" }).click();
+    assert.equal((await presses(page))[0]?.action.text, edited);
+  }
 });
 
 // Why: even a plausible preview, stale draft or replacement digest is insufficient for a decision.

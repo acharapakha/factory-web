@@ -353,7 +353,11 @@ test("a decision and an instruction reach the factory from the page, with every 
     page.locator(place).locator("div", { hasText: "Know this before you decide" }).last().getByRole("listitem");
   await page.goto(`${address}#ticket/item-2/2`);
   await approve.waitFor();
-  assert.deepEqual(await warned(".review").allTextContents(), warnings);
+  assert.equal(await warned(".review").count(), 0);
+  assert.equal(await page.locator(".review .warn").innerText(), warnings.at(-1));
+  const details = page.locator(".review details");
+  await details.getByText("Technical details").click();
+  for (const line of warnings.slice(0, -1)) assert.ok((await details.innerText()).includes(line));
   const there = page.locator(".ticket").getByRole("link", { name: "Pull request #7" });
   await there.waitFor();
   assert.equal(await there.getAttribute("href"), "https://example.org/o/r/pull/7");
