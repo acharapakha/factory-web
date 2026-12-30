@@ -8,7 +8,7 @@ import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { type AutomatedWait, type HeldItem, type RunRow, WORKING } from "../../runs.ts";
-import { type Card, itemOf, looks } from "../../view.ts";
+import { type Card, itemOf } from "../../view.ts";
 import { count, type Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
 import { type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
@@ -18,7 +18,7 @@ import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
 import { activityList, activityText, signalAge } from "./activity.ts";
-import { automated, phaseName } from "./phase.ts";
+import { phaseName } from "./phase.ts";
 import "./agents.css";
 
 interface Props {
@@ -103,8 +103,9 @@ function Worker({
   const role = activity?.role;
   const part = stage && stageName(stage);
   const step = fresh && !over && sayingOf(board, runId);
+  const { word, tone } = card.presentation;
   return (
-    <div className={silent ? "worker silent" : "worker"}>
+    <div className={card.agentWork?.state === "quiet" && tone === "orange" ? "worker silent" : "worker"}>
       <a className="worktitle" href={peek(itemId, true)} aria-describedby={`${info} ${info}-activity`}>
         <span className="row wrap">
           <Icon name="agents" />
@@ -123,9 +124,15 @@ function Worker({
           {part && `${part} · `}
           {phase}
         </b>
+        <p>
+          <span className={`pill ${tone}`}>
+            <i />
+            {word}
+          </span>
+        </p>
         {activity?.turn != null && <p>Turn {activity.turn}</p>}
         {silent ? (
-          <span className="orange">Silent{measured && ` · ${measured} since signal`}</span>
+          <span className="muted">Signal overdue{measured && ` · ${measured} since signal`}</span>
         ) : measured ? (
           <span className="green">Signal {measured} ago</span>
         ) : activity?.state === "read" && !over && activity.turn !== null && activity.freshness !== "finished" ? (
@@ -157,14 +164,7 @@ function Worker({
 
 function Wait({ row, card, props, ask }: { row: Row; ask: Ask; card: Card; props: Props }) {
   const { ticket, title, itemId } = row;
-  const label =
-    "kind" in row
-      ? automated[row.kind]
-      : "phase" in row
-        ? ["awaiting_input", "awaiting_approval", "stopped"].includes(row.phase)
-          ? phaseName(row.phase)
-          : "Paused"
-        : looks[card.state].word;
+  const { word, tone } = card.presentation;
   return (
     <div className="wait">
       <a href={peek(itemId)} className="row wrap grow">
@@ -176,9 +176,9 @@ function Wait({ row, card, props, ask }: { row: Row; ask: Ask; card: Card; props
           {title && <strong>{title}</strong>}
           <span className="sub">{card.says}</span>
         </span>
-        <span className={`pill ${"kind" in row ? "teal" : "orange"}`}>
+        <span className={`pill ${tone}`}>
           <i />
-          {label}
+          {word}
         </span>
       </a>
       <RunButtons ask={ask} {...props} {...{ itemId, card }} fresh={props.data.fresh} runId={runIdOf(row)} />
@@ -245,8 +245,8 @@ export default function Agents(props: Props) {
         <h2>{fresh ? "Running agents" : "Last reported agents"}</h2>
         <Count value={agents} />
         {stale.known > 0 && (
-          <span className="pill orange">
-            Silent · <Count inline="text" value={silent} />
+          <span className="pill grey">
+            Overdue signals · <Count inline="text" value={silent} />
           </span>
         )}
         <span className="grow" />

@@ -1,7 +1,8 @@
 // The tickets of the board and the arrows between them, as data for a graph. Pure.
 import type { TicketQueue } from "../../../queue-read.ts";
 import type { Group, LaneRow } from "../../lanes.ts";
-import { currentWait } from "../../view.ts";
+import { currentWait, type StatusPresentation } from "../../view.ts";
+import { rowPresentation } from "../board/model.ts";
 
 type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
 
@@ -24,6 +25,7 @@ export interface GraphNode {
   readonly state: NodeState;
   /** Absent for a blocker that isn't among the rows. */
   readonly row?: LaneRow;
+  readonly presentation?: StatusPresentation;
 }
 
 export interface GraphEdge {
@@ -114,7 +116,7 @@ export function graphOf(
   const nodes: GraphNode[] = rows.flatMap((row) => {
     const { key, title, lane } = row;
     if (lane === "delivered" && !named.has(key) && !sought?.has(key)) return [];
-    return { ...nodeOf(key, stateOf(row, !!before.get(key)?.size), title), row };
+    return { ...nodeOf(key, stateOf(row, !!before.get(key)?.size), title), row, presentation: rowPresentation(row) };
   });
   for (const key of named) {
     if (rowOfKey.has(key)) continue;

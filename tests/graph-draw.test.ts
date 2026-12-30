@@ -8,7 +8,7 @@ const colors: Colors = {
   border: "border",
   track: "track",
   purple: "purple",
-  tones: { green: tone("green"), blue: tone("blue"), amber: tone("amber"), red: tone("red"), grey: tone("grey") },
+  tones: { green: tone("green"), blue: tone("blue"), orange: tone("orange"), red: tone("red"), grey: tone("grey") },
 };
 const screen = { width: 800, height: 600 };
 
@@ -61,7 +61,7 @@ const card = (extra: Partial<PlacedCard> = {}): PlacedCard => ({
   height: 96,
   key: "TICKET-12",
   title: "Short",
-  state: "ready",
+  presentation: { word: "Ready", tone: "green" },
   ...extra,
 });
 
@@ -75,26 +75,23 @@ test("a long title takes two lines and then ends with an ellipsis", () => {
 
 test("each state has its colour on the stripe, the tint and the word", () => {
   const states = [
-    ["ready", "green", "Ready"],
-    ["working", "blue", "Working"],
-    ["waiting", "grey", "Waiting"],
-    ["code_host", "grey", "Waiting for code host"],
-    ["owner", "amber", "Needs you"],
-    ["blocked", "red", "Blocked"],
-    ["failed", "red", "Failed"],
-    ["delivered", "grey", "Delivered"],
-    ["unknown", "grey", "State unknown"],
+    ["Ready", "green"],
+    ["Working", "blue"],
+    ["Waiting for checks", "grey"],
+    ["Check failed", "red"],
+    ["Silent", "orange"],
+    ["Stopped", "orange"],
   ] as const;
-  for (const [state, color, word] of states) {
-    const { fills, texts } = record([card({ state })]);
-    assert.deepEqual(fills, [`${color}-tint`, `${color}-ink`], state);
-    assert.deepEqual(texts[1], { text: word, color: `${color}-ink` });
+  for (const [word, tone] of states) {
+    const { fills, texts } = record([card({ presentation: { word, tone } })]);
+    assert.deepEqual(fills, [`${tone}-tint`, `${tone}-ink`], word);
+    assert.deepEqual(texts[1], { text: word, color: `${tone}-ink` });
   }
 });
 
 test("the steps of an attempt make a bar", () => {
   const { fills } = record([card({ steps: ["done", "current", "expected", "stuck", "not_reached"] })]);
-  assert.deepEqual(fills.slice(2), ["purple", "track", "purple", "track", "amber-ink"]);
+  assert.deepEqual(fills.slice(2), ["purple", "track", "purple", "track", "orange-ink"]);
 });
 
 test("an arrow is red while it holds up or is in a circle, and grey otherwise", () => {
@@ -114,9 +111,9 @@ test("a low card has no title", () => {
   assert.deepEqual(record([card({ height: 44 })]).words, ["TICKET-12", "Ready"]);
 });
 
-test("at a small scale a card shows only its key and its colour", () => {
+test("at a small scale a card keeps its key and state visible", () => {
   const { words, fills } = record([card({ steps: ["done"] })], [], 0.44);
-  assert.deepEqual(words, ["TICKET-12"]);
+  assert.deepEqual(words, ["TICKET-12", "Ready"]);
   assert.deepEqual(fills, ["green-tint", "green-ink"]);
   assert.equal(record([card()], [], 0.45).words.length, 3);
 });
@@ -128,4 +125,13 @@ test("a card outside the visible part isn't drawn", () => {
   assert.equal(record([card({ x: 799 })]).words.length, 3);
   // Zoomed out, what was beyond the edge is visible.
   assert.deepEqual(record([card({ x: 800 })], [], 0.5).words, ["TICKET-12", "Ready", "Short"]);
+});
+
+test("a blocker outside the board rows has a neutral fill and no state label or stripe", () => {
+  const { presentation: _, ...node } = card({ height: 44 });
+  for (const scale of [1, 0.44]) {
+    const { words, fills } = record([node], [], scale);
+    assert.deepEqual(words, ["TICKET-12"]);
+    assert.deepEqual(fills, ["grey-tint"]);
+  }
 });

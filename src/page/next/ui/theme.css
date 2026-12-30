@@ -262,6 +262,10 @@ header,
 .pad {
   padding: 19px;
 }
+.grey {
+  color: var(--muted);
+  --light: var(--soft);
+}
 .green {
   color: light-dark(#087952, #75e0b3);
   --light: light-dark(#e4f7ed, #1c4138);

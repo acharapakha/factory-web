@@ -197,16 +197,6 @@
   flex: 1;
   background: var(--track);
 }
-/* Stage fills are for indicators. Keep the higher contrast text on the tinted pill. */
-[data-theme="light"] .pill[data-stage="Write"] i {
-  background: #118376;
-}
-[data-theme="light"] .pill[data-stage="Review"] i {
-  background: #1e77b4;
-}
-[data-theme="light"] .pill[data-stage="Checks"] i {
-  background: #aa5913;
-}
 .progress .done {
   background: light-dark(#7257e5, #a893ff);
 }
@@ -389,8 +379,4 @@
 }
 .agentWork > .agentWork + .agentWork {
   margin-top: 5px;
-}
-.card.noAgent,
-.ticketrow.noAgent {
-  border-inline-start: 2px solid var(--wait);
 }

@@ -5,7 +5,7 @@ import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
-import { hasRoom, looks } from "../../view.ts";
+import { hasRoom, looks, type StatusPresentation } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
 
 /** The ways to see the board's tickets. `list` is what the address says of the choice. */
@@ -35,6 +35,11 @@ export const labels: Record<Group, string> = {
   stuck: "Stuck",
   delivered: "Delivered",
 };
+
+/** The same status for a board row in every layout. */
+export function rowPresentation({ card, group }: LaneRow): StatusPresentation {
+  return card?.presentation ?? { word: labels[group], tone: group === "ready" ? "green" : "grey" };
+}
 
 /** What to say of the attempts older than the ones shown. Nothing when none of them is open. */
 export function olderNotice(shown: number, open: number | undefined): string | undefined {

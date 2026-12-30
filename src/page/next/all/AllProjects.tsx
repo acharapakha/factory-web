@@ -4,7 +4,8 @@ import { stageName } from "../../path.ts";
 import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
-import { automated, phaseName } from "../agents/phase.ts";
+import { itemOf } from "../../view.ts";
+import { phaseName } from "../agents/phase.ts";
 import { type ListRoute, overview } from "../navigation.ts";
 import { AgentLink, Decisions, Section } from "../overview/Overview.tsx";
 import { noDeliveries } from "../overview/summary.ts";
@@ -105,7 +106,8 @@ export default function AllProjects(props: Props) {
       rowsOf(data, group).map((row) => {
         const run = "runId" in row ? row.runId : undefined;
         const step = running && sayingOf(board, run);
-        const phase = "phase" in row ? phaseName(row.phase) : "kind" in row ? automated[row.kind] : "Held";
+        const phase = "phase" in row ? phaseName(row.phase) : undefined;
+        const status = itemOf(board, row.itemId, data.now, data.fresh).card?.presentation;
         const href =
           project.url +
           hashOf({ kind: "page", page: "agents", choices: {}, peek: { name: row.itemId, tab: running ? 1 : 0 } });
@@ -127,9 +129,15 @@ export default function AllProjects(props: Props) {
                 </span>
               )}
             </span>
-            <span className={running ? "pill teal" : "pill orange"}>
-              {[row.stage && stageName(row.stage), phase].filter(Boolean).join(" · ")}
-            </span>
+            {phase && (
+              <span className="small">{[row.stage && stageName(row.stage), phase].filter(Boolean).join(" · ")}</span>
+            )}
+            {status && (
+              <span className={`pill ${status.tone}`}>
+                <i />
+                {status.word}
+              </span>
+            )}
           </a>
         );
       }),

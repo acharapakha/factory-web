@@ -3,7 +3,7 @@ import type { Visits } from "../../../reads.ts";
 import type { BoardSnapshot } from "../../controller.ts";
 import { hashOf } from "../../routes.ts";
 import { segmentsOf } from "../../segments.ts";
-import { type AgentWork, age, agentBadge, type Card, looks, waitingForAgent } from "../../view.ts";
+import { type AgentWork, age, type Card, type StatusPresentation, waitingForAgent } from "../../view.ts";
 import type { ListRoute } from "../navigation.ts";
 import { AgentWorkStatus } from "../ticket/AgentWork.tsx";
 import { Tooltip } from "../ui/controls.tsx";
@@ -28,7 +28,7 @@ interface Props {
   waitsSince?: string | undefined;
   ticket?: string;
   title?: string | undefined;
-  badge?: string;
+  badge?: StatusPresentation;
   priority?: string | undefined;
   children?: ReactNode;
 }
@@ -58,35 +58,14 @@ export function TicketCard({
     card?.path,
     read?.state === "read" ? read : last ? { state: "read", visits: last, old: true } : undefined,
   );
-  const stage = path?.parts.find((p) => p.current)?.part.name;
+  const stage = path?.parts.find((part) => part.current)?.part.name;
   const waiting = waitingForAgent(work);
   const delay = card?.state === "waiting" && !(work?.state === "idle" && work.retryAt) && card.next;
   const note = card?.saying ? `Agent · “${card.saying}”` : (card?.note ?? (!waiting && !delay && card?.says));
   const steps = path?.parts
     .map(({ part, word, visits }) => `${part.name} · ${word}${visitText(visits, path.read)}`)
     .join("\n");
-  const label =
-    badge === "Critical approval" || badge === "Approval (risk unknown)"
-      ? badge
-      : ((card && agentBadge(card)) ??
-        badge ??
-        (card && (stage && (card.state === "working" || card.state === "waiting") ? stage : looks[card.state].word)));
-  const color =
-    card?.state === "failed" || label === "Critical approval"
-      ? "red"
-      : waiting
-        ? "orange"
-        : card?.state === "taken_over"
-          ? "blue"
-          : card?.state === "delivered" || label === "Ready"
-            ? "green"
-            : card?.state !== "working" || work?.state === "unknown"
-              ? "orange"
-              : stage === "Review"
-                ? "purple"
-                : stage === "Write"
-                  ? "blue"
-                  : "teal";
+  const presentation = card?.presentation ?? badge;
   const key = (
     <>
       <span className="pi">
@@ -99,10 +78,10 @@ export function TicketCard({
     </>
   );
   const name = <strong className="grow">{title || card?.title || "Title unknown"}</strong>;
-  const pill = (
-    <span className={`pill ${color}`} data-stage={badge || waiting ? undefined : stage}>
+  const pill = presentation && (
+    <span className={`pill ${presentation.tone}`}>
       <i />
-      {label}
+      {presentation.word}
     </span>
   );
   const rank = priority && <Priority value={priority} />;
@@ -138,7 +117,7 @@ export function TicketCard({
               (!board && work?.state === "working" && data.fresh && data.working.has(card.itemId) ? (
                 <>
                   <Icon name="agents" size={15} />
-                  {data.preparing.has(card.itemId) ? "Preparing" : looks[card.state].word}
+                  {data.preparing.has(card.itemId) ? "Preparing" : stage}
                 </>
               ) : null))}
           <span className="grow" />
@@ -189,7 +168,7 @@ export function TicketCard({
       )}
     </>
   );
-  const cls = `${list ? "ticketrow" : "card surface"}${waiting ? " noAgent" : ""}`;
+  const cls = list ? "ticketrow" : "card surface";
   const contents = (
     <>
       {face}

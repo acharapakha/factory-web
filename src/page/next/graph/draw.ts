@@ -1,15 +1,13 @@
 // Draws the placed cards and arrows of the graph on a canvas. The caller brings all colours.
 import type { PartState } from "../../path.ts";
-import { labels } from "../board/model.ts";
-import type { NodeState } from "./model.ts";
+import type { StatusPresentation } from "../../view.ts";
 import { type Point, type Size, toScreen, type View } from "./view.ts";
 
 /** A card at its place in the graph. */
 export interface PlacedCard extends Point, Size {
   readonly key: string;
   readonly title?: string;
-  readonly state: NodeState;
-  readonly paused?: boolean;
+  readonly presentation?: StatusPresentation;
   /** The parts of the attempt, as the bar on the board shows them. Absent without an attempt. */
   readonly steps?: readonly (PartState | "current")[];
 }
@@ -22,29 +20,14 @@ export interface Line {
   readonly circle: boolean;
 }
 
-type Tone = "green" | "blue" | "amber" | "red" | "grey";
-
 export interface Colors {
   readonly ink: string;
   readonly border: string;
   readonly track: string;
   readonly purple: string;
   /** `ink` for stripes, words and arrows, `tint` to fill a card. */
-  readonly tones: Readonly<Record<Tone, { readonly ink: string; readonly tint: string }>>;
+  readonly tones: Readonly<Record<StatusPresentation["tone"], { readonly ink: string; readonly tint: string }>>;
 }
-
-const TONES: Record<NodeState, Tone> = {
-  ready: "green",
-  working: "blue",
-  taken_over: "blue",
-  waiting: "grey",
-  code_host: "grey",
-  owner: "amber",
-  blocked: "red",
-  failed: "red",
-  delivered: "grey",
-  unknown: "grey",
-};
 
 /** Below this scale the text of a card is too small to read. */
 const READABLE = 0.45;
@@ -87,8 +70,8 @@ function drawArrow(ctx: CanvasRenderingContext2D, { path, to, holds, circle }: L
 }
 
 function drawCard(ctx: CanvasRenderingContext2D, card: PlacedCard, colors: Colors, readable: boolean) {
-  const { x, y, width, height, key, state, steps } = card;
-  const tone = colors.tones[TONES[state]];
+  const { x, y, width, height, key, presentation, steps } = card;
+  const tone = colors.tones[presentation?.tone ?? "grey"];
   const left = x + STRIPE + PADDING;
   const room = width - STRIPE - 2 * PADDING;
 
@@ -100,10 +83,12 @@ function drawCard(ctx: CanvasRenderingContext2D, card: PlacedCard, colors: Color
   ctx.strokeStyle = colors.border;
   ctx.lineWidth = 1;
   ctx.stroke();
-  // The stripe follows the round corners.
-  ctx.clip();
-  ctx.fillStyle = tone.ink;
-  ctx.fillRect(x, y, STRIPE, height);
+  if (presentation) {
+    // The stripe follows the round corners.
+    ctx.clip();
+    ctx.fillStyle = tone.ink;
+    ctx.fillRect(x, y, STRIPE, height);
+  }
   ctx.restore();
 
   ctx.textBaseline = "middle";
@@ -111,21 +96,23 @@ function drawCard(ctx: CanvasRenderingContext2D, card: PlacedCard, colors: Color
   if (!readable) {
     ctx.fillStyle = colors.ink;
     ctx.font = `600 32px ${FONT}`;
-    ctx.fillText(key, left, y + height / 2, room);
+    ctx.fillText(key, left, y + height * (presentation ? 0.3 : 0.5), room);
+    if (presentation) {
+      ctx.fillStyle = tone.ink;
+      ctx.font = `600 24px ${FONT}`;
+      ctx.fillText(presentation.word, left, y + height * 0.72, room);
+    }
     return;
   }
 
   ctx.font = `600 12px ${FONT}`;
-  const word = card.paused
-    ? "Paused"
-    : state === "code_host"
-      ? "Waiting for code host"
-      : labels[state === "owner" ? "needs_you" : state];
-  const wordWidth = ctx.measureText(word).width;
+  const labelWidth = presentation ? ctx.measureText(presentation.word).width : 0;
   ctx.fillStyle = colors.tones.grey.ink;
-  ctx.fillText(key, left, y + 18, room - wordWidth - PADDING);
-  ctx.fillStyle = tone.ink;
-  ctx.fillText(word, left + room - wordWidth, y + 18);
+  ctx.fillText(key, left, y + 18, room - (presentation ? labelWidth + PADDING : 0));
+  if (presentation) {
+    ctx.fillStyle = tone.ink;
+    ctx.fillText(presentation.word, left + room - labelWidth, y + 18);
+  }
 
   // The card of a ticket that isn't loaded has no room for one.
   if (height >= TITLED) {
@@ -152,7 +139,7 @@ function drawCard(ctx: CanvasRenderingContext2D, card: PlacedCard, colors: Color
       // Half filled: under way.
       bar(colors.track, at, part);
       bar(colors.purple, at, part / 2);
-    } else bar(colors.tones.amber.ink, at, part);
+    } else bar(colors.tones.orange.ink, at, part);
   });
 }
 

@@ -37,10 +37,6 @@ main > .projectBoard:has(.graph),
   background: var(--light);
   border-left: 4px solid;
 }
-.graphLegend .grey {
-  color: var(--muted);
-  --light: var(--soft);
-}
 .graphArea {
   position: relative;
   flex: 1;

@@ -32,7 +32,16 @@ type Row = Board["items"][number];
 /** `end`: all that can be done about it today is to end the item. `resume`: the stopped run can also go on. */
 export type Way = "end" | "resume" | "workflow_missing";
 
-export interface Card {
+export interface StatusPresentation {
+  readonly word: string;
+  readonly tone: "grey" | "green" | "blue" | "orange" | "red";
+}
+
+export interface Card extends CardFacts {
+  readonly presentation: StatusPresentation;
+}
+
+interface CardFacts {
   readonly itemId: string;
   readonly ticket: string;
   readonly title?: string;
@@ -73,17 +82,52 @@ interface AgentProgress extends AgentSignal {
 
 export const waitingForAgent = (work?: AgentWork) => work?.state === "idle" || work?.state === "quiet";
 
-export const isPaused = (card?: Card) => card?.state === "waiting" && card.way === "resume";
+export const isPaused = (card?: Pick<CardFacts, "state" | "way">) => card?.state === "waiting" && card.way === "resume";
 
-export function agentBadge(card: Card) {
-  if (isPaused(card)) return "Paused";
+const stateTones: Record<State, StatusPresentation["tone"]> = {
+  working: "blue",
+  taken_over: "blue",
+  delivered: "green",
+  failed: "red",
+  stuck: "red",
+  waiting: "grey",
+  needs_you: "grey",
+  cancelled: "grey",
+  unknown: "grey",
+};
+
+function present(card: CardFacts, row: Row, open: readonly OpenApproval[]): StatusPresentation {
   const { state, agentWork } = card;
-  if (agentWork?.state === "quiet") return "Gone quiet";
-  if (state === "working" && agentWork?.state !== "working")
-    return agentWork?.state === "idle" ? "Waiting" : "State unknown";
+  const wait = currentWait(row);
+  const check = wait?.reason?.split(":")[0];
+  if (open.some((approval) => approval.critical.state === "critical"))
+    return { word: "Critical approval", tone: "red" };
+  if (open.some((approval) => approval.critical.state === "unknown"))
+    return { word: "Approval (risk unknown)", tone: "grey" };
+  if (open.length) return { word: "Approval", tone: "grey" };
+
+  if (isPaused(card)) return { word: "Stopped", tone: "orange" };
+  if (
+    (state === "waiting" || state === "stuck") &&
+    (wait?.kind === "main_repair" || (wait?.kind === "checks" && (check === "ci_failed" || check === "ci_return")))
+  )
+    return { word: "Check failed", tone: "red" };
+  if (state === "waiting") {
+    if (agentWork?.state === "quiet") return { word: "Silent", tone: "orange" };
+    if (wait?.kind === "checks") return { word: "Waiting for checks", tone: "grey" };
+    if (wait?.kind === "code_host") return { word: "Waiting for code host", tone: "grey" };
+    if (wait?.kind === "run_slot") return { word: "Waiting for a slot", tone: "grey" };
+  }
+  const shown =
+    state === "working" && agentWork?.state !== "working"
+      ? agentWork?.state === "idle"
+        ? "waiting"
+        : "unknown"
+      : state;
+  return { word: looks[shown].word, tone: stateTones[shown] };
 }
 
-function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boolean): AgentWork | undefined {
+function agentWorkOf(row: Row, says: string, board: Board, now: number, fresh: boolean): AgentWork | undefined {
   const { status, tasks } = row.status;
   if (ENDED.includes(status)) return;
   if (!fresh || status === "unknown") return { state: "unknown" };
@@ -121,7 +165,7 @@ function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boo
   // The factory records no tasks until the first run of a stage.
   const beforeRun = tasks.variant === "unknown" && (row.status.stage || currentWait(row)?.kind === "code_host");
   if (!beforeRun && !knownTasks(row.status)) return { state: "unknown" };
-  return retryOf(row) ?? { state: "idle", reason: card.says };
+  return retryOf(row) ?? { state: "idle", reason: says };
 }
 
 function retryOf(row: Row) {
@@ -265,7 +309,13 @@ export const askedOn = ({ questions, partialQuestions }: Board, itemId: string):
 
 export const heldApprovalNext = "Make the approval valid again or cancel this run.";
 
-function cardOf(row: Row, board: Board, now: number, openApprovals: number | null, on: "list" | "item" | "old"): Card {
+function cardOf(
+  row: Row,
+  board: Board,
+  now: number,
+  openApprovals: number | null,
+  on: "list" | "item" | "old",
+): CardFacts {
   const { ticket, status, progress, reason } = row;
   const asked = askedOn(board, status.itemId);
   const state = stateOf(row, now, openApprovals, asked);
@@ -382,14 +432,14 @@ function runOf({ status: { status, tasks } }: Row): string | undefined {
 
 /** The card with the way of its ticket through its parts, and what its agent says. */
 function withPath(
-  card: Card,
+  card: CardFacts,
   row: Row,
   open: readonly OpenApproval[],
   board: Board,
   now: number,
   fresh: boolean,
 ): Card {
-  const agentWork = agentWorkOf(row, card, board, now, fresh);
+  const agentWork = agentWorkOf(row, card.says, board, now, fresh);
   if (agentWork?.state === "quiet" && card.state === "working") {
     const { next: _, ...rest } = card;
     card = {
@@ -403,8 +453,14 @@ function withPath(
     card.state === "working" && agentWork?.state === "working" && agentWork.agents.some(({ runId }) => runId === run)
       ? sayingOf(board, run)
       : undefined;
-  const path = pathOf({ row, card, open, inboxRead: board.approvals !== null && board.allApprovals, fresh });
-  return { ...card, ...(path && { path }), ...(saying !== undefined && { saying }), ...(agentWork && { agentWork }) };
+  const facts = {
+    ...card,
+    ...(saying !== undefined && { saying }),
+    ...(agentWork && { agentWork }),
+  };
+  const shown = { ...facts, presentation: present(facts, row, open) };
+  const path = pathOf({ row, card: shown, open, inboxRead: board.approvals !== null && board.allApprovals, fresh });
+  return { ...shown, ...(path && { path }) };
 }
 
 /** What nobody has called harmless comes first, and then what waits longest. */

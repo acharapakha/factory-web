@@ -8,7 +8,6 @@ import { TrackerLink } from "../../parts.tsx";
 import type { Sent } from "../../presses.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
-import { isPaused } from "../../view.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
 import type { Summary } from "../overview/summary.ts";
@@ -26,6 +25,7 @@ import {
   openTicketsReason,
   priorities,
   resultsOf,
+  rowPresentation,
   startButton,
   startOf,
   startWarning,
@@ -161,13 +161,6 @@ export default function BoardPage({ board, data, base, state, controller, pendin
     const stopped = needs.find((n) => n.card)?.card;
     const startLabel = row.card ? "Start again" : "Start";
     const warning = row.group === "failed" && startWarning(row, board, state.queue);
-    const label = row.approvals.some((a) => a.critical.state === "critical")
-      ? "Critical approval"
-      : row.approvals.some((a) => a.critical.state === "unknown")
-        ? "Approval (risk unknown)"
-        : row.group === "working"
-          ? undefined
-          : labels[row.group];
     return (
       <div key={row.id} className="entryRow" id={row.id} tabIndex={-1}>
         <TicketCard
@@ -179,7 +172,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
           ticket={row.key}
           title={row.title}
           priority={list ? row.priority : undefined}
-          {...(label && { badge: label })}
+          {...(!row.card && { badge: rowPresentation(row) })}
         >
           {stopped && <div className="stack runActions">{runControls(stopped, state, controller, fresh)}</div>}
           {warning && <span className="small blockers">{warning}</span>}
@@ -208,7 +201,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
                 {row.history.map((c) => (
                   <li key={c.itemId}>
                     <a className="link" href={hashOf({ ...base, peek: { name: c.itemId, tab: 0 } })}>
-                      {isPaused(c) ? "Paused" : labels[c.state]} · {c.itemId}
+                      <span className={c.presentation.tone}>{c.presentation.word}</span> · {c.itemId}
                     </a>
                   </li>
                 ))}

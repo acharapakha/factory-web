@@ -236,7 +236,7 @@ test("the board shows one current card per ticket with folded history and an unr
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${url}?history&width=${width}#board`);
-    await page.getByRole("region", { name: "In progress" }).getByText("Paused", { exact: true }).waitFor();
+    await page.getByRole("region", { name: "In progress" }).getByText("Stopped", { exact: true }).waitFor();
     const choice = page.getByLabel("Lane", { exact: true });
     if (width === 400) await choice.selectOption("attention");
     await page.getByRole("region", { name: "Needs you" }).getByText("None loaded").waitFor();
@@ -289,7 +289,7 @@ test("the list keeps fifty rows at a time", async (t) => {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await button("Previous 50").click();
   await page.locator(".ticketrow").first().getByText("paused", { exact: true }).waitFor();
-  await page.locator(".ticketrow").first().getByText("Paused", { exact: true }).waitFor();
+  await page.locator(".ticketrow").first().getByText("Stopped", { exact: true }).waitFor();
   await button("Start task0").waitFor();
 });
 
