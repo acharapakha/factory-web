@@ -1,7 +1,14 @@
+import type { ReactNode } from "react";
 import { PREPARING } from "../../run-state.ts";
 import { type AgentWork, clock } from "../../view.ts";
 
-export function AgentWorkStatus({ work }: { work: AgentWork }) {
+export function AgentWorkStatus({
+  work,
+  controls,
+}: {
+  work: AgentWork;
+  controls?: (runId: string, name: string) => ReactNode;
+}) {
   if (work.state === "unknown") return <span className="agentWork muted">Whether an agent is at work is unknown.</span>;
   if (work.state === "idle") {
     return (
@@ -20,6 +27,7 @@ export function AgentWorkStatus({ work }: { work: AgentWork }) {
     <span className="agentWork">
       {work.agents.map(({ runId, phase, report, reportAge, activeAge, quiet }, index) => {
         const name = work.agents.length > 1 ? `Agent ${index + 1}` : "Agent";
+        const buttons = controls?.(runId, name);
         const status = activeAge
           ? `The agent is alive, last active ${activeAge}.`
           : PREPARING.includes(phase) || phase === "attached"
@@ -31,8 +39,9 @@ export function AgentWorkStatus({ work }: { work: AgentWork }) {
                 : "The factory shows an active run. No progress report is available.";
         return (
           <span key={runId} className="agentWork">
+            {buttons}
             <span>
-              {(report || work.agents.length > 1) && `${name} · `}
+              {!buttons && (report || work.agents.length > 1) && `${name} · `}
               {quiet && <span className="orange">Gone quiet · {quiet}</span>}
               {report ? `${quiet ? " · " : ""}“${report.activity}”` : !quiet && status}
             </span>
