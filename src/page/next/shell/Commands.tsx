@@ -103,7 +103,7 @@ function menu(place: Place) {
           keyLabel(id, place),
         href: a.href,
         hint: hint(id),
-        icon: page === "system" ? "time" : (page as Glyph),
+        icon: page as Glyph,
         run: () => a.click(),
       });
   }

@@ -41,18 +41,20 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
   const settings = page.page === "settings";
-  const system = page.page === "system";
   const overview = page.page === "overview" && page.choices.all !== "1" && !missing;
   const wantQueue =
-    onBoard || system || !!target || (overview && connection.state === "shown" && !!connection.board.items.length);
+    onBoard ||
+    page.section === "project" ||
+    !!target ||
+    (overview && connection.state === "shown" && !!connection.board.items.length);
   useEffect(() => controller.setQueueOpen(wantQueue), [controller, wantQueue]);
   const choices = options(list, page.page);
   // Keep the result through the first board answer, only for this visit to the page.
   const [settingUp, keepSetup] = useState<typeof page>();
   useEffect(() => {
-    if (snapshot.adding.state === "none" || !allowed || settings || system) keepSetup(undefined);
+    if (snapshot.adding.state === "none" || !allowed || settings) keepSetup(undefined);
     else if (!choices.length) keepSetup(page);
-  }, [snapshot.adding.state, choices.length, allowed, settings, system, page]);
+  }, [snapshot.adding.state, choices.length, allowed, settings, page]);
   useEffect(() => (allowed ? listen() : undefined), [allowed]);
   const main = useRef<HTMLElement>(null);
   const title = missing ? "Page unavailable" : page.page.charAt(0).toUpperCase() + page.page.slice(1);
@@ -107,8 +109,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
 
-  const first = !missing && !settings && !system && list?.state === "listed" && (!choices.length || settingUp === page);
-  const global = settings || system || first;
+  const first = !missing && !settings && list?.state === "listed" && (!choices.length || settingUp === page);
+  const global = settings || first;
   const selected = full || missing || first ? undefined : page.page;
   const all = !global && page.choices.all === "1";
   const scope = all ? "?all=1" : "";
@@ -164,14 +166,6 @@ export function App({ controller, projects }: { controller: BoardController; pro
           if (e.target instanceof Element && e.target.closest("a")) open(false);
         }}
       >
-        <a
-          href="#system"
-          className={selected === "system" ? "nav selected" : "nav"}
-          aria-current={selected === "system" ? "page" : undefined}
-        >
-          <Icon name="time" size={17} />
-          System
-        </a>
         <a
           href="#settings"
           className={selected === "settings" ? "nav selected" : "nav"}
@@ -259,7 +253,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
           <main id="content" ref={main} tabIndex={-1}>
             {global && (
               <Suspense fallback={<p role="status">Opening projects…</p>}>
-                <Factory {...{ projects, snapshot, state, first, system }} section={page.section} total={data?.total} />
+                <Factory
+                  {...{ projects, snapshot, state, first, controller, choices, current }}
+                  section={page.section}
+                />
               </Suspense>
             )}
             {!global && !all && !fresh && (

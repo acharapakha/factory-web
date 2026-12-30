@@ -6,7 +6,10 @@ import { boardReads, ReadFailed } from "./reads.ts";
 type Client = ReturnType<typeof createClient>;
 type Answer = Awaited<ReturnType<Client["listInstanceProjects"]>>;
 /** A project, or a request to add or change one. */
-export type ProjectRow = Omit<Answer["projects"][number], "found">;
+type Row = Answer["projects"][number];
+export type ProjectRow = Omit<Row, "found"> & {
+  readonly setup?: Pick<NonNullable<Row["found"]>, "model" | "effort" | "workType" | "baseBranch">;
+};
 export type ProjectList =
   | {
       readonly state: "listed";
@@ -58,7 +61,11 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
       const closed = closedBecause ?? (acceptsProjects ? undefined : "unknown");
       return cut({
         state: "listed",
-        rows: projects.map(({ found: _, ...row }) => row),
+        rows: projects.map(({ found, ...row }) => {
+          if (!found) return row;
+          const { model, effort, workType, baseBranch } = found;
+          return { ...row, setup: { model, effort, workType, baseBranch } };
+        }),
         ...(closed !== undefined && { closedBecause: closed }),
       });
     } catch (error) {

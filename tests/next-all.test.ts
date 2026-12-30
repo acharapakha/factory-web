@@ -124,7 +124,7 @@ test("a list reads each other board once, limits concurrency and cancels on sign
   controller.start();
   await clock.tick(0);
   let answers: ReadonlyMap<string, Board | null> = new Map();
-  const follow = watchBoards(
+  const { follow } = watchBoards(
     controller.readProject,
     (a) => {
       answers = a;
@@ -171,4 +171,28 @@ test("a project that refuses its board leaves the page's own board alone", async
   assert.equal(controller.getSnapshot().connection.state, "shown");
   assert.deepEqual(source.reads.at(-1), { kind: "board" });
   controller.stop();
+});
+
+// Why: retrying one failed project should skip its timer without duplicating any read.
+test("retry asks only for the failed board, once, before the next poll", async () => {
+  const clock = fakeClock();
+  const calls: string[] = [];
+  const { follow, retry } = watchBoards(
+    (id, receive) => {
+      calls.push(id);
+      const timer = clock.setTimeout(() => receive({ ok: false, problem: "no_answer" }), 1);
+      return () => clock.clearTimeout(timer);
+    },
+    () => {},
+    clock,
+  );
+  follow(["one", "two"]);
+  await clock.tick(1);
+  retry("two");
+  retry("two");
+  assert.deepEqual(calls, ["one", "two", "two"]);
+  follow([]);
+  retry("two");
+  await clock.tick(30000);
+  assert.equal(calls.length, 3);
 });

@@ -89,6 +89,12 @@ function deliveredIn(board: Pick<Board, "asOf" | "items">, full: Numbers) {
   return { total: delivered.size, unknown, older: full.older };
 }
 
+export function openTicketsReason(older: boolean, openElsewhere: number | undefined) {
+  if (openElsewhere === undefined && older) return "Older tickets may still be open.";
+  if (openElsewhere)
+    return openElsewhere === 1 ? "1 open ticket isn't loaded." : `${openElsewhere} open tickets aren't loaded.`;
+}
+
 /** What the heading of a lane says of its total. */
 export function laneCount(
   lane: Lane,
@@ -141,9 +147,8 @@ export function laneCount(
     if (lane === "delivered") {
       if (full?.older ?? older) return "Older deliveries may be missing.";
     } else {
-      if (openElsewhere === undefined && older) return "Older tickets may still be open.";
-      if (openElsewhere)
-        return openElsewhere === 1 ? "1 open ticket isn't loaded." : `${openElsewhere} open tickets aren't loaded.`;
+      const missing = openTicketsReason(older, openElsewhere);
+      if (missing) return missing;
     }
     if (lane === "progress" || lane === "delivered") {
       if (full?.unknown ?? all.rows.some((r) => r.group === "unknown")) return "Some tickets have an unknown state.";

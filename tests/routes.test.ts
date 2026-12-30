@@ -21,8 +21,8 @@ function old(hash: string, route: Route, written: string) {
   assert.deepEqual(routeOf(written), route, written);
 }
 
-test("reads and writes all seven pages", () => {
-  for (const name of ["overview", "inbox", "board", "agents", "analytics", "system", "settings"] as const)
+test("reads and writes all six pages", () => {
+  for (const name of ["overview", "inbox", "board", "agents", "analytics", "settings"] as const)
     both(`#${name}`, page(name));
   old("", page("overview"), "#overview");
   old("#", page("overview"), "#overview");
@@ -83,6 +83,9 @@ test("keeps the old links to pages", () => {
   old("#/", page("board"), "#board");
   old("#/inbox", page("inbox"), "#inbox");
   old("#/numbers", page("analytics"), "#analytics");
+  old("#system", page("settings"), "#settings");
+  old("#system?all=1", page("settings"), "#settings");
+  both("#settings/project", { ...PROJECTS, section: "project" });
   old("#/projects", PROJECTS, "#settings/projects");
   both("#settings/projects", PROJECTS);
   both("#settings/projects?peek=item-1&tab=0", { ...PROJECTS, peek: { name: "item-1", tab: 0 } });

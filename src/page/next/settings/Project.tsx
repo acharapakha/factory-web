@@ -1,0 +1,252 @@
+import * as words from "@acharapakha/factory-client/words";
+import { useLayoutEffect, useRef } from "react";
+import { useKeptPlace } from "../../kept-place.ts";
+import { PROBLEMS } from "../../parts.tsx";
+import { canAsk } from "../../project-presses.ts";
+import { canOpen, controlOf, hasNoControl, isOld, NO_CONTROL, unready } from "../../project-words.ts";
+import { syncTiming } from "../../queue-rules.ts";
+import { clock, isFresh } from "../../view.ts";
+import { Dialog, Notice } from "../ui/controls.tsx";
+import { Icon } from "../ui/Icon.tsx";
+import { address } from "./Addition.tsx";
+import type { ProjectProps } from "./Factory.tsx";
+import {
+  capacity,
+  github,
+  missingState,
+  oldList,
+  policy,
+  refreshing,
+  tracker,
+  trackerReason,
+  unreported,
+  when,
+} from "./facts.ts";
+import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
+
+const focus = (node: HTMLElement | null) => node?.focus();
+
+export function Project({ projects, controller, snapshot, current, state }: ProjectProps) {
+  const { connection, now, queue } = state;
+  const { control, list, awaitingList } = snapshot;
+  const board = connection.state === "shown" ? connection.board : undefined;
+  const fresh = connection.state === "shown" && isFresh(connection, now);
+  const admission = fresh ? board?.admission : undefined;
+  const reason = !board ? "The board couldn't be read." : fresh ? unreported : "The board answer is old.";
+  const unknown = unknownFact("Unknown", reason);
+  const old = isOld(snapshot, now);
+  const pending = awaitingList.includes(current);
+  const row = list?.state === "listed" ? list.rows.find((r) => r.projectId === current) : undefined;
+  const name = row?.name ?? (current || "Project");
+  const { repository, linearTeam, setup } = row ?? {};
+  const url = repository && github(repository);
+  const missing = (
+    <span className="muted" title="The project list didn't include this detail.">
+      The factory doesn't tell the board.
+    </span>
+  );
+  const action = row && controlOf(row);
+  const verb = action?.kind === "stop_project" ? "Stop project" : "Start project";
+  const stops = control.state === "asking" && control.action.kind === "stop_project";
+  const sending = control.state === "sending" && control.press.action.projectId === current;
+  const closed = list?.state === "listed" ? list.closedBecause : undefined;
+  const notFound = "problem" in connection && connection.problem === "no_project";
+  const heading = useRef<HTMLHeadingElement>(null);
+  const place = useKeptPlace("#openProject, #retryBoard, #setup, #tracker, .lifecycle", heading);
+  const startsSection = useRef<HTMLElement>(null);
+  const retryStarts = useKeptPlace("#retryStarts", notFound ? heading : startsSection);
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    scrollTo(0, 0);
+    return () => projects.answer(false);
+  }, [projects]);
+  const { busy, later, source } = syncTiming(current, queue, now);
+  const syncDisabled = busy || !!later;
+  const blocked = unready(snapshot, now);
+  const unavailable = old ? oldList : !row && list?.state !== "older" ? missingState : undefined;
+  const status = pending ? unknownFact("Refreshing…", refreshing) : startStatus(row, admission, unavailable);
+  const sync = board ? tracker(current, queue, now) : "Tracker couldn't be read";
+  const syncReason = board ? trackerReason(current, queue, now) : reason;
+  const back = (
+    <div>
+      <a href="#settings" className="link">
+        <Icon name="back" />
+        All projects
+      </a>
+    </div>
+  );
+  if (notFound)
+    return (
+      <div className="projectSettings stack">
+        {back}
+        <h2 ref={heading} tabIndex={-1}>
+          Project not found
+        </h2>
+        <Notice>{PROBLEMS.no_project}</Notice>
+        <ControlResult {...{ projects, snapshot, heading }} />
+      </div>
+    );
+  return (
+    <div className="projectSettings stack" {...place}>
+      {back}
+      <div className="row wrap">
+        <h2 ref={heading} tabIndex={-1}>
+          {name}
+        </h2>
+        <Pill {...{ old, row, pending }} />
+        <span className="grow" />
+        {current && (!row || canOpen(row)) && (
+          <a id="openProject" className="button" href={address(current)}>
+            Open
+          </a>
+        )}
+      </div>
+      {row && !pending && (row.state !== "ready" || row.problem) && <p>{words.projectText(row, closed)}</p>}
+      <ListStatus {...{ snapshot, now }} />
+      {fresh && board ? (
+        <div className="row wrap">
+          <p className="small">Board updated at {when(board.asOf, now)}</p>
+          {!admission && (
+            <button
+              type="button"
+              id="retryStarts"
+              aria-describedby="missingStarts"
+              onClick={controller.retryBoard}
+              {...retryStarts}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      ) : (
+        <Notice>
+          {"problem" in connection && connection.problem && PROBLEMS[connection.problem]}{" "}
+          {board && `Old board answer from ${when(board.asOf, now)}.`}
+          <button id="retryBoard" type="button" onClick={controller.retryBoard}>
+            Retry
+          </button>
+        </Notice>
+      )}
+      <ControlResult {...{ projects, snapshot, heading }} />
+      <section className="surface pad stack" id="setup" tabIndex={-1}>
+        <h2>Setup</h2>
+        <dl>
+          <dt>Repository</dt>
+          <dd>
+            {url ? (
+              <a className="purple" href={url}>
+                {repository}
+              </a>
+            ) : (
+              (repository ?? missing)
+            )}
+          </dd>
+          <dt>Linear team</dt>
+          <dd>{linearTeam ?? missing}</dd>
+          {!setup && (
+            <>
+              <dt>Agents</dt>
+              <dd>{missing}</dd>
+            </>
+          )}
+        </dl>
+        {setup && (
+          <>
+            <h3>When it was added</h3>
+            <dl>
+              <dt>Model</dt>
+              <dd>{setup.model}</dd>
+              <dt>Effort</dt>
+              <dd>{setup.effort}</dd>
+              <dt>Kind of work</dt>
+              <dd>{setup.workType}</dd>
+              <dt>Base branch</dt>
+              <dd>{setup.baseBranch}</dd>
+            </dl>
+            <p className="muted" title="The project list doesn't include agent order.">
+              The factory doesn't tell the board the order of its agents.
+            </p>
+          </>
+        )}
+      </section>
+      <section className="surface pad stack" id="tracker" tabIndex={-1}>
+        <h2>Tracker</h2>
+        <dl>
+          <dt>Status</dt>
+          <dd>{syncReason ? unknownFact(sync, syncReason) : sync}</dd>
+          {(source || queue.failed) && (
+            <>
+              <dt>Tickets</dt>
+              <dd className="row wrap">
+                <button
+                  type="button"
+                  aria-disabled={syncDisabled}
+                  onClick={syncDisabled ? undefined : controller.refreshQueue}
+                >
+                  {busy ? "Syncing…" : queue.failed ? "Retry" : "Sync now"}
+                </button>
+                {later && !busy && <span>Try again at {clock(later)}</span>}
+              </dd>
+            </>
+          )}
+        </dl>
+      </section>
+      <section className="surface pad stack" id="starts" ref={startsSection} tabIndex={-1}>
+        <h2>Starts</h2>
+        {fresh && !admission && <p id="missingStarts">{unreported}</p>}
+        <dl>
+          <dt>Tickets</dt>
+          <dd>{admission ? capacity(admission) : unknown}</dd>
+          <dt>Mode</dt>
+          <dd>{admission ? policy(admission) : unknown}</dd>
+          <dt>Status</dt>
+          <dd>{fresh ? status : unknown}</dd>
+        </dl>
+      </section>
+      {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}
+      {action && (
+        <section
+          className="surface pad stack lifecycle"
+          id={`entry-${current}`}
+          tabIndex={-1}
+          ref={sending ? focus : undefined}
+        >
+          <h2>{verb}</h2>
+          <p>
+            {action.kind === "stop_project"
+              ? "The project stays readable but starts no tickets until you start it again."
+              : "The project's programs start and tickets can start again."}
+          </p>
+          {closed && <Notice>{words.projectClosed(closed)}</Notice>}
+          <div>
+            <button
+              type="button"
+              key={action.revision}
+              disabled={!!blocked || pending || !(canAsk(control) || control.state === "asking")}
+              aria-label={`${verb} ${name}`}
+              onClick={() => projects.ask(action, name)}
+            >
+              {sending ? "Sending…" : verb}
+            </button>
+          </div>
+        </section>
+      )}
+      {control.state === "asking" && (
+        <Dialog title={stops ? "Stop this project?" : "Start this project?"} close={() => projects.answer(false)}>
+          <div className="stack">
+            <p>{(stops ? words.projectStopQuestion : words.projectStartQuestion)(control.name)}</p>
+            <div className="row wrap">
+              <span className="grow" />
+              <button type="button" onClick={() => projects.answer(false)}>
+                Leave it as it is
+              </button>
+              <button type="button" className={stops ? "red" : "primary"} onClick={() => projects.answer(true)}>
+                {stops ? "Stop" : "Start"}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
