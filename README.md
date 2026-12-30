@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/mark-dark.svg">
+  <img src="assets/mark-light.svg" width="64" alt="Factory mark: three blocks that form an F">
+</picture>
+
 # Factory board
 
 The board of a [factory](https://github.com/acharapakha/factory) in the browser: what waits for a decision, what is under way, what has ended, and the exact change of each approval. The owner decides there, too: approve, reject or send back a change, start, resume or cancel a ticket, and tell its agent something. The factory itself, called the engine here, lives in its own repository and works without the board.
