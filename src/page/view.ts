@@ -346,7 +346,7 @@ function cardOf(
   let way: Way | undefined =
     sentence.action === "cancel"
       ? "end"
-      : sentence.action === "talk" || sentence.action === "direction"
+      : sentence.action === "talk" || sentence.action === "direction" || sentence.action === "plan_publication"
         ? undefined
         : sentence.action;
   let note: string | undefined;

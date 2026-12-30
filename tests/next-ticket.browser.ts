@@ -452,7 +452,7 @@ test("a stopped, a silent and a running ticket say no sentence twice", async (t)
       ["stopped", "item-1", "It doesn't go on by itself."],
       ["ended", "ended", undefined],
       ["silent", "item-1", "The agent has gone quiet."],
-      ["running", "item-1", "An agent is working on"],
+      ["running", "item-1", "An agent is writing the change."],
       ["retry", "item-1", "The change was sent back."],
     ] as const)
       for (const hash of [`#overview?peek=${item}&tab=0`, `#ticket/${item}/0`, `#ticket/${item}/3`]) {
