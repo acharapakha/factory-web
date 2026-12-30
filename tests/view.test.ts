@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ticketsToDo } from "../src/page/queue-view.ts";
+import { segmentsOf } from "../src/page/segments.ts";
 import { itemOf, viewOf } from "../src/page/view.ts";
-import { sampleBoard, sampleQueue } from "./examples.ts";
+import { itemRow, sampleBoard, sampleQueue } from "./examples.ts";
 
 const NOW = Date.parse("2030-01-01T10:00:00Z");
 const LATER = "2030-01-01T11:00:00Z";
@@ -128,6 +129,26 @@ test("a card says which check is missing, and until when the factory waits", () 
     card("checks", "ci_check_missing:test: unit")?.says,
     `${waits} A check that the merge needs has not passed yet: test: unit.`,
   );
+});
+
+test("a code host wait explains the card and ticket even with an unreadable pull request and inbox", () => {
+  const item = itemRow("work", "TICKET-12", "Work", "running", { stageId: "ship", traversalSeq: 3 });
+  item.progress.waitsFor = { kind: "code_host" };
+  item.progress.pullRequest = { variant: "unknown" };
+  const board = { ...sampleBoard({ approvals: null }), items: [item] };
+  for (const card of [viewOf(board, NOW).underWay[0], itemOf(board, "work", NOW).card]) {
+    assert.equal(card?.state, "waiting");
+    assert.match(card.says, /Waiting for the code host/);
+    assert.deepEqual(card.agentWork, { state: "idle", reason: card.says });
+    assert.equal(card.path?.parts.find((part) => part.state === "now")?.says, card.says);
+    const path = segmentsOf(card.path);
+    assert.match(path?.line ?? "", /^Code host: now/);
+    assert.deepEqual(
+      path?.parts.map(({ word }) => word),
+      ["Done", "Unconfirmed", "Now", "Expected"],
+    );
+    assert.doesNotMatch(card.next ?? "", /Nobody/);
+  }
 });
 
 test("a failed check and a wait that is over keep their own words", () => {

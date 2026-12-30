@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import type { LaneRow } from "../../lanes.ts";
 import { segmentsOf } from "../../segments.ts";
+import { isPaused } from "../../view.ts";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { type Colors, draw, type PlacedCard } from "./draw.ts";
@@ -20,7 +21,7 @@ const LEGEND = {
   blue: "Working",
   orange: "Needs you",
   red: "Blocked or failed",
-  grey: "Delivered or unknown",
+  grey: "Waiting, paused, delivered or unknown",
 };
 
 interface Scene {
@@ -235,7 +236,16 @@ export default function GraphView({
     const steps = segmentsOf(row?.card?.path)?.parts.map(({ part, current }) =>
       current && row?.agentWork?.state === "working" ? "current" : part.state,
     );
-    return place ? { ...place, key, ...(title !== undefined && { title }), state, ...(steps && { steps }) } : [];
+    return place
+      ? {
+          ...place,
+          key,
+          ...(title !== undefined && { title }),
+          state,
+          paused: isPaused(row?.card),
+          ...(steps && { steps }),
+        }
+      : [];
   });
   const drawn = JSON.stringify([sought, cards, edges, answered]);
 

@@ -101,8 +101,10 @@ test("the board uses the client’s words except for what follows a failed check
     if (listed.next !== undefined || (phases[0] === "stopped" && !facts.openApprovals))
       assert.equal(listed.next, card.next, example);
     // Such a question can't be answered here, but the owner can still end the item.
-    if (phases.includes("awaiting_input") || phases.includes("awaiting_approval"))
+    if (phases.includes("awaiting_input") || phases.includes("awaiting_approval")) {
+      assert.equal(card.state, "needs_you", example);
       assert.deepEqual(card.cancel, { kind: "cancel", itemId: "item", revision: "1" }, example);
+    }
     // The same words on both sides don't show a false reassurance.
     if (phases.length === 1 && [undefined, "a_new_phase", "unknown", "suspended"].includes(phases[0]))
       assert.deepEqual([card.state, card.next], ["unknown", "Unknown."], example);
@@ -113,7 +115,7 @@ test("the board uses the client’s words except for what follows a failed check
 test("every wait has the same place on the board, in the inbox and on the ticket", () => {
   const parts: Record<string, State> = {
     workflow_missing: "stuck",
-    resume: "needs_you",
+    resume: "waiting",
     run_slot: "waiting",
     checks: "waiting",
     code_host: "waiting",
@@ -138,6 +140,7 @@ test("every wait has the same place on the board, in the inbox and on the ticket
     assert.equal(itemOf(board, "item", NOW).card?.state, state, kind);
     assert.equal(total, waiting ? "0" : "1", kind);
     assert.equal(work.length, waiting ? 1 : 0, kind);
+    if (kind === "resume") assert.equal(work[0]?.cancel?.kind, "cancel", kind);
     if (!waiting) assert.equal(needs[0]?.card?.cancel?.kind, "cancel", kind);
   }
 });
