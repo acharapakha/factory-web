@@ -213,7 +213,7 @@ test("two failed starts keep the latest first and the other accessible", () => {
 });
 
 test("an earlier item with a decision remains accessible in history", () => {
-  const asks = itemRow("item-1", "EX-2", "One", "paused", { minutesAgo: 60 });
+  const asks = itemRow("item-1", "EX-2", "One", "awaiting_type", { minutesAgo: 60 });
   const runs = itemRow("item-2", "EX-2", "One", "running", { stageId: "implement", phase: "in_turn" });
   const row = only(lanes(boardOf([asks, runs])), "EX-2");
   assert.deepEqual([row.itemId, row.lane, row.history[0]?.itemId], ["item-2", "progress", "item-1"]);
@@ -234,8 +234,8 @@ test("waiting, working, failed, cancelled, unknown and delivered work are told a
   assert.deepEqual(
     result.rows.map((row) => [row.key, row.lane, row.group, row.state]),
     [
-      ["EX-7", "attention", "needs_you", "needs_you"],
       ["EX-6", "progress", "waiting", "waiting"],
+      ["EX-7", "progress", "waiting", "waiting"],
       ["EX-5", "progress", "working", "working"],
       ["EX-31", "queue", "ready", undefined],
       ["EX-33", "queue", "blocked", undefined],

@@ -73,11 +73,10 @@ test("only what a record proves is done, and what follows is expected", () => {
   assert.deepEqual(ship({ facts: { open: [openApproval()] } }), ["Approval: needs_you", ...tail]);
   const sent = ["Approval: done", "Push and pull request: done"];
   assert.deepEqual(ship({ progress: { ...pull(), ...wait("checks") } }), [...sent, "Checks: now", "Merge: expected"]);
-  assert.deepEqual(ship({ progress: { ...pull(), ...wait("code_host") } }), [
-    ...sent,
-    "Checks: unknown",
-    "Merge: expected",
-  ]);
+  const host = ["Code host: now", "Merge: expected"];
+  assert.deepEqual(ship({ progress: { ...pull(), ...wait("code_host") } }), [...sent, ...host]);
+  assert.deepEqual(ship({ progress: { pullRequest: { variant: "unknown" }, ...wait("code_host") } }), host);
+  assert.deepEqual(ship({ progress: { ...pull(), ...wait("code_host") } }, 6), host);
   assert.deepEqual(ship({ progress: pull(true) }), [...sent, "Checks: done", "Merge: done"]);
 });
 

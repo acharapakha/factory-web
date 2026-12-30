@@ -68,7 +68,7 @@ export function segmentsOf(path: Path | undefined, read: CheckpointsRead = { sta
     const tookMs = visits && part.state === "done" ? totalOf(visits) : undefined;
     return {
       part,
-      word: wordOf(part.state, fresh),
+      word: wordOf(part, fresh),
       current: fresh && CURRENT.has(part.state),
       ...(visits && { visits }),
       ...(tookMs !== undefined && { tookMs }),
