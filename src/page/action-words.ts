@@ -104,7 +104,7 @@ function stateText(told: Told, now: number): string {
   switch (outcome.state) {
     case "done":
       if (action.kind === "take_over" && !outcome.kept)
-        return "Taken over. The factory named no folder with kept work.";
+        return `Taken over. No folder with kept work was named. To ask again, run take-over ${action.itemId} in the terminal.`;
       if (action.kind === "report") return `Reported “${action.outcome}”. The factory checks the step separately.`;
       if (action.kind === "direction")
         return action.choice === "decline" ? "Direction declined." : `Direction ${action.choice} recorded.`;

@@ -5,7 +5,6 @@ import capabilities from "@acharapakha/factory-client/examples/projects/ProjectC
 };
 import work from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import { createClient } from "@acharapakha/factory-client/sdk";
-import { canTakeOver } from "../src/actions.ts";
 import type { Board, TicketQueue } from "../src/page/client.ts";
 import type { QueueState } from "../src/page/controller.ts";
 import { type Lane, type LaneRow, type Lanes, lanesOf } from "../src/page/lanes.ts";
@@ -77,7 +76,7 @@ test("the released client reads a takeover even when the queue and approval stil
   const login = { projectId, baseUrl: "http://127.0.0.1:1", token: "synthetic" };
   const reads = boardReads(login, 0);
   const result = await reads.board();
-  assert.deepEqual(result.operations, canTakeOver(createClient(login)) ? ["TakeOverWork"] : []);
+  assert.deepEqual(result.operations, "takeOverWork" in createClient(login) ? ["TakeOverWork"] : []);
   const board = boardOf(result.items, { approvals: [openApproval({ itemId: item.status.itemId })] });
   const { work: progress, needs, runs } = summary(board, BASE_NOW, true);
   assert.deepEqual([progress[0]?.state, needs.length, runs.running.length, hasRoom(board)], ["taken_over", 0, 0, true]);

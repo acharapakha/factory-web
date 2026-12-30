@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { statusSentence } from "@acharapakha/factory-client/words";
 import { ticketsToDo } from "../src/page/queue-view.ts";
 import { segmentsOf } from "../src/page/segments.ts";
 import { itemOf, viewOf } from "../src/page/view.ts";
@@ -15,7 +16,10 @@ test("a stalled start can still be cancelled", () => {
   assert.ok(row);
   const status = { ...row.status, status: "received" as const, lastTransitionAt: EARLIER };
   const { card } = itemOf({ ...board, items: [{ ...row, status }] }, status.itemId, NOW);
-  assert.deepEqual(card?.cancel, { kind: "cancel", itemId: "item-1", revision: status.revision });
+  const facts = { work: status, reason: row.reason, progress: row.progress, openApprovals: 0, openQuestion: false };
+  assert.equal(card?.state, "stuck");
+  assert.equal(card.next, statusSentence(facts, NOW).next);
+  assert.deepEqual(card.cancel, { kind: "cancel", itemId: "item-1", revision: status.revision });
 });
 
 test("the board offers an explicit decision at the revision whose workflow was missing", () => {

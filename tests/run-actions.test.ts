@@ -98,5 +98,8 @@ test("a takeover names every kept folder and until when, or says that there is n
   assert.deepEqual(kept.state === "done" && kept.kept, { paths: folders, until });
   assert.equal(text(kept), "Taken over.");
   folders = [];
-  assert.equal(text(await act(press)), "Taken over. The factory named no folder with kept work.");
+  assert.equal(
+    text(await act(press)),
+    "Taken over. No folder with kept work was named. To ask again, run take-over item-1 in the terminal.",
+  );
 });
