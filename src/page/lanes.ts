@@ -2,15 +2,15 @@
 import type { Board } from "../reads.ts";
 import type { QueueState } from "./controller.ts";
 import { evaluateQueue, openElsewhere, type QueueCard, queueBeside, ticketsToDo } from "./queue-view.ts";
-import { type ApprovalCard, type Card, itemNamed, viewOf } from "./view.ts";
+import { type ApprovalCard, byLatestStart, type Card, trackerEnded, viewOf } from "./view.ts";
 
 export type Lane = "queue" | "progress" | "attention" | "delivered";
 
 /** The groups of each lane, in the order of their rows. */
 const GROUPS = {
-  queue: ["ready", "was_ready", "blocked", "failed", "cancelled", "unknown"],
-  progress: ["working", "waiting", "started_problem"],
   attention: ["approval", "needs_you", "stuck"],
+  progress: ["working", "waiting", "started_problem"],
+  queue: ["failed", "ready", "was_ready", "blocked", "unknown", "past_failure", "cancelled"],
   delivered: ["delivered"],
 } as const satisfies Record<Lane, readonly string[]>;
 export type Group = (typeof GROUPS)[Lane][number];
@@ -33,8 +33,10 @@ export interface LaneRow {
   readonly approvals: readonly ApprovalCard[];
   /** The tracker's card of the ticket, when it has one. */
   readonly tracker?: QueueCard;
-  /** Other attempts of the ticket that are over, the last start first. */
+  /** Other loaded attempts of the ticket, the last start first. */
   readonly history: readonly Card[];
+  /** A cancellation, or a failure that is older or resolved in the tracker. */
+  readonly folded?: true;
 }
 
 export interface Lanes {
@@ -52,7 +54,6 @@ export interface Lanes {
 
 const RECENT = 3;
 const LANES = Object.keys(GROUPS) as Lane[];
-const OVER: readonly Card["state"][] = ["delivered", "failed", "cancelled"];
 
 function placeOf({ state }: Card, asked: boolean): Pick<LaneRow, "lane" | "group"> {
   if (asked) return { lane: "attention", group: "approval" };
@@ -111,25 +112,28 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
   const requests = Map.groupBy(view.approvals, ({ itemId }) => itemId);
 
   const rows: LaneRow[] = [];
-  for (const [key, cards] of Map.groupBy(work.values(), ({ ticket }) => ticket)) {
-    // Only the items of this ticket, so that no other one is named by an ID that reads like its key.
-    const counts = itemNamed({ ...board, items: board.items.filter(({ ticket }) => ticket.key === key) }, key);
-    const apart = (card: Card) => card.itemId === counts || requests.has(card.itemId) || !OVER.includes(card.state);
-    const history = cards.filter((card) => !apart(card)).toSorted((a, b) => b.startedAt.localeCompare(a.startedAt));
-    for (const card of cards.filter(apart)) {
-      const record = records.get(card.itemId);
-      rows.push({
-        id: `item:${card.itemId}`,
-        ...placeOf(card, requests.has(card.itemId)),
-        ...factsOf(key, card.title),
-        itemId: card.itemId,
-        state: card.state,
-        card,
-        ...(record && { record }),
-        approvals: requests.get(card.itemId) ?? [],
-        history: card.itemId === counts ? history : [],
-      });
-    }
+  const cards = board.items.flatMap(({ status }) => work.get(status.itemId) ?? []);
+  for (const [key, attempts] of Map.groupBy(cards, ({ ticket }) => ticket)) {
+    const [card, ...history] = attempts.toSorted(byLatestStart);
+    if (!card) continue;
+    const record = records.get(card.itemId);
+    const approvals = requests.get(card.itemId) ?? [];
+    const place = placeOf(card, approvals.length > 0);
+    const resolved = place.group === "failed" && trackerEnded(card, toDo);
+    const folded = place.group === "cancelled" || (place.group === "failed" && !view.failed.includes(card));
+    rows.push({
+      id: `item:${card.itemId}`,
+      ...place,
+      ...(resolved && { group: "past_failure" }),
+      ...factsOf(key, card.title),
+      itemId: card.itemId,
+      state: card.state,
+      card,
+      ...(record && { record }),
+      approvals,
+      history,
+      ...(folded && { folded: true }),
+    });
   }
 
   const worked = new Set(rows.map(({ key }) => key));

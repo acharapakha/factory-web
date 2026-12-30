@@ -15,13 +15,14 @@ export const layouts = [
   { list: "2", name: "Graph", icon: "graph" },
 ] as const;
 
-export const names = { queue: "Queue", progress: "In progress", attention: "Needs you", delivered: "Delivered" };
+export const names = { attention: "Needs you", progress: "In progress", queue: "Queue", delivered: "Delivered" };
 export const labels: Record<Group, string> = {
   started_problem: "Outside the factory",
   ready: "Ready",
   was_ready: "Previously ready",
   blocked: "Blocked",
   failed: "Failed",
+  past_failure: "Failed",
   cancelled: "Cancelled",
   unknown: "State unknown",
   working: "Working",
@@ -172,6 +173,7 @@ function queueAllows(board: Board, queue: BoardSnapshot["queue"], coverage: Lane
 
 export function canStart(row: LaneRow, board: Board, queue: BoardSnapshot["queue"], coverage: Lanes["coverage"]) {
   return (
+    row.group !== "past_failure" &&
     hasRoom(board) &&
     queueAllows(board, queue, coverage) &&
     (!row.tracker || row.tracker.state === "ready") &&
@@ -221,8 +223,10 @@ export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>,
   const query = choices.q ?? "";
   const filtered = !!(query || status !== "all" || priority);
   const rows = priority ? all.rows.filter((r) => r.priority === priority) : all.rows;
+  const matches = filterRows(rows, { query, status });
+  const folded = filtered ? [] : matches.filter((row) => row.folded);
   const pages = filteredLanes(
-    { ...all, rows },
+    { ...all, rows: folded.length ? rows.filter((row) => !row.folded) : rows },
     { query, status },
     {
       queue: Number(choices.batch0),
@@ -234,6 +238,6 @@ export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>,
     },
     selected,
   );
-  const matches = filterRows(rows, { query, status });
-  return { pages, matches, query, priority, status, filtered };
+  const failed = all.rows.filter((row) => row.group === "failed").length;
+  return { pages, matches, folded, failed, query, priority, status, filtered };
 }

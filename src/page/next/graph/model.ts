@@ -1,6 +1,6 @@
 // The tickets of the board and the arrows between them, as data for a graph. Pure.
 import type { TicketQueue } from "../../../queue-read.ts";
-import type { Group, Lane, LaneRow } from "../../lanes.ts";
+import type { Group, LaneRow } from "../../lanes.ts";
 
 type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
 
@@ -31,9 +31,6 @@ export interface Graph {
   /** `unknown`: the tracker gave no answer, so nobody can tell which arrows there are. */
   readonly links: "known" | "unknown";
 }
-
-/** Of several rows of one ticket, the one in the first of these lanes stands for it. */
-const FIRST: readonly Lane[] = ["attention", "progress", "queue", "delivered"];
 
 /** The groups of the work that the factory has under way. No blocker changes their state. */
 const UNDER_WAY: Partial<Record<Group, NodeState>> = {
@@ -68,11 +65,8 @@ export function graphOf(
   shown?: readonly LaneRow[],
 ): Graph {
   const sought = shown && new Set(shown.map(({ key }) => key));
-  const eligible = shown ? rows.filter((row) => !sought?.has(row.key) || shown.includes(row)) : rows;
   const listed = new Map(tickets?.map((ticket) => [ticket.key, ticket]));
-  const rowOfKey = new Map<string, LaneRow>();
-  for (const row of eligible.toSorted((a, b) => FIRST.indexOf(a.lane) - FIRST.indexOf(b.lane)))
-    if (!rowOfKey.has(row.key)) rowOfKey.set(row.key, row);
+  const rowOfKey = new Map(rows.map((row) => [row.key, row]));
 
   // What each open ticket waits for, each blocker once, with the state that the tracker gives it.
   const before = new Map<string, ReadonlyMap<string, Ticket["dependsOn"][number]["state"]>>();
@@ -101,9 +95,9 @@ export function graphOf(
     ...(title !== undefined && { title }),
     state,
   });
-  const nodes: GraphNode[] = eligible.flatMap((row) => {
+  const nodes: GraphNode[] = rows.flatMap((row) => {
     const { key, title, lane } = row;
-    if (rowOfKey.get(key) !== row || (lane === "delivered" && !named.has(key) && !sought?.has(key))) return [];
+    if (lane === "delivered" && !named.has(key) && !sought?.has(key)) return [];
     return { ...nodeOf(key, stateOf(row, !!before.get(key)?.size), title), row };
   });
   for (const key of named) {

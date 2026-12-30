@@ -6,6 +6,7 @@ import { useKeptPlace } from "../../kept-place.ts";
 import { type Lane, type LaneRow, lanesOf } from "../../lanes.ts";
 import type { Sent } from "../../presses.ts";
 import { hashOf } from "../../routes.ts";
+import { clock } from "../../view.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import type { Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
@@ -34,6 +35,7 @@ import "./board.css";
 const Graph = lazy(() => import("../graph/Graph.tsx"));
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
 const lanes = Object.keys(names) as Lane[];
+const batchLanes: readonly Lane[] = ["queue", "progress", "attention", "delivered"];
 interface Props {
   board: Board;
   data: Summary;
@@ -69,12 +71,11 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const { rows, coverage } = all;
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
-  const { pages, matches, query, priority, status, filtered } = resultsOf(all, choices, selected);
+  const { pages, matches, folded, failed, query, priority, status, filtered } = resultsOf(all, choices, selected);
   const wantNumbers =
     !!rows.length && !filtered && !list && !graph && coverage.work.older && (!state.itemId || !!base.peek);
   useEffect(() => (wantNumbers ? controller.openNumbers() : undefined), [controller, wantNumbers]);
-  const lane =
-    lanes.find((l) => l === choices.lane) ?? (filtered ? lanes.find((l) => pages[l].total) : undefined) ?? "queue";
+  const lane = lanes.find((l) => l === choices.lane) ?? lanes.find((l) => pages[l].total) ?? "queue";
   const search = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
 
@@ -101,14 +102,14 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   function filter(patch: Record<string, string>, replace = false) {
     change({ batch0: "", batch1: "", batch2: "", batch3: "", batch4: "", lane: "", ...patch }, replace);
   }
-  function pager(page: RowPage, index: number) {
+  function pager(page: RowPage, index: number, lane?: Lane) {
     if (!page.hasNext && !page.hasPrevious) return null;
     function go(n: number) {
       // The page of a selected row would win. Not every browser moves the focus to a pressed button.
       select(undefined);
       change({ [`batch${index}`]: n ? String(n) : "" });
       requestAnimationFrame(() => {
-        const column = document.querySelectorAll<HTMLElement>(".laneBody")[index];
+        const column = lane && document.querySelector<HTMLElement>(`[data-lane="${lane}"] .laneBody`);
         if (column) column.scrollTop = 0;
         (column?.querySelector<HTMLElement>(".entryRow") ?? top.current)?.focus();
       });
@@ -168,11 +169,18 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                   Tracker ↗
                 </a>
               )}
-              {row.history.map((c) => (
-                <a key={c.itemId} className="link" href={hashOf({ ...base, peek: { name: c.itemId, tab: 0 } })}>
-                  Earlier {labels[c.state]} · {c.itemId}
-                </a>
-              ))}
+              {row.history.length > 0 && (
+                <details>
+                  <summary>History · {row.history.length}</summary>
+                  {row.history.map((c) => (
+                    <div key={c.itemId}>
+                      <a className="link" href={hashOf({ ...base, peek: { name: c.itemId, tab: 0 } })}>
+                        {labels[c.state]} · {clock(c.startedAt)}
+                      </a>
+                    </div>
+                  ))}
+                </details>
+              )}
               {start && (
                 <button
                   type="button"
@@ -191,6 +199,12 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
       </div>
     );
   }
+  const olderRows = folded.length > 0 && (
+    <details className="foldedTickets">
+      <summary>Older failures and cancellations · {folded.length}</summary>
+      {folded.map(entry)}
+    </details>
+  );
   const tracker = trackerOf(board, state.queue);
   const tickets = tracker?.answer?.list.tickets;
   const content = (
@@ -218,6 +232,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
           {Object.entries(statuses).map(([v, name]) => (
             <option key={v} value={v}>
               {name}
+              {v === "failed" && ` · ${failed}`}
             </option>
           ))}
         </select>
@@ -317,7 +332,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
               : "There is no work to display."}
           </p>
         </div>
-      ) : !pages.list.total ? (
+      ) : !matches.length ? (
         <div className="surface pad">
           <h2>No matches among loaded tickets</h2>
           <p>Try a different search or clear the filters.</p>
@@ -326,7 +341,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
         <PageBoundary address="graph">
           <Suspense fallback={<p role="status">Drawing the graph…</p>}>
             <Graph
-              rows={all.rows}
+              rows={filtered ? rows : rows.filter((row) => !row.folded)}
               shown={filtered ? matches : undefined}
               sought={JSON.stringify([query, status, priority])}
               {...{ tickets }}
@@ -339,6 +354,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
         <>
           <div className="surface rows">{pages.list.rows.map(entry)}</div>
           {pager(pages.list, 4)}
+          {olderRows}
         </>
       ) : (
         <>
@@ -355,12 +371,12 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
             ))}
           </select>
           <div className="lanes">
-            {lanes.map((l, index) => {
+            {lanes.map((l) => {
               const { rows: shown, total } = pages[l];
               const count = laneCount(l, {
                 board,
                 all,
-                total,
+                total: total + (l === "queue" ? folded.length : 0),
                 filtered,
                 numbers: state.numbers,
                 now: state.now,
@@ -369,25 +385,31 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                 unplaced,
               });
               return (
-                <section key={l} className="lane" data-selected={lane === l} aria-label={names[l]}>
+                <section key={l} className="lane" data-lane={l} data-selected={lane === l} aria-label={names[l]}>
                   <h2 className="row">
                     <i className={`dot-${l}`} />
                     {names[l]} <span className="count">{count}</span>
                   </h2>
                   <div className="laneBody">
-                    {!shown.length && (
+                    {!shown.length && !(l === "queue" && olderRows) && (
                       <p>{filtered ? "No loaded matches" : count === "0" ? "No tickets" : "None loaded"}</p>
                     )}
                     {Array.from(
                       Map.groupBy(shown, (r) => r.group),
                       ([group, items]) => (
                         <div className="laneGroup" key={group}>
-                          {l !== "delivered" && <h3 className="small">{labels[group]}</h3>}
+                          {l !== "delivered" && (
+                            <h3 className="small">
+                              {labels[group]}
+                              {group === "failed" && ` · ${failed}`}
+                            </h3>
+                          )}
                           {items.map(entry)}
                         </div>
                       ),
                     )}
-                    {pager(pages[l], index)}
+                    {pager(pages[l], batchLanes.indexOf(l), l)}
+                    {l === "queue" && olderRows}
                     {l === "attention" && steps > 0 && (
                       <a className="link small" href={hashOf(inboxRoute)}>
                         {steps} manual {steps === 1 ? "step" : "steps"} in the inbox

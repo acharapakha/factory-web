@@ -8,10 +8,14 @@ import {scenarioSource} from "./scenario-source.ts";
 import {itemRow,openApproval,sampleBoard,sampleQueue,visit} from "../../tests/examples.ts";
 const now=Date.now();
 const at=m=>new Date(now-m*60000).toISOString();
+const attempt=(id,key,title,status,minutes)=>{
+ const row=itemRow(id,key,title,status);
+ return {...row,startedAt:at(minutes+25),status:{...row.status,lastTransitionAt:at(minutes)}};
+};
 const board=sampleBoard({asOf:at(0),approvals:[]});
 board.items=[
  itemRow("active","working","Review a change","running",{stageId:"review",phase:"in_turn",traversalSeq:2}),
- itemRow("last","failed","An earlier attempt","failed"),
+ attempt("last","failed","An earlier attempt","failed",0),
  itemRow("pause","paused","Waiting for input","paused"),
  ...Array.from({length:5},(_,i)=>itemRow("closed"+i,"done"+i,"Delivery "+i,"closed",{minutesAgo:i+1}))
 ];
@@ -23,11 +27,17 @@ ready.title="Ready for work";
 blocked.key="dependent";
 blocked.dependsOn=[{key:"working",state:"open"},{key:"missing",state:"cancelled"}];
 const params=new URLSearchParams(location.search);
+if(params.has("history")){
+ board.items.push(
+   attempt("old-failure","done0","Failure before delivery","failed",1500),
+   attempt("tracker-done","tracker-done","Closed in tracker","failed",60),
+   attempt("cancelled","cancelled","Cancelled attempt","cancelled",20)
+ );
+ q.answer.list.tickets.push({...ready,key:"failed"});
+}
 if(params.has("many"))q.answer.list.tickets=Array.from({length:60},(_,i)=>({...ready,key:"task"+i,title:"A long "+ "word".repeat(45)+i}));
 if(params.has("restart")){
  board.items.push(itemRow("cancelled",ready.key,ready.title,"cancelled"));
- board.items[1].startedAt=at(10);
- board.items[1].status.lastTransitionAt=at(1);
  q.answer.list.tickets.push({...ready,key:"failed",state:"started"});
 }
 const presses=[];
@@ -45,9 +55,9 @@ window.presses=presses;
 window.reads=source.reads;
 window.change=mode=>{
  if(mode==="more")source.update({queue:{...q,answer:{...q.answer,list:{...q.answer.list,tickets:[ready,...q.answer.list.tickets]}}}});
- if(mode==="sync")source.update({queue:{...q,answer:{...q.answer,at:at(0),list:{...q.answer.list,tickets:[ready,{...ready,key:"failed"}]}}}});
+ if(mode==="sync")source.update({queue:{...q,answer:{...q.answer,at:at(0),list:{...q.answer.list,tickets:[ready,{...ready,key:"failed"},{...ready,key:"other"}]}}}});
  if(["title","key","group","restore"].includes(mode)){
-   const last=itemRow("last",mode==="key"?"other":"failed",mode==="title"?"Different work":"An earlier attempt",mode==="group"?"cancelled":"failed");
+   const last=attempt("last",mode==="key"?"other":"failed",mode==="title"?"Different work":"An earlier attempt",mode==="group"?"cancelled":"failed",0);
    source.update({board:{...board,items:[last]}});
  }
  if(mode==="unknown")source.update({board:{...board,items:[itemRow("unknown","unknown","Unclear","unknown"),...board.items.slice(1)],
@@ -120,6 +130,7 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
     if (width === 400) await button("Open navigation").click();
     await page.getByRole("link", { name: "Example", exact: true }).click();
     await detached();
+    if (width === 400) await page.getByLabel("Lane", { exact: true }).selectOption("queue");
     await button("Start TICKET-12").waitFor();
     assert.ok((await boardFiles()) > 0);
     assert.equal(
@@ -168,6 +179,39 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
   }
 });
 
+// Why: the board should surface the current result while keeping older attempts accessible at either width.
+test("one current card per ticket keeps its earlier attempts in history", async (t) => {
+  const { page, button, url, detached } = await setup(t);
+  const lane = page.getByLabel("Lane", { exact: true });
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${url}?history#board`);
+    const state = page.getByLabel("State", { exact: true });
+    await state.getByRole("option", { name: "Failed · 1", exact: true }).waitFor({ state: "attached" });
+    if (width === 400) {
+      assert.equal(await lane.inputValue(), "attention");
+      await lane.selectOption("delivered");
+    }
+    await page.locator('a.face[href*="peek=closed0"]').click();
+    await page.getByRole("heading", { name: "Delivery 0" }).waitFor();
+    await page.getByText("Other attempts · 1", { exact: true }).click();
+    await page.locator('.peek a[href*="peek=old-failure"]').click();
+    await page.getByRole("heading", { name: "Failure before delivery" }).waitFor();
+    await button("Close peek").click();
+    await detached();
+    if (width === 400) await lane.selectOption("queue");
+    const older = page.getByText("Older failures and cancellations · 2", { exact: true });
+    await older.waitFor();
+    assert.equal(await page.locator(".foldedTickets .entryRow:visible").count(), 0);
+    await older.click();
+    assert.equal(await page.locator(".foldedTickets .entryRow:visible").count(), 2);
+    await state.selectOption("failed");
+    assert.deepEqual(await page.locator(".entryRow:visible").evaluateAll((rows) => rows.map((row) => row.id)), [
+      "item:last",
+    ]);
+  }
+});
+
 // Why: the next page must be reachable on a phone and survive reload.
 test("the list keeps fifty rows at a time", async (t) => {
   const { page, button, url } = await setup(t);
@@ -187,7 +231,7 @@ test("the list keeps fifty rows at a time", async (t) => {
   assert.equal(await page.locator(".ticketrow").count(), 18);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await button("Previous 50").click();
-  await page.locator(".ticketrow").first().getByText("task0").waitFor();
+  await button("Start task0").waitFor();
 });
 
 // Why: losing capacity or the tracker answer while a question is open must withdraw the action.
@@ -280,7 +324,7 @@ test("both layouts search the whole loaded board and remember each filter", asyn
 test("a pager press without focus can return to the page already in the address", async (t) => {
   const { page, button, url } = await setup(t);
   await page.goto(`${url}?many#board`);
-  await button("Start task49").focus();
+  await button("Start task48").focus();
   await change(page, "more");
   await button("Previous 50").evaluate((el) => (el as HTMLButtonElement).click());
   await button("Start TICKET-12").waitFor();
@@ -299,6 +343,7 @@ test("a changed title, key or group withdraws confirmation even when the row can
     assert.equal(await button("Confirm start").count(), 0);
     await page.keyboard.press("Escape");
     await detached();
+    if (field === "group") await page.getByText("Older failures and cancellations · 1", { exact: true }).click();
     await button(field === "key" ? "Start again other" : "Start again failed").waitFor();
     await change(page, "restore");
   }
@@ -320,6 +365,7 @@ test("a failed row and its peek wait for sync and a ready cancellation can resta
   await page.keyboard.press("Escape");
   await detached();
   await button("Start again failed").waitFor();
+  await page.getByText("Older failures and cancellations · 1", { exact: true }).click();
   await button("Start again TICKET-12").click();
   assert.doesNotMatch(await page.getByRole("dialog").innerText(), /fail/i);
   await button("Confirm start").click();
@@ -449,7 +495,7 @@ test("board rows hold their position from the start question through every answe
       ["refused", "Refused,"],
       ["lost", "Outcome unknown"],
     ] as const) {
-      await page.goto(`${url}?late&${mode}#board`);
+      await page.goto(`${url}?late&${mode}#board?lane=queue`);
       const start = button("Start TICKET-12");
       await start.waitFor();
       await page.evaluate(() => document.fonts.ready.then(() => true));
@@ -484,7 +530,7 @@ test("the answer that is new or changed is in sight after several starts", async
   const { page, url, button, detached } = await setup(t);
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${url}?many&lost&w=${width}#board`);
+    await page.goto(`${url}?many&lost&w=${width}#board?lane=queue`);
     const seen = (index: number) =>
       page.waitForFunction((i) => {
         const box = document.querySelector(".startAnswers")?.getBoundingClientRect();

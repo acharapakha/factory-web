@@ -60,6 +60,7 @@ function hasStatus(row: LaneRow, status: Status): boolean {
     case "stopped":
       return isStopped(row);
     case "failed":
+      return row.group === "failed";
     case "cancelled":
     case "unknown":
       return row.state === status;

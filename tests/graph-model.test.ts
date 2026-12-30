@@ -134,39 +134,23 @@ test("a delivered ticket is there only while an open one still names it", () => 
   assert.deepEqual(arrows(result), ["EX-1>EX-4 holds"]);
 });
 
-test("a ticket with two open items has one node, and the one that needs the owner counts", () => {
+test("a ticket with two open items has one node for its newest attempt", () => {
   const result = graph(
     [ticket("EX-1"), ticket("EX-2", ["EX-1"])],
-    [running("item-1", "EX-2"), running("item-2", "EX-2")],
-    { approvals: [openApproval({ itemId: "item-2" })] },
+    [
+      { ...running("item-1", "EX-2"), startedAt: new Date(BASE_NOW - 60 * 60_000).toISOString() },
+      running("item-2", "EX-2"),
+    ],
+    { approvals: [openApproval({ itemId: "item-1" })] },
   );
   assert.deepEqual(
     result.nodes.map(({ key, state, row }) => [key, state, row?.itemId]),
     [
+      ["EX-2", "working", "item-2"],
       ["EX-1", "ready", undefined],
-      ["EX-2", "owner", "item-2"],
     ],
   );
   assert.deepEqual(arrows(result), ["EX-1>EX-2"]);
-});
-
-// Why: a search for one attempt must show and open that attempt, as the list does.
-test("of the attempts of one ticket, one that search and filters leave stands for it", () => {
-  const items = [running("a", "EX-1"), running("b", "EX-1"), running("c", "EX-2")];
-  const { rows } = lanesOf(
-    { ...sampleBoard(), items },
-    { readAt: BASE_NOW, failed: false, refreshing: false },
-    BASE_NOW,
-    true,
-  );
-  for (const itemId of ["a", "b"]) {
-    const shown = rows.filter((row) => row.itemId === itemId);
-    const { nodes } = graphOf(rows, undefined, shown);
-    assert.deepEqual(
-      nodes.map((node) => node.row?.itemId),
-      [itemId],
-    );
-  }
 });
 
 // Why: the Delivered filter and a search choose the cards, as in the list.
