@@ -183,7 +183,7 @@ function List(props: Props) {
           {list?.state === "listed" && canAdd(adding) && addButton}
         </div>
       )}
-      <ListStatus {...{ snapshot, now }} connected />
+      <ListStatus {...{ projects, snapshot, now }} connected />
       {unavailable && <Notice>{unavailable}</Notice>}
       <div className="stack factory" {...place}>
         {empty && (

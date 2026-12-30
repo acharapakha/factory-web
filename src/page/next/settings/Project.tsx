@@ -19,6 +19,7 @@ import {
   refreshing,
   tracker,
   trackerReason,
+  unreadableList,
   unreported,
   when,
 } from "./facts.ts";
@@ -40,9 +41,10 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const name = row?.name ?? (current || "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
+  const noList = list ? undefined : snapshot.problem ? unreadableList : "Waiting for the project list.";
   const missing = (
-    <span className="muted" title="The project list didn't include this detail.">
-      The factory doesn't tell the board.
+    <span className="muted" title={noList ?? "The project list didn't include this detail."}>
+      {noList ? "Unknown" : "The factory doesn't tell the board."}
     </span>
   );
   const action = row && controlOf(row);
@@ -63,7 +65,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const { busy, later, source } = syncTiming(current, queue, now);
   const syncDisabled = busy || !!later;
   const blocked = unready(snapshot, now);
-  const unavailable = old ? oldList : !row && list?.state !== "older" ? missingState : undefined;
+  const unavailable = noList ?? (old ? oldList : !row && list?.state !== "older" ? missingState : undefined);
   const status = pending ? unknownFact("Refreshing…", refreshing) : startStatus(row, admission, unavailable);
   const sync = board ? tracker(current, queue, now) : "Tracker couldn't be read";
   const syncReason = board ? trackerReason(current, queue, now) : reason;
@@ -93,7 +95,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
         <h2 ref={heading} tabIndex={-1}>
           {name}
         </h2>
-        <Pill {...{ old, row, pending }} />
+        {list && <Pill {...{ old, row, pending }} />}
         <span className="grow" />
         {current && (!row || canOpen(row)) && (
           <a id="openProject" className="button" href={address(current)}>
@@ -102,7 +104,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
         )}
       </div>
       {row && !pending && (row.state !== "ready" || row.problem) && <p>{words.projectText(row, closed)}</p>}
-      <ListStatus {...{ snapshot, now }} />
+      <ListStatus {...{ projects, snapshot, now }} />
       {fresh && board ? (
         <div className="row wrap">
           <p className="small">Board updated at {when(board.asOf, now)}</p>

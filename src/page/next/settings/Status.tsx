@@ -13,6 +13,7 @@ import {
   refreshing,
   starts,
   unknownStarts,
+  unreadableList,
   unreadableStarts,
   unreported,
   when,
@@ -52,23 +53,35 @@ export function startStatus(row: ProjectRow | undefined, admission: Admission | 
 }
 
 export function ListStatus({
+  projects,
   snapshot,
   now,
   connected,
 }: {
+  projects: ProjectsStore;
   snapshot: ProjectsSnapshot;
   now: number;
   connected?: boolean;
 }) {
   const { list, at, problem } = snapshot;
+  if (!list)
+    return problem ? (
+      <Notice>
+        <strong>{unreadableList}</strong> {PROBLEMS[problem]}{" "}
+        <button type="button" aria-label="Retry project list" onClick={projects.retry}>
+          Retry
+        </button>
+      </Notice>
+    ) : (
+      <p role="status">Asking the factory…</p>
+    );
   if (isOld(snapshot, now))
     return (
       <Notice>
-        {list && at && <strong>Old project list from {when(at, now)}.</strong>}
+        {at && <strong>Old project list from {when(at, now)}.</strong>}
         {problem && PROBLEMS[problem]} Project controls are unavailable. This page retries automatically.
       </Notice>
     );
-  if (!list) return <p role="status">Asking the factory…</p>;
   return connected && at && list.state !== "not_for_login" ? (
     <p className="small lastRead">Connected · Last read at {when(at, now)}</p>
   ) : null;

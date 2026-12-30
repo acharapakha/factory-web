@@ -9,7 +9,8 @@ export const unreadableStarts = "Starts couldn't be read";
 export const unreported = "The board didn't report capacity or start mode.";
 export const oldList = "The project list is old.";
 export const missingState = "The factory didn't report this project's state.";
-export const refreshing = "Waiting for a new project list after the change.";
+export const unreadableList = "Projects couldn't be read.";
+export const refreshing = "Waiting for a new project list after the request.";
 export const unknownStarts = "Start status unknown";
 
 export function starts(state: ProjectRow["state"] | undefined, admission?: Admission) {
