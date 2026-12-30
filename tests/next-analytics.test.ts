@@ -115,6 +115,16 @@ const spend = { priceListDate: "2030-01-01", tickets: [{ ticket: "TICKET-12", tr
 const week = { range: "custom", from: "2030-01-09", to: "2030-01-15" };
 const midnight = "2030-01-16T00:00Z";
 
+test("a takeover contributes no delivery time or cost to the factory totals", () => {
+  const delivered = attempt(0, 14);
+  const taken = attempt(1, 180, "taken_over");
+  const { values } = read({ attempts: [delivered, taken], spend });
+  assert.equal(values.taken_over.value, "1");
+  assert.equal(values.delivered.value, "1");
+  assert.equal(values.median?.value, "14m 0s");
+  assert.equal(values.cost?.value, "$1.01");
+});
+
 // Why: equal daily output looks like a drop when the last day has barely started.
 test("only completed periods compare totals, including the rolling 24 hours", () => {
   for (const choices of [{ range: "7" }, week, { ...week, from: "2030-01-10", to: "2030-01-16" }]) {

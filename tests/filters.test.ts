@@ -31,7 +31,7 @@ const lanesWith = (rows: readonly LaneRow[], coverage?: Lanes["coverage"]): Lane
 
 const all: Filter = { query: "", status: "all" };
 const text = (query: string): Filter => ({ query, status: "all" });
-const first: Pages = { queue: 0, progress: 0, attention: 0, delivered: 0, list: 0, older: false };
+const first: Pages = { queue: 0, progress: 0, attention: 0, delivered: 0, taken_over: 0, list: 0, older: false };
 const ids = (rows: readonly LaneRow[]) => rows.map(({ id }) => id);
 
 /** A record with only what the filters read. */

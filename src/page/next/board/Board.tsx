@@ -8,6 +8,7 @@ import { TrackerLink } from "../../parts.tsx";
 import type { Sent } from "../../presses.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
+import { unknownTrackerState } from "../../view.ts";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
 import type { Summary } from "../overview/summary.ts";
@@ -79,9 +80,11 @@ export default function BoardPage({ board, data, base, state, controller, pendin
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
   const { pages, matches, folded, query, priority, status, filtered } = resultsOf(all, choices, selected);
+  const hasTakeovers = rows.some(({ lane }) => lane === "taken_over");
+  const columns = laneOrder.filter((l) => l !== "taken_over" || hasTakeovers);
   const lane =
-    laneOrder.find((l) => l === choices.lane) ??
-    laneOrder.find((l) => matches.some((row) => row.lane === l)) ??
+    columns.find((l) => l === choices.lane) ??
+    columns.find((l) => matches.some((row) => row.lane === l)) ??
     "attention";
   const search = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
@@ -115,18 +118,18 @@ export default function BoardPage({ board, data, base, state, controller, pendin
     navigate(hashOf({ ...base, choices: next }), replace);
   }
   function filter(patch: Record<string, string>, replace = false) {
-    change({ batch0: "", batch1: "", batch2: "", batch3: "", batch4: "", lane: "", ...patch }, replace);
+    change({ batch0: "", batch1: "", batch2: "", batch3: "", batch4: "", batch5: "", lane: "", ...patch }, replace);
   }
   function pager(page: RowPage, lane: Lane | "list") {
     if (!page.hasNext && !page.hasPrevious) return null;
     function go(n: number) {
       // The page of a selected row would win. Not every browser moves the focus to a pressed button.
       select(undefined);
-      const index = lane === "list" ? batchLanes.length : batchLanes.indexOf(lane);
+      const index = batchLanes.indexOf(lane);
       change({ [`batch${index}`]: n ? String(n) : "" });
       requestAnimationFrame(() => {
         const column =
-          lane === "list" ? undefined : document.querySelectorAll<HTMLElement>(".laneBody")[laneOrder.indexOf(lane)];
+          lane === "list" ? undefined : document.querySelectorAll<HTMLElement>(".laneBody")[columns.indexOf(lane)];
         if (column) column.scrollTop = 0;
         (column?.querySelector<HTMLElement>(".entryRow") ?? top.current)?.focus();
       });
@@ -274,7 +277,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
         <span className="grow" />
         {!graph && pages.list.total > 0 && (
           <span className="small hints">
-            J K rows{!list && laneOrder.filter((l) => pages[l].total).length > 1 && " · H L columns"}
+            J K rows{!list && columns.filter((l) => pages[l].total).length > 1 && " · H L columns"}
           </span>
         )}
         <div className="switch">
@@ -331,6 +334,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
           </PageBoundary>
         </div>
       )}
+      {hasTakeovers && <Notice>{unknownTrackerState}</Notice>}
       {!rows.length ? (
         <div className="surface pad">
           <h2>
@@ -379,14 +383,14 @@ export default function BoardPage({ board, data, base, state, controller, pendin
             value={lane}
             onChange={(e) => change({ lane: e.target.value })}
           >
-            {laneOrder.map((l) => (
+            {columns.map((l) => (
               <option key={l} value={l}>
                 {names[l]}
               </option>
             ))}
           </select>
-          <div className="lanes">
-            {laneOrder.map((l) => {
+          <div className="lanes" data-takeovers={hasTakeovers}>
+            {columns.map((l) => {
               const { rows: shown, total } = pages[l];
               const n = total + (l === "queue" ? folded.length : 0);
               const label = `${n} shown`;
@@ -406,7 +410,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
                       Map.groupBy(shown, (r) => r.group),
                       ([group, items]) => (
                         <div className="laneGroup" key={group}>
-                          {l !== "delivered" && (
+                          {l !== "delivered" && l !== "taken_over" && (
                             <h3 className="small">
                               {labels[group]}
                               {group === "failed" && ` · ${matches.filter((row) => row.group === "failed").length}`}

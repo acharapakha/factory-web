@@ -79,14 +79,32 @@ test("the released client reads a takeover even when the queue and approval stil
   assert.deepEqual(result.operations, "takeOverWork" in createClient(login) ? ["TakeOverWork"] : []);
   const board = boardOf(result.items, { approvals: [openApproval({ itemId: item.status.itemId })] });
   const { work: progress, needs, runs } = summary(board, BASE_NOW, true);
-  assert.deepEqual([progress[0]?.state, needs.length, runs.running.length, hasRoom(board)], ["taken_over", 0, 0, true]);
+  assert.deepEqual([progress[0]?.state, needs.length, runs.running.length, hasRoom(board)], [undefined, 0, 0, true]);
   const { key } = item.ticket;
   const row = only(lanes(board, answered(queueWith([ticket(key)]))), key);
-  assert.deepEqual(place(row), ["progress", "taken_over"]);
+  assert.deepEqual(place(row), ["taken_over", "taken_over"]);
   assert.equal(looks[row.card?.state ?? "unknown"].word, "Taken over");
   assert.equal(row.tracker, undefined);
   assert.equal(row.card?.start, undefined);
   assert.equal(graphOf([row], []).nodes[0]?.state, "taken_over");
+});
+
+test("a taken-over ticket has its own lane even when named by a tracker dependency", () => {
+  const key = "TICKET-12";
+  const board = boardOf([itemRow("item-1", key, "One", "taken_over")]);
+  const queue = queueWith([ticket("TICKET-13", { dependsOn: [{ key, state: "closed" }] })]);
+  assert.deepEqual(place(only(lanes(board, answered(queue)), key)), ["taken_over", "taken_over"]);
+});
+
+test("Overview excludes takeovers from active work and factory deliveries", () => {
+  const board = boardOf([
+    itemRow("item-1", "TICKET-12", "One", "taken_over"),
+    itemRow("item-2", "TICKET-13", "Two", "closed", { minutesAgo: 1 }),
+  ]);
+  const result = summary(board, BASE_NOW, true);
+  assert.deepEqual(result.work, []);
+  assert.equal(result.active, "0");
+  assert.equal(result.deliveries, "1");
 });
 
 test("taking over an older attempt keeps later attempts in history", () => {
@@ -100,7 +118,7 @@ test("taking over an older attempt keeps later attempts in history", () => {
   ]) {
     const board = boardOf(items);
     const row = only(lanes(board), key);
-    assert.deepEqual(place(row), ["progress", "taken_over"]);
+    assert.deepEqual(place(row), ["taken_over", "taken_over"]);
     assert.equal(row.itemId, "item-1");
     assert.deepEqual(
       row.history.map((card) => card.itemId),

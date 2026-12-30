@@ -45,6 +45,12 @@ if(params.has("restart")){
  board.items[1].status.lastTransitionAt=at(1);
  q.answer.list.tickets.push({...ready,key:"failed",state:"started"});
 }
+if(params.has("takeovers")){
+ board.items=[itemRow("outside","TICKET-20","With the owner","taken_over",{minutesAgo:60})];
+ board.admission={...board.admission,activeItemIds:[]};
+ ready.key="TICKET-20";
+ ready.state="started";
+}
 const presses=[];
 const source=scenarioSource({now,initial:{board,queue:q,projects:{state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Example"}]},
  checkpoints:{active:[visit("first","implement","one",[]),visit("second","implement","two",[])]}},
@@ -108,6 +114,27 @@ async function setup(t: TestContext) {
   const detached = () => page.locator("dialog").waitFor({ state: "detached" });
   return { page, button, detached, url: `${address}/` };
 }
+
+test("taken-over tickets have their own group on Overview and Board", async (t) => {
+  const { page, url } = await setup(t);
+  const notice = page.getByText("The tracker’s state is unknown for taken-over tickets.");
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${url}?takeovers&width=${width}`);
+    await page.getByRole("heading", { name: "Taken over", exact: true }).waitFor();
+    await notice.waitFor();
+    await page.goto(`${url}?takeovers&width=${width}#board?lane=taken_over`);
+    const taken = page.getByRole("region", { name: "Taken over", exact: true });
+    const ticket = taken.getByText("With the owner");
+    await ticket.waitFor();
+    const progress = page.locator('section[aria-label="In progress"]');
+    assert.equal(await progress.getByText("With the owner").count(), 0);
+    await ticket.click();
+    const details = page.getByRole("dialog");
+    await details.getByText("Taken over", { exact: true }).waitFor();
+    await details.getByText("The tracker’s state is unknown for taken-over tickets.").waitFor();
+  }
+});
 
 // Why: Overview reads tracker links without loading the board or moving keyboard focus.
 test("a project opens the board on demand and a peek keeps the layout and visit evidence", async (t) => {

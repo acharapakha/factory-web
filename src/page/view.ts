@@ -18,6 +18,8 @@ import { type Path, pathOf } from "./path.ts";
 import { ASKING, knownTasks, WORKING, workingRun } from "./run-state.ts";
 
 // The released client reads open statuses before it has words for them.
+export const unknownTrackerState = "The tracker’s state is unknown for taken-over tickets.";
+
 export const looks = { ...clientLooks, taken_over: { word: "Taken over", mark: "↗" } };
 export type State = keyof typeof looks;
 

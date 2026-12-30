@@ -20,7 +20,7 @@ function board(projectId){
   operations:["ListHumanSteps","GetHumanStepDetails","HumanReport"]};
  return {...sampleBoard({asOf:projectId==="archive"?new Date(now-90000).toISOString():at,
  approvals:[openApproval({itemId:"same",createdAt:at,title:"Publish"})]}),
- projectId,items:[work,done,...(portal?[ending]:[])],...portal,admission:{mode:"manual",activeItemIds:["same"],maxOpen:2,draining:false}};
+ projectId,items:[work,done,...(portal?[ending,itemRow("outside","TICKET-20","With the owner","taken_over")]:[])],...portal,admission:{mode:"manual",activeItemIds:["same"],maxOpen:2,draining:false}};
 }
 const current=new URLSearchParams(location.search).get("project")??"home";
 const source=scenarioSource({now,initial:{board:board(current),projects:{state:"listed",rows}},
@@ -55,6 +55,11 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     await page.waitForURL(`${address}/${hashes[0]}`);
     await main.locator("a").filter({ hasText: "Archive" }).filter({ hasText: "Out of date" }).waitFor();
     await main.locator("a").filter({ hasText: "Shop" }).filter({ hasText: "Unavailable" }).waitFor();
+    await main.getByRole("heading", { name: "Taken over", exact: true }).waitFor();
+    await main.getByText("The tracker’s state is unknown for taken-over tickets.").waitFor();
+    const taken = main.locator("a").filter({ has: page.getByText("With the owner", { exact: true }) });
+    await taken.getByText("Taken over", { exact: true }).waitFor();
+    assert.match((await taken.getAttribute("href")) ?? "", /^\/\?project=portal#/);
     await main.getByText("Shipped portal").waitFor();
     const totals = main.locator(".projectTotals");
     assert.deepEqual(await totals.locator("div b").allTextContents(), ["unknown", "unknown", "2"]);

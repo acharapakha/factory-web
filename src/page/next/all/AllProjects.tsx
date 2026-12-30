@@ -4,7 +4,7 @@ import { stageName } from "../../path.ts";
 import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
-import { itemOf } from "../../view.ts";
+import { itemOf, looks, unknownTrackerState } from "../../view.ts";
 import { phaseName } from "../agents/phase.ts";
 import { type ListRoute, overview } from "../navigation.ts";
 import { AgentLink, Decisions, Section } from "../overview/Overview.tsx";
@@ -74,7 +74,7 @@ export default function AllProjects(props: Props) {
   const inbox = page.page === "inbox";
   const agents = page.page === "agents";
 
-  function attempts(kind: "work" | "today" | "unknown" | "failed", title: string, total?: string) {
+  function attempts(kind: "work" | "today" | "unknown" | "failed" | "takenOver", title: string, total?: string) {
     const list = kind === "today" || kind === "failed";
     const rows = known.flatMap(({ data, project }) =>
       data[kind].map((card) => (
@@ -87,6 +87,7 @@ export default function AllProjects(props: Props) {
     return (
       <>
         <Section title={title} {...(total && { count: total })} />
+        {kind === "takenOver" && <Notice>{unknownTrackerState}</Notice>}
         {rows.length ? (
           <div className={list ? "surface rows" : "cards"}>{rows}</div>
         ) : (
@@ -213,6 +214,7 @@ export default function AllProjects(props: Props) {
               {attempts("work", "In progress", all.active)}
               {attempts("unknown", "State unknown")}
               {attempts("failed", "Failed today")}
+              {attempts("takenOver", looks.taken_over.word)}
               {attempts("today", "Delivered today", all.deliveries)}
             </>
           )}
