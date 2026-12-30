@@ -60,6 +60,8 @@ export interface ApprovalDetail {
   readonly would: readonly string[];
   readonly untrusted: boolean;
   readonly critical: Critical;
+  /** The review named by this approval, including one carried over a verified join. */
+  readonly review?: { readonly runId: string; readonly joined: boolean };
   readonly steps: readonly {
     readonly id: string;
     readonly action: string;
@@ -736,6 +738,13 @@ export function boardReads(
         returnsOf(id, signal),
       ]);
       const { scope, bundle } = view;
+      const [review, ...others] = bundle.items.filter(({ ref }) => ref.kind === "agent_review");
+      const joined =
+        change.state === "shown" &&
+        bundle.items.some(
+          ({ ref }) =>
+            ref.kind === "review_after_clean_join" && ref.id === change.commit && ref.provenanceRef === review?.ref.id,
+        );
       return {
         approvalId: scope.approvalId,
         scopeDigest: scope.scopeDigest,
@@ -745,6 +754,7 @@ export function boardReads(
         would: view.consequences.approve.split("\n"),
         untrusted: view.labels.untrusted || bundle.labels.untrusted,
         critical,
+        ...(review && !others.length && { review: { runId: review.ref.id, joined } }),
         steps: scope.steps.map(({ stepId, action, targetRef, artifactRevision, conditions }) => ({
           id: stepId,
           action,

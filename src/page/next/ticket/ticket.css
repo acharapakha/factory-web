@@ -39,6 +39,27 @@
 .full .crumb {
   min-height: 40px;
 }
+.approvalChoices {
+  display: flex;
+  gap: 12px;
+}
+.approvalChoices > div {
+  flex: 1;
+  max-width: 24em;
+  text-align: center;
+}
+.approvalChoices button {
+  width: 100%;
+  margin-bottom: 4px;
+}
+@media (max-width: 480px) {
+  .approvalChoices {
+    gap: 6px;
+  }
+  .ticket .dock .approvalChoices button {
+    padding-inline: 3px;
+  }
+}
 .ticket .tabs {
   margin: 0;
   gap: 14px;
@@ -348,8 +369,12 @@
 .ticket .crumb .live {
   white-space: nowrap;
 }
-.review .subjects {
-  margin-top: -6px;
+.ticket .objections {
+  list-style: decimal;
+  padding-inline-start: 22px;
+}
+.objections li + li {
+  margin-top: 8px;
 }
 .review .warn {
   font-size: var(--text-sm);

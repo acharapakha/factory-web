@@ -1,6 +1,7 @@
-import { fileCountPoint, warningsIn } from "@acharapakha/factory-client/words";
-import { memo } from "react";
+import { quoted } from "@acharapakha/factory-client/words";
+import { Fragment, memo } from "react";
 import type { ApprovalDetail } from "../reads.ts";
+import type { Explanation } from "./approval.ts";
 import type { DiffLine } from "./diff.ts";
 
 /**
@@ -39,11 +40,7 @@ export const Lines = ({ rows, parts }: { readonly rows: readonly Row[]; readonly
 );
 
 /** What the owner has to know before a decision: each warning of the request, and whether it fits the change. */
-export function OpenPoints({ detail: { would, critical, change } }: { readonly detail: ApprovalDetail }) {
-  const warns = warningsIn(would, critical.state === "critical");
-  const points = would.filter((_, index) => warns[index]);
-  const count = change.state === "shown" ? fileCountPoint(would, change.fileCount) : undefined;
-  if (count) points.push(count);
+export function OpenPoints({ points }: Pick<Explanation, "points">) {
   if (points.length === 0) return null;
   return (
     <div className="warn">
@@ -64,44 +61,53 @@ export const NO_CHANGE = {
   differs: "What the factory sent is not the change that this approval is about, so nothing of it is shown.",
 } as const;
 
-export const Request = memo(({ detail }: { readonly detail: ApprovalDetail }) => {
-  const { title, would, untrusted, critical, steps, evidence } = detail;
-  const warns = warningsIn(would, critical.state === "critical");
-  const consequences = (
-    <>
-      {untrusted && <p>Parts of this come from the ticket and the agent. They stand in quotes.</p>}
-      <Lines parts rows={would.map((text, index) => ({ text, ...(warns[index] && { sign: "!" }) }))} />
-    </>
-  );
+export const Request = memo(({ detail, explanation }: { detail: ApprovalDetail; explanation: Explanation }) => {
+  const { title, untrusted, critical, steps, evidence } = detail;
+  const { reasons, objections, points, routine } = explanation;
   return (
     <>
-      <h3>{title}</h3>
-      {critical.state === "critical" && (
-        <ul>
-          {[...new Set(critical.hits.map((hit) => hit.reason))].map((reason) => (
-            <li key={reason}>{reason}</li>
+      {reasons.map((reason, i) => (i === 0 ? <h3 key={reason}>{reason}</h3> : <p key={reason}>{reason}</p>))}
+      {objections.length > 0 && (
+        <ol className="objections" aria-label="Open objections">
+          {objections.map(({ text, paths }, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: recorded review order
+            <li key={index}>
+              <p>
+                {explanation.reviewer} wrote <bdi>{quoted(text)}</bdi>{" "}
+                {paths.length > 0 && (
+                  <code className="small">
+                    (<bdi>{paths.map(quoted).join(", ")}</bdi>)
+                  </code>
+                )}
+              </p>
+            </li>
           ))}
-        </ul>
+        </ol>
       )}
       {critical.state === "critical" && (
         <ul className="subjects" aria-label="What makes it critical">
-          {critical.hits.flatMap(({ rule, subjects, subjectCount }) => [
-            ...subjects.map((subject) => (
-              <li key={`${rule} ${subject}`}>
-                <code>{subject}</code>
-              </li>
-            )),
-            ...(subjectCount > subjects.length ? [<li key={rule}>and {subjectCount - subjects.length} more</li>] : []),
-          ])}
+          {critical.hits.map(({ subjects, subjectCount }, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: recorded order, a rule can occur twice
+            <Fragment key={index}>
+              {subjects.map((subject, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: subjects can repeat
+                <li key={i}>
+                  <code>{subject}</code>
+                </li>
+              ))}
+              {subjectCount > subjects.length && <li>and {subjectCount - subjects.length} more</li>}
+            </Fragment>
+          ))}
         </ul>
       )}
-      <OpenPoints detail={detail} />
+      <OpenPoints points={points} />
       <details>
-        <summary>What approval would do</summary>
-        {consequences}
-      </details>
-      <details>
-        <summary>Steps and evidence</summary>
+        <summary>Technical details</summary>
+        <h3>{title}</h3>
+        <h3>What approval would do</h3>
+        {untrusted && <p>Parts of this come from the ticket and the agent. They stand in quotes.</p>}
+        <Lines parts rows={routine.map((text) => ({ text }))} />
+        <h3>Steps and evidence</h3>
         <Lines
           rows={[
             ...steps.flatMap(({ id, action, target, revision, commit, conditions }) => [
