@@ -8,21 +8,29 @@ export function countReason(...values: string[]) {
 
 export function Count({
   value,
+  reason = missing,
   inline,
+  children,
 }: {
   value: string;
+  reason?: string | undefined;
   /** Links and rows of totals give the explanation once for the whole phrase. */
   inline?: "text" | "link" | "total";
+  children?: string;
 }) {
-  const reason = countReason(value);
+  const text = children ?? countText(value);
   const Tag = inline === "total" ? "b" : "span";
   const className = inline ? undefined : "count";
+  if (!countReason(value)) return <Tag className={className}>{text}</Tag>;
   return (
     <>
-      <Tag className={className} title={reason}>
-        {countText(value)}
+      <Tag className={className} title={reason} aria-hidden="true">
+        {text}
       </Tag>
-      {reason && (!inline || inline === "text") && <span className="visuallyHidden">. {reason}</span>}
+      <span className="visuallyHidden">
+        {text}
+        {(!inline || inline === "text") && `. ${reason}`}
+      </span>
     </>
   );
 }

@@ -451,13 +451,13 @@ test("an unknown state and a decision without a ticket leave empty lanes at zero
   await progress.getByRole("heading", { name: "In progress 0 shown", exact: true }).waitFor();
   await change(page, "older");
   await page.getByText("Capacity and start mode unknown").waitFor();
-  assert.equal(await page.locator(".lane").getByText("Older open tickets may not be loaded.").count(), 3);
+  assert.equal(await page.locator(".lane").getByText("Older tickets may still be open.").count(), 3);
   await change(page, "unplaced");
   const inbox = page.getByRole("link", { name: "Open Inbox" });
   await inbox.waitFor();
   assert.equal(await lane("Needs you").locator(".count").innerText(), "0");
   await lane("Needs you").getByText("None loaded").waitFor();
-  assert.equal(await page.locator(".lane").getByText("Open tickets aren't loaded.").count(), 3);
+  assert.equal(await page.locator(".lane").getByText("2 open tickets aren't loaded.").count(), 3);
   await inbox.click();
   await page.locator(".need").getByText("Critical approval").waitFor();
   await page
@@ -671,19 +671,4 @@ test("blocked Results still tells each start and updates a lost answer on receip
   await page.getByText(/Start TICKET-12 .*Started\./).waitFor();
   await page.getByText(/Start failed .*refused/).waitFor();
   assert.equal((await presses(page)).length, 2);
-});
-
-// Why: the same tracker control switches to a different palette command after a failed sync.
-test("a palette entry expires when Sync changes to Retry", async (t) => {
-  const { page, url, button } = await setup(t);
-  await page.goto(`${url}#board`);
-  await button("Sync Linear").waitFor();
-  await page.keyboard.press("Control+k");
-  await page.locator(".palette input:focus").fill("Sync Linear");
-  await page.locator(".palette button:enabled").waitFor();
-  await change(page, "old");
-  await page.locator(".palette button:disabled").waitFor();
-  await page.keyboard.press("Enter");
-  await page.locator(".palette input:focus").waitFor();
-  await page.locator('[data-palette="Retry queue sync"]').waitFor();
 });

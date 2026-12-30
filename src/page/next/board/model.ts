@@ -52,6 +52,12 @@ export function unplacedOf(needs: readonly Pick<Need, "kind" | "item">[], rows: 
   return { warns: unplaced.length > steps, steps };
 }
 
+export function openTicketsReason(older: boolean, openElsewhere: number | undefined) {
+  if (openElsewhere === undefined && older) return "Older tickets may still be open.";
+  if (openElsewhere)
+    return openElsewhere === 1 ? "1 open ticket isn't loaded." : `${openElsewhere} open tickets aren't loaded.`;
+}
+
 /** Since when the oldest open approval or question of an item waits. */
 export function waitOf(decisions: readonly Decision[], itemId: string): string | undefined {
   return decisions

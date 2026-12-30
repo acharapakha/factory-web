@@ -1,7 +1,7 @@
 // What the hash of the page's address says, and how to write it. Pure: it reads no address and changes no history.
 import { isId } from "./ids.ts";
 
-const PAGES = ["overview", "inbox", "board", "agents", "analytics", "system", "settings"] as const;
+const PAGES = ["overview", "inbox", "board", "agents", "analytics", "settings"] as const;
 export type Page = (typeof PAGES)[number];
 
 /** Activity, Live, Changes, Metrics and Chat. */
@@ -21,7 +21,7 @@ export type Route =
   | {
       readonly kind: "page";
       readonly page: Page;
-      readonly section?: "projects";
+      readonly section?: "projects" | "project";
       /** What the page itself has chosen. Whoever uses a choice checks what it says. */
       readonly choices: Readonly<Record<string, string>>;
       readonly peek?: Target;
@@ -36,7 +36,6 @@ const CHOICES: Readonly<Record<Page, readonly string[]>> = {
   board: ["list", "lane", "filter", "q", "priority", "older", "batch0", "batch1", "batch2", "batch3", "batch4"],
   agents: ["all"],
   analytics: ["range", "from", "to", "interval", "metric", "stat", "split", "drill"],
-  system: [],
   settings: [],
 };
 /** The parameters that say which ticket is open, and where. None of them may come twice. */
@@ -64,7 +63,7 @@ function targetOf(name: string, tab: string, place?: Place): Target | undefined 
   return shown === 2 ? { name, tab: shown, place } : undefined;
 }
 
-function pageRoute(page: Page, params: URLSearchParams, section?: "projects"): Route {
+function pageRoute(page: Page, params: URLSearchParams, section?: "projects" | "project"): Route {
   const choices: Record<string, string> = {};
   for (const key of CHOICES[page]) {
     const value = params.get(key);
@@ -127,8 +126,9 @@ export function routeOf(hash: string): Route {
   }
   if (first === "ticket" && second !== undefined && fourth === undefined)
     return ticketRoute(params, targetOf(second, third ?? "0"));
-  if (first === "settings" && second === "projects" && third === undefined)
-    return pageRoute("settings", params, "projects");
+  if (first === "system" && second === undefined) return pageRoute("settings", params);
+  if (first === "settings" && (second === "projects" || second === "project") && third === undefined)
+    return pageRoute("settings", params, second);
   return isPage(first) && second === undefined ? pageRoute(first, params) : MISSING;
 }
 

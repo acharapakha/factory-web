@@ -9,11 +9,15 @@ import {sampleBoard,sampleQueue,sampleApprovalDetail,openApproval,DIGEST_B} from
 const now=Date.now(), asOf=new Date(now).toISOString();
 const board=sampleBoard({asOf});
 board.admission={mode:"manual",activeItemIds:["item-1","item-2"],maxOpen:6,draining:false};
-board.items[2].ticket.title="Check <b>tags</b>";
-const projects={state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Storefront"},{projectId:"docs",name:"Documentation",state:"ready"}]};
+board.items[2].ticket.title="Start <b>tags</b> 12";
+const projects={state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Storefront"},{projectId:"docs",name:"Docs",state:"paused"}]};
 const queue=sampleQueue({at:asOf});
-queue.answer.list.tickets[0].key="TICKET-12";
 const talk=(revision,runId="writer")=>({"item-1":{writer:{runId,revision},remarks:[]}});
+if (mode==="stop") {
+  board.items[0].ticket.key="TICKET-12";
+  board.operations=["StopWork"];
+} else if (mode==="approval") board.items[1].ticket.key="TICKET-12";
+else queue.answer.list.tickets[0].key="TICKET-12";
 let delay=false, answer;
 window.presses=[];
 const source=scenarioSource({now,initial:{board,queue,projects,talk:talk("1"),approvals:{"appr-2":sampleApprovalDetail()}},
@@ -31,6 +35,12 @@ window.change=what=>{
    answer({state:"done"});
  }
  if(what==="receipt")source.update({receipts:{[window.presses[0].commandId]:{state:"done"}}});
+ if(what==="second"){
+   const next=structuredClone(board);
+   const tasks=next.items[0].status.tasks.items;
+   tasks.push({...tasks[0],assignmentId:"second",run:{...tasks[0].run,runId:"second"}});
+   source.update({board:next});
+ }
  if(what==="run")source.update({talk:talk("1","other")});
  if(what==="gone")source.update({talk:{"item-1":{remarks:[]}}});
  if(what==="unreadable")source.update({talk:{}});
@@ -46,8 +56,8 @@ window.change=what=>{
 export const liveSource=()=>source;
 `;
 
-async function setup(t: TestContext) {
-  const address = await scenarioPage(t, SOURCE);
+async function setup(t: TestContext, mode: "stop" | "approval" | "" = "") {
+  const address = await scenarioPage(t, `const mode = ${JSON.stringify(mode)};\n${SOURCE}`);
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -212,10 +222,18 @@ test("commands group loaded destinations, move, announce and restore focus", asy
   assert.notEqual(await active(), first);
   await press("ArrowDown");
   assert.equal(await active(), first);
-  await page.getByRole("group", { name: "Projects" }).getByText("Documentation").waitFor();
+  await page
+    .getByRole("group", { name: "Needs you" })
+    .getByText(/Drop the old audit/)
+    .waitFor();
+  await page
+    .getByRole("group", { name: "At work" })
+    .getByText(/Keep export fast/)
+    .waitFor();
+  assert.equal(await page.getByRole("group", { name: "Projects" }).count(), 0);
   const before = requests.length;
   await field.fill("missing text");
-  await page.locator(".palette [role=status]").filter({ hasText: "No results" }).waitFor();
+  await page.locator(".palette [role=status]").filter({ hasText: "Nothing matches. Try a ticket" }).waitFor();
   assert.equal(await active(), null);
   await field.fill("<b>tags");
   await page.getByRole("option", { name: /<b>tags/ }).waitFor();
@@ -232,40 +250,59 @@ test("commands group loaded destinations, move, announce and restore focus", asy
   assert.equal(new URL(page.url()).hash, "#ticket/item-1/0");
 });
 
-// Why: even a highlighted action cannot bypass the question or act after its button is lost.
-test("the palette opens the real start and decision questions and rechecks eligibility", async (t) => {
+// Why: a ticket without an attempt has no page of its own, so the board's question must open and nothing may be sent.
+test("the palette opens the real start question", async (t) => {
   const { page, open, press, presses, change } = await setup(t);
-  const search = async (query: string) => {
-    await page
-      .locator(".ticket [data-command=commands],body:not(:has(.ticket)) header [data-command=commands]")
-      .click();
-    await page.locator(".palette input:focus").fill(query);
-    await page.locator("[role=option][aria-selected=true]").waitFor();
-  };
-  const palette = page.getByRole("dialog", { name: "Commands" });
   const fetched: string[] = [];
   page.on("request", (r) => fetched.push(r.url()));
   await open("board");
   await page.getByRole("button", { name: "Start TICKET-12", exact: true }).waitFor();
   assert.ok(!fetched.some((url) => /\/next\/(Commands|Results|live|facts)-/.test(url)));
-  await search("Start TICKET-12");
-  await press("Enter");
-  await palette.waitFor({ state: "detached" });
-  await page.getByText("Confirm start").waitFor();
-  await dismiss(page);
-  await open("overview?peek=item-2&tab=2");
-  await page.locator('[data-key="a"]').waitFor();
-  await search("approve");
-  await press("Enter");
-  await palette.waitFor({ state: "detached" });
-  await page.getByRole("dialog", { name: "Approve & push?" }).waitFor();
-  await dismiss(page);
-  await search("send back");
+  const field = page.locator(".palette input:focus");
+  const question = page.getByRole("dialog", { name: "Start TICKET-12?" });
+  for (const hash of ["#overview", "#board"]) {
+    await page.locator(`aside a[href="${hash}"]`).first().click();
+    await press("Control+k");
+    await field.fill("12 start");
+    await press("Enter");
+    await question.getByText("Confirm start").waitFor();
+    assert.equal(new URL(page.url()).hash, "#board?list=1&q=TICKET-12");
+    await page.goBack();
+    await question.waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).hash, hash);
+  }
+  await press("Control+k");
+  await field.fill("12 start");
+  const start = page.getByRole("option", { name: "Start…", exact: true });
+  await start.waitFor();
   await change("old");
-  await page.locator(".palette button:disabled").waitFor();
+  await start.waitFor({ state: "detached" });
+  assert.equal(await field.getAttribute("aria-activedescendant"), null);
   await press("Enter");
-  assert.equal(await page.locator(".modal textarea").count(), 0);
-  await dismiss(page);
+  await field.waitFor();
+  assert.deepEqual(await presses(), []);
+});
+
+// Why: the owner reads the change before deciding. Naming the decision must not make it.
+test("12 approve opens Changes, then focuses Approve without asking or sending", async (t) => {
+  const { page, open, press, presses } = await setup(t, "approval");
+  await open("board");
+  await page.getByLabel("Search tickets").waitFor();
+  const review = async () => {
+    await press("Control+k");
+    await page.locator(".palette input:focus").fill("12 approve");
+    await page.getByRole("option", { name: "Review the change…" }).waitFor();
+    await press("Enter");
+    await page.locator(".palette").waitFor({ state: "detached" });
+  };
+  await review();
+  await page.getByRole("tab", { name: "Changes", selected: true }).waitFor();
+  await page.locator('[data-key="a"]').waitFor();
+  assert.equal(await page.locator("dialog.modal").count(), 0);
+  assert.deepEqual(await presses(), []);
+  await review();
+  await page.locator('[data-key="a"]:focus').waitFor();
+  assert.equal(await page.locator("dialog.modal").count(), 0);
   assert.deepEqual(await presses(), []);
 });
 
@@ -651,7 +688,7 @@ test("keys work at once after a choice in the palette", async (t) => {
 // Why: Escape should let the owner leave the field and still read the ticket.
 test("Escape leaves the instruction before it leaves the ticket", async (t) => {
   const { page, open, press } = await setup(t);
-  for (const hash of ["ticket/item-1/0", "overview?peek=item-1"]) {
+  for (const hash of ["ticket/item-1/0", "overview?peek=item-1", "settings/project?peek=item-1"]) {
     await open(hash);
     const field = page.locator(".instruction textarea");
     await field.fill("Stay here");
@@ -660,6 +697,7 @@ test("Escape leaves the instruction before it leaves the ticket", async (t) => {
     assert.equal(await field.inputValue(), "Stay here");
     await press("Escape");
     await page.locator(".ticket").waitFor({ state: "detached" });
+    if (hash.includes("?peek")) assert.equal(new URL(page.url()).hash, `#${hash.split("?")[0]}`);
   }
 });
 
@@ -677,7 +715,6 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
     ["i", "inbox"],
     ["a", "agents"],
     ["s", "settings"],
-    ["y", "system"],
     ["o", "overview"],
     ["n", "analytics"],
     ["b", "board"],
@@ -688,13 +725,117 @@ test("a collapsed sidebar keeps Go to help and page keys", async (t) => {
   }
   await press("Control+k");
   await page.locator(".palette input:focus").waitFor();
-  assert.deepEqual(await page.getByRole("group", { name: "Pages" }).locator(".grow").allInnerTexts(), [
-    "Overview",
-    "Inbox",
-    "Board",
-    "Agents",
-    "Analytics",
-    "System",
-    "Settings",
-  ]);
+  const field = page.locator(".palette input:focus");
+  assert.equal(await page.getByRole("group", { name: "Pages" }).count(), 0);
+  for (const name of ["Overview", "Inbox", "Board", "Agents", "Analytics", "Settings"]) {
+    await field.fill(name);
+    await page.getByRole("group", { name: "Pages" }).getByText(name, { exact: true }).waitFor();
+  }
+});
+
+// Why: the board has no Stop button for this run. Choosing it must still ask on the right ticket.
+test("12 stop opens the existing question without stopping work", async (t) => {
+  const { page, open, press, presses } = await setup(t, "stop");
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open("board");
+    const button = page.getByRole("button", { name: /^Find or do/ });
+    await page.getByLabel("Search tickets").waitFor();
+    assert.equal(await button.locator("kbd").isVisible(), width === 1280);
+    await button.click();
+    await page.getByRole("dialog", { name: "Find or do" }).waitFor();
+    await page.locator(".palette input:focus").fill("12 stop");
+    const stop = page.getByRole("option", { name: "Stop agent…" });
+    await stop.waitFor();
+    assert.equal(await stop.getAttribute("aria-selected"), "true");
+    if (width === 400) assert.ok(await stop.evaluate((el) => el.clientHeight >= 44));
+    assert.ok(await page.locator(".palette").evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await press("Enter");
+    await page
+      .getByRole("dialog", { name: "Stop agent · TICKET-12?" })
+      .getByText(/run-item-1/)
+      .waitFor();
+    assert.equal(new URL(page.url()).hash, "#ticket/item-1/0");
+    assert.deepEqual(await presses(), []);
+    await dismiss(page);
+    await page.locator(".ticket .commandButton").click();
+    await page.locator(".modal").getByText("TICKET-12", { exact: true }).waitFor();
+    await page.locator(".palette input:focus").fill("12 s");
+    await press("Enter");
+    await page.locator(".palette input:focus").waitFor();
+    await press("ArrowDown");
+    await page.getByRole("option", { name: "Tell the agent…", selected: true }).waitFor();
+    await press("Enter");
+    await page.locator(".instruction textarea:focus").waitFor();
+    assert.deepEqual(await presses(), []);
+  }
+});
+
+// Why: a ticket's conversation can load after the words are typed, and then they fit two actions.
+test("only a row chosen with the arrows stays picked when another one fits too", async (t) => {
+  const { page, open, press, change, presses } = await setup(t, "stop");
+  await open("ticket/item-1/0");
+  await page.locator(".instruction textarea").waitFor();
+  await change("gone");
+  await page.locator(".instruction textarea").waitFor({ state: "detached" });
+  await press("Control+k");
+  const field = page.locator(".palette input:focus");
+  const stop = page.getByRole("option", { name: "Stop agent…", selected: true });
+  const tell = page.getByRole("option", { name: "Tell the agent…" });
+  await field.fill("12 s");
+  await stop.waitFor();
+  await change("back");
+  await tell.waitFor();
+  assert.equal(await field.getAttribute("aria-activedescendant"), null);
+  await press("Enter");
+  await field.waitFor();
+  await change("gone");
+  await tell.waitFor({ state: "detached" });
+  await press("ArrowDown");
+  await stop.waitFor();
+  await change("back");
+  await tell.waitFor();
+  await stop.waitFor();
+  assert.deepEqual(await presses(), []);
+});
+
+test("12 stop loses its selection when a second agent starts", async (t) => {
+  const { page, open, press, change, presses } = await setup(t, "stop");
+  await open("board");
+  await page.getByLabel("Search tickets").waitFor();
+  await press("Control+k");
+  const field = page.locator(".palette input:focus");
+  await field.fill("12 stop");
+  await page.getByRole("option", { name: "Stop agent…", selected: true }).waitFor();
+  await change("second");
+  await page.getByRole("option", { name: "Stop agent · second…" }).waitFor();
+  assert.equal(await page.getByRole("option", { name: /^Stop agent/ }).count(), 2);
+  assert.equal(await field.getAttribute("aria-activedescendant"), null);
+  await press("Enter");
+  await field.waitFor();
+  assert.equal(new URL(page.url()).hash, "#board");
+  assert.deepEqual(await presses(), []);
+});
+
+// Why: the ticket may still be loading when the owner leaves and returns.
+test("a delayed stop choice is forgotten on leaving the ticket", async (t) => {
+  const { page, open, press, presses } = await setup(t, "stop");
+  const ticket = Promise.withResolvers<void>();
+  await page.route("**/next/Ticket-*.js", async (route) => {
+    await ticket.promise;
+    await route.continue();
+  });
+  await open("board");
+  await page.getByLabel("Search tickets").waitFor();
+  await press("Control+k");
+  await page.locator(".palette input:focus").fill("12 stop");
+  await press("Enter");
+  await page.getByText("Opening ticket…").waitFor();
+  await page.goBack();
+  await page.getByLabel("Search tickets").waitFor();
+  ticket.resolve();
+  await page.goForward();
+  await page.locator(".ticket").getByRole("button", { name: "Stop agent" }).waitFor();
+  assert.equal(await page.locator("dialog.modal").count(), 0);
+  assert.deepEqual(await presses(), []);
 });

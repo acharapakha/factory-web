@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { json } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import draining from "@acharapakha/factory-client/examples/intake/Admission/draining.json" with { type: "json" };
 import { type AddProject, type ControlProject, type Outcome, type Press, pressIn } from "../src/actions.ts";
 import { addingAnswered, addingListed, controlAnswered } from "../src/page/project-presses.ts";
 import {
@@ -23,6 +28,9 @@ import { createProjectsStore } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { ReadQuery } from "../src/page/source.ts";
 import { boardProjects, type ProjectRow } from "../src/projects.ts";
+import { serveBoard } from "../src/server.ts";
+import { sessions } from "../src/sessions.ts";
+import { freePort } from "./start-board.ts";
 
 const SHOP = "00000000-0000-4000-8000-000000000001";
 const DOCS = "00000000-0000-4000-8000-000000000002";
@@ -672,4 +680,64 @@ test("a list that came before the lost answer settles an addition", async (t) =>
   held.resolve({ state: "unknown" });
   await later(0);
   assert.equal(store.getSnapshot().adding.state, "taken");
+});
+
+// Why: the factory also found an account, which must stay on the server.
+test("only the four initial agent settings leave the server", async (t) => {
+  const setup = { model: "example", effort: "high", workType: "code", baseBranch: "main" };
+  const found = {
+    ...setup,
+    repository: "acme/docs",
+    account: "example",
+    team: { key: "A", name: "Team" },
+    profile: "profile",
+    allowedHosts: [],
+    skippedPaths: [],
+  };
+  const project = {
+    ...named("docs", DOCS),
+    repository: "acme/docs",
+    linearTeam: "A",
+    requestId: REQUEST,
+    since: "2026-12-28T00:00:00.000Z",
+  };
+  const { login } = await factory(t, (path) =>
+    path.startsWith("/v1/capabilities")
+      ? { versions, authorizedChoices: [DOCS], operations: ["ListInstanceProjects"] }
+      : { acceptsProjects: true, projects: [{ ...project, found }] },
+  );
+  assert.deepEqual(await boardProjects(login, 0).list(), { state: "listed", rows: [{ ...project, setup }] });
+});
+
+// Why: a page retry must reach the engine before the four-second cache expires.
+test("Retry through the server skips a failed board and then a missing policy", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let reads = 0;
+  const { login } = await factory(t, (path) => {
+    if (path.endsWith("/work") && ++reads > 1) return { projectId: SHOP, items: [] };
+    if (path.endsWith("/admission") && reads > 2) return { ...draining.value, projectId: SHOP };
+  });
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "board-retry-")));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const known = sessions(folder);
+  const entry = known.enter(known.newCode());
+  assert.ok(entry.ok);
+  const port = Number(await freePort());
+  t.after(await serveBoard({ port, files: new Map(), sessions: known, projects: boardProjects(login, 4000) }));
+  const headers = {
+    Host: `factory.localhost:${port}`,
+    "Sec-Fetch-Site": "same-origin",
+    Cookie: `board-${port}=${entry.session}`,
+    "X-Board-Key": entry.key,
+  };
+  const read = (path: string) =>
+    new Promise<unknown>((resolve, reject) => {
+      request({ host: "127.0.0.1", port, path, headers }, (response) => resolve(json(response)))
+        .on("error", reject)
+        .end();
+    });
+  assert.deepEqual(await read("/data/board"), { problem: "no_answer" });
+  assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { items: [] });
+  assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { admission: { draining: true } });
+  assert.equal(reads, 3);
 });

@@ -1,4 +1,3 @@
-import { useLayoutEffect, useMemo, useState } from "react";
 import { sayingOf } from "../../checkpoints.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { stageName } from "../../path.ts";
@@ -14,7 +13,8 @@ import type { Options } from "../shell/Scope.tsx";
 import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { type Answers, together, unopened, watchBoards } from "./boards.ts";
+import { together, unopened } from "./boards.ts";
+import { useBoards } from "./useBoards.ts";
 import "./all.css";
 
 interface Props {
@@ -24,24 +24,6 @@ interface Props {
   choices: Options;
   current: string;
   page: ListRoute;
-}
-
-function useBoards({ controller, choices, current, state: { connection } }: Props) {
-  const [others, publish] = useState<Answers>(new Map());
-  const follow = useMemo(() => watchBoards(controller.readProject, publish), [controller]);
-  useLayoutEffect(() => {
-    const ids = choices.map((p) => p.id).filter((id) => id !== current);
-    function update() {
-      follow(document.hidden ? [] : ids);
-    }
-    update();
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, [choices, current, follow]);
-  useLayoutEffect(() => () => follow([]), [follow]);
-  const answers = new Map(others);
-  if (current) answers.set(current, connection.state === "shown" && !connection.problem ? connection.board : null);
-  return answers;
 }
 
 type Data = ReturnType<typeof together>["known"][number]["data"];
@@ -80,7 +62,7 @@ export default function AllProjects(props: Props) {
     snapshot,
     state: { now },
   } = props;
-  const answers = useBoards(props);
+  const { answers } = useBoards(props);
   const old = isOld(snapshot, now);
   const limited = snapshot.list?.state === "older";
   const closed = unopened(snapshot.list);

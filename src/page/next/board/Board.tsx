@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { RowPage } from "../../filters.ts";
@@ -13,6 +13,7 @@ import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { RunResults, runControls } from "../overview/Overview.tsx";
 import type { Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
+import type { Pending } from "../shell/ticket-commands.ts";
 import { PageBoundary } from "../ui/Boundary.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -22,6 +23,7 @@ import {
   labels,
   layouts,
   names,
+  openTicketsReason,
   priorities,
   resultsOf,
   startButton,
@@ -43,6 +45,7 @@ interface Props {
   base: ListRoute;
   state: BoardSnapshot;
   controller: BoardController;
+  pending: Pending | undefined;
 }
 
 // Keep a plain answer available even if the chunk with the full receipts fails to load.
@@ -60,7 +63,7 @@ function startAnswer(outcome: Sent["outcome"]) {
   }
 }
 
-export default function BoardPage({ board, data, base, state, controller }: Props) {
+export default function BoardPage({ board, data, base, state, controller, pending }: Props) {
   const { fresh } = data;
   const { choices } = base;
   const layout = layouts.find((l) => l.list === choices.list) ?? layouts[0];
@@ -70,11 +73,7 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
 
   const all = lanesOf(board, state.queue, state.now, fresh);
   const { rows, coverage } = all;
-  const { openElsewhere } = coverage.work;
-  const missing =
-    openElsewhere === undefined
-      ? coverage.work.older && "Older open tickets may not be loaded."
-      : openElsewhere > 0 && "Open tickets aren't loaded.";
+  const missing = openTicketsReason(coverage.work.older, coverage.work.openElsewhere);
   const { warns: unplaced, steps } = unplacedOf(data.needs, rows);
   const [selected, select] = useState<string>();
   const { pages, matches, folded, query, priority, status, filtered } = resultsOf(all, choices, selected);
@@ -86,11 +85,19 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
   const typing = useRef(false);
 
   const [asked, ask] = useState<LaneRow>();
+  useLayoutEffect(() => {
+    const action = pending?.action;
+    if (action?.kind === "start") {
+      pending?.take();
+      ask(rows.find((row) => row.key === action.ticket));
+    }
+  }, [pending, rows]);
   const top = useRef<HTMLDivElement>(null);
   const place = useKeptPlace(".entryRow", top);
   useEffect(() => {
     // Back and Forward choose their own page, even if a different row still has focus.
     const reset = () => {
+      ask(undefined);
       select(undefined);
       typing.current = false;
     };
@@ -184,7 +191,6 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                   type="button"
                   key={JSON.stringify([row.title, row.group])}
                   disabled={start.disabled}
-                  data-palette=""
                   aria-label={`${startLabel} ${row.key}`}
                   onClick={() => ask(row)}
                 >

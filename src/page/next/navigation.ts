@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import type { BoardController } from "../controller.ts";
 import { hashOf, type Route, routeOf } from "../routes.ts";
+import { offered, ticketCommands, type Wish } from "./shell/ticket-commands.ts";
 
 export type ListRoute = Extract<Route, { kind: "page" }>;
 export type Target = Extract<Route, { kind: "ticket" }>["ticket"];
@@ -14,9 +15,7 @@ function current() {
   const list = route.kind === "page" ? route : routeOf(history.state?.list ?? "");
   const page = list.kind === "page" ? list : overview;
   const full = route.kind === "ticket";
-  const missing =
-    route.kind === "missing" ||
-    (!full && !["overview", "inbox", "board", "agents", "analytics", "settings", "system"].includes(page.page));
+  const missing = route.kind === "missing";
   const target = missing ? undefined : full ? route.ticket : page.peek;
   return {
     page,
@@ -52,8 +51,8 @@ export function navigate(hash: string, replace = false) {
 export function closeTicket() {
   if (history.state?.depth) history.go(-history.state.depth);
   else {
-    const { page } = current();
-    navigate(hashOf({ kind: "page", page: page.page, choices: page.choices }), true);
+    const { peek, ...page } = current().page;
+    navigate(hashOf(page), true);
   }
 }
 
@@ -64,6 +63,16 @@ const listLinks = () =>
 
 export function useNavigation(controller: BoardController) {
   const [route, set] = useState(current);
+  const [wish, setWish] = useState<Wish | undefined>(() => undefined);
+  const state = wish && controller.getSnapshot();
+  const onBoard = route.page.page === "board";
+  const valid =
+    wish &&
+    state &&
+    state.itemId === wish.ticket.itemId &&
+    (wish.ticket.itemId || (onBoard && route.page.choices.q === wish.ticket.key)) &&
+    offered(ticketCommands(state, wish.ticket, onBoard), wish.action);
+  if (wish && !valid) setWish(undefined);
   useLayoutEffect(() => {
     history.scrollRestoration = "manual";
     let before = current();
@@ -72,15 +81,17 @@ export function useNavigation(controller: BoardController) {
     // Drops the focus still waiting for its frame.
     let cancel = () => {};
     function update() {
+      setWish(undefined);
       const next = current();
       const returning = before.target && !next.target && next.page.page === before.page.page;
       const origin = source?.origin;
       const y = source?.y;
       const index = source?.index ?? 0;
       // A frame overtaken by another page or a ticket would move the focus in a view it was not meant for.
-      if (next.target || next.page.page !== before.page.page) cancel();
+      const changed = next.page.page !== before.page.page || next.page.section !== before.page.section;
+      if (next.target || changed) cancel();
       if (next.target && !next.full && before.full) requestAnimationFrame(() => scrollTo(0, y ?? 0));
-      if (returning || (!next.target && next.page.page !== before.page.page)) {
+      if (returning || (!next.target && changed)) {
         // On a busy machine this frame is late, and a key may have moved the focus on the new page already.
         let chosen: Element | undefined;
         const choose = (e: FocusEvent) => {
@@ -130,5 +141,5 @@ export function useNavigation(controller: BoardController) {
       window.removeEventListener("click", click);
     };
   }, [controller]);
-  return route;
+  return { ...route, setWish, pending: valid ? { action: wish.action, take: () => setWish(undefined) } : undefined };
 }

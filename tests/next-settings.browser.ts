@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
-import { chromium } from "playwright-core";
+import { AxeBuilder } from "@axe-core/playwright";
+import { chromium, type Locator } from "playwright-core";
 import type { ProjectList, ProjectRow } from "../src/projects.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
@@ -13,16 +14,25 @@ const shop = {
 } as const;
 const docs = { ...shop, projectId: "docs" as typeof shop.projectId, name: "Docs", revision: "two" };
 
+async function explained(scope: Locator, text: string, reason: string) {
+  await scope
+    .getByText(text, { exact: true })
+    .and(scope.getByTitle(reason, { exact: true }))
+    .hover();
+  assert.ok((await scope.ariaSnapshot()).includes(`${text}. ${reason}`));
+}
+
 // Serve the built assets under pageHeaders and keep the live transport, including its project headers.
 async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
   const address = await scenarioPage(t, readFileSync(new URL("../src/page/live-source.ts", import.meta.url), "utf8"));
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width, height: 840 },
     reducedMotion: "reduce",
     colorScheme: "dark",
   });
+  const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -35,6 +45,9 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     receipt: { state: "unknown" },
     failed: false,
     partial: false,
+    unavailable: "",
+    missing: false,
+    docsWork: false,
   };
   await page.route("**/data/**", (route) => {
     const request = route.request();
@@ -49,18 +62,21 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
       receipts.push([projectId, path]);
       return route.fulfill({ json: data.receipt });
     }
-    if (path === "/data/queue")
+    if (path.startsWith("/data/queue"))
       return route.fulfill({
         json: {
           projectId,
           source: "linear",
+          refreshFrom: path.endsWith("/now") ? new Date(Date.now() + 60000).toISOString() : undefined,
           asking: false,
           failure: { at: new Date().toISOString(), reason: "timeout" },
         },
       });
     if (path !== "/data/board") return route.abort();
+    if (data.unavailable === projectId) return route.abort();
     if (!rows.some((row) => row.projectId === projectId))
       return route.fulfill({ status: 404, json: { problem: "no_project" } });
+    const work = projectId === "docs" && data.docsWork;
     return route.fulfill({
       json: {
         projectId,
@@ -70,13 +86,15 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
         approvals: [],
         allApprovals: !data.partial,
         questions: [],
-        steps: [],
-        admission: {
-          maxOpen: 3,
-          activeItemIds: [],
-          mode: projectId === "shop" ? "auto" : "manual",
-          draining: projectId === "docs",
-        },
+        steps: work ? [{ stepId: "step-1", goal: "Check", createdAt: new Date().toISOString(), waitingCount: 1 }] : [],
+        admission: data.missing
+          ? undefined
+          : {
+              maxOpen: projectId === "shop" ? 3 : 8,
+              activeItemIds: work ? ["one", "two"] : [],
+              mode: projectId === "shop" ? "auto" : "manual",
+              draining: projectId === "docs",
+            },
       },
     });
   });
@@ -104,7 +122,7 @@ test("a failed page or ticket load keeps navigation and never repeats a press", 
       await page.evaluate(() => {
         location.hash = "#ticket/item-1/0";
       });
-    } else await page.getByRole("link", { name: "System", exact: true }).click();
+    } else await page.getByRole("link", { name: "Settings", exact: true }).click();
     await page.getByText(/couldn’t be loaded/).waitFor();
     await fits();
     if (ticket) await button("Open navigation").click();
@@ -123,7 +141,7 @@ test("a failed page or ticket load keeps navigation and never repeats a press", 
     if (ticket) await page.locator(".ticket h1").waitFor();
     else {
       await page.getByText("New starts open").waitFor();
-      await page.getByRole("link", { name: "Settings", exact: true }).click();
+      await page.locator("main").getByRole("link", { name: "Shop", exact: true }).click();
       await button("Stop project Shop").click();
       await button("Stop").click();
       await detached();
@@ -170,14 +188,29 @@ test("first run keeps the draft, corrects a refusal, retries a lost reply and op
     linearTeam: "Docs",
   });
   assert.deepEqual(presses[2], presses[1]);
+  // The default board has no project header until it answers. The list always sends one.
+  const release = Promise.withResolvers<void>();
+  await page.route("**/data/board", async (route) => {
+    if (!route.request().headers()["x-board-project"]) await release.promise;
+    await route.fallback();
+  });
+  const selected = page.waitForRequest(
+    (request) => request.url().endsWith("/data/board") && !request.headers()["x-board-project"],
+  );
   rows[0] = { ...docs, requestId };
   const open = form.getByRole("link", { name: "Open project" });
-  await open.waitFor();
-  // The first board has arrived behind the dialog. Its arrival must not dismiss the result.
-  await page.getByText(/Manual · 3 open max/).waitFor();
+  await Promise.all([selected, open.waitFor()]);
+  // The list can already show counts. Only the selected board changes the name to a local link.
+  const name = page.locator("main a").filter({ hasText: /^Docs$/ });
+  assert.equal(await name.getAttribute("href"), "/?project=docs#settings/project");
+  release.resolve();
+  await name.and(page.locator('[href="#settings/project"]')).waitFor();
+  await form.getByText("Docs is ready").waitFor();
+  await open.focus();
   data.failed = true;
   await form.getByText(/This is an old answer/).waitFor();
   assert.equal(await open.count(), 0);
+  await form.locator('[role="status"]:focus').filter({ hasText: "Docs is ready" }).waitFor();
   data.failed = false;
   await open.waitFor();
   await page.keyboard.press("Escape");
@@ -207,7 +240,7 @@ test("first run keeps the draft, corrects a refusal, retries a lost reply and op
 test("a project press stays with its revision and receipt through list changes", async (t) => {
   const rows: ProjectRow[] = [shop, docs];
   const { page, base, data, presses, receipts, button, detached, answers } = await setup(t, 1280, rows);
-  await page.goto(`${base}#settings`);
+  await page.goto(`${base}?project=docs#settings/project`);
   const stop = button("Stop project Docs");
   await stop.click();
   await button("Stop").waitFor();
@@ -251,20 +284,23 @@ test("a project press stays with its revision and receipt through list changes",
   rows[1] = docs;
   answers.push({ state: "done" });
   await stop.click();
+  // Why: the last ready row can't say how starts stand after Stop until a new list arrives.
+  data.failed = true;
   await button("Stop").click();
   await detached();
   await page.locator("#entry-docs:focus").waitFor();
-  data.failed = true;
   await page.getByText(/Old project list/).waitFor();
-  await page.locator("#entry-shop").getByText("Start mode unknown").waitFor();
-  const counts = page.locator("#entry-shop").getByText("Open count unknown");
-  assert.equal(await counts.getByTitle("Not everything could be read, so there may be more.").count(), 2);
+  await page.locator("dd").filter({ hasText: "Refreshing…" }).waitFor();
+  assert.ok(await stop.isDisabled());
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByText(/Automatic · Starts couldn't be read/).waitFor();
+  assert.equal(await page.getByText(/New starts open/).count(), 0);
   assert.ok(await button("Add project").isDisabled());
-  assert.ok(await button("Stop project Shop").isDisabled());
+  assert.equal(await page.getByText(/Connected · Last read/).count(), 0);
 });
 
 // Why: a stopped tracker must be visible even when the board answers. Project links must start a new document.
-test("settings load on demand and system follows the named project, including an older factory", async (t) => {
+test("settings load on demand and the tracker follows the named project, including an older factory", async (t) => {
   const rows: ProjectRow[] = [
     shop,
     docs,
@@ -281,7 +317,7 @@ test("settings load on demand and system follows the named project, including an
     assert.ok(html.includes(new URL(url).pathname), url);
   assert.ok(!loaded.some((url) => url.includes("/Factory-") || url.endsWith("/data/queue")));
   await page.getByRole("link", { name: "Settings" }).click();
-  await page.getByText(/Automatic · 3 open max/).waitFor();
+  await page.getByText(/Automatic · New starts open/).waitFor();
   assert.ok(loaded.some((url) => url.includes("/Factory-")));
   await button("Light").click();
   await page.reload();
@@ -308,52 +344,249 @@ test("settings load on demand and system follows the named project, including an
   assert.equal(await page.getByLabel("Name (optional)").inputValue(), "guide-new");
   await page.keyboard.press("Escape");
   await detached();
-  await page.getByRole("link", { name: "System", exact: true }).click();
-  await page.getByText(/Linear .*No answer/).waitFor();
+  const main = page.locator("main");
+  await main.getByRole("link", { name: "Shop", exact: true }).click();
+  const tracker = main.locator("dd").filter({ hasText: /Linear .*No answer/ });
+  const noSync = "The factory didn't report a successful sync.";
+  await tracker.getByTitle(noSync).hover();
+  assert.ok((await tracker.ariaSnapshot()).includes(`Last sync unknown. ${noSync}`));
+  const setupCard = main.locator("section").filter({ has: page.getByRole("heading", { name: "Setup" }) });
+  assert.deepEqual(await setupCard.locator("dt").allTextContents(), ["Repository", "Linear team", "Agents"]);
+  assert.equal(await setupCard.getByText("The factory doesn't tell the board.", { exact: true }).count(), 3);
   await page.getByText(/New starts open/).waitFor();
-  await page.getByRole("link", { name: "Manage projects" }).click();
-  await page.getByText("0 open · 0 waiting for you").waitFor();
+  await button("Sync now").click();
+  await button("Sync now").and(page.locator(":focus")).waitFor();
+  await page.getByText(/Try again at/).waitFor();
+  assert.ok(await button("Sync now").isDisabled());
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByText("0 of 3 open · 0 waiting for you").waitFor();
   loaded.length = 0;
   data.partial = true;
   // Becoming visible asks again for every active read, including the tracker if it was left running.
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  const waiting = page.getByText("0 open · Waiting count unknown");
-  await waiting.waitFor();
-  assert.equal(await waiting.getByTitle("Not everything could be read, so there may be more.").innerText(), "unknown");
+  const unknown = main.getByText("0 of 3 open · Waiting count unknown");
+  const reason = "Incomplete information about approvals. More decisions may be waiting.";
+  await unknown.getByTitle(reason).hover();
+  assert.ok((await unknown.ariaSnapshot()).includes(`Waiting count unknown. ${reason}`));
   assert.ok(!loaded.some((url) => url.endsWith("/data/queue")));
-  await page.getByRole("link", { name: "System", exact: true }).click();
-  await page.getByRole("link", { name: "View details for Docs" }).click();
-  await page.waitForURL(`${base}?project=docs#system`);
+  await main.getByRole("link", { name: "Docs", exact: true }).click();
+  await page.waitForURL(`${base}?project=docs#settings/project`);
   await page.getByText(/New starts closed · Draining/).waitFor();
   await fits();
+  // Why: only an older factory can tell us about starts from the board alone.
+  data.failed = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.getByText(/Old project list/).waitFor();
+  await explained(main.locator("#starts"), "Starts couldn't be read", "The project list is old.");
+  data.failed = false;
+  data.list = { state: "listed", rows: [shop] };
+  await page.reload();
+  await page.getByRole("link", { name: "Shop", exact: true }).waitFor();
+  const missingState = "The factory didn't report this project's state.";
+  await explained(main, "State unavailable", missingState);
+  await explained(main.locator("#starts"), "Starts couldn't be read", missingState);
   data.list = { state: "older", projectIds: ["shop", "docs"] };
   await page.setViewportSize({ width: 400, height: 820 });
   await page.goto(`${base}#/projects`);
   await page.getByText(/factory is older/).waitFor();
+  await main.getByText(/Automatic · New starts open/).waitFor();
+  await main.getByRole("link", { name: "shop", exact: true }).click();
+  await main.getByText("New starts open", { exact: true }).waitFor();
+  await main.getByRole("link", { name: "All projects" }).click();
   assert.equal(await button("Add project").count(), 0);
   assert.equal(await button("Stop project Shop").count(), 0);
   assert.equal(await page.getByRole("link", { name: "Open Docs" }).getAttribute("href"), "/?project=docs");
   await fits();
+  await page.goto(`${base}?project=missing#settings/project`);
+  await main.getByRole("heading", { name: "Project not found" }).waitFor();
+  assert.deepEqual(await main.locator("a, button, section").allInnerTexts(), ["All projects"]);
 });
 
-// Why: the project button survives the poll, but its label and action can reverse.
-test("a palette entry for Stop expires when the same button becomes Start", async (t) => {
-  const rows: ProjectRow[] = [shop, docs];
-  const { page, base, button, presses } = await setup(t, 1280, rows);
-  await page.goto(`${base}#settings`);
-  await button("Stop project Docs").waitFor();
-  await page.keyboard.press("Control+k");
-  await page.locator(".palette input:focus").fill("Stop project Docs");
-  const selected = page.getByRole("option", { name: "Stop project Docs" });
-  await selected.waitFor();
-  assert.ok(await selected.isEnabled());
-  // Keep the node and revision so only the label gives away the change.
-  rows[1] = { ...docs, state: "paused" };
-  await page.locator('#entry-docs [aria-label="Start project Docs"]').waitFor();
-  await page.locator(".palette button:disabled").waitFor();
-  assert.ok(await selected.isDisabled());
+// Why: selecting a project must neither move it nor lend its numbers or a failed read to another row.
+test("Settings keeps engine order and retries one project from an old System link", async (t) => {
+  const { page, base, button, data, fits } = await setup(t, 1280, [shop, docs]);
+  const main = page.locator("main");
+  data.docsWork = true;
+  const shopFacts = main.getByText("0 of 3 open · 0 waiting for you · Automatic · New starts open");
+  const docsFacts = main
+    .getByText("2 of 8 open · Waiting count unknown")
+    .filter({ hasText: " · Manual · New starts closed" });
+  // A missing board can't display the peek, so there is no ticket to close before reading the list.
+  await page.goto(`${base}?project=missing#settings?peek=item-1`);
+  await shopFacts.waitFor();
+  await docsFacts.waitFor();
+  // Why: a ticket cancels the other project's read. Closing it must start that read again.
+  await page.goto(`${base}#settings?peek=item-1`);
+  await shopFacts.waitFor();
+  await button("Close peek").click();
+  await docsFacts.waitFor({ timeout: 3000 });
+  for (const id of ["shop", "docs"]) {
+    await page.goto(`${base}?project=${id}#system?old=1`);
+    await page.getByRole("heading", { name: "Settings" }).waitFor();
+    await shopFacts.waitFor();
+    await docsFacts.waitFor();
+    assert.equal(await shopFacts.locator("[title]").count(), 0);
+    const reason = "2 open tickets aren't loaded.";
+    await docsFacts.getByTitle(reason).hover();
+    assert.ok((await docsFacts.ariaSnapshot()).includes(`Waiting count unknown. ${reason}`));
+    await button("Retry Docs").waitFor();
+    assert.equal(await page.getByRole("link", { name: "System" }).count(), 0);
+    assert.equal(await main.getByRole("button", { name: /Stop project/ }).count(), 0);
+    assert.deepEqual(await main.getByRole("link").allInnerTexts(), ["Shop", "Open", "Docs", "Open"]);
+    assert.equal(
+      await main.getByRole("link", { name: id === "shop" ? "Shop" : "Docs", exact: true }).getAttribute("href"),
+      "#settings/project",
+    );
+    await fits();
+  }
+  data.unavailable = "shop";
+  await page.reload();
+  await main.getByText("This project couldn't be read.").waitFor();
+  await explained(main, "Open count unknown", "The board couldn't be read.");
+  await explained(main, "Waiting count unknown", "The board couldn't be read.");
+  await docsFacts.waitFor();
+  data.unavailable = "";
+  await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry Shop").click()]);
+  await shopFacts.waitFor({ timeout: 3000 });
+  await docsFacts.waitFor();
+  assert.deepEqual(
+    (await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id),
+    [],
+  );
+});
+
+// Why: an ordinary failed refresh leaves an earlier board in memory. It cannot say how tickets start now.
+test("the project page shows only fresh starts and keeps focus after Retry on a phone", async (t) => {
+  const { page, base, button, fits, data } = await setup(t, 400, [
+    {
+      ...shop,
+      repository: "acme/shop",
+      linearTeam: "Shop",
+      setup: { model: "example", effort: "high", workType: "code", baseBranch: "main" },
+    },
+  ]);
+  await page.goto(`${base}#settings/projects`);
+  await button("Add project").waitFor();
+  await page.locator("main h2:focus").waitFor();
+  await fits();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  await page.locator(".palette input:focus").waitFor();
-  assert.equal(await page.getByText("Start this project?").count(), 0);
-  assert.deepEqual(presses, []);
+  await page.waitForURL(`${base}#settings/project`);
+  await page.locator("main h2:focus").filter({ hasText: "Shop" }).waitFor();
+  assert.equal(
+    await page.getByRole("link", { name: "acme/shop" }).getAttribute("href"),
+    "https://github.com/acme/shop",
+  );
+  await page.getByText("When it was added").waitFor();
+  const starts = page.locator("#starts");
+  const facts = starts.locator("dd");
+  assert.deepEqual(await facts.allInnerTexts(), ["0 of 3 open", "Automatic", "New starts open"]);
+  assert.equal(await starts.locator("button, input, select").count(), 0);
+  data.unavailable = "shop";
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.getByText(/Old board answer/).waitFor();
+  const reason = "The board answer is old.";
+  assert.equal(await facts.count(), 3);
+  for (const fact of await facts.all()) {
+    await fact.getByTitle(reason).hover();
+    assert.equal(await fact.getByTitle(reason).innerText(), "Unknown");
+    assert.ok((await fact.ariaSnapshot()).includes(`Unknown. ${reason}`));
+  }
+  assert.doesNotMatch(await starts.innerText(), /0 of 3 open|Automatic|New starts open/);
+  data.unavailable = "";
+  await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry").press("Enter")]);
+  await starts.getByText("New starts open").waitFor({ timeout: 3000 });
+  await page.locator("main h2:focus").filter({ hasText: "Shop" }).waitFor({ timeout: 1000 });
+  await fits();
+  assert.deepEqual(
+    (await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id),
+    [],
+  );
+  data.missing = true;
+  await page.reload();
+  const unreported = "The board didn't report capacity or start mode.";
+  await explained(starts, "Starts couldn't be read", unreported);
+  data.missing = false;
+  await button("Retry").press("Enter");
+  await page.getByText("0 of 3 open").waitFor({ timeout: 3000 });
+  await page.locator("section:focus").filter({ hasText: "Starts" }).waitFor({ timeout: 1000 });
+  data.missing = true;
+  await page.getByRole("link", { name: "All projects" }).click();
+  await button("Retry Shop").waitFor();
+  const row = page.locator("main .projectEntry");
+  await explained(row, "Open count unknown", unreported);
+  await explained(row, "Start mode unknown", unreported);
+  await explained(row, "Starts couldn't be read", unreported);
+  await row.getByText("0 waiting for you", { exact: true }).waitFor();
+  data.missing = false;
+  await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry Shop").click()]);
+  await page.getByText(/0 of 3 open/).waitFor({ timeout: 3000 });
+});
+
+// A list update can remove links or block additions while the owner is using the keyboard.
+test("settings keep focus when the list withdraws a control", async (t) => {
+  const rows: ProjectRow[] = [{ ...shop, repository: "acme/shop" }];
+  const { page, base, data, button } = await setup(t, 1280, rows);
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const main = page.locator("main");
+  await page.goto(`${base}#settings/project`);
+  await main.getByRole("link", { name: "acme/shop" }).focus();
+  rows[0] = shop;
+  await refresh();
+  await main.locator("section:focus").filter({ hasText: "Setup" }).waitFor();
+  await main.getByRole("link", { name: "Open", exact: true }).focus();
+  rows[0] = { ...shop, state: "starting" };
+  await refresh();
+  await main.locator("h2:focus").filter({ hasText: "Shop" }).waitFor();
+  await main.getByRole("link", { name: "All projects" }).click();
+  const add = button("Add project");
+  await add.focus();
+  data.failed = true;
+  await refresh();
+  await main.getByText(/Old project list/).waitFor();
+  assert.ok(await add.isDisabled());
+  await page.keyboard.press("Enter");
+  await add.and(page.locator(":focus")).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  data.failed = false;
+  data.list = { state: "older", projectIds: ["shop"] };
+  await refresh();
+  await main.locator("h2:focus").filter({ hasText: "Projects" }).waitFor();
+});
+
+test("archived projects stay readable with new starts closed", async (t) => {
+  const rows: ProjectRow[] = [{ ...shop, state: "archived" }];
+  const { page, base, data, button } = await setup(t, 1280, rows);
+  await page.goto(`${base}#settings/project`);
+  await page.getByText("New starts closed", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /^(Stop|Start) project/ }).count(), 0);
+  data.missing = true;
+  await page.reload();
+  const starts = page.locator("#starts");
+  await starts.getByText("New starts closed").waitFor();
+  await page.locator("#missingStarts").waitFor();
+  const unknown = starts.locator(`dd [title="The board didn't report capacity or start mode."]`);
+  assert.deepEqual(await unknown.allTextContents(), ["Unknown", "Unknown"]);
+  // Retry can lose its whole section if the factory no longer serves this project.
+  rows.length = 0;
+  await button("Retry").press("Enter");
+  await page.locator("main h2:focus").filter({ hasText: "Project not found" }).waitFor();
+});
+
+// Why: a failed first read leaves the tracker unknown. Only a successful answer can rule it out.
+test("the project can retry an unreadable queue until the factory reports no tracker", async (t) => {
+  const { page, base, button } = await setup(t, 400, [shop]);
+  await page.route("**/data/queue", (route) => route.abort());
+  await page.route("**/data/queue/now", (route) => route.fulfill({ json: { projectId: "shop", asking: false } }));
+  await page.goto(`${base}?project=shop#settings/project`);
+  await explained(
+    page.locator("main"),
+    "Tracker couldn't be read",
+    "The factory didn't return a usable tracker status for this project.",
+  );
+  await Promise.all([page.waitForRequest("**/data/queue/now"), button("Retry").press("Enter")]);
+  await page.getByText("No readable tracker").waitFor();
+  await page.locator("section:focus").filter({ hasText: "Tracker" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /^(Retry|Sync now|Syncing…)$/ }).count(), 0);
 });

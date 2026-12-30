@@ -34,25 +34,27 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const { list, problem } = snapshot;
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
-  const { page, full, target, missing } = useNavigation(controller);
+  const { page, full, target, missing, setWish, pending } = useNavigation(controller);
   const onBoard = page.page === "board";
   const agents = page.page === "agents";
   const inbox = page.page === "inbox";
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
   const settings = page.page === "settings";
-  const system = page.page === "system";
   const overview = page.page === "overview" && page.choices.all !== "1" && !missing;
   const wantQueue =
-    onBoard || system || !!target || (overview && connection.state === "shown" && !!connection.board.items.length);
+    onBoard ||
+    page.section === "project" ||
+    !!target ||
+    (overview && connection.state === "shown" && !!connection.board.items.length);
   useEffect(() => controller.setQueueOpen(wantQueue), [controller, wantQueue]);
   const choices = options(list, page.page);
   // Keep the result through the first board answer, only for this visit to the page.
   const [settingUp, keepSetup] = useState<typeof page>();
   useEffect(() => {
-    if (snapshot.adding.state === "none" || !allowed || settings || system) keepSetup(undefined);
+    if (snapshot.adding.state === "none" || !allowed || settings) keepSetup(undefined);
     else if (!choices.length) keepSetup(page);
-  }, [snapshot.adding.state, choices.length, allowed, settings, system, page]);
+  }, [snapshot.adding.state, choices.length, allowed, settings, page]);
   useEffect(() => (allowed ? listen() : undefined), [allowed]);
   const main = useRef<HTMLElement>(null);
   const title = missing ? "Page unavailable" : page.page.charAt(0).toUpperCase() + page.page.slice(1);
@@ -107,8 +109,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
 
-  const first = !missing && !settings && !system && list?.state === "listed" && (!choices.length || settingUp === page);
-  const global = settings || system || first;
+  const first = !missing && !settings && list?.state === "listed" && (!choices.length || settingUp === page);
+  const global = settings || first;
   const selected = full || missing || first ? undefined : page.page;
   const all = !global && page.choices.all === "1";
   const scope = all ? "?all=1" : "";
@@ -164,14 +166,6 @@ export function App({ controller, projects }: { controller: BoardController; pro
           if (e.target instanceof Element && e.target.closest("a")) open(false);
         }}
       >
-        <a
-          href="#system"
-          className={selected === "system" ? "nav selected" : "nav"}
-          aria-current={selected === "system" ? "page" : undefined}
-        >
-          <Icon name="time" size={17} />
-          System
-        </a>
         <a
           href="#settings"
           className={selected === "settings" ? "nav selected" : "nav"}
@@ -236,7 +230,13 @@ export function App({ controller, projects }: { controller: BoardController; pro
               )}
             </div>
             <span className="grow" />
-            <Tools key={JSON.stringify([current, location.hash])} state={state} name={title} />
+            <Tools
+              key={JSON.stringify([current, location.hash])}
+              state={state}
+              name={title}
+              setWish={setWish}
+              onBoard={onBoard}
+            />
             {!global && !all && (
               <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
                 <i className={fresh ? "health" : "health warn"} />
@@ -253,14 +253,17 @@ export function App({ controller, projects }: { controller: BoardController; pro
           <main id="content" ref={main} tabIndex={-1}>
             {global && (
               <Suspense fallback={<p role="status">Opening projects…</p>}>
-                <Factory {...{ projects, snapshot, state, first, system }} section={page.section} total={data?.total} />
+                <Factory
+                  {...{ projects, snapshot, state, first, controller, choices, current }}
+                  section={page.section}
+                />
               </Suspense>
             )}
             {!global && !all && !fresh && (
               <Notice>
                 {connection.problem && PROBLEMS[connection.problem]}{" "}
                 {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
-                <button type="button" data-palette="Refresh board" onClick={controller.refresh}>
+                <button type="button" onClick={controller.refresh}>
                   Refresh
                 </button>
               </Notice>
@@ -289,7 +292,12 @@ export function App({ controller, projects }: { controller: BoardController; pro
               </Suspense>
             ) : onBoard && !global && board && data ? (
               <Suspense fallback={<p role="status">Opening board…</p>}>
-                <BoardPage key={board.projectId} {...{ board, data, controller, state }} base={page} />
+                <BoardPage
+                  key={board.projectId}
+                  {...{ board, data, controller, state }}
+                  pending={target ? undefined : pending}
+                  base={page}
+                />
               </Suspense>
             ) : (
               !global &&
@@ -326,6 +334,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 rows={data.rows}
                 inbox={data}
                 key={JSON.stringify([current, itemId])}
+                pending={pending}
+                setWish={setWish}
                 {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
               />
             </Suspense>

@@ -122,8 +122,6 @@ function Decision({
                   type="button"
                   className={index === 0 ? "primary" : choice === "reject" ? "red" : ""}
                   data-key={shortcut}
-                  data-command-label={choice === "approve" ? `${approveLabel}…` : undefined}
-                  data-palette={choice === "reject" ? "Reject change" : undefined}
                   aria-describedby={`result-${choice}`}
                   disabled={busy}
                   onClick={() => set(choice)}
