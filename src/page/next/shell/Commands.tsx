@@ -232,7 +232,9 @@ function results(snapshot: ReturnType<typeof initial>, query: string) {
     message =
       !typed && itemId
         ? "No commands here, so try a ticket or page."
-        : `Nothing matches. Try a ticket (${number}), a ticket and what to do (${number} stop), or a page (agents).`;
+        : tickets.length
+          ? `Nothing matches. Try a ticket (${number}), a ticket and what to do (${number} stop), or a page (agents).`
+          : "Nothing matches. Try a page (agents) or a project.";
     if (named) rows.push(openTicket(named));
   }
   const groups = Map.groupBy(rows, (r) => r.group);

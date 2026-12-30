@@ -59,6 +59,14 @@ test("an action needs a typed number whole", () => {
   assert.ok(matchesCommand(["stop", "run-12"], stop("run-12")));
 });
 
+// Why: a number in a title must not hide that ticket behind the one with this number.
+test("a number names its ticket and still finds a title with all the words", () => {
+  const phone = itemRow("phone", "TICKET-7", "Support Android 12", "running");
+  const links = destinations({ ...board, items: [running, phone] });
+  const found = (query: string) => findTickets(links, wordsOf(query)).others.map((t) => t.key);
+  assert.deepEqual([found("android 12"), found("12 stop"), found("12")], [["TICKET-7"], [], []]);
+});
+
 // Why: a takeover covers the ticket even when a later attempt failed.
 test("a ticket number opens the taken-over attempt", () => {
   const taken = itemRow("taken", "TICKET-12", "Fix the export", "taken_over", { minutesAgo: 60 });

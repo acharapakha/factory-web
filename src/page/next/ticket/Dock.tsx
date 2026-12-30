@@ -34,7 +34,7 @@ export function TakeOver({ ticket, status, ...props }: Controls & { ticket: stri
   const disabled = !fresh || busyFor(state.sent, itemId)(action);
   return (
     <>
-      <button type="button" disabled={disabled} data-palette={`Take over · ${ticket}`} onClick={() => ask(true)}>
+      <button type="button" disabled={disabled} onClick={() => ask(true)}>
         Take over
       </button>
       {asked && (

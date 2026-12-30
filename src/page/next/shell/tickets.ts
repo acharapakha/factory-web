@@ -55,13 +55,16 @@ export function findTickets(tickets: Destination[], words: string[], open?: stri
     const found = tickets.filter((t) => !t.older && (t.key.toLowerCase() === word || numberOf(t.key) === word));
     if (found.length > 1) return { named: undefined, itemId: undefined, others: found, terms: words };
     const named = found[0];
-    if (named)
+    if (named) {
+      const terms = words.filter((w) => w !== word);
       return {
         named,
         itemId: named.itemId,
-        others: [],
-        terms: words.filter((w) => w !== word),
+        // The number can also be a word of another ticket's title.
+        others: terms.length ? tickets.filter((t) => t !== named && matches(words, t.label)) : [],
+        terms,
       };
+    }
   }
   return {
     named: undefined,
