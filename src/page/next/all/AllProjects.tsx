@@ -77,11 +77,9 @@ export default function AllProjects(props: Props) {
     const list = kind === "today" || kind === "failed";
     const rows = known.flatMap(({ data, project }) =>
       data[kind].map((card) => (
-        <TicketCard
-          key={JSON.stringify([project.id, card.itemId])}
-          {...{ card, data, project, list }}
-          base={overview}
-        />
+        <TicketCard key={JSON.stringify([project.id, card.itemId])} {...{ card, data, project, list }} base={overview}>
+          {kind === "today" && <span className="cost">Cost unknown here · Open the project to see it</span>}
+        </TicketCard>
       )),
     );
     if (!rows.length && !total) return null;

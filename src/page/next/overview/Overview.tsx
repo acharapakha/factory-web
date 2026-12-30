@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, Suspense, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { weekOf } from "../../delivery.ts";
@@ -17,6 +17,7 @@ import { TicketCard } from "./TicketCard.tsx";
 
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
+const Costs = lazy(() => import("./Costs.tsx"));
 const Manual = lazy(() => import("./Manual.tsx"));
 function peek(base: ListRoute, name: string, request?: number) {
   return hashOf({
@@ -284,6 +285,13 @@ export function Overview({
           const url = trackerUrl(tracker, card.ticket);
           return (
             <TicketCard key={card.itemId} {...{ state, card, base, data, list }}>
+              {card.state === "delivered" && (
+                <span className="cost">
+                  <Suspense fallback="Reading cost…">
+                    <Costs state={state} itemId={card.itemId} />
+                  </Suspense>
+                </span>
+              )}
               {url && <TrackerLink url={url} />}
             </TicketCard>
           );
@@ -292,6 +300,12 @@ export function Overview({
     );
   }
   const week = !inbox && data.fresh && state.connection.state === "shown" && weekOf(state.connection.board);
+  const costs = !inbox && (!!week || today.length > 0);
+  useEffect(() => {
+    if (!costs) return;
+    controller.setNumbersOpen(true);
+    return () => controller.setNumbersOpen(false);
+  }, [controller, costs]);
   return (
     <>
       <Decisions {...{ data, base, inbox, inspect, controls }}>
@@ -325,6 +339,11 @@ export function Overview({
               <strong>7 days · UTC</strong>
               <span>{week.count} delivered</span>
               {week.medianMs !== undefined && <span>Median {duration(week.medianMs)}</span>}
+              <span>
+                <Suspense fallback="Reading cost…">
+                  <Costs state={state} />
+                </Suspense>
+              </span>
               {(week.partial || unknown.length > 0) && <span className="orange">Partial</span>}
               <span className="grow" />
               <span className="purple">

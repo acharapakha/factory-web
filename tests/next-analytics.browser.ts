@@ -74,17 +74,18 @@ test("analytics opens exact chart contributors and returns to them from the tick
   const { base, page, detached, reads, ids, title, list } = await setup(t, 1280);
   const deferred: string[] = [];
   page.on("request", (request) => {
-    if (/\/next\/(Analytics|facts|live|numbers)-/.test(request.url())) deferred.push(request.url());
+    if (/\/next\/(Analytics|facts|live)-/.test(request.url())) deferred.push(request.url());
   });
   await page.goto(`${base}#board`);
   await page.locator(".projectBoard").waitFor();
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await page.locator(".week").waitFor();
+  await page.locator(".week").getByText("Cost unknown · Prices unavailable").waitFor();
   assert.deepEqual(deferred, []);
-  assert.equal(reads.length, 0);
+  assert.deepEqual(reads, ["proj-1"]);
   await page.getByRole("link", { name: "Analytics", exact: true }).click();
   await page.getByRole("button", { name: "50% faster" }).waitFor();
-  assert.deepEqual(reads, ["proj-1"]);
+  assert.deepEqual(reads, ["proj-1", "proj-1"]);
   await page.getByRole("button", { name: "Tickets delivered 1", exact: true }).click();
   assert.equal((await ids()).length, 7);
   await page.keyboard.press("Escape");
@@ -141,10 +142,52 @@ test("analytics opens exact chart contributors and returns to them from the tick
   assert.equal((await ids()).length, 7);
   await page.keyboard.press("Escape");
   await detached();
-  await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await page.locator(".week").waitFor();
-  await page.clock.fastForward(65000);
-  assert.deepEqual(reads, ["proj-1", "proj-1"]);
+});
+
+// Why: both pages and the ticket share one read. Closing a ticket or leaving a page must not lose or change a cost.
+for (const width of [1280, 400])
+  test(`Overview shows the cost of the week and of each ticket delivered today at ${width} pixels`, async (t) => {
+    const { base, page, data } = await setup(t, width);
+    const cost = { usd: "1.01", atMost: false, unpriced: 0 };
+    const tries = data.attempts.slice(1).map(({ itemId }) => ({ itemId, cost }));
+    const total = { usd: "14.14", atMost: false, unpriced: 2 };
+    data.spend = { priceListDate: "2030-01-01", tickets: [{ ticket: "TICKET-12", total, tries }] };
+    await page.goto(`${base}#overview`);
+    const row = page.locator(".ticketrow");
+    await row.getByText("Cost unknown · Not in the spending report").waitFor();
+    data.spend = {
+      ...data.spend,
+      tickets: [{ ticket: "TICKET-12", total, tries: [{ itemId: "item-0", cost: { ...cost, usd: null } }, ...tries] }],
+    };
+    await page.reload();
+    const ticket = row.getByText("Est. cost at least $14.14 for 15 tries · 2 runs without a price");
+    await ticket.waitFor();
+    const week = page.locator(".week").getByText("Estimated cost at least $7.07 · Some prices are missing");
+    await week.waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await row.locator("a.attempt").click();
+    await page.getByRole("tab", { name: "Metrics" }).click();
+    await page.getByRole("heading", { name: "This ticket" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("heading", { name: "This ticket" }).waitFor({ state: "detached" });
+    await ticket.waitFor();
+    await page.locator(".week").click();
+    await page.getByRole("button", { name: "Estimated cost at least $7.07", exact: true }).waitFor();
+  });
+
+// Why: a week with only failed attempts still cost money, and Analytics shows it.
+test("Overview shows the cost of a week without deliveries", async (t) => {
+  const { base, page, data, board } = await setup(t, 400);
+  board.items = [];
+  data.attempts = data.attempts.slice(0, 1).map((a) => ({ ...a, status: "failed" }));
+  const cost = { usd: "1.01", atMost: false, unpriced: 0 };
+  data.spend = { priceListDate: "2030-01-01", tickets: [], unlinked: [{ itemId: "item-0", cost }] };
+  await page.goto(`${base}#overview`);
+  const week = page.locator(".week");
+  await week.getByText("Estimated cost $1.01").waitFor();
+  await week.getByText("0 delivered").waitFor();
+  await week.click();
+  await page.getByRole("button", { name: "Estimated cost $1.01", exact: true }).waitFor();
 });
 
 // Why: range changes, refreshes and partial answers must remain honest on a narrow touch screen.

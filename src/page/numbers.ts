@@ -1,6 +1,6 @@
 // What the numbers of a project say. Pure, so it can be tested without a browser.
 import { reasonText } from "@acharapakha/factory-client/words";
-import type { Attempt, Cost } from "../reads.ts";
+import type { Attempt, Cost, Numbers } from "../reads.ts";
 
 export { numbersAreOld } from "./controller.ts";
 
@@ -36,6 +36,26 @@ export const usd = ({ cents, bound }: Money): string =>
 export function attemptCost(cost: Cost): string | undefined {
   const money = sum([cost]);
   return money && usd(money).replace(/^./, (first) => first.toUpperCase());
+}
+
+export const HIGHER_RATE = "A higher rate may have been counted";
+
+/** What all tries of the item's ticket cost, with the reason for each part that isn't known. */
+export function ticketCost({ spend }: Numbers, itemId: string): string {
+  if (!spend) return "Cost unknown · Prices unavailable";
+  const ticket = spend.tickets.find(({ tries }) => tries.some((start) => start.itemId === itemId));
+  const cost = ticket?.total ?? spend.unlinked?.find((start) => start.itemId === itemId)?.cost;
+  if (!cost) return "Cost unknown · Not in the spending report";
+  const money = sum([cost]);
+  if (!money) return "Cost unknown · No run has a price";
+  const tries = ticket?.tries.length ?? 1;
+  return [
+    `Est. cost ${usd(money)}${tries > 1 ? ` for ${tries} tries` : ""}`,
+    cost.unpriced > 0 && `${counted(cost.unpriced, "run")} without a price`,
+    cost.atMost && HIGHER_RATE,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export const counted = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;

@@ -1,5 +1,6 @@
-import type { Numbers } from "../../../reads.ts";
-import { ENDS, endWord, failureCode, failureReason, sum, usd } from "../../numbers.ts";
+import type { Cost, Numbers } from "../../../reads.ts";
+import { calendarDays } from "../../delivery.ts";
+import { ENDS, endWord, failureCode, failureReason, HIGHER_RATE, sum, usd } from "../../numbers.ts";
 import {
   type Completion,
   endsIn,
@@ -52,6 +53,8 @@ export interface Figure {
 export const tokenCount = (tokens: bigint, partial: boolean) =>
   `${partial ? "At least " : ""}${tokens.toLocaleString("en-US")}`;
 
+const UNKNOWN_COST: Cost = { usd: null, atMost: false, unpriced: 1 };
+
 function figures(numbers: Numbers, period: Period, usage: ReturnType<typeof usageOf>, prefix: string) {
   const cohort = endsIn(numbers, period);
   const stats = statisticsOf(cohort);
@@ -65,7 +68,12 @@ function figures(numbers: Numbers, period: Period, usage: ReturnType<typeof usag
   const tokens = measured.reduce((n, r) => n + BigInt(usage.get(r.attempt.itemId)?.tokens ?? 0), 0n);
   const gaps = rows.some((r) => usage.get(r.attempt.itemId)?.gaps);
   const partial = gaps || measured.length !== rows.length;
-  const money = sum(rows.map((r) => usage.get(r.attempt.itemId)?.cost ?? { usd: null, atMost: false, unpriced: 1 }));
+  const { older, undated, unknown } = stats.coverage;
+  const money = sum([
+    ...rows.map((r) => usage.get(r.attempt.itemId)?.cost ?? UNKNOWN_COST),
+    // An attempt that couldn't be placed can belong to this period, so the sum is only a part.
+    ...(older || undated || unknown ? [UNKNOWN_COST] : []),
+  ]);
   const missingPrices = rows.some((r) => usage.get(r.attempt.itemId)?.cost.unpriced) || priced.length !== rows.length;
   const make = (key: string, label: string, rows: readonly Completion[], value = String(rows.length)): Figure => ({
     id: prefix + key,
@@ -104,12 +112,31 @@ function figures(numbers: Numbers, period: Period, usage: ReturnType<typeof usag
     tokens: measured.length ? make("tokens", "Reported tokens", measured, tokenCount(tokens, partial)) : undefined,
     cost: money && make("cost", "Estimated cost", priced, usd(money)),
   };
-  return { stats, rows, values, failed, partial, missingPrices, exact: money?.bound === "exact" };
+  return { stats, rows, values, failed, partial, missingPrices, bound: money?.bound };
 }
 function usageOf({ spend }: Numbers) {
   return new Map(
     [...(spend?.tickets.flatMap((t) => t.tries) ?? []), ...(spend?.unlinked ?? [])].map((t) => [t.itemId, t]),
   );
+}
+
+/** The estimated cost of the last 7 days as Analytics has it, with the reason for each part that isn't known. */
+export function weekCost(numbers: Numbers): string {
+  if (!numbers.spend) return "Cost unknown · Prices unavailable";
+  const week = calendarDays(7, Date.parse(numbers.asOf));
+  const { values, stats, missingPrices, bound } = figures(numbers, week, usageOf(numbers), "");
+  if (!values.cost) return "Cost unknown · No finished attempt has a price";
+  const { older, undated, unknown } = stats.coverage;
+  return [
+    `${values.cost.label} ${values.cost.value}`,
+    missingPrices && "Some prices are missing",
+    older && "Older starts weren’t read",
+    undated > 0 && "Some end times are missing",
+    unknown > 0 && "Some states are unknown",
+    (bound === "at_most" || bound === "about") && HIGHER_RATE,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof selection>>, old: boolean) {
@@ -126,7 +153,7 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
     ...(complete && {
       ...before.values,
       tokens: now.partial || before.partial ? undefined : before.values.tokens,
-      cost: now.exact && before.exact ? before.values.cost : undefined,
+      cost: now.bound === "exact" && before.bound === "exact" ? before.values.cost : undefined,
     }),
   };
   const change = comparison?.differenceMs;
