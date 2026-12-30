@@ -56,11 +56,7 @@ test("the card says what the agent at work told, and nothing from an old answer 
   const [first] = board.items;
   assert.ok(first);
   const items = [{ ...first, progress: { ...first.progress, waitsFor: { kind: "resume" as const } } }];
-  assert.deepEqual(
-    viewOf({ ...board, items }, BASE_NOW).look.map((card) => card.saying),
-    [undefined],
-    "a stopped run says nothing now",
-  );
+  assert.deepEqual(saying({ ...board, items }), [undefined], "a stopped run says nothing now");
   assert.equal(itemOf(board, "item-1", BASE_NOW).run, RUN);
 });
 

@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { filterRows } from "../src/page/filters.ts";
+import { lanesOf } from "../src/page/lanes.ts";
+import { together } from "../src/page/next/all/boards.ts";
 import { caughtUp, decisionKey, nextNeed, summary } from "../src/page/next/overview/summary.ts";
 import { entries } from "../src/page/next/shell/entries.ts";
 import { destinations } from "../src/page/next/shell/tickets.ts";
+import { agentBadge, itemOf } from "../src/page/view.ts";
 import { pagePath } from "../src/server.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
@@ -136,11 +140,38 @@ test("a critical row names the first file and counts the others once", () => {
   assert.doesNotMatch(reasonOf([[], 0]), / In |more/);
 });
 
-test("a stopped run asks the owner to resume or cancel it", () => {
-  const row = itemRow("work", "TICKET-12", "Work", "running", { stageId: "implement", phase: "stopped" });
-  row.progress.waitsFor = { kind: "resume" };
-  const { needs } = summary({ ...board, items: [row], approvals: [] }, BASE_NOW, true);
-  assert.equal(needs[0]?.reason, "Decide whether to resume or cancel this run.");
+test("a ticket the owner stopped stays in progress as Paused with Resume and no inbox decision", () => {
+  const paused = itemRow("work", "work", "Work", "paused");
+  const stopped = itemRow("work", "work", "Work", "running", { stageId: "implement", phase: "stopped" });
+  const waiting = itemRow("work", "work", "Work", "running", { stageId: "ship", phase: "stopping" });
+  waiting.progress.waitsFor = { kind: "resume" };
+  const both = { ...stopped, progress: waiting.progress };
+  for (const row of [paused, stopped, waiting, both]) {
+    const data = { ...board, items: [row], approvals: [] };
+    const { card } = itemOf(data, "work", BASE_NOW);
+    assert.ok(card);
+    assert.equal(agentBadge(card), "Paused");
+    assert.equal(card.agentWork?.state, "idle");
+    assert.deepEqual(card.resume, {
+      kind: "resume",
+      itemId: "work",
+      revision: "1",
+      ...(row !== paused && { runId: "run-work" }),
+    });
+    const { rows } = lanesOf(data, { failed: false, refreshing: false }, BASE_NOW, true);
+    assert.equal(rows[0]?.lane, "progress");
+    assert.equal(filterRows(rows, { query: "", status: "paused" }).length, 1);
+    const project = { id: data.projectId, name: "Example", href: "/" };
+    const all = together([project], new Map([[project.id, data]]), BASE_NOW, false);
+    const local = all.known[0]?.data;
+    assert.ok(local?.work[0]);
+    assert.equal(agentBadge(local.work[0]), "Paused");
+    for (const scope of [local, all]) {
+      assert.equal(scope.active, "1");
+      assert.equal(scope.total, "0");
+      assert.deepEqual(scope.needs, []);
+    }
+  }
 });
 
 // Why: missing reads must never promise the owner there is nothing to do.
@@ -162,6 +193,21 @@ test("only complete, fresh answers can clear the inbox", () => {
 });
 
 const covered = { ...board, admission: { mode: "manual" as const, activeItemIds: [], maxOpen: 4, draining: false } };
+
+test("a reviewer is working from the request until the factory takes over", () => {
+  const item = itemRow("work", "TICKET-12", "Work", "running", { stageId: "review", phase: "requested" });
+  const tasks = item.status.tasks;
+  assert.ok(tasks.variant === "known" && tasks.items[0]?.run);
+  const data = { ...covered, items: [item], approvals: [] };
+  const card = () => itemOf(data, "work", BASE_NOW).card;
+  assert.equal(card()?.state, "working");
+  assert.equal(card()?.agentWork?.state, "working");
+  assert.equal(summary(data, BASE_NOW, true).agents, "1");
+  tasks.items[0].state = "running";
+  tasks.items[0].run.phase = "finishing";
+  assert.equal(card()?.says, "The factory is preparing the next step.");
+  assert.equal(card()?.agentWork?.state, "idle");
+});
 
 // Why: an assignment can be omitted and a delivery can lack a recorded time.
 test("agent counts use running assignments, deliveries use known dates, gaps stay visible", () => {

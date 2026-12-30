@@ -16,7 +16,7 @@ import type { AgentSignal, ApprovalDetail, Board, OpenApproval, OpenQuestion } f
 import { sayingOf } from "./checkpoints.ts";
 import { isId } from "./ids.ts";
 import { type Path, pathOf } from "./path.ts";
-import { ASKING, knownTasks, WORKING } from "./run-state.ts";
+import { ASKING, knownTasks, WORKING, workingRun } from "./run-state.ts";
 
 export { looks, type State } from "@acharapakha/factory-client/words";
 
@@ -66,7 +66,11 @@ interface AgentProgress extends AgentSignal {
 
 export const waitingForAgent = (work?: AgentWork) => work?.state === "idle" || work?.state === "quiet";
 
-export function agentBadge({ state, agentWork }: Card) {
+export const isPaused = (card?: Card) => card?.state === "waiting" && card.way === "resume";
+
+export function agentBadge(card: Card) {
+  if (isPaused(card)) return "Paused";
+  const { state, agentWork } = card;
   if (agentWork?.state === "quiet") return "Gone quiet";
   if (state === "working" && agentWork?.state !== "working")
     return agentWork?.state === "idle" ? "Waiting" : "State unknown";
@@ -79,7 +83,7 @@ function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boo
   if (status === "running" && tasks.variant === "known") {
     const runs = new Map(
       tasks.items.flatMap(({ state, run }) =>
-        state === "running" && run && WORKING.includes(run.phase) ? [[run.runId, run.phase] as const] : [],
+        run && workingRun(state, run.phase) ? [[run.runId, run.phase] as const] : [],
       ),
     );
     if (runs.size) {
@@ -107,8 +111,7 @@ function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boo
       return { state: agents.every((agent) => agent.quiet) ? "quiet" : "working", agents };
     }
   }
-  if (!knownTasks(row.status) || (status === "running" && tasks.variant === "known" && tasks.omitted > 0))
-    return { state: "unknown" };
+  if (!knownTasks(row.status)) return { state: "unknown" };
   return retryOf(row) ?? { state: "idle", reason: card.says };
 }
 
@@ -133,7 +136,7 @@ export interface ApprovalCard extends OpenApproval {
 export interface View {
   readonly now: number;
   readonly approvals: readonly ApprovalCard[];
-  /** What goes on only when the owner does something. */
+  /** What needs a decision or intervention from the owner. */
   readonly look: readonly Card[];
   /** Today's last attempts that failed, of tickets that are still to do. Nothing waits for them, but one can start again. */
   readonly failed: readonly Card[];
@@ -164,11 +167,11 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
     case "ready":
       return lateStart(status, now) ? "stuck" : "waiting";
     case "awaiting_type":
-    case "paused":
       return "needs_you";
     case "parked_migration":
     case "parked_runtime":
       return "stuck";
+    case "paused":
     case "stopping":
       return "waiting";
     case "delivered":
@@ -183,19 +186,22 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
     default:
       return "unknown";
   }
-  if (wait) return wait === "resume" || wait === "approval" ? "needs_you" : "waiting";
+  if (wait && wait !== "resume") return wait === "approval" ? "needs_you" : "waiting";
   if (isMerged(progress)) return "working";
+  // A stopped run must not mask another agent's request.
+  if (status.tasks.variant === "known" && status.tasks.items.some(({ run }) => run && ASKING.includes(run.phase)))
+    return "needs_you";
+  const task = agentTask(status);
+  const phase = task?.run?.phase ?? "";
+  if (wait === "resume" || phase === "stopped") return "waiting";
   if (over) return "stuck";
   if (retryOf(row)) return "waiting";
-  if (!status.stage) return "unknown";
+  if (WORKING.includes(phase) || phase === "finishing") return "working";
+  if (!status.stage) return knownTasks(status) && (!task || phase === "completed") ? "working" : "unknown";
   if (status.stage.stageId === "ship") return openApprovals === null ? "unknown" : "working";
-  const task = agentTask(status);
   if (!task) return "waiting";
-  const phase = task.run?.phase ?? "";
-  if (ASKING.includes(phase)) return "needs_you";
   // The owner chooses the direction of the research.
   if (status.stage.stageId === "brief" && phase === "completed") return "needs_you";
-  if (WORKING.includes(phase)) return "working";
   if (["stopping", "completed", "cancelled", "failed", "superseded"].includes(phase)) return "waiting";
   return "unknown";
 }
@@ -268,8 +274,20 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
         ? undefined
         : sentence.action;
   let note: string | undefined;
-  // A failed check still has an "end" action in the released words. Only the wait describes what happens now.
-  if (state === "waiting" && status.status === "running") {
+  const waitingRun = state === "waiting" && status.status === "running";
+  const betweenSteps =
+    state === "working" && !isMerged(progress) && (!status.stage || agentTask(status)?.run?.phase === "finishing");
+  if (betweenSteps) {
+    says = "The factory is preparing the next step.";
+  } else if (waitingRun && (wait === "resume" || (!wait && agentTask(status)?.run?.phase === "stopped"))) {
+    // The full run list can include a stopped run omitted from the tasks on this page.
+    if (way !== "resume") {
+      says = "The agent's run was stopped. It doesn't go on by itself.";
+      next = stoppedNext;
+      way = "resume";
+    }
+  } else if (waitingRun) {
+    // A failed check still has an "end" action in the released words. Only the wait describes what happens now.
     way = undefined;
     if (retry) {
       says = retry.reason;
@@ -290,11 +308,6 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     says = "The approval no longer applies.";
     next = heldApprovalNext;
     way = "end";
-  } else if (!asked && state === "needs_you" && status.status === "running" && wait === "resume" && way !== "resume") {
-    // The full run list can include a stopped run omitted from the tasks on this page.
-    says = "The agent's run was stopped. It doesn't go on by itself.";
-    next = stoppedNext;
-    way = "resume";
   } else if (sentence.action === "end" && on !== "item") {
     note = "It can't be answered here or in the terminal.";
   }
@@ -327,7 +340,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     ...(ticket.title !== undefined && { title: ticket.title }),
     state,
     says,
-    ...(showNext && { next }),
+    ...(showNext && !betweenSteps && { next }),
     ...(note && { note }),
     ...(way && { way }),
     ...(at !== undefined && { at }),

@@ -148,7 +148,7 @@ test("work without a ticket or off the board is kept, and a failed attempt alone
   assert.equal(attention.ageMs, undefined);
 });
 
-test("a stopped run and a research brief without a direction need the owner", () => {
+test("only the research brief needs a decision when the other run was stopped", () => {
   const found = read(
     quiet({
       items: [
@@ -157,7 +157,7 @@ test("a stopped run and a research brief without a direction need the owner", ()
       ],
     }),
   );
-  assert.deepEqual(names(found), ["item-7", "item-8"]);
+  assert.deepEqual(names(found), ["item-7"]);
 });
 
 test("only a complete and present answer can say that nothing waits", () => {

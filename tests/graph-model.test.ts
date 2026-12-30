@@ -112,7 +112,7 @@ test("a waiting ticket never looks like it is working", () => {
   );
   assert.deepEqual(states(result), {
     "EX-1": "blocked",
-    "EX-2": "owner",
+    "EX-2": "unknown",
     "EX-3": "unknown",
     "EX-4": "blocked",
     "EX-9": "unknown",
