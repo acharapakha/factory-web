@@ -100,6 +100,6 @@ test("a takeover names every kept folder and until when, or says that there is n
   folders = [];
   assert.equal(
     text(await act(press)),
-    "Taken over. No folder with kept work was named. To ask again, run take-over item-1 in the terminal.",
+    "Taken over. No folder with kept work was named. To ask again, repeat the takeover in the terminal.",
   );
 });
