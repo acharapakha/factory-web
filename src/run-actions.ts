@@ -3,6 +3,7 @@ import type { CallOptions, createClient } from "@acharapakha/factory-client/sdk"
 export interface RunActions {
   readonly canOpen: boolean;
   readonly attachCommand?: string;
+  readonly attachHidden?: true;
 }
 
 export interface Opened {

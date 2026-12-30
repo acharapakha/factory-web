@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { type Outcome, type Press, pressIn } from "./actions.ts";
-import { ReadFailed } from "./reads.ts";
+import { ReadFailed, UNSEEN } from "./reads.ts";
 import { SESSION_MS, type sessions } from "./sessions.ts";
 
 export const HOST = "factory.localhost";
@@ -78,7 +78,6 @@ const PROJECT_HEADER = "x-board-project";
 const ONE =
   /^\/data\/(approvals|whole|usage|talk|receipts|reviews|checkpoints|activity|steps|manual|research|run-actions)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
-const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 /**
  * Every text that the page gets, with each sign written out that a browser hides, that ends a line or that turns a text
  * around. So a file's name can't look like another one. A text of several lines is sent as a list of them.

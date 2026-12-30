@@ -21,7 +21,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  runActions:{
   "run-item-1":{canOpen:true,attachCommand:"factory --project proj-1 attach 'run-item-1'"},
   second:{canOpen:false,attachCommand:"factory --project proj-1 attach 'second'"},
-  third:{canOpen:true}
+  third:{canOpen:true,attachHidden:true}
  }},
  act:async({action})=>{
   window.opened.push(action);
@@ -47,7 +47,7 @@ test("ticket tools follow each working agent and leave the exact command selecte
     page.setDefaultTimeout(6000);
     const ticket = page.locator(".ticket");
     const copy = ticket.getByRole("button", { name: "Copy attach command" });
-    const open = ticket.getByRole("button", { name: "Open in editor" });
+    const open = ticket.getByRole("button", { name: "Open run folder" });
     await page.goto(`${address}/?today#ticket/item-1/0`);
     await ticket.getByText(/Agent 2/).waitFor();
     assert.equal(await copy.or(open).count(), 0);
@@ -59,7 +59,8 @@ test("ticket tools follow each working agent and leave the exact command selecte
     assert.equal(await copy.count(), 2);
     assert.equal(await open.count(), 2);
     const third = ticket.getByRole("group", { name: "Agent 3" });
-    assert.equal(await third.getByRole("button", { name: "Open in editor" }).count(), 1);
+    assert.equal(await third.getByRole("button", { name: "Open run folder" }).count(), 1);
+    await third.getByText("The board can’t show the attach command without changing it.").waitFor();
     assert.equal(await third.getByRole("button", { name: "Copy attach command" }).count(), 0);
     await page.keyboard.press("Tab");
     assert.ok(await copy.first().evaluate((el) => el === document.activeElement));
@@ -87,7 +88,7 @@ test("ticket tools follow each working agent and leave the exact command selecte
           el.selectionEnd === el.value.length,
       ),
     );
-    await third.getByRole("button", { name: "Open in editor" }).click();
+    await third.getByRole("button", { name: "Open run folder" }).click();
     await third.getByText("Opened in Code. Keep the editor in restricted mode.", { exact: true }).waitFor();
     assert.ok(await ticket.locator(".reading").evaluate((el) => el.scrollWidth <= el.clientWidth));
     await page.evaluate("finish()");

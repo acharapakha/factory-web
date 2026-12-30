@@ -5,6 +5,8 @@ import { canTakeOver, type Outcome, outcomeOf } from "./actions.ts";
 import { queueLinks, queueRead } from "./queue-read.ts";
 import { type RunActions, runClient } from "./run-actions.ts";
 
+export const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
+
 type Client = ReturnType<typeof createClient>;
 type Inline = Extract<
   Awaited<ReturnType<Client["getInbox"]>>["entries"][number]["body"]["value"],
@@ -628,6 +630,7 @@ export function boardReads(
     const reply = await read(deadline(), (signal) => runs.getRunActions(id, { signal }), "item").catch(failed);
     if (reply.projectId !== projectId || reply.runId !== id) throw new ReadFailed("no_answer");
     const { canOpen, attachCommand } = reply;
+    if (attachCommand && attachCommand.search(UNSEEN) !== -1) return { canOpen, attachHidden: true };
     return { canOpen, ...(attachCommand && { attachCommand }) };
   }
 

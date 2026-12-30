@@ -59,7 +59,7 @@ export function RunTools({ label, controller, itemId, runId, asOf }: Props) {
     } else show("Couldn’t confirm whether the editor opened.");
   }
   const command = actions?.attachCommand?.trim() ? actions.attachCommand : undefined;
-  if (!command && !actions?.canOpen && !message && !opening) return <strong>{label}</strong>;
+  if (!command && !actions?.attachHidden && !actions?.canOpen && !message && !opening) return <strong>{label}</strong>;
   return (
     // biome-ignore lint/a11y/useSemanticElements: the agent line accepts phrasing content only, so no fieldset
     <span role="group" aria-label={label} className="runTools">
@@ -68,10 +68,11 @@ export function RunTools({ label, controller, itemId, runId, asOf }: Props) {
         {command && <CopyCommand key={command} command={command} />}
         {actions?.canOpen && (
           <button type="button" aria-disabled={opening} onClick={open}>
-            Open in editor
+            Open run folder
           </button>
         )}
       </span>
+      {actions?.attachHidden && <span>The board can’t show the attach command without changing it.</span>}
       <span role="status">{message}</span>
     </span>
   );

@@ -60,6 +60,10 @@ test("the released methods alone enable fresh reads and one direct answer per op
   const reads = read();
   assert.equal((await reads.board()).runTools, true);
   assert.deepEqual(await reads.runActions("first"), { canOpen: true, attachCommand: details.attachCommand });
+  for (const sign of ["\u200b", "\t"]) {
+    details.attachCommand = `'/tools/my${sign}factory' attach 'first'`;
+    assert.deepEqual(await reads.runActions("first"), { canOpen: true, attachHidden: true });
+  }
   await assert.rejects(reads.runActions("second"), ReadFailed);
   details.projectId = "other";
   await assert.rejects(reads.runActions("first"), ReadFailed);
