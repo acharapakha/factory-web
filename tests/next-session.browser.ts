@@ -345,6 +345,7 @@ test("a decision and an instruction reach the factory from the page, with every 
   const warnings = [
     "MAKE A CRITICAL CHANGE. Nobody but you should approve it:",
     '  A revert does not bring the data back. In: "db/2.sql"',
+    "People outside the project may see this change. Repository workflows and integrations may run.",
     "Checks now: not started for this commit.",
     "Not searched for: other words of the ticket. Compare the texts above and the files yourself.",
     "Not checked: changes to files that were hidden from the agent, changes to contract tests that nobody agreed to, and code taken over from an experiment.",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { statusSentence } from "@acharapakha/factory-client/words";
 import { filterRows } from "../src/page/filters.ts";
 import { lanesOf } from "../src/page/lanes.ts";
 import { together } from "../src/page/next/all/boards.ts";
@@ -249,7 +250,15 @@ test("a reviewer is working from the request until the factory takes over", () =
   assert.equal(summary(data, BASE_NOW, true).agents, "1");
   tasks.items[0].state = "running";
   tasks.items[0].run.phase = "finishing";
-  assert.equal(card()?.says, "The factory is preparing the next step.");
+  // A client that doesn't know this phase says so. Then the board has its own words.
+  for (const stageId of ["review", "ship"]) {
+    item.status.stage = { stageId, traversalSeq: 1, state: "running" };
+    const { now, next } = statusSentence(
+      { work: item.status, reason: item.reason, progress: item.progress, openApprovals: 0, openQuestion: false },
+      BASE_NOW,
+    );
+    assert.equal(card()?.says, next === "Unknown." ? "The factory is preparing the next step." : now);
+  }
   assert.equal(card()?.agentWork?.state, "idle");
 });
 

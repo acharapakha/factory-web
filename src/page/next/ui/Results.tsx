@@ -4,6 +4,7 @@ import type { OpenApproval } from "../../../reads.ts";
 import { againLabel, outcomeText } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { isOpen, mayStop } from "../../presses.ts";
+import { clock } from "../../view.ts";
 import { pageOf } from "../navigation.ts";
 import { decisionKey } from "../overview/summary.ts";
 
@@ -103,14 +104,12 @@ export function Results({
             <strong className="orange">Outcome unknown</strong>
           )}
           <div>{outcomeText(p, now)}</div>
-          {p.outcome !== "sending" && p.outcome.state === "done" && p.outcome.handover && (
+          {p.outcome !== "sending" && p.outcome.state === "done" && p.outcome.kept && (
             <div className="stack lines">
-              <strong>Working folder</strong>
-              <code>{p.outcome.handover.checkout}</code>
-              <strong>Handover log</strong>
-              <code>{p.outcome.handover.file}</code>
-              <strong>Continue in a new conversation</strong>
-              <code>{p.outcome.handover.command}</code>
+              <strong>The work is kept until {clock(p.outcome.kept.until)} in</strong>
+              {p.outcome.kept.paths.map((path) => (
+                <code key={path}>{path}</code>
+              ))}
             </div>
           )}
           <div className="row wrap">

@@ -66,10 +66,10 @@ export interface Press<A extends Action = Action> {
 }
 
 export type AddField = Exclude<keyof AddProject, "kind">;
-interface Handover {
-  readonly checkout: string;
-  readonly file: string;
-  readonly command: string;
+/** The folders of the work that the factory keeps for the owner, and until when. */
+interface Kept {
+  readonly paths: readonly string[];
+  readonly until: string;
 }
 export type Outcome =
   | {
@@ -77,7 +77,7 @@ export type Outcome =
       readonly itemId?: string;
       readonly turnId?: string;
       readonly already?: true;
-      readonly handover?: Handover;
+      readonly kept?: Kept;
       readonly opened?: Opened;
     }
   /** The factory has stored it, and its worker still has to carry it out. */
@@ -192,7 +192,7 @@ interface TakeOverClient {
       schemaId: "urn:factory:work:TakeOverWork:1";
       payload: Record<string, never>;
     },
-    call: { timeoutMs: number; onHandover: (details: Handover) => void },
+    call: { timeoutMs: number; onKeptFolder: (path: string, until: string) => void },
   ): Promise<Receipt>;
 }
 export function canTakeOver(client: Client): client is Client & TakeOverClient {
@@ -308,7 +308,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   async function send(
     commandId: Receipt["commandId"],
     action: Exclude<Action, AddProject | OpenFolder>,
-    onHandover: (details: Handover) => void,
+    onKeptFolder: (path: string, until: string) => void,
   ): Promise<Receipt> {
     switch (action.kind) {
       case "ask": {
@@ -327,7 +327,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
         return client.takeOverWork(
           action.itemId,
           { commandId, schemaId: "urn:factory:work:TakeOverWork:1", payload: {} },
-          { timeoutMs: 180_000, onHandover },
+          { timeoutMs: 180_000, onKeptFolder },
         );
       case "stop":
         await requireOperations(OPERATIONS.stop);
@@ -468,9 +468,9 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
         if (answer.runId !== runId) return { state: "unknown" };
         return { state: "done", opened: { editor: answer.editor, warning: answer.warning } };
       }
-      let handover: Handover | undefined;
-      let receipt = await send(commandId, action, ({ checkout, file, command }) => {
-        handover = { checkout, file, command };
+      let kept: Kept | undefined;
+      let receipt = await send(commandId, action, (path, until) => {
+        kept = { paths: [...(kept?.paths ?? []), path], until };
       });
       if (receipt.operationName !== OPERATIONS[action.kind]) return { state: "refused", code: "IDEMPOTENCY_CONFLICT" };
       if (receipt.disposition === "accepted") {
@@ -479,7 +479,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
         receipt = settled;
       }
       const outcome = outcomeOf(receipt);
-      return handover && outcome.state === "done" ? { ...outcome, handover } : outcome;
+      return kept && outcome.state === "done" ? { ...outcome, kept } : outcome;
     } catch (error) {
       if (error instanceof Refused)
         return { state: "refused", code: error.code, ...(error.fields && { fields: error.fields }) };

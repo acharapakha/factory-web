@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import type { Outcome } from "../src/actions.ts";
+import { outcomeText } from "../src/page/action-words.ts";
 
 // Exercise both sides of a client upgrade without depending on which version is installed.
 const url = `data:text/javascript,${encodeURIComponent(`
@@ -74,4 +76,30 @@ test("the released methods alone enable fresh reads and one direct answer per op
   const reason = "This run has already ended.";
   client.openRunFolder = async () => ({ requestId: commandId, answer: { variant: "refused", reason } });
   assert.deepEqual(await act(press), { state: "refused", code: "open_refused", reason });
+});
+
+// Why: only this answer says where the kept work is. A receipt read later doesn't.
+test("a takeover names every kept folder and until when, or says that there is none", async () => {
+  const until = "2030-01-08T10:00:00.000Z";
+  const press = { commandId, action: { kind: "take_over", itemId: "item-1" } } as const;
+  let folders = ["/work/one", "/work/two"];
+  client.getProjectCapabilities = async () => ({ projectId: login.projectId, operations: ["TakeOverWork"] });
+  client.takeOverWork = async (
+    _id: string,
+    _body: unknown,
+    call: { onKeptFolder: (path: string, until: string) => void },
+  ) => {
+    for (const path of folders) call.onKeptFolder(path, until);
+    return { operationName: "TakeOverWork", disposition: "applied", resultingRef: { kind: "item", id: "item-1" } };
+  };
+  const act = boardActions(login);
+  const text = (outcome: Outcome) => outcomeText({ action: press.action, outcome, again: true }, 0);
+  const kept = await act(press);
+  assert.deepEqual(kept.state === "done" && kept.kept, { paths: folders, until });
+  assert.equal(text(kept), "Taken over.");
+  folders = [];
+  assert.equal(
+    text(await act(press)),
+    "Taken over. No folder with kept work was named. To ask again, repeat the takeover in the terminal.",
+  );
 });

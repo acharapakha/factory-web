@@ -103,8 +103,8 @@ function stateText(told: Told, now: number): string {
   if (outcome === "sending") return SENDING[action.kind];
   switch (outcome.state) {
     case "done":
-      if (action.kind === "take_over" && !outcome.handover)
-        return "The factory confirmed the takeover without returning handover details.";
+      if (action.kind === "take_over" && !outcome.kept)
+        return "Taken over. No folder with kept work was named. To ask again, repeat the takeover in the terminal.";
       if (action.kind === "report") return `Reported “${action.outcome}”. The factory checks the step separately.`;
       if (action.kind === "direction")
         return action.choice === "decline" ? "Direction declined." : `Direction ${action.choice} recorded.`;
