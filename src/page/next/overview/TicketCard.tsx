@@ -168,6 +168,7 @@ export function TicketCard({
       )}
       {card && (
         <Tooltip
+          key={path ? "bar" : "no-bar"}
           id={id}
           text={[
             note,

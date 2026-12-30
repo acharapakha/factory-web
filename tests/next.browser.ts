@@ -85,12 +85,29 @@ test("the board keeps project and appearance across documents and returns focus 
         (await document.fonts.load("13px Inter")).some((font) => font.status === "loaded"),
       ),
     );
+    const card = page.locator(".card").first();
+    const bar = card.locator(".progress");
+    const tip = card.getByRole("tooltip");
     if (phone) {
+      await bar.tap();
+      await tip.waitFor();
+      assert.match(await tip.innerText(), /Write · Now/);
+      await bar.tap();
+      await tip.waitFor({ state: "hidden" });
       await button("Open navigation").click();
       await page.getByRole("dialog", { name: "Navigation" }).waitFor();
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.locator("dialog").waitFor({ state: "detached" });
       await page.setViewportSize({ width, height: 900 });
+    } else {
+      await card.locator(".identity").hover();
+      assert.equal(await tip.isVisible(), false);
+      await card.locator("strong").hover();
+      assert.equal(await tip.isVisible(), false);
+      await bar.hover();
+      await tip.waitFor();
+      await card.locator(".meta").hover();
+      await tip.waitFor({ state: "hidden" });
     }
     if (phone) await button("Open navigation").click();
     await page.getByRole("link", { name: "Settings", exact: true }).click();
@@ -160,15 +177,15 @@ test("the board leaves old and incomplete answers uncertain and clears every vie
   await card.hover();
   await page.mouse.move(0, 0);
   assert.equal(await page.locator(".tip:popover-open").count(), 1);
-  await page.locator(".card").nth(1).hover();
-  assert.equal(await page.locator(".tip:popover-open").count(), 1);
-  await page.locator(".card").nth(1).getByRole("tooltip").hover();
+  const second = page.locator(".card").nth(1);
+  await second.locator(".progress").hover();
+  await second.getByRole("tooltip").waitFor();
   assert.equal(await page.locator(".tip:popover-open").count(), 1);
   await page.mouse.move(0, 0);
   await card.getByRole("tooltip").waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("tooltip").waitFor({ state: "hidden" });
-  await page.locator(".card").nth(1).hover();
+  await second.locator(".progress").hover();
   assert.equal(await page.locator(".tip:popover-open").count(), 1);
   await page.mouse.move(0, 0);
   // The first card still has the focus. What was dismissed stays away.

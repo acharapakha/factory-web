@@ -350,6 +350,7 @@ dialog:not([open]) {
 }
 .tip {
   position: fixed;
+  pointer-events: none;
   background: #242533;
   color: white;
   box-shadow: 0 5px 16px #23233320;
@@ -363,7 +364,7 @@ dialog:not([open]) {
   font-weight: var(--regular);
   font-size: var(--text-sm);
   line-height: var(--line-sm);
-  max-width: min(330px, 94vw);
+  max-width: min(330px, 94vw, var(--card-width));
   white-space: pre-line;
 }
 main:focus,
