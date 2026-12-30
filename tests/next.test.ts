@@ -142,13 +142,14 @@ test("a critical row names the first file and counts the others once", () => {
 
 test("a stopped run leaves the ticket Paused unless another run needs the owner", () => {
   const paused = itemRow("work", "work", "Work", "paused");
+  paused.status.tasks = { variant: "known", items: [], omitted: 0 };
   const stopped = itemRow("work", "work", "Work", "running", { stageId: "implement", phase: "stopped" });
   const waiting = itemRow("work", "work", "Work", "running", { stageId: "ship", phase: "stopping" });
   waiting.progress.waitsFor = { kind: "resume" };
   const both = { ...stopped, progress: waiting.progress };
   const slot = { ...stopped, progress: { ...stopped.progress, waitsFor: { kind: "run_slot" } } };
   for (const row of [paused, stopped, waiting, both, slot]) {
-    const data = { ...board, items: [row], approvals: [] };
+    const data = { ...covered, items: [row], approvals: [] };
     const { card } = itemOf(data, "work", BASE_NOW);
     assert.ok(card);
     assert.equal(agentBadge(card), "Paused");
@@ -167,10 +168,12 @@ test("a stopped run leaves the ticket Paused unless another run needs the owner"
     const { questions, ...unread } = data;
     for (const partial of [unread, { ...data, approvals: null }]) {
       const result = together([project], new Map([[project.id, partial]]), BASE_NOW, false);
+      assert.equal(result.known[0]?.data.held, "?");
       assert.deepEqual([result.known[0]?.data.active, result.active], ["?", "?"]);
     }
     const local = all.known[0]?.data;
     assert.ok(local?.work[0]);
+    if (row === paused) assert.equal(local.held, "1");
     assert.equal(agentBadge(local.work[0]), "Paused");
     for (const scope of [local, all]) {
       assert.equal(scope.active, "1");

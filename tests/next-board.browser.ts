@@ -239,7 +239,11 @@ test("the board shows one current card per ticket with folded history and an unr
     await page.getByRole("heading", { name: "Failed · 1" }).waitFor();
     const folded = page.getByText("Old failures and cancellations · 1");
     await folded.waitFor();
-    await page.getByText("Older deliveries aren't loaded.").waitFor({ state: "attached" });
+    for (const lane of ["Queue", "Delivered"])
+      await page
+        .locator(`.lane[aria-label="${lane}"]`)
+        .getByText("Older attempts aren't loaded.")
+        .waitFor({ state: "attached" });
     await page.getByText("A settled ticket", { exact: true }).waitFor({ state: "hidden" });
     await folded.click();
     await page.getByText("A settled ticket", { exact: true }).waitFor();

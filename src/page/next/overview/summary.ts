@@ -129,6 +129,7 @@ export function noDeliveries(complete: boolean) {
 export function summary(board: Board, clock: number, fresh: boolean, oldest = false) {
   const view = viewOf(board, clock, fresh);
   const { rows, total, counts } = decisionsOf(board, clock, fresh, oldest ? "oldest" : "critical", view);
+  const allRead = counts.approval.complete && counts.question.complete;
   const missing = openElsewhere(board);
   const limited = missing === undefined ? board.older : missing > 0;
   // A question explains why such an item rests. It says nothing of one that stops or whose state isn't known.
@@ -235,9 +236,10 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     unknown,
     today,
     runs,
+    held: count(runs.held.length, !runs.complete || !allRead),
     agents: count(runs.running.length, !fresh || !runs.complete),
     total: count(total.known, !fresh || !total.complete),
-    active: count(work.length, partial || !counts.approval.complete || !counts.question.complete),
+    active: count(work.length, partial || !allRead),
     deliveries: String(today.length),
     deliveriesComplete: fresh && !partial && !board.older && delivered.every((c) => !!c.at),
   };

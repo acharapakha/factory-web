@@ -432,10 +432,10 @@ export default function BoardPage({ board, data, base, state, controller }: Prop
                       </button>
                     )}
                     {l !== "delivered" && missing && <p>{missing}</p>}
-                    {l === "delivered" && fresh && board.older && <p>Older deliveries aren't loaded.</p>}
                     {(l === "queue" || l === "progress") && coverage.queue?.current && !coverage.queue.complete && (
                       <p>The tracker's list isn't complete.</p>
                     )}
+                    {(l === "delivered" || l === "queue") && board.older && <p>Older attempts aren't loaded.</p>}
                   </div>
                 </section>
               );

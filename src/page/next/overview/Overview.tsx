@@ -158,7 +158,6 @@ export function Decisions({
 }) {
   const { needs, total } = data;
   const scope = base.choices.all === "1" ? { all: "1" } : {};
-  const reason = countReason(total);
   const kind = base.choices.kind ?? "";
   const oldest = base.choices.oldest === "1";
   function filter(kind: string, byAge = oldest) {
@@ -188,17 +187,11 @@ export function Decisions({
       )}
       {inbox && (showFilters || kind || oldest) && (
         <div className="row wrap tools">
-          <select
-            aria-label="Decision type"
-            title={reason}
-            aria-description={reason}
-            value={kind}
-            onChange={(e) => filter(e.target.value)}
-          >
+          <select aria-label="Decision type" value={kind} onChange={(e) => filter(e.target.value)}>
             <option value="">All decisions</option>
             {Array.from(kinds, ([k, rows]) => (
               <option key={k} value={k}>
-                {k} · {reason ? "unknown" : rows.length}
+                {k} · {rows.length}
               </option>
             ))}
           </select>
@@ -221,7 +214,7 @@ export function Decisions({
           ))}
         </div>
       ) : kind ? (
-        <p>{reason ? "No matches in the answers available." : "No matching decisions."}</p>
+        <p>{total === "?" ? "No matches in the answers available." : "No matching decisions."}</p>
       ) : total === "0" ? (
         <p className="green">✓ All caught up</p>
       ) : (

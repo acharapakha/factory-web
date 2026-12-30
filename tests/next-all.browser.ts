@@ -57,13 +57,13 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     await main.locator("a").filter({ hasText: "Shop" }).filter({ hasText: "Unavailable" }).waitFor();
     await main.getByText("Shipped portal").waitFor();
     const totals = main.locator(".projectTotals");
-    assert.deepEqual(await totals.locator("div b").allTextContents(), ["unknown", "unknown", "unknown"]);
+    assert.deepEqual(await totals.locator("div b").allTextContents(), ["unknown", "unknown", "2"]);
     // Why: the reason belongs to the link's description, leaving its name readable.
     const agents = main.getByRole("link", { name: "Agent count unknown", exact: true });
     const reason = "Not everything could be read, so there may be more.";
     assert.equal(await agents.getAttribute("aria-description"), reason);
     assert.equal(await agents.getByTitle(reason).innerText(), "unknown");
-    assert.equal(await totals.getByTitle(reason).count(), 3);
+    assert.equal(await totals.getByTitle(reason).count(), 2);
     assert.deepEqual(await totals.locator("a").filter({ hasText: "Portal" }).locator("b").allTextContents(), [
       "1",
       "2",

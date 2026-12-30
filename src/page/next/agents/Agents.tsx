@@ -296,7 +296,7 @@ export default function Agents(props: Props) {
             <section key={title}>
               <div className="section">
                 <h2>{title}</h2>
-                <Count value={count(runs[list].length, !fresh || !runs.complete)} />
+                <Count value={list === "held" ? props.data.held : count(runs[list].length, !runs.complete)} />
               </div>
               <div className="surface rows">
                 {runs[list].map((row) => {

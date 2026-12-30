@@ -130,7 +130,7 @@ test("the board keeps project and appearance across documents and returns focus 
     await usable(page);
     await change(page, "many");
     await page.getByLabel("Decision type").selectOption("Approval");
-    assert.equal(await page.locator('option[value="Approval"]').textContent(), "Approval · unknown");
+    assert.equal(await page.locator('option[value="Approval"]').textContent(), "Approval · 19");
     assert.equal(await page.locator("a.need").count(), 19);
     await page.getByRole("heading", { name: "Inbox" }).click();
     await page.keyboard.down("j");
@@ -197,13 +197,13 @@ test("the board leaves old and incomplete answers uncertain and clears every vie
   // Why: old approvals can still be listed while their total is unknown.
   await page.getByRole("link", { name: "View inbox" }).click();
   await change(page, "oldDecisions");
-  await page.getByRole("option", { name: "Approval · unknown", exact: true }).waitFor({ state: "attached" });
+  await page.getByRole("option", { name: "Approval · 19", exact: true }).waitFor({ state: "attached" });
   const inbox = page.getByRole("link", { name: "Inbox unknown", exact: true });
   const reason = "Not everything could be read, so there may be more.";
   assert.equal(await inbox.getAttribute("aria-description"), reason);
   const type = page.getByLabel("Decision type");
-  assert.equal(await type.getAttribute("title"), reason);
-  assert.equal(await type.getAttribute("aria-description"), reason);
+  assert.equal(await type.getAttribute("title"), null);
+  assert.equal(await type.getAttribute("aria-description"), null);
   await page.goBack();
   await change(page, "stale");
   await page.getByText("Out of date").waitFor();
