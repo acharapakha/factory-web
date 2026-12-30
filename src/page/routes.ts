@@ -4,8 +4,8 @@ import { isId } from "./ids.ts";
 const PAGES = ["overview", "inbox", "board", "agents", "analytics", "settings"] as const;
 export type Page = (typeof PAGES)[number];
 
-/** Activity, Live, Changes or Output, and Metrics. */
-export type Tab = 0 | 1 | 2 | 3;
+/** Activity, Live, Changes, Metrics and Chat. */
+export type Tab = 0 | 1 | 2 | 3 | 4;
 
 interface Place {
   readonly request: number;
@@ -57,7 +57,7 @@ function placeOf(request: string, file: string): Place | undefined {
 }
 
 function targetOf(name: string, tab: string, place?: Place): Target | undefined {
-  if (!isId(name) || !/^[0-3]$/.test(tab)) return undefined;
+  if (!isId(name) || !/^[0-4]$/.test(tab)) return undefined;
   const shown = Number(tab) as Tab;
   if (!place) return { name, tab: shown };
   return shown === 2 ? { name, tab: shown, place } : undefined;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { changeText } from "@acharapakha/factory-client/words";
 import { canTakeOver, type Outcome, outcomeOf } from "./actions.ts";
+import { chatClient } from "./chat.ts";
 import { queueLinks, queueRead } from "./queue-read.ts";
 
 type Client = ReturnType<typeof createClient>;
@@ -97,6 +98,17 @@ export interface OpenStep {
   readonly createdAt: string;
   readonly waitingCount: number;
 }
+export interface Chat {
+  readonly state: "idle" | "answering" | "failed";
+  readonly turns: readonly {
+    readonly id: string;
+    readonly question: Lines;
+    readonly answer: Lines | null;
+    readonly failure: string | null;
+    readonly sources: readonly string[];
+  }[];
+}
+
 /** What was said to the agent of one item, and which one is there to hear more. */
 export interface Talk {
   /** Absent while no agent writes. An instruction names both, so that it reaches this one or nobody. */
@@ -406,6 +418,7 @@ export function boardReads(
   keepMs: number,
 ) {
   const client = createClient({ baseUrl, token, projectId });
+  const chatApi = chatClient(client);
   let withLinks = queueLinks(projectId);
   let active = new AbortController();
   const deadline = () => AbortSignal.any([active.signal, AbortSignal.timeout(WITHIN_MS)]);
@@ -617,6 +630,7 @@ export function boardReads(
       "HumanReport",
       "GetResearchResult",
       "SubmitDirection",
+      ...(chatApi ? ["GetTicketChat", "AskTicket"] : []),
     ];
     return { operations: reply.operations.filter((op) => used.includes(op)) };
   }
@@ -790,6 +804,22 @@ export function boardReads(
     } catch (error) {
       return failed(error);
     }
+  }
+
+  async function chat(itemId: string): Promise<Chat> {
+    if (!chatApi) throw new ReadFailed("no_answer");
+    const reply = await read(deadline(), (signal) => chatApi.getTicketChat(itemId, { signal }), "item").catch(failed);
+    if (reply.projectId !== projectId || reply.itemId !== itemId) throw new ReadFailed("no_answer");
+    return {
+      state: reply.state,
+      turns: reply.turns.map(({ id, question, answer, failure, sources }) => ({
+        id,
+        question: linesOf(question),
+        answer: answer === null ? null : linesOf(answer),
+        failure,
+        sources: [...new Set(sources.map((source) => source.label))],
+      })),
+    };
   }
 
   async function talk(itemId: string): Promise<Talk> {
@@ -978,6 +1008,7 @@ export function boardReads(
     step,
     manual: (itemId: string) => steps(deadline(), itemId),
     research,
+    chat,
     talk,
     receipt,
     forget,

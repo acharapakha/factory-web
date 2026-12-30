@@ -35,7 +35,7 @@ export function useDraft(
         target,
         (prior) =>
           !pending(prior) &&
-          (prior.kind === "instruct" ||
+          (!("approvalId" in prior) ||
             (connection.state === "shown" &&
               connection.board.allApprovals &&
               !!connection.board.approvals &&

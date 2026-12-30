@@ -24,6 +24,7 @@ export type Command =
   | "tab-live"
   | "tab-changes"
   | "tab-metrics"
+  | "tab-chat"
   | "instruct"
   | "back"
   | "approve"
@@ -102,6 +103,7 @@ const TABLE: readonly (readonly [keys: string, command: Command, scopes: readonl
   ["T", "tab-live", TICKET],
   ["3", "tab-changes", TICKET],
   ["4", "tab-metrics", TICKET],
+  ["5", "tab-chat", TICKET],
   ["I", "instruct", TICKET],
   ["U", "back", TICKET],
   ["A", "approve", TICKET],

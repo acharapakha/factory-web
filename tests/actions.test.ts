@@ -123,6 +123,18 @@ test("an approval answers the factory's question once, and not where a code is a
   assert.equal(calls.length, sent);
 });
 
+test("a question names only its item and text and needs a client with chat", async (t) => {
+  const { act, calls, control } = await setup(t);
+  control.operations = ["StopWork"];
+  const input = { commandId: "press-1", kind: "ask", itemId: "item-1", text: "x".repeat(4096) };
+  const press = pressIn(input);
+  assert.ok(press);
+  for (const extra of [{ text: " " }, { text: "x".repeat(4097) }, { revision: "1" }, { runId: "run" }])
+    assert.equal(pressIn({ ...input, ...extra }), undefined);
+  assert.deepEqual(await act(press), { state: "refused", code: "unsupported" });
+  assert.equal(calls.length, 0);
+});
+
 // Why: words for one agent must not reach the one that took over while the owner wrote, or a conversation that went on.
 test("an instruction reaches the agent and the conversation that the page showed, or nobody", async (t) => {
   const { act, calls, control } = await setup(t);
@@ -198,6 +210,7 @@ test("only the board's own signed-in page can send a press", async (t) => {
     manual: nothing,
     step: nothing,
     research: nothing,
+    chat: nothing,
     talk: nothing,
     receipt: nothing,
     numbers: nothing,
