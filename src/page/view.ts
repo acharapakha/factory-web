@@ -260,7 +260,7 @@ export const hasRoom = ({ items, admission, closed }: Board): boolean =>
     : items.every(({ status }) => status.status === "taken_over" || FREE.includes(status.status)));
 
 /** Whether the writer of an item asks something. Null when that can't be read. */
-const askedOn = ({ questions, partialQuestions }: Board, itemId: string): boolean | null =>
+export const askedOn = ({ questions, partialQuestions }: Board, itemId: string): boolean | null =>
   (questions ?? partialQuestions)?.some((question) => question.itemId === itemId) || (questions ? false : null);
 
 export const heldApprovalNext = "Make the approval valid again or cancel this run.";

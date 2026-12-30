@@ -12,7 +12,7 @@ import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.
 import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { type Need, noDeliveries, type Summary } from "./summary.ts";
+import { firstNeeds, type Need, noDeliveries, type Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
@@ -166,7 +166,8 @@ export function Decisions({
   const kinds = Map.groupBy(needs, (n) => n.kind);
   if (kind && !kinds.has(kind)) kinds.set(kind, []);
   const showFilters = needs.length > 5 || needs.some((n) => n.at && data.now - Date.parse(n.at) >= 3600000);
-  const shown = inbox ? (kinds.get(kind) ?? needs) : needs.slice(0, 3);
+  const { first, more } = firstNeeds(needs);
+  const shown = inbox ? (kinds.get(kind) ?? needs) : first;
   return (
     <>
       <Section title="Needs you" count={inbox && missingTasks.length ? `${shown.length} shown` : total}>
@@ -176,7 +177,7 @@ export function Decisions({
           )
         ) : (
           <a className="link" href={hashOf({ ...inboxRoute, choices: scope })}>
-            {needs.length > 3 && total !== "?" ? `View all ${total}` : "View inbox"}
+            {more ? `View ${total === "?" ? "at least " : ""}${more} more` : "View inbox"}
             <Icon name="arrow" size={14} />
           </a>
         )}

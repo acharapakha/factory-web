@@ -3,7 +3,7 @@ import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { DraftTarget } from "../../drafts.ts";
 import { busyFor } from "../../presses.ts";
-import type { Card } from "../../view.ts";
+import { askedOn, type Card } from "../../view.ts";
 import { type Pending, type RunAction, runDisabled, writerFor } from "../shell/ticket-commands.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -93,6 +93,8 @@ export function WorkDock({
   }, [pending, field]);
   const action = instruction && { ...instruction, text };
   const busy = busyFor(sent, itemId);
+  // Beside an open question the field looks like the place for the answer. A draft stays until the question is over.
+  const asked = connection.state === "shown" && askedOn(connection.board, itemId);
   const [, dismissed] = useReducer((n) => n + 1, 0);
   const unsure = connection.state === "shown" ? stopped.of(connection.board.projectId, itemId) : [];
   // An empty field holds no words of the earlier conversation.
@@ -105,7 +107,7 @@ export function WorkDock({
   });
   return (
     <>
-      {!chat && (action || editing || unsure.length > 0) && (
+      {!chat && ((!asked && (action || editing)) || unsure.length > 0) && (
         <div className="stack composer">
           {unsure.map(({ id, text }) => (
             <Notice key={id}>
@@ -125,7 +127,7 @@ export function WorkDock({
               </button>
             </Notice>
           ))}
-          {(action || editing) && (
+          {!asked && (action || editing) && (
             <>
               {!action && (
                 <Notice>

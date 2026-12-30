@@ -634,6 +634,7 @@ export function boardReads(
       "HumanReport",
       "GetResearchResult",
       "SubmitDirection",
+      "AnswerAsk",
       ...(chatApi ? ["GetTicketChat", "AskTicket"] : []),
     ];
     return { operations: reply.operations.filter((op) => used.includes(op)) };

@@ -4,7 +4,7 @@ import { isId } from "../../ids.ts";
 import { lanesOf } from "../../lanes.ts";
 import { actionKey, busyFor, isStarted } from "../../presses.ts";
 import { type RunRow, runsOf, WORKING } from "../../runs.ts";
-import { type Card, isFresh, itemOf } from "../../view.ts";
+import { askedOn, type Card, isFresh, itemOf } from "../../view.ts";
 import { canStart, startOf } from "../board/model.ts";
 
 export type RunAction = Extract<TicketAction, { kind: "resume" | "cancel" | "start" }>;
@@ -75,7 +75,8 @@ export function ticketCommands(state: BoardSnapshot, { key, itemId }: Ticket, on
   if (open.length) rows.push({ label: "Review the change…", action: { kind: "review" } });
   if (!card) return rows;
   const writer = writerFor(state, card);
-  if (writer) rows.push({ label: "Tell the agent…", action: { kind: "instruct", ...writer } });
+  if (writer && !askedOn(board, itemId))
+    rows.push({ label: "Tell the agent…", action: { kind: "instruct", ...writer } });
   const { runs, canStop } = ticketRuns(state, itemId, fresh);
   if (canStop && fresh) {
     for (const run of runs) {

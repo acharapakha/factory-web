@@ -55,6 +55,12 @@ export function nextNeed(
   return after ? left.get(after.id) : left.values().next().value;
 }
 
+/** What Overview shows of the inbox, and how many more there are. Only a question has a deadline, so it comes first. */
+export function firstNeeds<N extends Need>(needs: readonly N[]): { first: readonly N[]; more: number } {
+  const first = needs.toSorted((a, b) => Number(b.kind === "Question") - Number(a.kind === "Question")).slice(0, 5);
+  return { first, more: needs.length - first.length };
+}
+
 /** Whether nothing waits but what is decided. `total` is exact only for a whole and fresh answer. */
 export const caughtUp = (
   { needs, total }: { needs: readonly Need[]; total: string },
@@ -168,11 +174,14 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
         return { ...need, decides, reason: [warning, need.reason].filter(Boolean).join(" ") };
       }
       case "question": {
+        const answer = board.operations?.includes("AnswerAsk")
+          ? "Answer the agent’s question."
+          : "Answer the agent’s question in the terminal.";
         return {
           ...common,
           kind: "Question",
           title: `“${row.record.text}”`,
-          reason: [warning, "Answer the agent’s question in the terminal."].filter(Boolean).join(" "),
+          reason: [warning, answer].filter(Boolean).join(" "),
         };
       }
       case "step": {

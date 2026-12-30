@@ -31,7 +31,16 @@ const direction = {
   digest: DIGEST_A,
   choice: "2",
 } as const;
+const answer = {
+  kind: "answer",
+  itemId: "item-1",
+  pipelineId: "pipeline-1",
+  questionId: "question-1",
+  revision: "4",
+  option: 2,
+} as const;
 const operations = [
+  "AnswerAsk",
   "StopWork",
   "ListHumanSteps",
   "GetHumanStepDetails",
@@ -42,7 +51,7 @@ const operations = [
 
 // Why: the server must reject a wider target, extra report text and decisions without their exact version.
 test("only a single run, a closed outcome and a sealed choice are presses", () => {
-  for (const a of [stop, report, direction]) assert.ok(pressIn({ commandId: "id", ...a }));
+  for (const a of [stop, report, direction, answer]) assert.ok(pressIn({ commandId: "id", ...a }));
   for (const a of [
     { ...stop, runId: undefined },
     { ...stop, revision: "2" },
@@ -54,6 +63,11 @@ test("only a single run, a closed outcome and a sealed choice are presses", () =
     { ...direction, digest: "bad" },
     { ...direction, traversalId: "" },
     { ...direction, revision: undefined },
+    { ...answer, option: 0 },
+    { ...answer, option: 7 },
+    { ...answer, option: "2" },
+    { ...answer, revision: undefined },
+    { ...answer, text: "hello" },
   ])
     assert.equal(pressIn({ commandId: "id", ...a }), undefined);
 });
@@ -69,6 +83,7 @@ test("project capabilities guard the commands even on a direct post", async (t) 
     [report, "ListHumanSteps"],
     [direction, "GetResearchResult"],
     [direction, "SubmitDirection"],
+    [answer, "AnswerAsk"],
   ] as const) {
     api.control.operations = operations.filter((op) => op !== missing);
     assert.deepEqual(await act({ commandId: action.kind, action }), { state: "refused", code: "unsupported" });
@@ -85,6 +100,12 @@ test("the released client sends exactly the displayed targets and the original c
     [stop, "work/item-1/commands/stop", undefined, { runId: "run-1" }],
     [report, "human-steps/hs-1/reports", "2", { commandId: "report", outcome: "unsure" }],
     [direction, "items/item-1/direction", "7", { traversalId: "visit", resultDigest: DIGEST_A, choice: "2" }],
+    [
+      answer,
+      "pipelines/pipeline-1/answers",
+      "4",
+      { askId: "question-1", replyTo: "question-1", choice: { variant: "option", optionId: "o2" } },
+    ],
   ] as const) {
     const press = { commandId: action.kind, action };
     assert.deepEqual(await act(press), { state: "done" });
@@ -102,7 +123,9 @@ test("one open answer per decision and no blind retry on a different board", () 
   assert.notEqual(actionKey(report), actionKey({ ...report, stepId: "other" }));
   assert.equal(actionKey(report), actionKey({ ...report, outcome: "done" }));
   assert.equal(actionKey(direction), actionKey({ ...direction, choice: "decline" }));
-  for (const action of [stop, report, direction]) {
+  assert.equal(actionKey(answer), actionKey({ ...answer, option: 1 }));
+  assert.notEqual(actionKey(answer), actionKey({ ...answer, questionId: "other" }));
+  for (const action of [stop, report, direction, answer]) {
     const sent = begun({}, { commandId: "id", action }, "item");
     const lost = answered(sent, "id", { state: "unknown" }, BASE_NOW);
     assert.equal(shown(lost, { board: sampleBoard() }, BASE_NOW, () => undefined)[actionKey(action)]?.again, false);

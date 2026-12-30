@@ -31,6 +31,16 @@ export type TicketAction =
       readonly digest: string;
       readonly choice: Parameters<Client["submitDirection"]>[1]["payload"]["choice"];
     }
+  | {
+      readonly kind: "answer";
+      readonly itemId: string;
+      readonly pipelineId: string;
+      readonly questionId: string;
+      /** Of the question. */
+      readonly revision: string;
+      /** The place of the option in the question, from 1. */
+      readonly option: number;
+    }
   | { readonly kind: "resume"; readonly itemId: string; readonly revision: string; readonly runId?: string }
   | { readonly kind: "cancel"; readonly itemId: string; readonly revision: string; readonly reason?: string }
   | {
@@ -133,6 +143,13 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
     digest,
     choice: (v) => typeof v === "string" && /^(?:[1-6]|decline)$/.test(v),
   },
+  answer: {
+    itemId: id,
+    pipelineId: id,
+    questionId: id,
+    revision: id,
+    option: (v) => Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 6,
+  },
   resume: { itemId: id, revision: id, runId: maybe(id) },
   cancel: { itemId: id, revision: id, reason: maybe(text) },
   ask: { itemId: id, text: (v) => text(v) && v.length <= 4096 },
@@ -165,6 +182,7 @@ const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project" | "open_
   stop: "StopWork",
   report: "HumanReport",
   direction: "SubmitDirection",
+  answer: "AnswerAsk",
   resume: "ResumeWork",
   cancel: "CancelWork",
   ask: "AskTicket",
@@ -364,6 +382,22 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
               traversalId: action.traversalId,
               resultDigest: action.digest as Receipt["normalizedInputDigest"],
               choice: action.choice,
+            },
+          },
+          call,
+        );
+      case "answer":
+        await requireOperations(OPERATIONS.answer);
+        return client.answerAsk(
+          action.pipelineId,
+          {
+            commandId,
+            schemaId: "urn:factory:human-desk:AnswerAsk:1",
+            expectedRevision: action.revision,
+            payload: {
+              askId: action.questionId,
+              replyTo: action.questionId,
+              choice: { variant: "option", optionId: `o${action.option}` },
             },
           },
           call,
