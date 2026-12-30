@@ -7,7 +7,6 @@ import {
   statusSentence as clientSentence,
   isMerged,
   lateStart,
-  minute,
   reasonText,
   stoppedNext,
 } from "@acharapakha/factory-client/words";
@@ -22,10 +21,18 @@ import { ASKING, knownTasks, WORKING, workingRun } from "./run-state.ts";
 export const looks = { ...clientLooks, taken_over: { word: "Taken over", mark: "↗" } };
 export type State = keyof typeof looks;
 
-const statusSentence: typeof clientSentence = (facts, now) =>
-  facts.work.status === "taken_over" && !("taken_over" in clientLooks)
-    ? { now: "You’re continuing this work outside the factory.", next: "" }
-    : clientSentence(facts, now);
+/** The client's sentences give their times in UTC. The page shows all of them where the browser is. */
+const localTimes = (text: string) =>
+  text.replace(/(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC/g, (_, day, time) => clock(`${day}T${time}Z`));
+
+const statusSentence: typeof clientSentence = (facts, now) => {
+  if (facts.work.status === "taken_over" && !("taken_over" in clientLooks))
+    return { now: "You’re continuing this work outside the factory.", next: "" };
+  const sentence = clientSentence(facts, now);
+  return { ...sentence, now: localTimes(sentence.now), next: localTimes(sentence.next) };
+};
+
+export const retryText = (at: string) => `The factory retries at ${clock(at)}.`;
 
 type Row = Board["items"][number];
 
@@ -364,7 +371,7 @@ function cardOf(
     way = undefined;
     if (retry) {
       says = retry.reason;
-      next = `The factory retries at ${minute(retry.retryAt)}.`;
+      next = retryText(retry.retryAt);
     } else if (wait === "main_repair" && reasonText(wait) === wait) {
       // The released client reads this wait before it has words for it.
       says = "A check failed on the target branch after the merge.";

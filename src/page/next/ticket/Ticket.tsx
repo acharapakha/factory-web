@@ -8,7 +8,6 @@ import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { WORKING } from "../../run-state.ts";
 import { age, byNewestStart, clock, itemOf } from "../../view.ts";
-import { utc } from "../analytics/time.ts";
 import { trackerOf } from "../board/model.ts";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
 import { caughtUp, type Need, nextNeed, type Summary } from "../overview/summary.ts";
@@ -18,7 +17,7 @@ import { PageBoundary } from "../ui/Boundary.tsx";
 import { IconButton, moveTab, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
-import { Timeline, Visits } from "./Activity.tsx";
+import { Timeline } from "./Activity.tsx";
 import { AgentWorkStatus } from "./AgentWork.tsx";
 import { type Controls, Remarks, TakeOver, WorkDock } from "./Dock.tsx";
 import { Question } from "./Question.tsx";
@@ -123,11 +122,24 @@ export default function Ticket(props: Props) {
   }, [full]);
   const requests = open.map((a) => `${a.approvalId} ${a.scopeDigest}`).join(",");
   const [previous, remember] = useState(requests);
-  const [changed, warn] = useState(false);
+  const [before, keep] = useState<readonly string[]>([]);
   if (previous !== requests) {
     remember(requests);
-    if (previous) warn(true);
+    if (previous) keep(previous.split(","));
   }
+  // The results above tell what became of the owner's own answer, and of its request while the answer is under way.
+  // Only a refused one leaves something to warn about.
+  const settled = new Set(
+    Object.values(state.sent).flatMap(({ action, outcome }) =>
+      "approvalId" in action && (outcome === "sending" || outcome.state !== "refused")
+        ? [`${action.approvalId} ${action.digest}`]
+        : [],
+    ),
+  );
+  const present = requests ? requests.split(",") : [];
+  const changed =
+    before.some((each) => !present.includes(each) && !settled.has(each)) ||
+    (before.length > 0 && present.some((each) => !before.includes(each)));
   const notice = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each replacement needs attention
   useLayoutEffect(() => {
@@ -239,7 +251,7 @@ export default function Ticket(props: Props) {
               {historical && record ? (
                 <span>
                   Recorded {endWord(record.end ?? historical.status)}
-                  {Number.isFinite(record.at) && ` · ${utc(record.at)}`}
+                  {Number.isFinite(record.at) && ` · ${clock(new Date(record.at).toISOString())}`}
                 </span>
               ) : (
                 "Its state is unknown."
@@ -247,7 +259,8 @@ export default function Ticket(props: Props) {
               {url && <TrackerLink url={url} />}
             </Notice>
           )}
-          {card?.agentWork && <AgentWorkStatus work={card.agentWork} controls={agentControls} />}
+          {status}
+          {card?.agentWork && <AgentWorkStatus work={card.agentWork} told={card} controls={agentControls} />}
           <Results
             {...props}
             allowStart={() => allowStart}
@@ -285,7 +298,6 @@ export default function Ticket(props: Props) {
           ))}
           <div className="ticketgrid">
             <div className="stack">
-              {((tab !== 0 && tab !== 2) || (tab === 2 && (card?.state === "stuck" || card?.note))) && status}
               {tab !== undefined && (
                 <>
                   <div className="tabs" role="tablist" aria-label="Ticket">
@@ -318,9 +330,7 @@ export default function Ticket(props: Props) {
                       <Suspense fallback={<p role="status">Loading {labels[tab]}…</p>}>
                         {tab === 0 ? (
                           <>
-                            {status}
-                            {!full && timeline}
-                            <Visits state={state} item={item} />
+                            {timeline}
                             <Remarks state={state} />
                             {attempts.length > 0 && (
                               <details className="surface pad small">
@@ -358,7 +368,7 @@ export default function Ticket(props: Props) {
                 </>
               )}
             </div>
-            {full && timeline}
+            {full && tab !== 0 && timeline}
           </div>
         </div>
       </div>

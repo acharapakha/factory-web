@@ -36,6 +36,10 @@ window.change=what=>{
    work.progress.waitsFor={kind:"checks",reason:"ci_failed:build"};
    work.reason.ciWaitUntil=new Date(now+120000).toISOString();
  }
+ if(what==="omitted") {
+   work.status.tasks.omitted=1;
+   work.progress.waitsFor={kind:"checks"};
+ }
  if(what==="stopped") {work.status.tasks.items[0].run.phase="stopped";work.progress.waitsFor={kind:"resume"};}
  source.update(structuredClone({manual:{job:{steps:board.steps}},board:{...board,asOf:new Date().toISOString()},steps:{step},research:{study:research}}));
 };
@@ -136,10 +140,31 @@ test("a failed check stays in progress and a stopped run resumes from its ticket
     await open(width, "");
     await change("checks");
     const card = page.locator(".card").filter({ hasText: "Try the export" });
-    await card.getByText(/may rerun the check once/).waitFor();
-    assert.match(await card.innerText(), /failed: build/);
+    const wait = card.getByText("A check on the pull request failed: build.", { exact: true });
+    await wait.waitFor();
+    assert.doesNotMatch(await card.innerText(), /No agent is at work|rerun|UTC/);
+    assert.ok(await wait.evaluate((e) => e.clientHeight < 2 * Number.parseFloat(getComputedStyle(e).lineHeight)));
     assert.equal(await page.locator(".need").filter({ hasText: "Try the export" }).count(), 0);
     await fits();
+    // A record that is left out doesn't make a normal wait longer. The ticket and the tooltip name what is unknown.
+    await change("omitted");
+    await card.getByText("Waiting for the checks on the pull request.", { exact: true }).waitFor();
+    assert.equal(await card.locator(".agentWork").count(), 1);
+    assert.doesNotMatch(await card.locator(".face, .agentWork").first().innerText(), /unknown|Next/);
+    assert.match((await card.locator('[role="tooltip"]').textContent()) ?? "", /at work is unknown/);
+    await card.click();
+    await page
+      .locator(".ticket")
+      .getByText(/at work is unknown/)
+      .waitFor();
+    await open(width, "");
+    await change("checks");
+    // What the card leaves out stands on the ticket.
+    await card.click();
+    await page
+      .locator(".ticket")
+      .getByText(/may rerun the check once/)
+      .waitFor();
     await open(width, "");
     await change("stopped");
     await card.getByText("Stopped", { exact: true }).waitFor();

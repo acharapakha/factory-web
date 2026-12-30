@@ -1,25 +1,27 @@
 import type { ReactNode } from "react";
 import { PREPARING } from "../../run-state.ts";
-import { type AgentWork, clock } from "../../view.ts";
+import { type AgentWork, type Card, retryText } from "../../view.ts";
+
+export const UNKNOWN_WORK = "Whether an agent is at work is unknown.";
 
 export function AgentWorkStatus({
   work,
+  told,
   controls,
 }: {
   work: AgentWork;
+  /** The card whose own sentences already stand beside this. */
+  told?: Card;
   controls?: (runId: string, name: string) => ReactNode;
 }) {
-  if (work.state === "unknown") return <span className="agentWork muted">Whether an agent is at work is unknown.</span>;
+  if (work.state === "unknown") return <span className="agentWork muted">{UNKNOWN_WORK}</span>;
   if (work.state === "idle") {
+    const retry = work.retryAt && retryText(work.retryAt);
     return (
       <span className="agentWork">
         <span className="muted">No agent is at work</span>
-        <span>{work.reason}</span>
-        {work.retryAt && (
-          <span>
-            Next try at <time dateTime={work.retryAt}>{clock(work.retryAt)}</time>.
-          </span>
-        )}
+        {work.reason !== told?.says && <span>{work.reason}</span>}
+        {retry && retry !== told?.next && <span>{retry}</span>}
       </span>
     );
   }

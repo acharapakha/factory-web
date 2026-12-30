@@ -381,6 +381,12 @@
   font-size: var(--text-sm);
   line-height: var(--line-sm);
 }
+.agentWork.wait {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .agentWork progress {
   display: block;
   width: 100%;
