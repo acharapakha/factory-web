@@ -7,6 +7,7 @@ import { controlNotice, isOld, markOf } from "../../project-words.ts";
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
 import { Count } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import {
   missingState,
   oldList,
@@ -72,9 +73,9 @@ export function ListStatus({
           Retry
         </button>
       </Notice>
-    ) : (
-      <p role="status">Asking the factory…</p>
-    );
+    ) : connected ? (
+      <Skeleton shape="rows" count={3} />
+    ) : null;
   if (isOld(snapshot, now))
     return (
       <Notice>

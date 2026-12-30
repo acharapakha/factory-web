@@ -4,6 +4,7 @@ import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { lasted } from "../../live.ts";
 import { attemptCost, counted, ENDS, numbersAreOld } from "../../numbers.ts";
 import { type Card, clock } from "../../view.ts";
+import { Skeleton } from "../ui/Skeleton.tsx";
 
 export default function Metrics({
   controller,
@@ -56,8 +57,10 @@ export default function Metrics({
             ))}
             <p>Usage read at {clock(usage.at)}</p>
           </>
+        ) : usage.state === "loading" ? (
+          <Skeleton shape="bars" count={3} />
         ) : (
-          <p>{usage.state === "loading" ? "Reading usage…" : "Usage unavailable. Reload to try again."}</p>
+          <p>Usage unavailable. Reload to try again.</p>
         )}
         <strong>Estimated cost</strong>
         {cost && estimate ? (
@@ -66,7 +69,7 @@ export default function Metrics({
             {cost.unpriced > 0 && <p className="orange">Partial estimate · {cost.unpriced} unpriced</p>}
           </div>
         ) : (
-          <p>{numbers.state === "loading" ? "Reading prices…" : "Cost unknown"}</p>
+          <p>{numbers.state === "loading" || numbers.state === "closed" ? <Skeleton /> : "Cost unknown"}</p>
         )}
         {numbers.state === "read" && (
           <p>

@@ -10,6 +10,7 @@ import { actionKey, busyFor } from "../../presses.ts";
 import { NO_CHANGE, OpenPoints, Request } from "../../Request.tsx";
 import { obstacle } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import type { Controls } from "./Dock.tsx";
 import { useDraft } from "./Draft.tsx";
 
@@ -408,11 +409,11 @@ export default function Changes(props: Props) {
         <Notice>This request number isn’t on the board.</Notice>
       ) : read && explanation ? (
         <Review key={key} detail={read} explanation={explanation} approval={approval} props={props} />
+      ) : asked?.state === "loading" ? (
+        <Skeleton shape="panel" />
       ) : (
         <Notice>
-          {asked?.state === "unreadable"
-            ? "The request couldn’t be verified. The board will retry. Check the terminal for the latest request."
-            : "Reading the request…"}
+          The request couldn’t be verified. The board will retry. Check the terminal for the latest request.
         </Notice>
       )}
     </>

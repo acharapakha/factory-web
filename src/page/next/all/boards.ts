@@ -43,22 +43,23 @@ export function watchBoards(
       );
     }
   }
-  function follow(ids: readonly string[]) {
+  function follow(ids: readonly string[], paused = false) {
     const wanted = new Set(ids);
-    for (const id of ready.keys()) if (!wanted.has(id)) ready.delete(id);
+    for (const id of ready.keys()) if (paused || !wanted.has(id)) ready.delete(id);
     for (const [id, cancel] of active)
-      if (!wanted.has(id)) {
+      if (paused || !wanted.has(id)) {
         cancel();
         active.delete(id);
       }
     for (const [id, timer] of timers)
-      if (!wanted.has(id)) {
+      if (paused || !wanted.has(id)) {
         clock.clearTimeout(timer);
         timers.delete(id);
       }
     const size = answers.size;
     for (const id of answers.keys()) if (!wanted.has(id)) answers.delete(id);
     if (size !== answers.size) publish(new Map(answers));
+    if (paused) return;
     for (const id of wanted) if (!active.has(id) && !timers.has(id) && !ready.has(id)) ready.set(id, false);
     pump();
   }
@@ -101,7 +102,7 @@ export function together(
     const { id } = choice;
     const project = { ...choice, url: `/?project=${encodeURIComponent(id)}` };
     const board = answers.get(id);
-    if (board === undefined) return { project, problem: "Loading…" };
+    if (board === undefined) return { project, loading: true };
     if (!board || board.projectId !== id) return { project, problem: "Unavailable" };
     if (!isFresh({ board }, now)) return { project, problem: "Out of date" };
     return { project, data: summary(board, now, true, oldest), board };

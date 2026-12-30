@@ -21,7 +21,7 @@ export function useBoards({
     const ids = choices.map((p) => p.id).filter((id) => id !== current);
     function update() {
       // Opening a ticket cancels list reads in the controller. Forget them here too so they restart on close.
-      follow(document.hidden || ticketOpen ? [] : ids);
+      follow(ids, document.hidden || ticketOpen);
     }
     update();
     document.addEventListener("visibilitychange", update);

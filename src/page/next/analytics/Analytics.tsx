@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { attemptCost, counted, endWord, numbersAreOld } from "../../numbers.ts";
 import { hashOf } from "../../routes.ts";
+import { LoadingPage } from "../Loading.tsx";
 import { type ListRoute, navigate } from "../navigation.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -224,7 +225,7 @@ export default function Analytics({
     return numbers.state === "unreadable" ? (
       <Notice>Can’t read analytics. Retrying in 30 seconds.</Notice>
     ) : (
-      <p role="status">Reading attempts…</p>
+      <LoadingPage page={page} />
     );
   if (!options || !data)
     return (

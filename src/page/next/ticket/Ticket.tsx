@@ -9,6 +9,7 @@ import { hashOf, type Tab } from "../../routes.ts";
 import { WORKING } from "../../run-state.ts";
 import { age, byNewestStart, clock, itemOf } from "../../view.ts";
 import { trackerOf } from "../board/model.ts";
+import { LoadingTab } from "../Loading.tsx";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
 import { caughtUp, type Need, nextNeed, type Summary } from "../overview/summary.ts";
 import { Tools } from "../shell/Tools.tsx";
@@ -17,6 +18,7 @@ import { PageBoundary } from "../ui/Boundary.tsx";
 import { IconButton, moveTab, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
+import { LoadingStatus, Skeleton } from "../ui/Skeleton.tsx";
 import { Timeline } from "./Activity.tsx";
 import { AgentWorkStatus } from "./AgentWork.tsx";
 import { type Controls, Remarks, TakeOver, WorkDock } from "./Dock.tsx";
@@ -81,7 +83,11 @@ export default function Ticket(props: Props) {
 
   const tabs: Tab[] = [];
   if (card || (state.checkpoints.state === "read" && state.checkpoints.visits.length)) tabs.push(0);
-  if (state.live.state === "unreadable" || (state.live.state === "read" && state.live.activity.turn !== null))
+  if (
+    (target.tab === 1 && state.live.state === "loading") ||
+    state.live.state === "unreadable" ||
+    (state.live.state === "read" && state.live.activity.turn !== null)
+  )
     tabs.push(1);
   // A reason being written keeps its place when the request goes or the inbox can't be read.
   const [writing, hold] = useState(false);
@@ -179,6 +185,7 @@ export default function Ticket(props: Props) {
         closeTicket();
       }}
     >
+      <LoadingStatus />
       <div className="reading">
         <div className="stack paper">
           <div className="row crumb">
@@ -284,12 +291,12 @@ export default function Ticket(props: Props) {
           {card?.state !== "taken_over" &&
             statusOfItem?.tasks.variant === "known" &&
             statusOfItem.tasks.items.some((task) => task.state === "waiting_human_step") && (
-              <Suspense fallback={<p role="status">Reading manual steps…</p>}>
+              <Suspense fallback={<Skeleton shape="panel" />}>
                 <TicketSteps {...props} />
               </Suspense>
             )}
           {research && (
-            <Suspense fallback={<p role="status">Reading research…</p>}>
+            <Suspense fallback={<Skeleton shape="panel" />}>
               <Research {...props} status={statusOfItem} />
             </Suspense>
           )}
@@ -327,7 +334,7 @@ export default function Ticket(props: Props) {
                   </div>
                   <div role="tabpanel" className="stack" id="panel" aria-labelledby={`tab${tab}`}>
                     <PageBoundary address={String(tab)}>
-                      <Suspense fallback={<p role="status">Loading {labels[tab]}…</p>}>
+                      <Suspense fallback={<LoadingTab tab={tab} />}>
                         {tab === 0 ? (
                           <>
                             {timeline}

@@ -9,6 +9,7 @@ import { hashOf } from "../../routes.ts";
 import { age, clock, hasRoom } from "../../view.ts";
 import { boardRoute, type ListRoute } from "../navigation.ts";
 import { Notice } from "../ui/controls.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import { batchLanes, labels, olderNotice, trackerOf } from "./model.ts";
 
 export function Queue({
@@ -30,7 +31,7 @@ export function Queue({
   const { answer, failure } = tracker ?? {};
   const { source, busy, later } = syncTiming(board.projectId, queue, now);
   const name = source ? trackerName(source) : "Tracker";
-  const old = queue.failed || failure || (answer && !coverage.queue?.current);
+  const old = queue.failed || (!!queue.queue && !tracker) || failure || (answer && !coverage.queue?.current);
   const older = coverage.work.older ? olderNotice(board.items.length, coverage.work.openElsewhere) : undefined;
   return (
     <>
@@ -58,8 +59,8 @@ export function Queue({
             {name} · {age(answer.at, now)}
           </span>
         )}
-        {!tracker && !queue.failed ? (
-          "Reading queue…"
+        {!queue.queue && !queue.failed ? (
+          <Skeleton shape="control" />
         ) : tracker && !source && !queue.failed ? (
           "No readable tracker"
         ) : (

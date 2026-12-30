@@ -10,8 +10,9 @@ import { duration } from "../analytics/time.ts";
 import { trackerOf } from "../board/model.ts";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { Count, countReason } from "../ui/Count.tsx";
-import { Notice } from "../ui/controls.tsx";
+import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import { firstNeeds, type Need, noDeliveries, type Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
@@ -230,7 +231,7 @@ export function Decisions({
 export function runControls(card: Card, state: BoardSnapshot, controller: BoardController, fresh: boolean) {
   if (!card.resume && !card.cancel) return null;
   return (
-    <Suspense fallback="Loading actions…">
+    <Suspense fallback={<Skeleton shape="control" />}>
       <RunControls {...{ controller, state, fresh, card }} itemId={card.itemId} />
     </Suspense>
   );
@@ -252,7 +253,7 @@ export function RunResults({
     Object.entries(state.sent).filter(([, p]) => p.action.kind === "resume" || p.action.kind === "cancel"),
   );
   return [...new Set(Object.values(results).map((p) => p.about))].map((itemId) => (
-    <Suspense key={itemId} fallback="Reading result…">
+    <Suspense key={itemId} fallback={<Skeleton shape="rows" />}>
       <strong>{board.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? itemId}</strong>
       <Results {...{ controller, itemId, fresh }} state={{ ...state, sent: results }} />
     </Suspense>
@@ -287,7 +288,7 @@ export function Overview({
             <TicketCard key={card.itemId} {...{ state, card, base, data, list }}>
               {card.state === "delivered" && (
                 <span className="cost">
-                  <Suspense fallback="Reading cost…">
+                  <Suspense fallback={<Skeleton />}>
                     <Costs state={state} itemId={card.itemId} />
                   </Suspense>
                 </span>
@@ -311,7 +312,17 @@ export function Overview({
       <Decisions {...{ data, base, inbox, inspect, controls }}>
         <RunResults {...{ board, state, controller, fresh }} />
         {!state.itemId && (selected || Object.values(state.sent).some((p) => p.action.kind === "report")) && (
-          <Suspense fallback={<p role="status">Opening manual step…</p>}>
+          <Suspense
+            fallback={
+              selected ? (
+                <Dialog title="Manual step" close={() => inspect(undefined)}>
+                  <Skeleton shape="panel" />
+                </Dialog>
+              ) : (
+                <Skeleton shape="rows" />
+              )
+            }
+          >
             <Manual {...{ controller, state, board, selected }} fresh={data.fresh} close={() => inspect(undefined)} />
           </Suspense>
         )}
@@ -340,7 +351,7 @@ export function Overview({
               <span>{week.count} delivered</span>
               {week.medianMs !== undefined && <span>Median {duration(week.medianMs)}</span>}
               <span>
-                <Suspense fallback="Reading cost…">
+                <Suspense fallback={<Skeleton />}>
                   <Costs state={state} />
                 </Suspense>
               </span>

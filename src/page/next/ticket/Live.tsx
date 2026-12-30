@@ -4,9 +4,11 @@ import { findIn, hitAfter, moveHit } from "../../find.ts";
 import { useFollow } from "../../follow.ts";
 import { liveOf } from "../../live.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import { type Answer, advance, type Line, outputOf } from "./output.ts";
 
 export default function Live({ live }: { live: LiveState }) {
+  if (live.state === "loading") return <Skeleton shape="bars" count={6} />;
   if (live.state !== "read") {
     const view = liveOf(live);
     return (

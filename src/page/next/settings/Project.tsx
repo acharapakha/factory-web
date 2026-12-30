@@ -8,6 +8,7 @@ import { syncTiming } from "../../queue-rules.ts";
 import { clock, isFresh } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import { address } from "./Addition.tsx";
 import type { ProjectProps } from "./Factory.tsx";
 import {
@@ -41,8 +42,11 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const name = row?.name ?? (current || "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
-  const noList = list ? undefined : snapshot.problem ? unreadableList : "Waiting for the project list.";
-  const missing = (
+  const waiting = !list && !snapshot.problem;
+  const noList = !list && snapshot.problem ? unreadableList : undefined;
+  const missing = waiting ? (
+    <Skeleton />
+  ) : (
     <span className="muted" title={noList ?? "The project list didn't include this detail."}>
       {noList ? "Unknown" : "The factory doesn't tell the board."}
     </span>
@@ -66,7 +70,13 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const syncDisabled = busy || !!later;
   const blocked = unready(snapshot, now);
   const unavailable = noList ?? (old ? oldList : !row && list?.state !== "older" ? missingState : undefined);
-  const status = pending ? unknownFact("Refreshing…", refreshing) : startStatus(row, admission, unavailable);
+  const status = waiting ? (
+    <Skeleton />
+  ) : pending ? (
+    unknownFact("Refreshing…", refreshing)
+  ) : (
+    startStatus(row, admission, unavailable)
+  );
   const sync = board ? tracker(current, queue, now) : "Tracker couldn't be read";
   const syncReason = board ? trackerReason(current, queue, now) : reason;
   const back = (
@@ -175,7 +185,9 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
         <h2>Tracker</h2>
         <dl>
           <dt>Status</dt>
-          <dd>{syncReason ? unknownFact(sync, syncReason) : sync}</dd>
+          <dd>
+            {board && !queue.queue && !queue.failed ? <Skeleton /> : syncReason ? unknownFact(sync, syncReason) : sync}
+          </dd>
           {(source || queue.failed) && (
             <>
               <dt>Tickets</dt>

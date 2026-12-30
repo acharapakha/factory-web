@@ -17,6 +17,7 @@ import { Count } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import { activityList, activityText, signalAge } from "./activity.ts";
 import { phaseName } from "./phase.ts";
 import "./agents.css";
@@ -37,16 +38,7 @@ function useActivity({ controller, data: { runs }, covered }: Props) {
   useLayoutEffect(() => {
     const ids = runs.running.map((run) => run.runId);
     function update() {
-      if (covered || document.hidden || !runs.fresh) {
-        follow([]);
-        // Keep the role and turn behind a peek. No previous read can describe the present on return.
-        publish((previous) => {
-          if (![...previous.values()].some((value) => value.state === "read" && !value.old)) return previous;
-          return new Map(
-            [...previous].map(([id, value]) => [id, value.state === "read" ? { ...value, old: true } : value]),
-          );
-        });
-      } else follow(ids);
+      follow(ids, covered || document.hidden || !runs.fresh);
     }
     update();
     document.addEventListener("visibilitychange", update);
@@ -143,7 +135,7 @@ function Worker({
         id={`${info}-activity`}
         className={!fresh || signal.state === "old" || live?.state === "unreadable" ? "snippet unavailable" : "snippet"}
       >
-        {activityText(live, fresh)}
+        {activityText(live, fresh) ?? <Skeleton />}
       </div>
       <div className="row wrap">
         {board.operations?.includes("StopWork") && WORKING.includes(current) && (
