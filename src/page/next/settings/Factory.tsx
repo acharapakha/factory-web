@@ -22,6 +22,7 @@ import {
 } from "../../project-words.ts";
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
 import { isFresh } from "../../view.ts";
+import { countText } from "../overview/summary.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Addition, address, Progress } from "./Addition.tsx";
@@ -272,7 +273,9 @@ export default function Factory({ projects, snapshot, state, first, total, secti
                         {active ? (
                           <>
                             {admission ? `${admission.activeItemIds.length} open` : "Open count unknown"} ·{" "}
-                            {!pending && !old && waiting ? `${waiting} waiting for you` : "Waiting count unknown"}
+                            {!pending && !old && waiting
+                              ? `${countText(waiting)} waiting for you`
+                              : "Waiting count unknown"}
                             {admission?.draining && " · New starts closed"}
                           </>
                         ) : (

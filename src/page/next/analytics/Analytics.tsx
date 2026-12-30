@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
-import { attemptCost, counted, numbersAreOld } from "../../numbers.ts";
+import { attemptCost, counted, endWord, numbersAreOld } from "../../numbers.ts";
 import { hashOf } from "../../routes.ts";
 import { type ListRoute, navigate } from "../navigation.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
@@ -125,7 +125,7 @@ function Evidence({
             <span className="grow">
               <strong>{a.ticket}</strong> {a.title}
               <span className="sub">
-                {end} · {utc(at)}
+                {endWord(end)} · {utc(at)}
                 {elapsed >= 0 && ` · ${duration(elapsed)}`}
               </span>
               {a.endReason && <span className="sub">{a.endReason}</span>}
@@ -186,6 +186,7 @@ function Answers({ data, inspect }: { data: Report; inspect: Inspect }) {
         {figure("tickets")}
         {figure("failed")}
         {figure("cancelled")}
+        {!!values.taken_over.rows.length && figure("taken_over")}
         {figure("tokens")}
         {figure("cost")}
       </div>

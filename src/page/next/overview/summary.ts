@@ -65,11 +65,6 @@ function attention(card: Card, row: Board["items"][number] | undefined) {
   const status = row?.status.status;
   if (status === "running" && row?.progress.waitsFor?.kind === "approval") return heldApprovalNext;
   if (card.way === "workflow_missing") return "Check the missing workflow before deciding whether to end this item.";
-  if (status === "paused") return "Decide whether to resume this paused ticket.";
-  if (card.way === "resume")
-    return card.resume
-      ? "Decide whether to resume or cancel this run."
-      : "Choose a run to resume in the terminal or cancel this attempt.";
   if (status === "awaiting_type") return "Choose the kind of work for this ticket.";
   if (status === "parked_migration" || status === "parked_runtime")
     return "Provide a replacement for the withdrawn part of the factory.";
@@ -121,6 +116,16 @@ function request(
 
 export function count(n: number, partial: boolean) {
   return partial ? (n ? `${n}+` : "?") : String(n);
+}
+
+export function countText(value: string) {
+  if (value === "?") return "unknown";
+  return value.endsWith("+") ? `at least ${value.slice(0, -1)}` : value;
+}
+
+export function agentCount(value: string) {
+  if (value === "?") return "Agent count unknown";
+  return `${countText(value)} ${value === "1" || value === "1+" ? "agent" : "agents"}`;
 }
 
 export function summary(board: Board, clock: number, fresh: boolean, oldest = false) {
@@ -203,7 +208,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
           ...common,
           title: row.record.title || row.record.ticket,
           card: row.record,
-          kind: row.record.way === "resume" ? "Stopped" : "Needs attention",
+          kind: "Needs attention",
           reason: attention(row.record, itemRow),
         };
       }

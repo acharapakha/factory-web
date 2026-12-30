@@ -6,11 +6,14 @@ const NEAR_PX = 24;
 
 interface Follow {
   readonly ref: RefObject<HTMLElement | null>;
+  readonly left: RefObject<number>;
   readonly onScroll: () => boolean;
 }
 /** Each line needs its key in `data-line`. A new `turn` begins at its end again. `held` keeps the place also at the end. */
 export function useFollow(turn: unknown, lines: unknown, held = false): Follow {
   const ref = useRef<HTMLElement>(null);
+  /** A refresh can arrive after the reader moves the box but before the scroll event. */
+  const left = useRef(0);
   const follows = useRef(true);
   /** The lines in sight, and how far each stands below the upper edge. The first ones can leave the box. */
   const reading = useRef<readonly { readonly line: string; readonly below: number }[]>([]);
@@ -24,6 +27,7 @@ export function useFollow(turn: unknown, lines: unknown, held = false): Follow {
   function onScroll() {
     const box = ref.current;
     if (!box) return follows.current;
+    left.current = box.scrollTop;
     follows.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_PX;
     look(box);
     return follows.current;
@@ -31,22 +35,23 @@ export function useFollow(turn: unknown, lines: unknown, held = false): Follow {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new turn begins at its end
   useLayoutEffect(() => {
     follows.current = true;
+    left.current = ref.current?.scrollTop ?? 0;
   }, [turn]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new line moves the end, and old ones go
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
     if (follows.current && !held) {
-      box.scrollTop = box.scrollHeight;
+      if (box.scrollTop === left.current) box.scrollTop = box.scrollHeight;
       return;
     }
     for (const { line, below } of reading.current) {
-      const left = box.querySelector(`[data-line="${CSS.escape(line)}"]`);
-      if (!left) continue;
-      box.scrollTop += left.getBoundingClientRect().top - box.getBoundingClientRect().top - below;
+      const anchor = box.querySelector(`[data-line="${CSS.escape(line)}"]`);
+      if (!anchor) continue;
+      box.scrollTop += anchor.getBoundingClientRect().top - box.getBoundingClientRect().top - below;
       break;
     }
     look(box);
   }, [turn, lines]);
-  return { ref, onScroll };
+  return { ref, left, onScroll };
 }

@@ -2,6 +2,7 @@
 
 import type { Attempt, Numbers } from "../reads.ts";
 import { calendarDays } from "./delivery.ts";
+import type { ENDS } from "./numbers.ts";
 
 /** A number of days up to now, or two dates as YYYY-MM-DD, both included. */
 export type Range = 1 | 7 | 30 | 90 | { readonly from: string; readonly to: string };
@@ -18,7 +19,7 @@ export interface Periods {
 }
 export interface Completion {
   readonly attempt: Attempt;
-  readonly end: "delivered" | "failed" | "cancelled";
+  readonly end: (typeof ENDS)[number];
   readonly at: number;
 }
 export interface Cohort {
@@ -66,6 +67,7 @@ const OVER: Readonly<Record<string, Completion["end"]>> = {
   closed: "delivered",
   failed: "failed",
   cancelled: "cancelled",
+  taken_over: "taken_over",
 };
 const UNFINISHED = new Set([
   "received",

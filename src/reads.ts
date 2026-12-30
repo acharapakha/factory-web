@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { changeText } from "@acharapakha/factory-client/words";
-import { type Outcome, outcomeOf } from "./actions.ts";
-import { queueRead } from "./queue-read.ts";
+import { canTakeOver, type Outcome, outcomeOf } from "./actions.ts";
+import { queueLinks, queueRead } from "./queue-read.ts";
 
 type Client = ReturnType<typeof createClient>;
 type Inline = Extract<
@@ -60,6 +60,8 @@ export interface ApprovalDetail {
   readonly would: readonly string[];
   readonly untrusted: boolean;
   readonly critical: Critical;
+  /** The review named by this approval, including one carried over a verified join. */
+  readonly review?: { readonly runId: string; readonly joined: boolean };
   readonly steps: readonly {
     readonly id: string;
     readonly action: string;
@@ -314,13 +316,15 @@ const linesOf = (text: string): Lines => text.replaceAll("\t", "  ").split(/\r\n
 
 /** The answers for the actions and the words can be of two turns. Words of another one don't belong here. */
 function saidIn({ turn, state, omitted, messages }: RunOutput, present: number): Said {
-  if (turn !== present)
+  if (turn !== present) {
+    const earlier = turn !== null && turn < present;
     return {
-      state: "none",
+      state: earlier && state === "withheld" ? state : "none",
       omitted: false,
       messages: [],
-      ...(turn !== null && turn < present && { earlierTurn: turn }),
+      ...(earlier && { earlierTurn: turn }),
     };
+  }
   return {
     state,
     omitted,
@@ -402,6 +406,7 @@ export function boardReads(
   keepMs: number,
 ) {
   const client = createClient({ baseUrl, token, projectId });
+  let withLinks = queueLinks(projectId);
   let active = new AbortController();
   const deadline = () => AbortSignal.any([active.signal, AbortSignal.timeout(WITHIN_MS)]);
   /** The mark of an approval belongs to its exact content, so an answer stays true. */
@@ -445,6 +450,7 @@ export function boardReads(
       last = undefined;
       counted = undefined;
       marks.clear();
+      withLinks = queueLinks(projectId);
       paths = undefined;
       const failure = new ReadFailed("login_refused");
       active.abort(failure);
@@ -602,6 +608,7 @@ export function boardReads(
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
     if (reply?.projectId !== projectId) return {};
     const used = [
+      ...(canTakeOver(client) ? ["TakeOverWork"] : []),
       "StopWork",
       "ListHumanSteps",
       "GetHumanStepDetails",
@@ -736,6 +743,13 @@ export function boardReads(
         returnsOf(id, signal),
       ]);
       const { scope, bundle } = view;
+      const [review, ...others] = bundle.items.filter(({ ref }) => ref.kind === "agent_review");
+      const joined =
+        change.state === "shown" &&
+        bundle.items.some(
+          ({ ref }) =>
+            ref.kind === "review_after_clean_join" && ref.id === change.commit && ref.provenanceRef === review?.ref.id,
+        );
       return {
         approvalId: scope.approvalId,
         scopeDigest: scope.scopeDigest,
@@ -745,6 +759,7 @@ export function boardReads(
         would: view.consequences.approve.split("\n"),
         untrusted: view.labels.untrusted || bundle.labels.untrusted,
         critical,
+        ...(review && !others.length && { review: { runId: review.ref.id, joined } }),
         steps: scope.steps.map(({ stepId, action, targetRef, artifactRevision, conditions }) => ({
           id: stepId,
           action,
@@ -968,6 +983,8 @@ export function boardReads(
         active.signal,
         (signal) => queueRead(client, askNow, signal),
         (signal) => queueRead(client, false, signal),
-      ).catch(failed),
+      )
+        .then(withLinks)
+        .catch(failed),
   };
 }

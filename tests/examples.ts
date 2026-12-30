@@ -148,6 +148,13 @@ export function sampleApprovalDetail(overrides: Partial<ApprovalDetail> = {}): A
     critical: openApproval().critical,
     steps: [
       {
+        id: "push",
+        action: "git_push",
+        target: "github example-org/example-repo",
+        commit: replaced ? COMMIT_B : COMMIT_A,
+        conditions: "{}",
+      },
+      {
         id: "step-1",
         action: "merge",
         target: "github example-org/example-repo",

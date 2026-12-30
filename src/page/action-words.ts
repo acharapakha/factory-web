@@ -11,6 +11,7 @@ const SENDING: Readonly<Record<Action["kind"], string>> = {
   send_back: "Sending the change back…",
   start: "Asking the factory to start it. It reads the ticket first, which can take a minute…",
   stop: "Stopping this agent…",
+  take_over: "Waiting for the factory to hand over the work…",
   report: "Sending your report…",
   direction: "Sending your direction…",
   resume: "Asking the factory to let it go on…",
@@ -24,6 +25,7 @@ const DONE: Readonly<Record<Exclude<Action["kind"], "report" | "direction">, str
   send_back: "Sent back. The agent goes on from this change with your words, and then the factory asks you again.",
   start: "Started.",
   stop: "Stop request confirmed. Check the run’s status before resuming.",
+  take_over: "Taken over.",
   resume: "It goes on as soon as an agent is free.",
   cancel: "Cancelled. The factory ends what is still running for it.",
   instruct: "Recorded. The agent reads it at its next turn.",
@@ -54,6 +56,13 @@ const REASONS: Readonly<Record<string, string>> = {
   writer_finished: REFUSED.writer_finished ?? "",
 };
 
+const TAKEOVER: Readonly<Record<string, string>> = {
+  ticket_taken_over: "The owner took over this ticket, so the factory can’t start it again.",
+  takeover_under_way: "A takeover is in progress, so repeat Take over to finish it.",
+  takeover_pending_shipment: "Wait for shipping to finish before taking over.",
+  takeover_requires_end: "The factory can’t hand over this ticket in its current state.",
+};
+
 const REQUEST: Readonly<Record<RequestNow, string>> = {
   waits: "The request still waits. Decide it on the ticket's page, where the whole change has to stand.",
   changed: "Another request stands in its place now.",
@@ -66,6 +75,7 @@ const WHAT: Readonly<Record<Action["kind"], string>> = {
   send_back: "your request to change it",
   start: "your request to start it",
   stop: "your request to stop the agent",
+  take_over: "your request to take over",
   report: "your report",
   direction: "your direction",
   resume: "your request to let it go on",
@@ -90,6 +100,8 @@ function stateText(told: Told, now: number): string {
   if (outcome === "sending") return SENDING[action.kind];
   switch (outcome.state) {
     case "done":
+      if (action.kind === "take_over" && !outcome.handover)
+        return "The factory confirmed the takeover without returning handover details.";
       if (action.kind === "report") return `Reported “${action.outcome}”. The factory checks the step separately.`;
       if (action.kind === "direction")
         return action.choice === "decline" ? "Direction declined." : `Direction ${action.choice} recorded.`;
@@ -102,6 +114,10 @@ function stateText(told: Told, now: number): string {
         : `The factory has ${what}, but has not carried it out yet. This page shows when it does.`;
     case "refused": {
       const { code, reason } = outcome;
+      const refusal = reason && Object.hasOwn(TAKEOVER, reason) && TAKEOVER[reason];
+      if (refusal) return refusal;
+      if (action.kind === "take_over" && code === "invalid_request")
+        return "The handover didn’t finish, so check the ticket before trying again.";
       // A reason without words comes back as it is.
       const words = reason === undefined ? undefined : (REASONS[reason] ?? reasonText(reason));
       const why =

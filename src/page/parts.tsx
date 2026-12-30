@@ -13,6 +13,14 @@ export const PROBLEMS: Readonly<Record<Problem, string>> = {
     "The factory no longer accepts the board's login. Stop pnpm factory:up and start it again: that gives it a new one.",
 };
 
+export function TrackerLink({ url }: { url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="link">
+      Tracker ↗
+    </a>
+  );
+}
+
 export function PullRequest({ pullRequest }: Pick<Card, "pullRequest">) {
   if (!pullRequest) return null;
   const text = `Pull request ${pullRequest.label}`;
@@ -25,14 +33,14 @@ export function PullRequest({ pullRequest }: Pick<Card, "pullRequest">) {
   );
 }
 
-export function CriticalWord({ critical }: { readonly critical: Critical }) {
+export function CriticalWord({ critical, reasons }: { readonly critical: Critical; reasons: readonly string[] }) {
   switch (critical.state) {
     case "critical":
       return (
         <div className="critical">
           <strong>Critical change</strong>
           <ul>
-            {[...new Set(critical.hits.map(({ reason }) => reason))].map((reason) => (
+            {reasons.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
           </ul>

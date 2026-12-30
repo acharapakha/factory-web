@@ -4,7 +4,8 @@ import type { Attempt, Cost } from "../reads.ts";
 
 export { numbersAreOld } from "./controller.ts";
 
-export const ENDS = ["delivered", "failed", "cancelled"] as const;
+export const ENDS = ["delivered", "failed", "cancelled", "taken_over"] as const;
+export const endWord = (end: string) => (end === "taken_over" ? "Taken over" : end);
 export interface Money {
   readonly cents: number;
   /** What it says about the real sum at list prices. */

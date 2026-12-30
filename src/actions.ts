@@ -12,6 +12,7 @@ export type TicketAction =
       readonly text: string;
     }
   | { readonly kind: "start"; readonly ticket: string }
+  | { readonly kind: "take_over"; readonly itemId: string }
   | { readonly kind: "stop"; readonly itemId: string; readonly runId: string }
   | {
       readonly kind: "report";
@@ -60,8 +61,13 @@ export interface Press<A extends Action = Action> {
 }
 
 export type AddField = Exclude<keyof AddProject, "kind">;
+interface Handover {
+  readonly checkout: string;
+  readonly file: string;
+  readonly command: string;
+}
 export type Outcome =
-  | { readonly state: "done"; readonly itemId?: string; readonly already?: true }
+  | { readonly state: "done"; readonly itemId?: string; readonly already?: true; readonly handover?: Handover }
   /** The factory has stored it, and its worker still has to carry it out. */
   | { readonly state: "accepted" }
   /**
@@ -104,6 +110,7 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   reject: { approvalId: id, digest, text },
   send_back: { approvalId: id, digest, text },
   start: { ticket: id },
+  take_over: { itemId: id },
   stop: { itemId: id, runId: id },
   report: { stepId: id, revision: id, outcome: (v) => v === "done" || v === "failed" || v === "unsure" },
   direction: {
@@ -140,6 +147,7 @@ const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project">, string
   reject: "SubmitApprovalDecision",
   send_back: "SendBackApproval",
   start: "SubmitIntake",
+  take_over: "TakeOverWork",
   stop: "StopWork",
   report: "HumanReport",
   direction: "SubmitDirection",
@@ -159,6 +167,23 @@ const SETTLE_MS = 10_000;
 type Client = ReturnType<typeof createClient>;
 type SteerTarget = Extract<Parameters<Client["submitSteer"]>[1]["payload"], { variant: "direct" }>["target"];
 type Receipt = Awaited<ReturnType<Client["getCommand"]>>;
+
+// An engine can advertise the operation before the installed client can send it.
+interface TakeOverClient {
+  takeOverWork(
+    itemId: string,
+    body: {
+      commandId: Receipt["commandId"];
+      schemaId: "urn:factory:work:TakeOverWork:1";
+      payload: Record<string, never>;
+    },
+    call: { timeoutMs: number; onHandover: (details: Handover) => void },
+  ): Promise<Receipt>;
+}
+export function canTakeOver(client: Client): client is Client & TakeOverClient {
+  return "takeOverWork" in client && typeof client.takeOverWork === "function";
+}
+
 class Refused extends Error {
   readonly code: string;
   readonly fields: readonly AddField[] | undefined;
@@ -258,8 +283,17 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     return client.controlProjectLifecycle(command, call);
   }
 
-  async function send(commandId: Receipt["commandId"], action: Exclude<Action, AddProject>): Promise<Receipt> {
-    if (action.kind === "stop" || action.kind === "report" || action.kind === "direction") {
+  async function send(
+    commandId: Receipt["commandId"],
+    action: Exclude<Action, AddProject>,
+    onHandover: (details: Handover) => void,
+  ): Promise<Receipt> {
+    if (
+      action.kind === "stop" ||
+      action.kind === "report" ||
+      action.kind === "direction" ||
+      action.kind === "take_over"
+    ) {
       const available = await client.getProjectCapabilities(call).catch(() => undefined);
       if (!available || available.projectId !== login.projectId) throw new Refused("not_sent");
       const needed =
@@ -272,6 +306,13 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
         throw new Refused("unsupported");
     }
     switch (action.kind) {
+      case "take_over":
+        if (!canTakeOver(client)) throw new Refused("unsupported");
+        return client.takeOverWork(
+          action.itemId,
+          { commandId, schemaId: "urn:factory:work:TakeOverWork:1", payload: {} },
+          { timeoutMs: 180_000, onHandover },
+        );
       case "stop":
         return client.stopWork(
           action.itemId,
@@ -389,14 +430,18 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     const commandId = given as Receipt["commandId"];
     try {
       if (action.kind === "add_project") return await add(commandId, action);
-      let receipt = await send(commandId, action);
+      let handover: Handover | undefined;
+      let receipt = await send(commandId, action, ({ checkout, file, command }) => {
+        handover = { checkout, file, command };
+      });
       if (receipt.operationName !== OPERATIONS[action.kind]) return { state: "refused", code: "IDEMPOTENCY_CONFLICT" };
       if (receipt.disposition === "accepted") {
         const settled = await client.awaitDisposition(commandId, { timeoutMs: SETTLE_MS }).catch(() => undefined);
         if (!settled || !("projectId" in settled)) return { state: "accepted" };
         receipt = settled;
       }
-      return outcomeOf(receipt);
+      const outcome = outcomeOf(receipt);
+      return handover && outcome.state === "done" ? { ...outcome, handover } : outcome;
     } catch (error) {
       if (error instanceof Refused)
         return { state: "refused", code: error.code, ...(error.fields && { fields: error.fields }) };

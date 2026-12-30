@@ -2,6 +2,7 @@ import { type CSSProperties, memo, useEffect, useLayoutEffect, useMemo, useRef, 
 import { createPortal } from "react-dom";
 import type { ApprovalDetail, OpenApproval } from "../../../reads.ts";
 import { againLabel, TEXT_LIMIT } from "../../action-words.ts";
+import { type Explanation, explainApproval } from "../../approval.ts";
 import { approvalKey } from "../../controller.ts";
 import { type Diff, type DiffLine, readDiff } from "../../diff.ts";
 import { CriticalWord } from "../../parts.tsx";
@@ -28,12 +29,13 @@ type Question = { answer: Answer; approvalId: string; digest: string };
 
 function Decision({
   detail,
+  explanation,
   state,
   controller,
   itemId,
   fresh,
   hold,
-}: { detail: ApprovalDetail | undefined } & Controls & Pick<Props, "hold">) {
+}: { detail: ApprovalDetail | undefined; explanation: Explanation | undefined } & Controls & Pick<Props, "hold">) {
   const [question, ask] = useState<Question>();
   const answer = question?.answer;
   const target = question ?? (detail && { approvalId: detail.approvalId, digest: detail.scopeDigest });
@@ -41,7 +43,9 @@ function Decision({
   const returns = current ? detail.returns : undefined;
   const writing = !!answer && answer !== "approve";
   const possible = current && (answer !== "send_back" || returns?.state === "possible");
+  const untouched = useRef(true);
   function set(answer?: Answer) {
+    untouched.current = true;
     ask(answer && target ? { ...target, answer } : undefined);
   }
   const { text, write, controls, field } = useDraft(
@@ -56,6 +60,14 @@ function Decision({
         }
       : undefined,
   );
+  const note = explanation?.note;
+  useLayoutEffect(() => {
+    if (text) untouched.current = false;
+    if (possible && answer === "send_back" && untouched.current && note && note.length <= TEXT_LIMIT) {
+      untouched.current = false;
+      write(note);
+    }
+  }, [answer, possible, text, note, write]);
   useLayoutEffect(() => {
     if (answer) field.current?.focus({ preventScroll: true });
   }, [answer, field]);
@@ -79,39 +91,56 @@ function Decision({
         {againLabel(press.action)}
       </button>
     );
+  const merge = detail?.steps.some((step) => step.action === "merge" || step.action === "vcs.pull_request.merge");
+  const push = detail?.steps.some((step) => step.action === "git_push" || step.action === "vcs.push");
+  const approveLabel = push ? "Approve & push" : merge ? "Approve merge" : "Approve";
   const title =
-    answer === "approve"
-      ? "Approve & push"
-      : answer === "reject"
-        ? "Reject and end the work"
-        : "Send back to the agent";
+    answer === "approve" ? approveLabel : answer === "reject" ? "Reject and end the work" : "Send back to the agent";
+  const choices: Answer[] = ["approve", "reject"];
+  if (returns?.state === "possible") choices.splice(explanation?.objected ? 0 : 1, 0, "send_back");
+  const labels = { approve: approveLabel, send_back: "Send back", reject: "Reject" };
+  const effects = {
+    approve: merge
+      ? push
+        ? "Push to the repository now and merge after checks pass."
+        : "Merge after checks pass."
+      : push
+        ? "Push to the repository now. Approve the merge separately."
+        : "Authorize the steps in Technical details.",
+    send_back: "The agent gets your note and tries again.",
+    reject: "End the work without merging.",
+  };
   return (
     <>
       {current && (
-        <div key={key} className="row wrap">
-          <button type="button" data-key="a" className="primary" disabled={busy} onClick={() => set("approve")}>
-            Approve &amp; push{" "}
-            <span className="shortcut" aria-hidden="true">
-              A
-            </span>
-          </button>
-          {returns?.state === "possible" && (
-            <button type="button" data-key="s" disabled={busy} onClick={() => set("send_back")}>
-              Send back{" "}
-              <span className="shortcut" aria-hidden="true">
-                S
-              </span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="red"
-            disabled={busy}
-            data-palette="Reject change"
-            onClick={() => set("reject")}
-          >
-            Reject
-          </button>
+        <div key={key} className="approvalChoices">
+          {choices.map((choice, index) => {
+            const shortcut = choice === "approve" ? "a" : choice === "send_back" ? "s" : undefined;
+            return (
+              <div key={choice}>
+                <button
+                  type="button"
+                  className={index === 0 ? "primary" : choice === "reject" ? "red" : ""}
+                  data-key={shortcut}
+                  data-command-label={choice === "approve" ? `${approveLabel}…` : undefined}
+                  data-palette={choice === "reject" ? "Reject change" : undefined}
+                  aria-describedby={`result-${choice}`}
+                  disabled={busy}
+                  onClick={() => set(choice)}
+                >
+                  {labels[choice]}
+                  {shortcut && (
+                    <span className="shortcut" aria-hidden="true">
+                      {shortcut.toUpperCase()}
+                    </span>
+                  )}
+                </button>
+                <p className="small" id={`result-${choice}`}>
+                  {effects[choice]}
+                </p>
+              </div>
+            );
+          })}
         </div>
       )}
       {returns?.state === "used_up" && <p>No returns left.</p>}
@@ -122,8 +151,12 @@ function Decision({
               <>
                 <strong>{detail.title}</strong>
                 {detail.change.state === "shown" && <code>{detail.change.commit}</code>}
-                <CriticalWord critical={detail.critical} />
-                <OpenPoints detail={detail} />
+                <CriticalWord critical={detail.critical} reasons={explanation?.reasons ?? []} />
+                {answer === "approve" && note && (
+                  <p className="lines" role="alert">
+                    {note}
+                  </p>
+                )}
               </>
             ) : (
               <Notice>
@@ -147,6 +180,9 @@ function Decision({
                     onChange={(e) => write(e.target.value)}
                   />
                 </label>
+                {current && answer === "send_back" && explanation && explanation.note.length > TEXT_LIMIT && (
+                  <p>The objections are too long to include automatically. Write what the agent should fix.</p>
+                )}
                 {current && controls}
                 {answer === "send_back" && returns && (
                   <p>
@@ -156,6 +192,7 @@ function Decision({
                 )}
               </>
             )}
+            {current && explanation && <OpenPoints points={explanation.points} />}
             <div className="row wrap">
               {possible && (
                 <button
@@ -229,7 +266,17 @@ const Patch = memo(function Patch({ diff }: { diff: Diff }) {
   );
 });
 
-function Review({ detail, approval, props }: { detail: ApprovalDetail; approval: OpenApproval; props: Props }) {
+function Review({
+  detail,
+  approval,
+  props,
+  explanation,
+}: {
+  detail: ApprovalDetail;
+  approval: OpenApproval;
+  props: Props;
+  explanation: Explanation;
+}) {
   const { change, critical, scopeDigest, approvalId } = detail;
   const { request, file, link, controller, fresh } = props;
   const stop = obstacle(approval, detail, fresh);
@@ -275,7 +322,7 @@ function Review({ detail, approval, props }: { detail: ApprovalDetail; approval:
           }
         </Notice>
       )}
-      <Request detail={detail} />
+      <Request detail={detail} explanation={explanation} />
       {change.state === "shown" && diff ? (
         <>
           {diff.files.length !== 1 && (
@@ -338,12 +385,13 @@ export default function Changes(props: Props) {
   const approval = open[request - 1];
   const key = approval && approvalKey(approval.approvalId, approval.scopeDigest);
   const asked = key ? state.approvals[key] : undefined;
-  const detail =
-    approval && asked?.state === "read" && !obstacle(approval, asked.detail, fresh) ? asked.detail : undefined;
+  const read = asked?.state === "read" ? asked.detail : undefined;
+  const explanation = useMemo(() => read && explainApproval(read, state.review), [read, state.review]);
+  const detail = approval && read && !obstacle(approval, read, fresh) ? read : undefined;
   return (
     <>
       {/* Keep the question mounted while a replacement loads. Only the verified request can have buttons. */}
-      {dock && createPortal(<Decision {...props} detail={detail} />, dock)}
+      {dock && createPortal(<Decision {...props} detail={detail} explanation={explanation} />, dock)}
       {open.length > 1 && (
         <div className="row wrap">
           {open.map((a, i) => (
@@ -360,8 +408,8 @@ export default function Changes(props: Props) {
       )}
       {!approval ? (
         <Notice>This request number isn’t on the board.</Notice>
-      ) : asked?.state === "read" ? (
-        <Review key={key} detail={asked.detail} approval={approval} props={props} />
+      ) : read && explanation ? (
+        <Review key={key} detail={read} explanation={explanation} approval={approval} props={props} />
       ) : (
         <Notice>
           {asked?.state === "unreadable"

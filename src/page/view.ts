@@ -3,12 +3,12 @@
 import {
   acceptMissingReason,
   agentTask,
+  looks as clientLooks,
+  statusSentence as clientSentence,
   isMerged,
   lateStart,
   minute,
   reasonText,
-  type State,
-  statusSentence,
   stoppedNext,
 } from "@acharapakha/factory-client/words";
 import type { TicketAction as Action } from "../actions.ts";
@@ -16,9 +16,16 @@ import type { AgentSignal, ApprovalDetail, Board, OpenApproval, OpenQuestion } f
 import { sayingOf } from "./checkpoints.ts";
 import { isId } from "./ids.ts";
 import { type Path, pathOf } from "./path.ts";
-import { ASKING, knownTasks, WORKING } from "./run-state.ts";
+import { ASKING, knownTasks, WORKING, workingRun } from "./run-state.ts";
 
-export { looks, type State } from "@acharapakha/factory-client/words";
+// The released client reads open statuses before it has words for them.
+export const looks = { ...clientLooks, taken_over: { word: "Taken over", mark: "↗" } };
+export type State = keyof typeof looks;
+
+const statusSentence: typeof clientSentence = (facts, now) =>
+  facts.work.status === "taken_over" && !("taken_over" in clientLooks)
+    ? { now: "You’re continuing this work outside the factory.", next: "" }
+    : clientSentence(facts, now);
 
 type Row = Board["items"][number];
 
@@ -66,7 +73,11 @@ interface AgentProgress extends AgentSignal {
 
 export const waitingForAgent = (work?: AgentWork) => work?.state === "idle" || work?.state === "quiet";
 
-export function agentBadge({ state, agentWork }: Card) {
+export const isPaused = (card?: Card) => card?.state === "waiting" && card.way === "resume";
+
+export function agentBadge(card: Card) {
+  if (isPaused(card)) return "Paused";
+  const { state, agentWork } = card;
   if (agentWork?.state === "quiet") return "Gone quiet";
   if (state === "working" && agentWork?.state !== "working")
     return agentWork?.state === "idle" ? "Waiting" : "State unknown";
@@ -74,12 +85,12 @@ export function agentBadge({ state, agentWork }: Card) {
 
 function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boolean): AgentWork | undefined {
   const { status, tasks } = row.status;
-  if (["delivered", "closed", "failed", "cancelled"].includes(status)) return;
+  if (ENDED.includes(status)) return;
   if (!fresh || status === "unknown") return { state: "unknown" };
   if (status === "running" && tasks.variant === "known") {
     const runs = new Map(
       tasks.items.flatMap(({ state, run }) =>
-        state === "running" && run && WORKING.includes(run.phase) ? [[run.runId, run.phase] as const] : [],
+        run && workingRun(state, run.phase) ? [[run.runId, run.phase] as const] : [],
       ),
     );
     if (runs.size) {
@@ -107,8 +118,9 @@ function agentWorkOf(row: Row, card: Card, board: Board, now: number, fresh: boo
       return { state: agents.every((agent) => agent.quiet) ? "quiet" : "working", agents };
     }
   }
-  if (!knownTasks(row.status) || (status === "running" && tasks.variant === "known" && tasks.omitted > 0))
-    return { state: "unknown" };
+  // The factory records no tasks until the first run of a stage.
+  const beforeRun = tasks.variant === "unknown" && (row.status.stage || currentWait(row)?.kind === "code_host");
+  if (!beforeRun && !knownTasks(row.status)) return { state: "unknown" };
   return retryOf(row) ?? { state: "idle", reason: card.says };
 }
 
@@ -132,8 +144,9 @@ export interface ApprovalCard extends OpenApproval {
 }
 export interface View {
   readonly now: number;
+  readonly currentAttempts: ReadonlySet<string>;
   readonly approvals: readonly ApprovalCard[];
-  /** What goes on only when the owner does something. */
+  /** What needs a decision or intervention from the owner. */
   readonly look: readonly Card[];
   /** Today's last attempts that failed, of tickets that are still to do. Nothing waits for them, but one can start again. */
   readonly failed: readonly Card[];
@@ -144,15 +157,25 @@ export interface View {
 
 /** A merge can overtake a wait for delivery. A repair starts after the merge. */
 export function currentWait({ status, progress }: Row) {
+  if (status.status === "taken_over") return;
   const wait = progress.waitsFor;
   if (wait?.kind === "workflow_missing") return wait;
   if (OVER.includes(status.status) || (isMerged(progress) && wait?.kind !== "main_repair")) return;
   return wait;
 }
 
+// A stopped run or a wait for a free slot must not mask another agent's request.
+function askingWork({ status, progress }: Row) {
+  const { tasks } = status;
+  if (status.status !== "running" || tasks.variant !== "known" || isMerged(progress)) return;
+  const task = tasks.items.find(({ run }) => run && ASKING.includes(run.phase));
+  if (task) return { ...status, tasks: { ...tasks, items: [task] } };
+}
+
 /** Which part of the board an item belongs to. The words themselves come from the terminal. */
 function stateOf(row: Row, now: number, openApprovals: number | null, asked: boolean | null): State {
   const { status, progress, reason } = row;
+  if (status.status === "taken_over") return "taken_over";
   const wait = currentWait(row)?.kind;
   if (wait === "workflow_missing") return "stuck";
   const over = reason.ciWaitUntil !== undefined && Date.parse(reason.ciWaitUntil) <= now;
@@ -164,11 +187,11 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
     case "ready":
       return lateStart(status, now) ? "stuck" : "waiting";
     case "awaiting_type":
-    case "paused":
       return "needs_you";
     case "parked_migration":
     case "parked_runtime":
       return "stuck";
+    case "paused":
     case "stopping":
       return "waiting";
     case "delivered":
@@ -183,19 +206,20 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
     default:
       return "unknown";
   }
-  if (wait) return wait === "resume" || wait === "approval" ? "needs_you" : "waiting";
+  if ((!wait || wait === "resume" || wait === "run_slot") && askingWork(row)) return "needs_you";
+  if (wait && wait !== "resume") return wait === "approval" ? "needs_you" : "waiting";
   if (isMerged(progress)) return "working";
+  const task = agentTask(status);
+  const phase = task?.run?.phase ?? "";
+  if (wait === "resume" || phase === "stopped") return "waiting";
   if (over) return "stuck";
   if (retryOf(row)) return "waiting";
-  if (!status.stage) return "unknown";
-  if (status.stage.stageId === "ship") return openApprovals === null ? "unknown" : "working";
-  const task = agentTask(status);
+  if (status.stage?.stageId === "ship") return openApprovals === null ? "unknown" : "working";
+  if (WORKING.includes(phase) || phase === "finishing") return "working";
+  if (!status.stage) return knownTasks(status) && (!task || phase === "completed") ? "working" : "unknown";
   if (!task) return "waiting";
-  const phase = task.run?.phase ?? "";
-  if (ASKING.includes(phase)) return "needs_you";
   // The owner chooses the direction of the research.
   if (status.stage.stageId === "brief" && phase === "completed") return "needs_you";
-  if (WORKING.includes(phase)) return "working";
   if (["stopping", "completed", "cancelled", "failed", "superseded"].includes(phase)) return "waiting";
   return "unknown";
 }
@@ -226,14 +250,14 @@ function cancelOf({ status, progress }: Row, openApprovals: number | null, missi
   return { kind: "cancel", itemId, revision };
 }
 
-/** After these an item takes no place any more. */
+/** After these the ticket can be started again. */
 export const FREE: readonly string[] = ["closed", "failed", "cancelled"];
 /** Whether the factory takes another start. Without its answer about that, only when no item is open. */
 export const hasRoom = ({ items, admission, closed }: Board): boolean =>
   closed === undefined &&
   (admission
     ? !admission.draining && admission.activeItemIds.length < admission.maxOpen
-    : items.every(({ status }) => FREE.includes(status.status)));
+    : items.every(({ status }) => status.status === "taken_over" || FREE.includes(status.status)));
 
 /** Whether the writer of an item asks something. Null when that can't be read. */
 const askedOn = ({ questions, partialQuestions }: Board, itemId: string): boolean | null =>
@@ -249,10 +273,11 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
   const { kind: wait, reason: why } = currentWait(row) ?? {};
   const retry = state === "waiting" && !wait ? retryOf(row) : undefined;
   // A real request takes precedence over a wait left on the change.
-  const showWait = wait === "workflow_missing" || (wait && !openApprovals);
+  const asking = state === "needs_you" && askingWork(row);
+  const showWait = wait === "workflow_missing" || (wait && !openApprovals && !(wait === "run_slot" && asking));
   const sentence = statusSentence(
     {
-      work: status,
+      work: asking || status,
       reason,
       progress: showWait ? progress : { pullRequest: progress.pullRequest },
       openApprovals,
@@ -268,8 +293,23 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
         ? undefined
         : sentence.action;
   let note: string | undefined;
-  // A failed check still has an "end" action in the released words. Only the wait describes what happens now.
-  if (state === "waiting" && status.status === "running") {
+  const waitingRun = state === "waiting" && status.status === "running";
+  const betweenSteps =
+    state === "working" && !isMerged(progress) && (!status.stage || agentTask(status)?.run?.phase === "finishing");
+  if (betweenSteps) {
+    says = "The factory is preparing the next step.";
+  } else if (
+    waitingRun &&
+    (wait === "resume" || ((!wait || wait === "run_slot") && agentTask(status)?.run?.phase === "stopped"))
+  ) {
+    // The full run list can include a stopped run omitted from the tasks on this page.
+    if (way !== "resume") {
+      says = "The agent's run was stopped. It doesn't go on by itself.";
+      next = stoppedNext;
+      way = "resume";
+    }
+  } else if (waitingRun) {
+    // A failed check still has an "end" action in the released words. Only the wait describes what happens now.
     way = undefined;
     if (retry) {
       says = retry.reason;
@@ -290,11 +330,6 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     says = "The approval no longer applies.";
     next = heldApprovalNext;
     way = "end";
-  } else if (!asked && state === "needs_you" && status.status === "running" && wait === "resume" && way !== "resume") {
-    // The full run list can include a stopped run omitted from the tasks on this page.
-    says = "The agent's run was stopped. It doesn't go on by itself.";
-    next = stoppedNext;
-    way = "resume";
   } else if (sentence.action === "end" && on !== "item") {
     note = "It can't be answered here or in the terminal.";
   }
@@ -312,7 +347,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
   const again =
     (state === "failed" || state === "cancelled") &&
     isId(ticket.key) &&
-    lastAttempts(board.items).has(status.itemId) &&
+    currentAttempts(board.items).has(status.itemId) &&
     !board.items.some((other) => other.ticket.key === ticket.key && !FREE.includes(other.status.status)) &&
     hasRoom(board);
   return {
@@ -327,7 +362,7 @@ function cardOf(row: Row, board: Board, now: number, openApprovals: number | nul
     ...(ticket.title !== undefined && { title: ticket.title }),
     state,
     says,
-    ...(showNext && { next }),
+    ...(showNext && !betweenSteps && next && { next }),
     ...(note && { note }),
     ...(way && { way }),
     ...(at !== undefined && { at }),
@@ -403,7 +438,8 @@ export function obstacle(
   return change.binaryFiles > 0 ? "binary" : undefined;
 }
 
-export const OVER: readonly string[] = ["stopping", "delivered", "closed", "failed", "cancelled"];
+export const ENDED = ["delivered", "taken_over", ...FREE];
+export const OVER: readonly string[] = ["stopping", ...ENDED];
 /** The approvals that still wait. One of an item that ends or has ended is only not cleared away yet. */
 export function waiting({ items, approvals }: Board): readonly OpenApproval[] {
   const over = new Set<string>(items.flatMap(({ status }) => (OVER.includes(status.status) ? [status.itemId] : [])));
@@ -439,7 +475,7 @@ export function itemOf(board: Board, itemId: string, clock: number, fresh = true
   if (!row) return { now, open, reviewed: false };
   const count = approvalCount(board, open.length);
   const card = withPath(cardOf(row, board, now, count, fresh ? "item" : "old"), row, open, board, now, fresh);
-  const question = board.questions?.find((each) => each.itemId === itemId);
+  const question = card.state !== "taken_over" && board.questions?.find((each) => each.itemId === itemId);
   const { pullRequest: pull } = row.progress;
   const { stage, workTypeId } = row.status;
   const run = runOf(row);
@@ -471,12 +507,14 @@ export function failureSettled(card: Card, toDo: ToDo | undefined): boolean {
   );
 }
 
-/** The latest start of each ticket. */
-function lastAttempts(items: Board["items"]): ReadonlySet<string> {
+/** A takeover covers the whole ticket. Otherwise the latest start counts. */
+function currentAttempts(items: Board["items"]): ReadonlySet<string> {
   const last = new Map<string, Row>();
+  const taken = (row: Row) => row.status.status === "taken_over";
   for (const row of items) {
     const known = last.get(row.ticket.key);
-    if (!known || byNewestStart(row, known) < 0) last.set(row.ticket.key, row);
+    if (!known || (taken(row) !== taken(known) ? taken(row) : byNewestStart(row, known) < 0))
+      last.set(row.ticket.key, row);
   }
   return new Set([...last.values()].map(({ status }) => status.itemId));
 }
@@ -487,7 +525,7 @@ function lastAttempts(items: Board["items"]): ReadonlySet<string> {
  */
 export function itemNamed({ items }: Board, name: string | undefined): string | undefined {
   if (name === undefined || items.some(({ status }) => status.itemId === name)) return name;
-  const [id] = lastAttempts(items.filter(({ ticket }) => ticket.key === name));
+  const [id] = currentAttempts(items.filter(({ ticket }) => ticket.key === name));
   return id ?? name;
 }
 
@@ -521,7 +559,7 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): 
     .toSorted(byNeed);
   const rest = cards.filter(({ itemId }) => !byItem.has(itemId));
   const of = (...states: State[]) => rest.filter(({ state }) => states.includes(state));
-  const last = lastAttempts(board.items);
+  const last = currentAttempts(board.items);
   const failedToday = (card: Card) =>
     card.state === "failed" &&
     card.at !== undefined &&
@@ -530,10 +568,11 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): 
     !failureSettled(card, toDo);
   return {
     now,
+    currentAttempts: last,
     approvals: open,
     look: of("stuck", "needs_you"),
     failed: rest.filter(failedToday),
-    underWay: of("working", "waiting"),
+    underWay: of("working", "waiting", "taken_over"),
     unknown: of("unknown"),
     // The one that ended last comes first. One without a time is last.
     ended: of("delivered", "failed", "cancelled")

@@ -1,11 +1,22 @@
 // The tickets of the board and the arrows between them, as data for a graph. Pure.
 import type { TicketQueue } from "../../../queue-read.ts";
 import type { Group, LaneRow } from "../../lanes.ts";
+import { currentWait } from "../../view.ts";
 
 type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
 
 /** `owner`: waits for the owner. */
-export type NodeState = "ready" | "working" | "owner" | "blocked" | "failed" | "unknown" | "delivered";
+export type NodeState =
+  | "ready"
+  | "working"
+  | "taken_over"
+  | "waiting"
+  | "code_host"
+  | "owner"
+  | "blocked"
+  | "failed"
+  | "unknown"
+  | "delivered";
 
 export interface GraphNode {
   readonly key: string;
@@ -38,10 +49,15 @@ const UNDER_WAY: Partial<Record<Group, NodeState>> = {
   needs_you: "owner",
   stuck: "owner",
   waiting: "unknown",
+  taken_over: "taken_over",
   delivered: "delivered",
 };
 
-function stateOf({ group, tracker, agentWork }: LaneRow, blocked: boolean): NodeState {
+function stateOf({ group, tracker, agentWork, record }: LaneRow, blocked: boolean): NodeState {
+  if (group === "waiting" && record?.status.status === "running") {
+    if (currentWait(record)?.kind === "code_host") return "code_host";
+    if (agentWork?.state === "idle") return "waiting";
+  }
   const underWay = UNDER_WAY[group];
   if (underWay) return underWay;
   if (group === "working") return agentWork?.state === "working" ? "working" : "unknown";

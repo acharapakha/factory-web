@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import mark from "/assets/mark-light.svg";
 import type { Attempt } from "../../reads.ts";
 import type { BoardController } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
@@ -15,9 +16,9 @@ import { options, Scope } from "./shell/Scope.tsx";
 import { SignIn, SignOut } from "./shell/Session.tsx";
 import { Tools } from "./shell/Tools.tsx";
 import { Failed, PageBoundary } from "./ui/Boundary.tsx";
+import { Count, countReason } from "./ui/Count.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
-import mark from "./ui/mark.svg";
 
 const AllProjects = lazy(() => import("./all/AllProjects.tsx"));
 const Analytics = lazy(() => import("./analytics/Analytics.tsx"));
@@ -41,7 +42,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const [mobile, open] = useState(false);
   const settings = page.page === "settings";
   const system = page.page === "system";
-  useEffect(() => controller.setQueueOpen(onBoard || system), [controller, onBoard, system]);
+  const overview = page.page === "overview" && page.choices.all !== "1" && !missing;
+  const wantQueue =
+    onBoard || system || !!target || (overview && connection.state === "shown" && !!connection.board.items.length);
+  useEffect(() => controller.setQueueOpen(wantQueue), [controller, wantQueue]);
   const choices = options(list, page.page);
   // Keep the result through the first board answer, only for this visit to the page.
   const [settingUp, keepSetup] = useState<typeof page>();
@@ -118,10 +122,15 @@ export function App({ controller, projects }: { controller: BoardController; pro
             onClickCapture={e.page === "overview" ? () => keepSetup(undefined) : undefined}
             className={e.marked ? "nav selected" : "nav"}
             aria-current={e.marked ? "page" : undefined}
+            aria-description={e.page === "inbox" && !all && data ? countReason(data.total) : undefined}
           >
             <Icon name={e.page} size={17} />
             {e.label}
-            {e.page === "inbox" && !all && data && data.total !== "0" && <span className="badge">{data.total}</span>}
+            {e.page === "inbox" && !all && data && data.total !== "0" && (
+              <span className="badge">
+                <Count inline="link" value={data.total} />
+              </span>
+            )}
           </a>
         ))}
       </nav>

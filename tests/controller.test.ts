@@ -617,10 +617,10 @@ test("a complete list with only healthy started tickets has no tickets left to d
   const { answer } = sampleQueue();
   assert.ok(answer);
   const tickets = answer.list.tickets.map((ticket) => ({ ...ticket, state: "started" as const }));
-  const view = queueOf({ ...answer.list, tickets }, "linear", true);
+  const view = queueOf({ ...answer.list, tickets }, true);
   assert.equal(view.empty, true);
   assert.equal(view.inProgress, 2);
-  assert.equal(queueOf({ ...answer.list, tickets, complete: false }, "linear", true).empty, false);
+  assert.equal(queueOf({ ...answer.list, tickets, complete: false }, true).empty, false);
 });
 
 test("started tickets with unresolved dependencies need attention and cannot be started again", () => {
@@ -633,7 +633,7 @@ test("started tickets with unresolved dependencies need attention and cannot be 
       ready: false,
       dependsOn: [{ key: state === "open" ? (i ? "EX-31" : "EX-33") : "EX-41", state }],
     }));
-    const view = queueOf({ ...answer.list, tickets }, "linear", true);
+    const view = queueOf({ ...answer.list, tickets }, true);
     assert.deepEqual(
       view.startedIssues.map(({ key, state }) => [key, state]),
       [
@@ -653,7 +653,7 @@ test("an incomplete or missing queue cannot give an exact zero in progress", () 
   const { answer } = sampleQueue();
   assert.ok(answer);
   assert.equal(evaluateQueue({}, { boardFresh: true, readAt: BASE_NOW, failed: false, now: BASE_NOW }), undefined);
-  const partial = queueOf({ ...answer.list, complete: false }, "linear", true);
+  const partial = queueOf({ ...answer.list, complete: false }, true);
   assert.equal(partial.inProgress, 0);
   assert.equal(partial.countSuffix, "+");
 });
