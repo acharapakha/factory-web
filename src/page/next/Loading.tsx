@@ -96,7 +96,8 @@ export function LoadingPage({ page: { page, choices, section } }: { page: ListRo
 }
 
 export function LoadingBoard({ choices }: { choices: ListRoute["choices"] }) {
-  const selected = laneOrder.find((lane) => lane === choices.lane) ?? "attention";
+  const columns = laneOrder.filter((lane) => lane !== "taken_over");
+  const selected = columns.find((lane) => lane === choices.lane) ?? "attention";
   return choices.list === "1" ? (
     <Skeleton shape="rows" count={4} />
   ) : choices.list === "2" ? (
@@ -107,7 +108,7 @@ export function LoadingBoard({ choices }: { choices: ListRoute["choices"] }) {
         <Skeleton shape="control" />
       </div>
       <div className="lanes">
-        {laneOrder.map((lane) => (
+        {columns.map((lane) => (
           <section className="lane" data-selected={lane === selected} key={lane}>
             <h2 className="row">
               <i className={`dot-${lane}`} />
