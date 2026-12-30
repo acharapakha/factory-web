@@ -1,9 +1,9 @@
 import { useState } from "react";
+import mark from "/assets/mark-light.svg";
 import type { BoardController } from "../../controller.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import mark from "../ui/mark.svg";
 
 export function SignIn({ controller, ended }: { controller: BoardController; ended: boolean }) {
   const [sending, setSending] = useState(false);

@@ -8,7 +8,6 @@ import {
   laneCount,
   layouts,
   olderNotice,
-  partialLane,
   resultsOf,
   startOf,
   startWarning,
@@ -16,6 +15,7 @@ import {
   unplacedOf,
   waitOf,
 } from "../src/page/next/board/model.ts";
+import { count as countOf, countText } from "../src/page/next/overview/summary.ts";
 import { visitText } from "../src/page/next/overview/visits.ts";
 import { actionKey, type Sent } from "../src/page/presses.ts";
 import { trackerUrl } from "../src/page/queue-rules.ts";
@@ -257,21 +257,88 @@ test("the notice on older attempts speaks only of open or unknown ones", () => {
   );
 });
 
-// Why: without the whole, current tracker list, work outside the factory may be missing from an exact number.
-test("lanes that hold tracker tickets are complete only with a current, complete list", () => {
-  const partial = (q: Parameters<typeof lanesOf>[1]) => {
-    const { coverage } = lanesOf(board, q, BASE_NOW, true);
-    const known = { coverage, fresh: true, unknown: false, incomplete: false, unplaced: false };
-    return (["queue", "progress", "attention", "delivered"] as const).map((lane) => partialLane(lane, known));
+function headings(
+  b: Board,
+  queue: Parameters<typeof lanesOf>[1] = current,
+  choices: Record<string, string> = {},
+  fresh = true,
+) {
+  const all = lanesOf(b, queue, BASE_NOW, fresh);
+  const { matches, filtered, priority } = resultsOf(all, choices);
+  return (["queue", "progress", "attention", "delivered"] as const).map((lane) => {
+    const { total, reason } = laneCount(lane, {
+      board: b,
+      all,
+      matches,
+      filtered,
+      priority,
+      fresh,
+      numbers: { state: "closed" },
+      now: BASE_NOW,
+      incomplete: false,
+      unplaced: false,
+    });
+    return countText(countOf(total, !!reason));
+  });
+}
+
+// Why: a page of ended attempts can hide deliveries even when every open ticket is here.
+test("only missing open work leaves the first three counts in doubt", () => {
+  const older = { ...board, older: true };
+  const { admission, ...withoutList } = board;
+  assert.ok(admission);
+  assert.deepEqual(headings(older), ["1", "0", "0", "unknown"]);
+  assert.deepEqual(headings(withoutList), ["1", "0", "0", "0"]);
+  const missing = itemRow("elsewhere", key, "Work", "running").status.itemId;
+  const open = { ...admission, activeItemIds: [missing] };
+  const partial = ["at least 1", "unknown", "unknown", "unknown"];
+  assert.deepEqual(headings({ ...older, admission: open }), partial);
+  assert.deepEqual(headings({ ...withoutList, older: true }), partial);
+  assert.deepEqual(headings({ ...board, admission: open }), [...partial.slice(0, 3), "0"]);
+  assert.deepEqual(headings(board, current, {}, false), partial);
+});
+
+// Why: a cancellation can stand outside the fold when the tracker still calls it started.
+test("the queue counts neither cancellations nor settled failures, even with a filter", () => {
+  const items = [itemRow("last", key, "Cancelled work", "cancelled"), itemRow("past", "past", "Old work", "failed")];
+  const started = structuredClone(current);
+  started.queue.answer.list.tickets[0] = { ...ready, state: "started" };
+  for (const q of [current, started]) {
+    assert.equal(headings({ ...board, items }, q)[0], "0");
+    assert.equal(headings({ ...board, items }, q, { filter: "cancelled" })[0], "0");
+  }
+});
+
+// Why: a missing tracker entry can hide a matching approval even when the board has every open ticket.
+test("filtering by priority needs a current, complete tracker list in every lane", () => {
+  const waiting = {
+    ...board,
+    items: [itemRow("waiting", key, "Review work", "paused")],
+    approvals: [openApproval({ itemId: "waiting" })],
   };
+  const choices = { priority: "urgent" };
+  assert.deepEqual(headings(waiting, current, choices), ["0", "0", "1", "0"]);
   const incomplete = structuredClone(current);
   incomplete.queue.answer.list.complete = false;
+  incomplete.queue.answer.list.tickets = [];
+  assert.deepEqual(headings(waiting, incomplete, choices), ["unknown", "unknown", "unknown", "unknown"]);
+  assert.deepEqual(headings(waiting, { ...current, failed: true }, choices), [
+    "unknown",
+    "unknown",
+    "at least 1",
+    "unknown",
+  ]);
+});
 
+// Why: without the whole, current tracker list, work outside the factory may be missing from an exact number.
+test("lanes that hold tracker tickets are complete only with a current, complete list", () => {
+  const incomplete = structuredClone(current);
+  incomplete.queue.answer.list.complete = false;
   const { queue: _, ...missing } = current;
-
-  assert.deepEqual(partial(current), [false, false, false, false]);
-  for (const q of [missing, { ...current, readAt: BASE_NOW - 60001 }, incomplete]) {
-    assert.deepEqual(partial(q), [true, true, false, false]);
+  assert.deepEqual(headings(board), ["1", "0", "0", "0"]);
+  assert.deepEqual(headings(board, missing), ["unknown", "unknown", "0", "0"]);
+  for (const q of [{ ...current, readAt: BASE_NOW - 60001 }, incomplete]) {
+    assert.deepEqual(headings(board, q), ["at least 1", "unknown", "0", "0"]);
   }
 });
 
@@ -363,21 +430,20 @@ function multiPageBoard() {
   });
   const count = (numbers: Counted, choices: Record<string, string> = {}, b: Board = paged, fresh = true) => {
     const all = lanesOf(b, current, BASE_NOW, fresh);
-    const { pages, filtered } = resultsOf(all, choices);
-    return {
-      heading: laneCount("delivered", {
-        board: b,
-        all,
-        total: pages.delivered.total,
-        filtered,
-        numbers,
-        now: BASE_NOW,
-        fresh,
-        incomplete: false,
-        unplaced: false,
-      }),
-      more: pages.delivered.more,
-    };
+    const { pages, matches, filtered, priority } = resultsOf(all, choices);
+    const { total, reason } = laneCount("delivered", {
+      board: b,
+      all,
+      matches,
+      filtered,
+      priority,
+      numbers,
+      now: BASE_NOW,
+      fresh,
+      incomplete: false,
+      unplaced: false,
+    });
+    return { heading: countText(countOf(total, !!reason)), more: pages.delivered.more };
   };
   return { at, paged, read, count };
 }
@@ -386,9 +452,9 @@ function multiPageBoard() {
 test("the delivered heading counts each delivered ticket once across all pages and keeps loaded folding", () => {
   const { at, paged, read, count } = multiPageBoard();
   assert.deepEqual(count(read()), { heading: "121", more: 3 });
-  assert.equal(count(read(), {}, paged, false).heading, "121");
-  assert.equal(count(read({ older: true })).heading, "121+");
-  assert.equal(count(read(), { q: "done-" }).heading, "5+");
+  assert.equal(count(read(), {}, paged, false).heading, "at least 121");
+  assert.equal(count(read({ older: true })).heading, "at least 121");
+  assert.equal(count(read(), { q: "done-" }).heading, "at least 5");
   const finishedLater = read({
     attempts: read().numbers.attempts.map((a) =>
       a.itemId === "recent-open" ? { ...a, status: "delivered", movedAt: at(0) } : a,
@@ -401,7 +467,7 @@ test("the delivered heading counts each delivered ticket once across all pages a
       ...read().numbers.attempts,
     ],
   });
-  assert.equal(count(mysterious).heading, "121+");
+  assert.equal(count(mysterious).heading, "at least 121");
 });
 
 // Why: the board opens before the full list arrives, and without a current full count it counts all loaded attempts.
@@ -415,17 +481,17 @@ test("the delivered heading counts all loaded attempts until a current full coun
     read({}, true),
     expired,
   ] as const) {
-    assert.equal(count(numbers).heading, "6+");
+    assert.equal(count(numbers).heading, "at least 6");
   }
   const withFoldedDelivery: Board = {
     ...paged,
     items: [...paged.items, itemRow("reopened-old", "reopened", "First pass", "delivered", { minutesAgo: 90 })],
   };
-  assert.deepEqual(count({ state: "loading" }, {}, withFoldedDelivery), { heading: "7+", more: 3 });
+  assert.deepEqual(count({ state: "loading" }, {}, withFoldedDelivery), { heading: "at least 7", more: 3 });
   assert.deepEqual(count({ state: "closed" }, {}, { ...withFoldedDelivery, older: false }), { heading: "7", more: 3 });
   const noneLoaded: Board = { ...paged, items: paged.items.slice(0, 2) };
-  assert.equal(count({ state: "loading" }, {}, noneLoaded).heading, "?");
-  assert.equal(count(read({}, true), {}, noneLoaded).heading, "?");
+  assert.equal(count({ state: "loading" }, {}, noneLoaded).heading, "unknown");
+  assert.equal(count(read({}, true), {}, noneLoaded).heading, "unknown");
   const runningWithoutDetails: Board = {
     ...paged,
     approvals: null,
@@ -436,5 +502,5 @@ test("the delivered heading counts all loaded attempts until a current full coun
     ],
   };
   assert.equal(count(read(), {}, runningWithoutDetails).heading, "121");
-  assert.equal(count({ state: "closed" }, {}, { ...runningWithoutDetails, older: false }).heading, "6+");
+  assert.equal(count({ state: "closed" }, {}, { ...runningWithoutDetails, older: false }).heading, "at least 6");
 });

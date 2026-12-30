@@ -7,9 +7,10 @@ import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { automated, phaseName } from "../agents/phase.ts";
 import { type ListRoute, overview } from "../navigation.ts";
-import { Decisions, Section } from "../overview/Overview.tsx";
+import { AgentLink, Decisions, Section } from "../overview/Overview.tsx";
 import { TicketCard } from "../overview/TicketCard.tsx";
 import type { Options } from "../shell/Scope.tsx";
+import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { type Answers, together, unopened, watchBoards } from "./boards.ts";
@@ -51,17 +52,21 @@ function rowsOf({ runs }: Data, group: Group) {
 }
 
 type Counts = Pick<ReturnType<typeof together>, "agents" | "total" | "deliveries">;
+function totalsReason(data: Counts) {
+  return countReason(data.agents, data.total, data.deliveries);
+}
+
 function Counts({ data }: { data: Counts }) {
   return (
     <span className="row small">
       <span>
-        <b>{data.agents}</b> at work
+        <Count inline="total" value={data.agents} /> at work
       </span>
       <span>
-        <b>{data.total}</b> {data.total === "1" ? "needs" : "need"} you
+        <Count inline="total" value={data.total} /> {data.total === "1" || data.total === "1+" ? "needs" : "need"} you
       </span>
       <span>
-        <b>{data.deliveries}</b> delivered today
+        <Count inline="total" value={data.deliveries} /> delivered today
       </span>
     </span>
   );
@@ -178,9 +183,10 @@ export default function AllProjects(props: Props) {
         <div className="row wrap">
           <strong className="grow">All projects</strong>
           <Counts data={all} />
+          <span className="visuallyHidden">{totalsReason(all)}</span>
         </div>
         {all.projects.map(({ project, data, problem }) => (
-          <a key={project.id} href={project.href} className="row wrap">
+          <a key={project.id} href={project.href} className="row wrap" aria-description={data && totalsReason(data)}>
             <span className="pi">
               <Icon name="cube" />
             </span>
@@ -193,7 +199,7 @@ export default function AllProjects(props: Props) {
           </a>
         ))}
       </div>
-      {gaps && <p className="muted small">Only fresh answers count. A + marks a minimum and ? means unknown.</p>}
+      {gaps && <p className="muted small">Only fresh answers count.</p>}
       {agents ? (
         <>
           {runs("running", "Running agents")}
@@ -207,14 +213,7 @@ export default function AllProjects(props: Props) {
           <Decisions base={page} inbox={inbox} data={{ needs, total: all.total, fresh: true, incomplete: "", now }} />
           {!inbox && (
             <>
-              <div className="pulse">
-                <a className="link" href="#agents?all=1">
-                  <Icon name="agents" />
-                  {all.agents === "?"
-                    ? "Agent count unknown"
-                    : `${all.agents} ${all.agents === "1" ? "agent" : "agents"}`}
-                </a>
-              </div>
+              <AgentLink agents={all.agents} href="#agents?all=1" />
               {attempts("work", "In progress", all.active)}
               {attempts("unknown", "State unknown")}
               {attempts("failed", "Failed today")}

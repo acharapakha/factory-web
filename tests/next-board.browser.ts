@@ -25,6 +25,7 @@ blocked.dependsOn=[{key:"working",state:"open"},{key:"missing",state:"cancelled"
 const params=new URLSearchParams(location.search);
 board.items[1].status.lastTransitionAt=at(1);
 if(params.has("history")){
+ board.older=true;
  board.items.push(
    itemRow("earlyDelivery","done0","Earlier failure","failed",{minutesAgo:25}),
    itemRow("earlyFailure","failed","First attempt","failed",{minutesAgo:15}),
@@ -34,7 +35,7 @@ if(params.has("history")){
 }
 if(params.has("foldedQueue")){
  board.items[1]=itemRow("last","failed","Cancelled work","cancelled");
- q.answer.list.tickets=[];
+ q.answer.list.tickets=params.has("started")?[{...ready,key:"failed",state:"started"}]:[];
 }
 if(params.has("many"))q.answer.list.tickets=Array.from({length:60},(_,i)=>({...ready,key:"task"+i,title:"A long "+ "word".repeat(45)+i}));
 if(params.has("restart")){
@@ -64,7 +65,7 @@ window.change=mode=>{
    last.status.lastTransitionAt=new Date().toISOString();
    source.update({board:{...board,items:[last]}});
  }
- if(mode==="unknown")source.update({board:{...board,items:[itemRow("unknown","unknown","Unclear","unknown"),...board.items.slice(1)],
+ if(mode==="unknown")source.update({board:{...board,admission:{...board.admission,activeItemIds:["pause"]},items:[itemRow("unknown","unknown","Unclear","unknown"),...board.items.slice(1)],
    approvals:[openApproval({itemId:"pause",critical:{state:"unknown"}})]}});
  if(mode==="unplaced")source.update({board:{...board,items:board.items.slice(3),admission:{...board.admission,activeItemIds:[]},
    approvals:[openApproval({itemId:undefined})]}});
@@ -185,6 +186,7 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
   }
 });
 
+// Why: older attempts can hide deliveries without changing what is open.
 test("the board shows one current card per ticket with folded history and an unresolved failure count", async (t) => {
   const { page, url, detached } = await setup(t);
   for (const width of [1280, 400]) {
@@ -210,6 +212,8 @@ test("the board shows one current card per ticket with folded history and an unr
     await page.getByRole("heading", { name: "Failed · 1" }).waitFor();
     const folded = page.getByText("Old failures and cancellations · 1");
     await folded.waitFor();
+    assert.deepEqual(await page.locator(".lane .count").allTextContents(), ["0", "2", "3", "at least 5"]);
+    assert.equal(await page.locator(".lane .count[title]").getAttribute("title"), "Older deliveries may be missing.");
     await page.getByText("A settled ticket", { exact: true }).waitFor({ state: "hidden" });
     await folded.click();
     await page.getByText("A settled ticket", { exact: true }).waitFor();
@@ -412,15 +416,20 @@ test("lane counts distinguish missing information from an empty lane", async (t)
   const lane = (name: string) => page.getByRole("region", { name });
   await change(page, "unknown");
   await lane("Needs you").getByText("Approval (risk unknown)").waitFor();
-  assert.equal(await lane("In progress").locator(".count").innerText(), "?");
+  const progress = lane("In progress");
+  const reason = "Some tickets have an unknown state.";
+  assert.equal(await progress.locator(".count").innerText(), "unknown");
+  assert.equal(await progress.locator(".count").getAttribute("title"), reason);
+  await progress.getByRole("heading", { name: `In progress unknown. ${reason}`, exact: true }).waitFor();
   assert.equal(await lane("In progress").locator("p").innerText(), "None loaded");
-  assert.equal(await lane("Delivered").locator(".count").innerText(), "5+");
+  assert.equal(await lane("Delivered").locator(".count").innerText(), "at least 5");
   await change(page, "unplaced");
   const inbox = page.getByRole("link", { name: "Open Inbox" });
   await inbox.waitFor();
-  assert.equal(await lane("Needs you").locator(".count").innerText(), "?");
+  assert.equal(await lane("Needs you").locator(".count").innerText(), "unknown");
   assert.equal(await lane("Needs you").locator("p").innerText(), "None loaded");
   assert.equal(await lane("In progress").locator(".count").innerText(), "0");
+  assert.equal(await lane("In progress").locator(".count").getAttribute("title"), null);
   await inbox.click();
   await page.locator(".need").getByText("Critical approval").waitFor();
   await page
@@ -448,6 +457,23 @@ test("J and K move by row and L and H cross empty lanes", async (t) => {
   }
 });
 
+// Why: the only match may be a cancellation, in the fold or on its own.
+test("a queue with a cancellation shows zero without saying it is empty", async (t) => {
+  const { page, url } = await setup(t);
+  const queue = page.getByRole("region", { name: "Queue" });
+  for (const started of ["", "&started"]) {
+    await page.goto(`${url}?foldedQueue${started}#board`);
+    await queue.getByText(started ? "Cancelled work" : "Old failures and cancellations · 1").waitFor();
+    await queue.getByRole("heading", { name: "Queue 0", exact: true }).waitFor();
+    assert.equal(await queue.locator("p").count(), 0);
+    await page.getByLabel("State", { exact: true }).selectOption("cancelled");
+    await queue.getByText("Cancelled work").waitFor();
+    assert.equal(await queue.locator(".count").innerText(), "0");
+    assert.equal(await queue.locator("p").count(), 0);
+  }
+});
+
+// Why: the keyboard must reach the next visible card.
 test("H and L skip a lane with only folded tickets", async (t) => {
   const { page, url } = await setup(t);
   await page.goto(`${url}?foldedQueue#board`);

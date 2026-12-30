@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { filterRows } from "../src/page/filters.ts";
 import { lanesOf } from "../src/page/lanes.ts";
 import { together } from "../src/page/next/all/boards.ts";
-import { caughtUp, decisionKey, nextNeed, summary } from "../src/page/next/overview/summary.ts";
+import { caughtUp, countText, decisionKey, nextNeed, summary } from "../src/page/next/overview/summary.ts";
 import { entries } from "../src/page/next/shell/entries.ts";
 import { destinations } from "../src/page/next/shell/tickets.ts";
 import { agentBadge, itemOf } from "../src/page/view.ts";
@@ -188,6 +188,14 @@ test("a stopped run leaves the ticket Paused unless another run needs the owner"
       assert.equal(summary(data, BASE_NOW, true).needs[0]?.card?.says, card.says);
     }
   }
+});
+
+// Why: an incomplete inbox can name some decisions or none.
+test("the inbox gives a minimum only when it knows of a decision", () => {
+  const partial = { ...board, older: true };
+  assert.equal(countText(summary(board, BASE_NOW, true).total), "1");
+  assert.equal(countText(summary(partial, BASE_NOW, true).total), "at least 1");
+  assert.equal(countText(summary(partial, BASE_NOW, false).total), "unknown");
 });
 
 // Why: missing reads must never promise the owner there is nothing to do.
