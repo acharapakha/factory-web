@@ -1,6 +1,6 @@
 import type { Cost, Numbers } from "../../../reads.ts";
 import { calendarDays } from "../../delivery.ts";
-import { ENDS, endWord, failureCode, failureReason, HIGHER_RATE, sum, usd } from "../../numbers.ts";
+import { ENDS, endWord, failureCode, failureReason, sum, usd } from "../../numbers.ts";
 import {
   type Completion,
   dateOf,
@@ -122,23 +122,24 @@ function usageOf({ spend }: Numbers) {
   );
 }
 
-/** The estimated cost of the last 7 days as Analytics has it, with the reason for each part that isn't known. */
-export function weekCost(numbers: Numbers): string {
-  if (!numbers.spend) return "Cost unknown · Prices unavailable";
+/** The estimated cost of the last 7 days as Analytics has it. The reasons for each part that isn't known stand apart. */
+export function weekCost(numbers: Numbers): { text: string; gaps?: string; atMost?: boolean } {
+  if (!numbers.spend) return { text: "Cost unknown · Prices unavailable" };
   const week = calendarDays(7, Date.parse(numbers.asOf));
   const { values, stats, missingPrices, bound } = figures(numbers, week, usageOf(numbers), "");
-  if (!values.cost) return "Cost unknown · No finished attempt has a price";
+  if (!values.cost) return { text: "Cost unknown · No finished attempt has a price" };
   const { older, undated, unknown } = stats.coverage;
-  return [
-    `${values.cost.label} ${values.cost.value}`,
+  const gaps = [
     missingPrices && "Some prices are missing",
     older && "Older starts weren’t read",
     undated > 0 && "Some end times are missing",
     unknown > 0 && "Some states are unknown",
-    (bound === "at_most" || bound === "about") && HIGHER_RATE,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].filter(Boolean);
+  return {
+    text: `${values.cost.label} ${values.cost.value}`,
+    ...(gaps.length > 0 && { gaps: gaps.join(" · ") }),
+    atMost: bound === "at_most" || bound === "about",
+  };
 }
 
 export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof selection>>, old: boolean) {

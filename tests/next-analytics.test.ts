@@ -209,12 +209,13 @@ test("only reported usage and priced starts contribute, preserving bounds and ga
 
 // Why: two pages with different sums for the same days would make both worthless.
 test("the week's cost on Overview is the one in Analytics and says why it isn't whole", () => {
-  const same = (extra: Partial<Numbers>, value: string, reason = "") => {
+  const same = (extra: Partial<Numbers>, value: string, gaps?: string, atMost = false) => {
     assert.equal(read({ spend, ...extra }).values.cost?.value, value);
-    assert.equal(
-      weekCost({ attempts, spend, asOf, older: false, ...extra }),
-      `Estimated cost ${value}${reason && ` · ${reason}`}`,
-    );
+    assert.deepEqual(weekCost({ attempts, spend, asOf, older: false, ...extra }), {
+      text: `Estimated cost ${value}`,
+      ...(gaps && { gaps }),
+      atMost,
+    });
   };
   const first = (extra: Partial<Cost>) => ({
     spend: { ...spend, unlinked: [{ itemId: "item-0", cost: { ...cost, ...extra } }] },
@@ -222,13 +223,16 @@ test("the week's cost on Overview is the one in Analytics and says why it isn't 
   same({}, "$7.07");
   same({ older: true }, "at least $7.07", "Older starts weren’t read");
   same(first({ usd: null }), "at least $6.06", "Some prices are missing");
-  same(first({ atMost: true }), "at most $7.07", "A higher rate may have been counted");
+  same(first({ atMost: true }), "at most $7.07", undefined, true);
   const { movedAt: _, ...undated } = { ...attempt(0, 1), itemId: "undated" };
   same({ attempts: [...attempts, undated] }, "at least $7.07", "Some end times are missing");
   const odd = { ...attempt(0, 1, "new_status"), itemId: "odd" };
   same({ attempts: [...attempts, odd] }, "at least $7.07", "Some states are unknown");
-  assert.equal(weekCost({ attempts, spend: null, asOf, older: false }), "Cost unknown · Prices unavailable");
-  assert.equal(weekCost({ attempts: [], spend, asOf, older: false }), "Cost unknown · No finished attempt has a price");
+  assert.equal(weekCost({ attempts, spend: null, asOf, older: false }).text, "Cost unknown · Prices unavailable");
+  assert.equal(
+    weekCost({ attempts: [], spend, asOf, older: false }).text,
+    "Cost unknown · No finished attempt has a price",
+  );
 });
 
 test("Overview marks the partial week and leaves out older endings", () => {

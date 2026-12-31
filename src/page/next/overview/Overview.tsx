@@ -387,9 +387,9 @@ export function Overview({
           )}
           <Section title="Delivered today" count={deliveries} />
           {today.length ? attempts(today, true) : <p>{noDeliveries(data.deliveriesComplete)}</p>}
-          {today.length > 0 && (
+          {(week || today.length > 0) && (
             <Suspense>
-              <CostNote state={state} itemIds={today.map((card) => card.itemId)} />
+              <CostNote state={state} itemIds={today.map((card) => card.itemId)} week={Boolean(week)} />
             </Suspense>
           )}
         </>

@@ -26,7 +26,10 @@ const queue=sampleQueue({at});
 queue.answer.list.tickets.push(...[work,...done].map(({ticket})=>({...queue.answer.list.tickets[0],key:ticket.key,
  title:ticket.title,state:"started",url:"https://linear.app/example/issue/"+ticket.key})));
 const total={usd:"1234.50",unpriced:2,atMost:true};
-const numbers={attempts:[],asOf:at,older:false,spend:{priceListDate:"2030-01-01",
+// Each reason why the week's cost isn't whole.
+const ended=(itemId,status,movedAt)=>({itemId,ticket:"TICKET-20",startedAt:at,status,movedAt});
+const attempts=[ended("again","delivered",at),ended("undated","delivered"),ended("odd","new_state",at)];
+const numbers={attempts,asOf:at,older:true,spend:{priceListDate:"2030-01-01",
  tickets:done.map(({ticket,status})=>({ticket:ticket.key,total,tries:["x","y",status.itemId].map(itemId=>({itemId,cost:total}))}))}};
 const activity=sampleActivity([["read_file",0,763],["search",770]],{runId:"run-work",turn:null});
 const held=(params.get("hold")??"").split(",");
@@ -120,7 +123,7 @@ test("cards, totals and the Agents page say the same as the ticket", async (t) =
 // Why: a row or tab that moves while the owner reaches for it opens the wrong thing.
 test("rows and tabs keep their place when costs, tracker links and the agent's activity arrive", async (t) => {
   const { page, address, release } = await setup(t);
-  for (const width of [1280, 400]) {
+  for (const width of [1280, 400, 320]) {
     await page.setViewportSize({ width, height: 840 });
     await page.goto(`${address}/?hold=numbers,queue,projects&width=${width}#overview`);
     const parts = page.locator("main .section, main .card, main .week, main .ticketrow, main .ticketrow a.attempt");
@@ -133,7 +136,10 @@ test("rows and tabs keep their place when costs, tracker links and the agent's a
     await release("queue");
     await page.getByText("Est. cost about $1,234.50 for 3 tries · 2 runs without a price").nth(2).waitFor();
     await page.locator(".ticketrow a.link").nth(2).waitFor();
+    await page.locator(".week").getByText("Estimated cost about $1,234.50").waitFor();
     assert.deepEqual(await boxes(parts), before);
+    for (const reason of [/prices are missing/, /Older starts/, /end times are missing/, /states are unknown/])
+      assert.equal(await page.getByText(reason).count(), 1);
     assert.equal(await page.getByText(/higher rate may have been counted/).count(), 1);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await release("projects");

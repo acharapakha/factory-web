@@ -38,8 +38,6 @@ export function attemptCost(cost: Cost): string | undefined {
   return money && usd(money).replace(/^./, (first) => first.toUpperCase());
 }
 
-export const HIGHER_RATE = "A higher rate may have been counted";
-
 function spentOn({ spend }: Numbers, itemId: string) {
   const ticket = spend?.tickets.find(({ tries }) => tries.some((start) => start.itemId === itemId));
   return { ticket, cost: ticket?.total ?? spend?.unlinked?.find((start) => start.itemId === itemId)?.cost };
@@ -61,15 +59,14 @@ export function ticketCost(numbers: Numbers, itemId: string): string {
     .join(" · ");
 }
 
-/** What holds for the costs of all these items, to be said once. */
-export function costNote(numbers: Numbers, itemIds: readonly string[]): string | undefined {
+/** What holds for the costs of all these items, to be said once. `atMost` tells of a sum shown beside them. */
+export function costNote(numbers: Numbers, itemIds: readonly string[], atMost = false): string | undefined {
   if (!numbers.spend) return "Prices unavailable";
-  return itemIds.some((id) => {
+  const higher = itemIds.some((id) => {
     const { cost } = spentOn(numbers, id);
     return cost?.atMost && cost.usd !== null;
-  })
-    ? `“At most” and “about” · ${HIGHER_RATE}`
-    : undefined;
+  });
+  return atMost || higher ? "“At most” and “about” · A higher rate may have been counted" : undefined;
 }
 
 export const counted = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;

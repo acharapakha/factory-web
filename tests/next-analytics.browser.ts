@@ -186,8 +186,8 @@ for (const width of [1280, 400])
     await page.reload();
     const ticket = row.getByText("Est. cost at least $14.14 for 15 tries · 2 runs without a price");
     await ticket.waitFor();
-    const week = page.locator(".week").getByText("Estimated cost at least $7.07 · Some prices are missing");
-    await week.waitFor();
+    await page.locator(".week").getByText("Estimated cost at least $7.07", { exact: true }).waitFor();
+    await page.getByText("Cost of 7 days · Some prices are missing", { exact: true }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await row.locator("a.attempt").click();
     await page.getByRole("tab", { name: "Metrics" }).click();
