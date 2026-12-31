@@ -42,10 +42,8 @@ export function watchBoards(
             const { board: last, since = clock.now() } = answers.get(id) ?? {};
             const next = result.ok && result.value.projectId === id ? result.value : undefined;
             const lost = next && lostParts(last, next) && !isLate(since, clock.now());
-            // A refusal is an answer, too: nothing of that project may stay on the page.
-            if (!result.ok && (result.problem === "login_refused" || result.problem === "no_project"))
-              answers.set(id, { since: 0 });
-            else if (next) answers.set(id, lost ? { ...(last && { board: last }), since } : { board: next });
+            // Of a refused project the store has already dropped the last answer.
+            if (next) answers.set(id, lost ? { ...(last && { board: last }), since } : { board: next });
             else answers.set(id, { ...answers.get(id), since });
             timers.set(
               id,
@@ -114,6 +112,9 @@ export function unopened(list: ProjectList | undefined): Project[] {
       : [],
   );
 }
+/** Nothing of a refused project is shown. Without a word about it the totals would look complete. */
+export const refusedOnes = (ids: readonly string[]): Project[] =>
+  ids.map((id) => ({ id, name: "A project that the factory refuses", href: "#settings/projects" }));
 export function together(
   choices: readonly Project[],
   answers: Answers,

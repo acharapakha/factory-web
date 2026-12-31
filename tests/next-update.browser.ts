@@ -55,6 +55,10 @@ async function setup(t: TestContext, width: number, version: Version | null = av
     loads: 0,
     /** The factory no longer has the project of the page. */
     missing: false,
+    /** The login may no longer read this project. */
+    refuses: undefined as string | undefined,
+    /** The list of projects alone gets no answer. */
+    listAway: false,
   };
   page.on("load", () => factory.loads++);
   const work = itemRow("work", "TICKET-12", "Keep export fast", "running", { stageId: "implement", phase: "in_turn" });
@@ -69,6 +73,10 @@ async function setup(t: TestContext, width: number, version: Version | null = av
     if (factory.away === "offline") return route.abort();
     if (factory.away) return route.fulfill({ status: 502, json: { problem: factory.away } });
     const asOf = new Date(Date.now() + ahead).toISOString();
+    if (path === "/data/projects" && factory.listAway)
+      return route.fulfill({ status: 502, json: { problem: "no_answer" } });
+    if (path === "/data/board" && factory.refuses === (route.request().headers()["x-board-project"] ?? "proj-1"))
+      return route.fulfill({ status: 502, json: { problem: "login_refused" } });
     if (path === "/data/projects")
       return route.fulfill({
         json: {
@@ -314,6 +322,36 @@ for (const width of [1280, 400]) {
     await seen(notice.getByRole("button", { name: "Update now" }));
     await usable();
   });
+
+  // Why: the login may no longer read a refused project, so its name, its tickets and their links go with its board.
+  for (const state of ["waiting", "updating"] as const)
+    test(`a refused project leaves the notice, the list and the picker with its board while ${state} at ${width} px`, async (t) => {
+      const { page, base, factory, notice, next, usable } = await setup(t, width, { ...waiting, state });
+      const totals = page.locator(".projectTotals");
+      const theirs = /Name of second|TICKET-20|project=second/;
+      await page.goto(`${base}/#overview?all=1`);
+      await seen(totals.getByText("Name of second"));
+      await page.waitForFunction(() => document.querySelectorAll(".projectTotals .skeleton").length === 0);
+      if (state === "waiting") await seen(notice.getByRole("link", { name: "TICKET-20" }));
+      // Nothing newer comes of the update or of the list, so only the refusal can take the old words away.
+      if (state === "waiting") factory.version = null;
+      else factory.listAway = true;
+      factory.refuses = "second";
+      await next();
+      await seen(totals.getByText("A project that the factory refuses"));
+      assert.doesNotMatch(await page.content(), theirs);
+      await seen(totals.getByText("Name of proj-1"));
+      await seen(state === "waiting" ? notice.getByRole("link", { name: "TICKET-12" }) : notice.getByText(CALM));
+      await usable();
+      factory.version = { ...waiting, state };
+      factory.listAway = false;
+      await next();
+      assert.doesNotMatch(await page.content(), theirs);
+      factory.refuses = undefined;
+      await next();
+      await seen(totals.getByText("Name of second"));
+      if (state === "waiting") await seen(notice.getByRole("link", { name: "TICKET-20" }));
+    });
 
   // Why: the owner reads on while the factory is away for any reason, and must not take the old for the present.
   test(`a minute without answers keeps every page as it was at ${width} px`, async (t) => {

@@ -130,7 +130,7 @@ function List(props: Props) {
     return { repository, linearTeam, name };
   });
   const rows = list?.state === "listed" ? shownRows(list) : [];
-  const empty = list?.state === "listed" && !rows.length;
+  const empty = list?.state === "listed" && !rows.length && !snapshot.refused.length;
   useEffect(() => {
     if (section) {
       const id = requestAnimationFrame(() => heading.current?.focus());
@@ -186,6 +186,9 @@ function List(props: Props) {
       )}
       <ListStatus {...{ projects, snapshot, now }} connected />
       {unavailable && <Notice>{unavailable}</Notice>}
+      {snapshot.refused.length > 0 && (
+        <Notice>The factory refuses at least one project. It stands here again once it can be read.</Notice>
+      )}
       <div className="stack factory" {...place}>
         {empty && (
           <div className="surface pad stack welcome">

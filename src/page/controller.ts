@@ -148,11 +148,8 @@ export interface BoardController {
   /** Reads the board anew, because something else has changed what it says. */
   refresh(): void;
   retryBoard(): void;
-  /**
-   * A read about all projects was refused: their list, or a receipt that names its project. The board has the same login
-   * and the same session, so it ends here, too, and comes back only once that read succeeds.
-   */
-  refusedElsewhere(problem: "signed_out" | "login_refused", query: ReadQuery): void;
+  /** A read or a press beside the board found the session over. */
+  signedOut(): void;
 }
 
 export const BOARD_EVERY_MS = 5_000;
@@ -197,7 +194,12 @@ const EMPTY_QUEUE: QueueState = { failed: false, refreshing: false };
 const BOARD: ReadQuery = { kind: "board" };
 
 /** Creates the board's external store for a single window against any `FactorySource`. */
-export function createBoardController(source: FactorySource, clock: Clock = realClock): BoardController {
+export function createBoardController(
+  source: FactorySource,
+  clock: Clock = realClock,
+  /** Hears at once which project the factory refuses, before anybody else gets the answer. */
+  projectRefused: (projectId: string) => void = () => {},
+): BoardController {
   let started = false;
   let visible = true;
   let cancelSession: Cancel | undefined;
@@ -350,6 +352,13 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (answer.problem === "signed_out") return reset("signed_out");
       // The factory can refuse one project while the login is good. The page's own board tells when the login isn't.
       const elsewhere = query.kind === "board" && query.projectId !== undefined;
+      if (
+        query.kind === "board" &&
+        (answer.problem === "no_project" || (elsewhere && answer.problem === "login_refused"))
+      ) {
+        const id = query.projectId ?? (connection.state === "shown" ? connection.board.projectId : undefined);
+        if (id !== undefined) projectRefused(id);
+      }
       if (!elsewhere && (answer.problem === "login_refused" || refused)) refuse(query);
       else receive({ ok: false, problem: answer.problem });
     });
@@ -384,11 +393,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function refuse(query: ReadQuery) {
     clearBoardPoll();
     stopReceipts();
-    if (query.kind === "queue") refused = { kind: "queue", askNow: false };
-    else {
-      const elsewhere = query.kind === "projects" || (query.kind === "receipt" && query.projectId !== undefined);
-      refused = elsewhere ? query : BOARD;
-    }
+    refused = query.kind === "queue" ? { kind: "queue", askNow: false } : BOARD;
     connection = { state: "failed", problem: "login_refused" };
     left = {};
     syncEffects();
@@ -805,8 +810,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         if (returns && (countedState.state === "unreadable" || (countedState.state === "read" && countedState.failed)))
           pollNumbers();
       } else {
+        // A project that the factory no longer names is refused, too.
+        if (result.problem === "no_project") left = {};
         connection =
-          connection.state === "shown"
+          connection.state === "shown" && result.problem !== "no_project"
             ? { ...connection, problem: result.problem }
             : { state: "failed", problem: result.problem };
       }
@@ -1013,10 +1020,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     },
     refresh: pollBoardSoon,
     retryBoard: () => pollBoard(true),
-    refusedElsewhere(problem, query) {
-      if (!started || connection.state === "signed_out") return;
-      if (problem === "signed_out") reset("signed_out");
-      else if (!refused) refuse(query);
+    signedOut() {
+      if (started && connection.state !== "signed_out") reset("signed_out");
     },
   };
 }

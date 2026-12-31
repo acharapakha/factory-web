@@ -16,7 +16,7 @@ import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
-import { type Answer, together, unopened } from "./boards.ts";
+import { type Answer, refusedOnes, together, unopened } from "./boards.ts";
 import { useBoards } from "./useBoards.ts";
 import "./all.css";
 
@@ -72,7 +72,7 @@ export default function AllProjects(props: Props) {
   const { answers } = useBoards(props);
   const silent = isLate(snapshot.silentSince, now);
   const limited = snapshot.list?.state === "older";
-  const closed = unopened(snapshot.list);
+  const closed = [...unopened(snapshot.list), ...refusedOnes(snapshot.refused)];
   // Nobody serves these, so there is nothing to wait for.
   for (const { id } of closed) answers.set(id, { since: 0 });
   const all = together([...choices, ...closed], answers, now, limited, page.choices.oldest === "1");

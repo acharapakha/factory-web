@@ -1016,33 +1016,14 @@ test("an approval is read again until it is known whether it can go back", async
   assert.equal(reads(), before + 1, "a full answer stays true");
 });
 
-// Why: the list of projects is read beside the board. A login or a session that ends there must not leave the board open.
-test("a refusal of the list of projects ends the board, and either can be left by signing out", async (t) => {
-  const source = scenarioSource({ initial: { board: sampleBoard(), projects: refused } });
-  const clock = fakeClock();
-  const controller = createBoardController(source, clock);
+// Why: the list of projects is read beside the board. A session that ends there must not leave the board open.
+test("a session that ends beside the board ends the board, too", async (t) => {
+  const source = scenarioSource({ initial: { board: sampleBoard() } });
+  const controller = createBoardController(source, fakeClock());
   t.after(() => controller.stop());
   controller.start();
   await flush();
-  controller.refusedElsewhere("login_refused", { kind: "projects" });
-  checkRefusal(controller);
-  for (const projects of [refused, { ok: false, problem: "no_answer" }] as const) {
-    source.update({ projects });
-    await clock.tick(5_000);
-    checkRefusal(controller);
-  }
-  source.update({ projects: { state: "listed", rows: [] } });
-  await clock.tick(5_000);
-  assert.equal(controller.getSnapshot().connection.state, "shown", "the refused read itself was answered");
-  const receipt = { kind: "receipt", commandId: "press-1", projectId: "proj-2" } as const;
-  source.update({ receipts: { "press-1": refused } });
-  controller.refusedElsewhere("login_refused", receipt);
-  await clock.tick(5_000);
-  checkRefusal(controller);
-  source.update({ receipts: { "press-1": { state: "unknown" } } });
-  await clock.tick(5_000);
-  assert.equal(controller.getSnapshot().connection.state, "shown");
-  controller.refusedElsewhere("signed_out", { kind: "projects" });
+  controller.signedOut();
   assert.deepEqual(controller.getSnapshot().connection, { state: "signed_out", ended: true });
 });
 
@@ -1054,6 +1035,22 @@ test("whoever sees no board can still sign out", async (t) => {
   await flush();
   assert.equal(await controller.signOut(), true);
   assert.equal(controller.getSnapshot().connection.state, "signed_out");
+});
+
+// Why: a login that lost the page's own project gets no more of it, also not as an old answer.
+test("a project that the factory no longer names loses its last board at once", async (t) => {
+  const clock = fakeClock();
+  const source = scenarioSource({ initial: { board: sampleBoard() }, now: BASE_NOW });
+  const gone: string[] = [];
+  const controller = createBoardController(source, clock, (id) => gone.push(id));
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+  source.update({ board: { ok: false, problem: "no_project" } }, false);
+  await clock.tick(5_000);
+  assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem: "no_project" });
+  assert.deepEqual(gone, [sampleBoard().projectId]);
 });
 
 // Why: whoever writes a link knows the ticket's key, not the ID that the factory gave its attempt.

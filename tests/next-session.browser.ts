@@ -240,7 +240,7 @@ test("only the button asks for a new answer, and a page out of sight asks nothin
 });
 
 // Why: the tracker can still offer ready tickets after the owner stops the project elsewhere.
-test("a stopped project starts no ticket, and a refused list ends the board", async (t) => {
+test("a stopped project starts no ticket, and a refused list takes only the list away", async (t) => {
   const { board, page, address, signIn } = await opened(t, "projects");
   await board.answers("all-ended");
   await page.goto(`${address}#board`);
@@ -251,8 +251,10 @@ test("a stopped project starts no ticket, and a refused list ends the board", as
   await page.getByText(/The owner has stopped the project/).waitFor();
   assert.equal(await starts.count(), 0);
   await page.route("**/data/projects", (r) => r.fulfill({ status: 502, json: { problem: "login_refused" } }));
-  await page.getByText(/no longer accepts/).waitFor();
-  await cleared(page);
+  await page.locator("aside .projects a").first().waitFor({ state: "detached" });
+  // Only the page's own board tells whether the login is refused.
+  assert.equal(await page.getByText(/no longer accepts/).count(), 0);
+  await page.locator(".entryRow").first().waitFor();
 });
 
 // Why: a new project can have an item of the same ID. Only a new document can discard all the old reads.

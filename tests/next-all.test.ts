@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import type { Version } from "../src/new-version.ts";
 import { createBoardController } from "../src/page/controller.ts";
 import { liveSource } from "../src/page/live-source.ts";
-import { type Answer, together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
+import { type Answer, refusedOnes, together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
+import { createProjectsStore } from "../src/page/projects-store.ts";
 import { hashOf, routeOf } from "../src/page/routes.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { Problem, ReadResult } from "../src/page/source.ts";
@@ -260,56 +263,120 @@ test("a paused project list keeps the last board until the next answer", async (
   follow([]);
 });
 
-// Why: the login may no longer read a refused project, so nothing of it may wait on the page for any other answer.
-for (const begun of [false, true])
-  test(`a refused project goes at once and stays away until it is read again, with the update ${begun ? "begun" : "waiting"}`, async (t) => {
+// Why: the login may no longer read a refused project, so no copy of it may wait on the page for any other answer.
+for (const state of ["waiting", "updating"] as const)
+  test(`a refused project goes everywhere at once and stays away until its board is read again, with the update ${state}`, async (t) => {
     const clock = fakeClock();
-    let own: "answers" | "slow" = "answers";
-    let second: "answers" | "login_refused" | "no_answer" = "answers";
+    let second: "answers" | "login_refused" | "no_project" | "no_answer" = "answers";
+    let list: "answers" | "no_version" | "no_answer" = "answers";
+    const rows = [
+      { projectId: "proj-1", name: "Home", state: "ready" },
+      { projectId: "second", name: "Secret", state: "ready" },
+    ] as unknown as ProjectRow[];
+    const ticket = (projectId: string, key: string) => ({ projectId, itemId: `item of ${projectId}`, ticket: key });
+    const version = {
+      state,
+      running: "1",
+      available: "2",
+      waitingFor: [ticket("proj-1", "TICKET-12"), ticket("second", "TICKET-13")],
+      sentence: "",
+      mayChoose: true,
+    } as unknown as Version;
     const source = scenarioSource({
       initial: { board },
       intercept: async (query) => {
-        if (query.kind !== "board") return;
-        if (!query.projectId) return own === "slow" ? new Promise<never>(() => {}) : undefined;
-        return second === "answers" ? { ok: true, value: other, at: other.asOf } : { ok: false, problem: second };
+        if (query.kind === "projects")
+          return list === "no_answer"
+            ? { ok: false, problem: "no_answer" }
+            : {
+                ok: true,
+                value: { state: "listed", rows, version: list === "answers" ? version : null },
+                at: new Date().toISOString(),
+              };
+        if (query.kind !== "board" || !query.projectId) return;
+        return second === "answers"
+          ? { ok: true, value: other, at: other.asOf }
+          : ({ ok: false, problem: second } as ReadResult<"board">);
       },
     });
-    const controller = createBoardController(source, clock);
-    t.after(() => controller.stop());
+    const controller = createBoardController(source, clock, (id) => projects.refuse(id));
+    const projects = createProjectsStore(source, controller);
+    t.after(() => {
+      projects.run("off");
+      controller.stop();
+    });
+    const askList = async () => {
+      void projects.retry();
+      await setImmediate();
+    };
     controller.start();
+    projects.run("page");
     await clock.tick(0);
+    await setImmediate();
     let seen: ReadonlyMap<string, Answer> = new Map();
-    const kept = new Map<string, Answer>();
     const { follow } = watchBoards(
       controller.readProject,
       (next) => {
         seen = next;
       },
       clock,
-      kept,
+      projects.kept,
     );
     t.after(() => follow([], true));
-    follow(["second"]);
-    await clock.tick(0);
-    assert.equal(seen.get("second")?.board, other);
-    controller.setRestart({ toldAt: clock.now(), begun });
+    const everything = () => JSON.stringify([projects.getSnapshot(), [...projects.kept], [...seen]]);
+    for (const denied of ["login_refused", "no_project"] as const) {
+      follow(["second"]);
+      await clock.tick(5_000);
+      assert.equal(seen.get("second")?.board, other);
+      assert.match(everything(), /Secret.*TICKET-13/);
 
-    second = "login_refused";
-    own = "slow";
-    await clock.tick(5_000);
-    assert.deepEqual([seen.get("second"), kept.get("second")], [{ since: 0 }, { since: 0 }]);
-    second = "no_answer";
-    await clock.tick(5_000);
-    follow(["second"], true);
-    follow(["second"]);
-    assert.equal(kept.get("second")?.board, undefined, "neither a silence nor another page brings it back");
-    second = "answers";
-    await clock.tick(5_000);
-    assert.equal(seen.get("second")?.board, other);
+      // The list doesn't answer, so only the refusal itself can take the name and the link away.
+      list = "no_answer";
+      second = denied;
+      await clock.tick(5_000);
+      const gone = () => {
+        assert.doesNotMatch(everything(), /Secret|TICKET-13|item of second/);
+        assert.deepEqual(projects.getSnapshot().refused, ["second"]);
+        assert.equal(seen.get("second")?.board, undefined);
+      };
+      gone();
+      assert.match(everything(), /Home.*TICKET-12/);
+      follow([]);
+      second = "no_answer";
+      for (const answer of ["no_answer", "no_version", "answers"] as const) {
+        list = answer;
+        await askList();
+        gone();
+      }
+      // No view follows it any more. The store asks for it by itself.
+      second = "answers";
+      await askList();
+      await setImmediate();
+      assert.match(everything(), /Secret.*TICKET-13/);
+      assert.deepEqual(projects.getSnapshot().refused, []);
+    }
   });
 
-// Why: silence keeps the last answer also after another page was open, but a refusal has to take the project's work away.
-test("a project's last board outlives its page and a silence, and goes when the factory refuses it", async () => {
+// Why: a refused project that nobody mentions would make the totals look complete.
+test("a refused project has no name in All projects and leaves the totals incomplete", () => {
+  const all = together(
+    [...choices.slice(0, 1), ...refusedOnes(["second"])],
+    new Map<string, Answer>([
+      ["proj-1", { board }],
+      ["second", { since: 0 }],
+    ]),
+    BASE_NOW,
+    false,
+  );
+  assert.deepEqual([all.agents, all.total, all.deliveries], ["?", "?", "1"]);
+  assert.deepEqual(
+    [all.projects[1]?.project.name, all.projects[1]?.problem],
+    ["A project that the factory refuses", "Unavailable"],
+  );
+});
+
+// Why: silence keeps the last answer, also after another page was open.
+test("a project's last board outlives its page and a silence", async () => {
   const clock = fakeClock();
   const kept = new Map<string, Answer>();
   let result: ReadResult<"board", Problem> = { ok: true, value: other, at: other.asOf };
@@ -336,8 +403,5 @@ test("a project's last board outlives its page and a silence, and goes when the 
   assert.deepEqual(kept.get("second"), { board: other, since: clock.now() }, "still an old answer");
   await clock.tick(1);
   assert.equal(kept.get("second")?.board, other);
-  result = { ok: false, problem: "login_refused" };
-  await clock.tick(5_001);
-  assert.deepEqual(kept.get("second"), { since: 0 });
   again([]);
 });

@@ -17,7 +17,6 @@ import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
 import { isLate } from "../silence.ts";
 import { age, clock, isFresh } from "../view.ts";
-import type { Answer } from "./all/boards.ts";
 import { LoadingPage, LoadingTab, ticketTabs } from "./Loading.tsx";
 import { boardRoute, closeTicket, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
@@ -137,13 +136,11 @@ export function App({ controller, projects }: { controller: BoardController; pro
     if (!allowed) open(false);
   }, [projects, allowed, connection.state]);
   // Each view asks only while it is open. What it read stays for the next visit, and goes with the login.
-  const [kept] = useState(() => new Map<string, Answer>());
+  const { kept } = projects;
   const [activity] = useState(() => new Map<string, Live>());
   useLayoutEffect(() => {
-    if (allowed) return;
-    kept.clear();
-    activity.clear();
-  }, [allowed, kept, activity]);
+    if (!allowed) activity.clear();
+  }, [allowed, activity]);
   useEffect(() => {
     const phone = matchMedia("(max-width:760px)");
     function resize() {
@@ -184,7 +181,11 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const naming = !known && !list && !problem;
   const name = known ?? (naming ? "Project" : current || "Choose project");
 
-  const first = !missing && !settings && list?.state === "listed" && (!choices.length || settingUp === page);
+  const first =
+    !missing &&
+    !settings &&
+    list?.state === "listed" &&
+    ((!choices.length && !snapshot.refused.length) || settingUp === page);
   const global = settings || first;
   const selected = full || missing || first ? undefined : page.page;
   const all = !global && page.choices.all === "1";
