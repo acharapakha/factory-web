@@ -7,7 +7,7 @@ export function useBoards({
   controller,
   choices,
   current,
-  state: { connection, itemId },
+  state: { connection, itemId, silentSince: since },
 }: {
   controller: BoardController;
   state: BoardSnapshot;
@@ -29,6 +29,10 @@ export function useBoards({
   }, [choices, current, follow, ticketOpen]);
   useLayoutEffect(() => () => follow([]), [follow]);
   const answers = new Map(others);
-  if (current) answers.set(current, connection.state === "shown" && !connection.problem ? connection.board : null);
+  if (current)
+    answers.set(current, {
+      ...(connection.state === "shown" && { board: connection.board }),
+      ...(since !== undefined && { since }),
+    });
   return { answers, retry: (id: string) => (id === current ? controller.retryBoard() : retry(id)) };
 }

@@ -18,16 +18,17 @@ function board(projectId){
  ending.status.tasks.items[0].state="running";
  const portal=projectId==="portal"&&{steps:[{stepId:"step-1",goal:"Add the key",createdAt:at,waitingCount:1}],
   operations:["ListHumanSteps","GetHumanStepDetails","HumanReport"]};
- return {...sampleBoard({asOf:projectId==="archive"?new Date(now-90000).toISOString():at,
+ return {...sampleBoard({asOf:new Date(Date.now()-(projectId==="archive"?90000:0)).toISOString(),
  approvals:[openApproval({itemId:"same",createdAt:at,title:"Publish"})]}),
  projectId,items:[work,done,...(portal?[ending,itemRow("outside","TICKET-20","With the owner","taken_over")]:[])],...portal,admission:{mode:"manual",activeItemIds:["same"],maxOpen:2,draining:false}};
 }
 const current=new URLSearchParams(location.search).get("project")??"home";
 const source=scenarioSource({now,initial:{board:board(current),projects:{state:"listed",rows}},
  intercept:async q=>{
-  if(q.kind!=="board"||!q.projectId)return;
+  if(q.kind==="projects")return {ok:true,value:{state:"listed",rows},at:new Date().toISOString()};
+  if(q.kind!=="board")return;
   if(q.projectId==="shop")return {ok:false,problem:"no_answer"};
-  return {ok:true,value:board(q.projectId),at};
+  return {ok:true,value:board(q.projectId??current),at};
  }});
 window.source=source;
 export const liveSource=()=>source;
@@ -49,11 +50,21 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     page.on("pageerror", (error) => errors.push(error.message));
     const main = page.getByRole("main");
     const fit = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.clock.install();
     await page.goto(address);
     await page.getByRole("button", { name: "Project · Home" }).click();
     await page.getByRole("link", { name: "All projects", exact: true }).click();
     await page.waitForURL(`${address}/${hashes[0]}`);
-    await main.locator("a").filter({ hasText: "Archive" }).filter({ hasText: "Out of date" }).waitFor();
+    await main
+      .locator("a")
+      .filter({ hasText: "Archive" })
+      .filter({ hasText: /As of \d\d:\d\d/ })
+      .waitFor();
+    const totals = main.locator(".projectTotals");
+    // Why: a project that didn't answer yet may do so soon, and nothing is said of it until then.
+    await totals.locator("a").filter({ hasText: "Shop" }).locator(".skeleton").waitFor();
+    assert.equal(await totals.getByText(/unknown|unavailable/i).count(), 0);
+    await page.clock.fastForward(180_000);
     await main.locator("a").filter({ hasText: "Shop" }).filter({ hasText: "Unavailable" }).waitFor();
     await main.getByRole("heading", { name: "Taken over", exact: true }).waitFor();
     await main.getByText("The tracker’s state is unknown for taken-over tickets.").waitFor();
@@ -61,8 +72,7 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     await taken.getByText("Taken over", { exact: true }).waitFor();
     assert.match((await taken.getAttribute("href")) ?? "", /^\/\?project=portal#/);
     await main.getByText("Shipped portal").waitFor();
-    const totals = main.locator(".projectTotals");
-    assert.deepEqual(await totals.locator("div b").allTextContents(), ["unknown", "unknown", "unknown", "2"]);
+    assert.deepEqual(await totals.locator("div b").allTextContents(), ["unknown", "unknown", "unknown", "3"]);
     // Why: the reason belongs to the link's description, leaving its name readable.
     const agents = main.getByRole("link", { name: "Agent count unknown", exact: true });
     const reason = "Not everything could be read, so there may be more.";
@@ -76,17 +86,18 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
       "1",
     ]);
     const delivered = main.locator(".section").filter({ hasText: "Delivered today" });
-    assert.equal(await delivered.locator(".count").innerText(), "2");
+    assert.equal(await delivered.locator(".count").innerText(), "3");
     // Why: the board reads no costs of other projects, and must say so.
     await main.getByText("Costs are unknown here. Open a project to see them.", { exact: true }).waitFor();
     const decisions = main.locator(".section").filter({ hasText: "Needs you" }).locator(".count");
     assert.equal(await decisions.innerText(), "unknown");
     assert.equal(await decisions.getAttribute("title"), reason);
-    assert.equal(await main.locator(".need").count(), 3);
+    assert.equal(await main.locator(".need").count(), 4);
     // A manual step is reported in its own project.
     const step = main.locator(".need").filter({ hasText: "Add the key" });
     assert.equal(await step.getAttribute("href"), "/?project=portal#inbox");
-    assert.equal(await main.getByText("Fix archive").count(), 0);
+    // An old answer counts, and its time stands beside its project.
+    assert.ok(await main.getByText("Fix archive").count());
     await fit();
     await main.getByRole("link", { name: /View inbox/ }).click();
     await page.waitForURL(`${address}/${hashes[1]}`);
@@ -95,7 +106,7 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     await fit();
     await page.locator("header h1:focus").waitFor();
     const reached: (string | null)[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       await page.keyboard.press("j");
       reached.push(await page.evaluate(() => document.activeElement?.getAttribute("href") ?? null));
     }

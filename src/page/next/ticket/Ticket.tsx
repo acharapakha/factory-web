@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Attempt, Board } from "../../../reads.ts";
 import type { Decisions } from "../../decisions.ts";
 import { endWord } from "../../numbers.ts";
@@ -7,7 +7,7 @@ import { recordedEnd } from "../../periods.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { WORKING } from "../../run-state.ts";
-import { age, byNewestStart, clock, itemOf, unknownTrackerState } from "../../view.ts";
+import { byNewestStart, clock, itemOf, unknownTrackerState } from "../../view.ts";
 import { trackerOf } from "../board/model.ts";
 import { LoadingTab, ticketTabs as labels } from "../Loading.tsx";
 import { closeTicket, type ListRoute, navigate, pageOf, type Target } from "../navigation.ts";
@@ -43,11 +43,15 @@ interface Props extends Controls {
   full: boolean;
   name: string;
   toggle: () => void;
+  /** What stands above a full ticket. */
+  notice: ReactNode;
+  /** The factory has been away for longer than an update takes. */
+  late: boolean;
 }
 
 export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId, inbox } = props;
-  const item = itemOf(board, itemId, state.now, fresh);
+  const item = itemOf(board, itemId, inbox.now);
   const { card, open } = item;
   function agentControls(runId: string, name: string) {
     const { live } = state;
@@ -151,7 +155,10 @@ export default function Ticket(props: Props) {
   const status = card && (
     <div className={["stuck", "failed"].includes(card.state) ? "surface pad reason" : ""}>
       {card.says}
-      {card.next && !card.direction && card.way !== "workflow_missing" && <p>Next · {card.next}</p>}
+      {/* An old answer must not say that nobody is needed. What a resume loses stays. */}
+      {card.next && (fresh || card.way === "resume") && !card.direction && card.way !== "workflow_missing" && (
+        <p>Next · {card.next}</p>
+      )}
       {card.note && <p>{card.note}</p>}
     </div>
   );
@@ -163,7 +170,8 @@ export default function Ticket(props: Props) {
   return (
     <>
       <div className="reading">
-        <div className="stack paper">
+        <div className={fresh ? "stack paper" : "stack paper old"}>
+          {full && props.notice}
           <div className="row crumb">
             {full && <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />}
             <span className="pi">
@@ -203,10 +211,10 @@ export default function Ticket(props: Props) {
           <h1 id="ticketTitle" ref={heading} tabIndex={-1}>
             {card?.title || card?.ticket || historical?.title || historical?.ticket || itemId}
           </h1>
-          {!fresh && (
+          {!fresh && <p className="small">As of {clock(board.asOf)}. Actions wait for a new answer.</p>}
+          {props.late && (
             <Notice>
-              {problem && PROBLEMS[problem]} Out of date · Last read {age(board.asOf, state.now)}. You can still inspect
-              the ticket. Actions are paused.
+              {problem && PROBLEMS[problem]}
               <button type="button" onClick={controller.refresh}>
                 Refresh
               </button>

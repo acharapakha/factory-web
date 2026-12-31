@@ -1,6 +1,7 @@
 // Keeps the list of projects up to date and sends the presses about them. It runs beside the board's own controller,
 // because the list belongs to the factory and not to the project that the page shows.
-import type { AddProject, ControlProject, Outcome, Press } from "../actions.ts";
+import type { AddProject, ChooseVersion, ControlProject, Outcome, Press } from "../actions.ts";
+import type { Version } from "../new-version.ts";
 import type { ProjectList } from "../projects.ts";
 import { newId } from "./ids.ts";
 import {
@@ -21,11 +22,27 @@ export interface ProjectsSnapshot {
   readonly at?: string;
   /** Why there is no newer list. The one here is then the last that arrived. */
   readonly problem?: Problem;
+  /** Since when there is none. */
+  readonly silentSince?: number;
+  /** The last answer about a newer version of the factory, and when it came. */
+  readonly version?: Version;
+  readonly versionAt?: string;
+  /** When the factory last said that it updates itself. Without an answer since then it is restarting. */
+  readonly updating?: number;
+  readonly choosing: Choosing;
   readonly adding: Adding;
   readonly control: Controlling;
   /** These projects need a list asked for after the command succeeded or its answer was uncertain. */
   readonly awaitingList: readonly string[];
 }
+type Choice = Press<ChooseVersion>;
+/** A choice about the update. That it has begun only an answer of the factory says. */
+export type Choosing =
+  | { readonly state: "none" }
+  | { readonly state: "sending"; readonly press: Choice }
+  | { readonly state: "refused"; readonly press: Choice; readonly code: string }
+  /** `from` is what the factory said before. Once it says something else, the lost answer no longer matters. */
+  | { readonly state: "unknown"; readonly press: Choice; readonly from: string | undefined };
 export type Mode = "off" | "page";
 export type ProjectsStore = ReturnType<typeof createProjectsStore>;
 
@@ -36,7 +53,12 @@ const READ_WITHIN_MS = 35_000;
 const ACT_WITHIN_MS = 60_000;
 
 const PROJECTS = { kind: "projects" } as const;
-const EMPTY: ProjectsSnapshot = { awaitingList: [], adding: { state: "none" }, control: { state: "none" } };
+const EMPTY: ProjectsSnapshot = {
+  awaitingList: [],
+  adding: { state: "none" },
+  control: { state: "none" },
+  choosing: { state: "none" },
+};
 
 /** What the board's controller has to hear, because it has the same login and shows one of the projects. */
 export interface Hearer {
@@ -46,6 +68,10 @@ export interface Hearer {
   /** A project was stopped or started. */
   readonly refresh: () => void;
 }
+
+/** An old answer about the update is shown with its time, and nothing can be chosen from it. */
+export const isVersionOld = ({ problem, at, versionAt }: ProjectsSnapshot): boolean =>
+  problem !== undefined || (at !== undefined && versionAt !== undefined && versionAt < at);
 
 export function createProjectsStore(source: Pick<FactorySource, "read" | "act">, board: Hearer) {
   let mode: Mode = "off";
@@ -76,7 +102,8 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     clearTimeout(receiptTimer);
     reading?.abort();
     leaveReceipt();
-    now = EMPTY;
+    // A restart can refuse the old login for a moment. That it was planned names nothing of the factory.
+    now = { ...EMPTY, ...(now.updating !== undefined && { updating: now.updating }) };
     board.setProjects(undefined);
     set({});
   }
@@ -93,6 +120,23 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     if (why) set({ control: { state: "outdated", name: control.name, why } });
   }
 
+  /** The first answer after an update can already be the usual one. The page still has to say what runs now. */
+  function versionRead(given: Version, at: string) {
+    const back =
+      given.state === "current" &&
+      (now.updating !== undefined || (now.version?.state === "updated" && now.version.running === given.running));
+    const version: Version = back ? { ...given, state: "updated" } : given;
+    const { updating: _, ...rest } = now;
+    const settled = now.choosing.state === "unknown" && now.choosing.from !== version.state;
+    now = {
+      ...rest,
+      version,
+      versionAt: at,
+      ...((version.state === "due" || version.state === "updating") && { updating: Date.now() }),
+      ...(settled && { choosing: { state: "none" } }),
+    };
+  }
+
   async function poll() {
     clearTimeout(timer);
     reading?.abort();
@@ -105,14 +149,19 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     if (answer.ok) {
       // A late timer must not let a new list renew a question that already expired.
       judge();
-      const { problem: _, ...rest } = now;
-      const list = answer.value;
+      const { problem: _, silentSince: __, ...rest } = now;
+      const { version, ...list } = answer.value;
       now = { ...rest, list, at: answer.at };
+      if (version) versionRead(version, answer.at);
+      else if (version === undefined) {
+        const { version: _, versionAt: __, updating: ___, ...others } = now;
+        now = others;
+      }
       board.setProjects(list);
       set(list.state === "listed" ? { awaitingList: [], adding: addingListed(now.adding, list.rows) } : {});
     } else if (answer.problem === "login_refused" || answer.problem === "signed_out")
       return lose(answer.problem, PROJECTS);
-    else set({ problem: answer.problem });
+    else set({ problem: answer.problem, silentSince: now.silentSince ?? Date.now() });
     judge();
     timer = setTimeout(poll, PAGE_EVERY_MS);
   }
@@ -211,6 +260,9 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     setVisible(next: boolean) {
       if (next === visible) return;
       visible = next;
+      // Out of sight nobody asked, so a silence begins with the next question.
+      const { silentSince: _, ...rest } = now;
+      now = rest;
       judge();
       void poll();
       void readReceipt();
@@ -223,6 +275,25 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     },
     leaveAddition() {
       if (now.adding.state !== "sending") set({ adding: { state: "none" } });
+    },
+    /** The same choice again after a lost answer is the same press, so the factory carries it out once. */
+    async choose(choice: ChooseVersion["choice"]) {
+      const { choosing, version } = now;
+      if (choosing.state === "sending" || !version?.mayChoose || isVersionOld(now)) return;
+      const again = choosing.state === "unknown" && choosing.press.action.choice === choice;
+      const press = again
+        ? choosing.press
+        : { commandId: newId(), action: { kind: "choose_version" as const, choice } };
+      set({ choosing: { state: "sending", press } });
+      const outcome = await send(press);
+      if (!outcome) return;
+      if (outcome.state === "refused") set({ choosing: { state: "refused", press, code: outcome.code } });
+      else if (outcome.state === "done" && outcome.version) {
+        versionRead(outcome.version, new Date().toISOString());
+        set({ choosing: { state: "none" } });
+      } else set({ choosing: { state: "unknown", press, from: version.state } });
+      // A list that was asked for before the choice must not take its place.
+      void poll();
     },
     ask(action: ControlProject, name: string) {
       if (canAsk(now.control) && !now.awaitingList.includes(action.projectId))

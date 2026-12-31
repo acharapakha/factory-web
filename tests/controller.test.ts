@@ -1088,3 +1088,56 @@ test("a ticket's key opens its latest attempt, and an item ID exactly that one",
     assert.equal(controller.getSnapshot().itemId, opened);
   }
 });
+
+// Why: a factory that stops or starts can give the list of its work without the inbox. Its number would become unknown.
+test("an answer that lost a part counts as none until the silence is longer than an update", async (t) => {
+  const clock = fakeClock();
+  const board = sampleBoard();
+  const { admission: _, ...rest } = { ...board, admission: undefined };
+  const cut = { ...rest, approvals: null };
+  const source = scenarioSource({ initial: { board }, now: BASE_NOW });
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  source.update({ board: cut }, false);
+  await clock.tick(5_000);
+  const first = controller.getSnapshot();
+  assert.deepEqual(first.connection, { state: "shown", board, problem: "no_answer" });
+  assert.equal(first.silentSince, BASE_NOW + 5_000);
+  source.update({ board: { ok: false, problem: "offline" } }, false);
+  await clock.tick(60_000);
+  assert.equal(controller.getSnapshot().silentSince, first.silentSince);
+  source.update({ board: cut }, false);
+  await clock.tick(120_000);
+  assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board: cut });
+  assert.equal(controller.getSnapshot().silentSince, undefined);
+});
+
+// Why: the queue and the numbers are read only while a page shows them. Coming back must not lose what was known.
+test("a page that is opened again while the factory is away finds the last queue and numbers", async (t) => {
+  const clock = fakeClock();
+  const numbers = { asOf: new Date(BASE_NOW).toISOString(), attempts: [], older: false, spend: null };
+  const source = scenarioSource({ initial: { board: sampleBoard(), queue: sampleQueue(), numbers }, now: BASE_NOW });
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  controller.setQueueOpen(true);
+  controller.setNumbersOpen(true);
+  await flush();
+  controller.setQueueOpen(false);
+  controller.setNumbersOpen(false);
+  const silent = { ok: false, problem: "no_answer" } as const;
+  source.update({ board: silent, queue: silent, numbers: silent }, false);
+  controller.setQueueOpen(true);
+  controller.setNumbersOpen(true);
+  await flush();
+  const { queue, numbers: shown } = controller.getSnapshot();
+  assert.deepEqual([queue.queue, queue.failed], [sampleQueue(), true]);
+  assert.deepEqual(shown, { state: "read", numbers, failed: true });
+  // Another login finds nothing of it.
+  source.signOut("ABCD-EFGH");
+  await clock.tick(5_000);
+  assert.notEqual(controller.getSnapshot().queue.queue?.projectId, "proj-1");
+});

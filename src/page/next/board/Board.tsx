@@ -48,6 +48,8 @@ interface Props {
   state: BoardSnapshot;
   controller: BoardController;
   pending: Pending | undefined;
+  /** The factory starts nothing until it has updated itself. */
+  paused: boolean;
 }
 
 // Keep a plain answer available even if the chunk with the full receipts fails to load.
@@ -65,7 +67,7 @@ function startAnswer(outcome: Sent["outcome"]) {
   }
 }
 
-export default function BoardPage({ board, data, base, state, controller, pending }: Props) {
+export default function BoardPage({ board, data, base, state, controller, pending, paused }: Props) {
   const { fresh } = data;
   const { choices } = base;
   const layout = layouts.find((l) => l.list === choices.list) ?? layouts[0];
@@ -73,7 +75,8 @@ export default function BoardPage({ board, data, base, state, controller, pendin
   const graph = layout.name === "Graph";
   const older = choices.older === "1";
 
-  const all = lanesOf(board, state.queue, state.now, fresh);
+  // An old board stays as it was read. The buttons go by `fresh`.
+  const all = lanesOf(board, state.queue, data.now, true);
   const { rows, coverage } = all;
   const unknown = rows.some((row) => row.group === "unknown");
   const incompleteQueue = coverage.queue?.current && !coverage.queue.complete;
@@ -158,12 +161,12 @@ export default function BoardPage({ board, data, base, state, controller, pendin
   const found =
     asked &&
     rows.find((r) => r.id === asked.id && r.key === asked.key && r.title === asked.title && r.group === asked.group);
-  const action = found && startOf(found, board, state, coverage, fresh);
+  const action = found && startOf(found, board, state, coverage, fresh && !paused);
   const tracker = trackerOf(board, state.queue);
   function entry(row: LaneRow) {
     const url = trackerUrl(tracker, row.key);
     // A busy button still takes up its space in the row.
-    const start = startButton(row, board, state, coverage, fresh);
+    const start = startButton(row, board, state, coverage, fresh && !paused);
     const needs = row.lane === "attention" ? data.needs.filter((n) => n.item === row.itemId) : [];
     const stopped = needs.find((n) => n.card)?.card;
     const startLabel = row.card ? "Start again" : "Start";
@@ -298,7 +301,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
           ))}
         </div>
       </div>
-      <Queue {...{ board, state, coverage, fresh }} retry={controller.refreshQueue} />
+      <Queue {...{ board, state, coverage, fresh, paused }} retry={controller.refreshQueue} />
       <RunResults {...{ board, state, controller, fresh }} />
       {data.incomplete && (
         <Notice>Incomplete information about {data.incomplete}. More decisions may be waiting.</Notice>

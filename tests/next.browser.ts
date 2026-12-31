@@ -21,11 +21,11 @@ const source = scenarioSource({
 window.change = mode=>{
  const approvals=Array.from({length:20},(_,i)=>openApproval({approvalId:"request-"+i,critical:i?{state:"not_critical"}:openApproval().critical}));
  if(mode==="empty")source.update({board:{...board,items:[],approvals:[]}});
- if(mode==="full")source.update({board});
+ if(mode==="full"){source.setTime(Date.now());source.update({board:{...board,asOf:new Date().toISOString()}});}
  if(mode==="many")source.update({board:{...board,approvals},approvals:Object.fromEntries(approvals.map(a=>[a.approvalId,sampleApprovalDetail(a)]))});
- if(mode==="oldDecisions")source.update({board:{...board,approvals,asOf:new Date(now-120000).toISOString()}});
+ if(mode==="oldDecisions")source.update({board:{...board,items:[],approvals,asOf:new Date(now-120000).toISOString()}});
  if(mode==="stale")source.update({board:{...board,items:[],approvals:[],asOf:new Date(now-120000).toISOString()}});
- if(mode==="partial")source.update({board:{...board,items:[],approvals:null,allApprovals:false}});
+ if(mode==="partial")source.update({board:{...board,items:[],approvals:null,allApprovals:false,asOf:new Date().toISOString()}});
  if(mode==="refused")source.update({board:{ok:false,problem:"login_refused"}});
 };
 export const liveSource=()=>source;
@@ -172,6 +172,7 @@ test("the board leaves old and incomplete answers uncertain and clears every vie
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.clock.install();
   await page.goto(`${address}/`);
   const card = page.locator(".card a.attempt").first();
   await card.focus();
@@ -194,22 +195,24 @@ test("the board leaves old and incomplete answers uncertain and clears every vie
   await page.getByRole("tooltip").waitFor({ state: "hidden" });
   await change(page, "empty");
   await page.getByText("✓ All caught up", { exact: true }).waitFor();
-  // Why: old approvals can still be listed while their total is unknown.
+  // Why: an old answer keeps its number, and its time stands beside it.
   await page.getByRole("link", { name: "View inbox" }).click();
   await change(page, "oldDecisions");
   await page.getByRole("option", { name: "Approval · 19", exact: true }).waitFor({ state: "attached" });
-  const inbox = page.getByRole("link", { name: "Inbox unknown", exact: true });
-  const reason = "Not everything could be read, so there may be more.";
-  assert.equal(await inbox.getAttribute("aria-description"), reason);
+  await page.getByRole("link", { name: "Inbox 20", exact: true }).waitFor();
+  assert.equal(await page.getByText(/^As of \d\d:\d\d$/).count(), 2);
   const type = page.getByLabel("Decision type");
   assert.equal(await type.getAttribute("title"), null);
   assert.equal(await type.getAttribute("aria-description"), null);
   await page.goBack();
   await change(page, "stale");
-  await page.getByText("Out of date").waitFor();
-  await page.getByText("Whether you’re needed is unknown.", { exact: true }).waitFor();
+  await page.getByText(/^Nothing needed you at \d\d:\d\d\.$/).waitFor();
   assert.equal(await page.getByText(/All caught up/).count(), 0);
+  // Why: a factory that restarts can answer without its inbox. Only a lasting gap is one.
   await change(page, "partial");
+  await page.waitForTimeout(500);
+  assert.equal(await page.getByText(/needed is unknown|Incomplete information/).count(), 0);
+  await page.clock.fastForward(180_000);
   await page.getByText(/Incomplete information about approvals/).waitFor();
   await page.getByText("Whether you’re needed is unknown.", { exact: true }).waitFor();
   assert.equal(await page.getByText(/All caught up/).count(), 0);

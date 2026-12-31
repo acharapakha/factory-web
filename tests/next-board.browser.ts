@@ -25,6 +25,10 @@ blocked.dependsOn=[{key:"working",state:"open"},{key:"missing",state:"cancelled"
 const params=new URLSearchParams(location.search);
 if(params.has("partial"))q.answer.list.complete=false;
 board.items[1].status.lastTransitionAt=at(1);
+if(params.has("older")){
+ board.older=true;
+ delete board.admission;
+}
 if(params.has("history")){
  board.older=true;
  board.items.push(
@@ -74,7 +78,6 @@ window.change=mode=>{
  }
  if(mode==="unknown")source.update({board:{...board,admission:{...board.admission,activeItemIds:["pause"]},items:[itemRow("unknown","unknown","Unclear","unknown"),...board.items.slice(1)],
    approvals:[openApproval({itemId:"pause",critical:{state:"unknown"}})]}});
- if(mode==="older")source.update({board:{...board,older:true,admission:undefined}});
  if(mode==="olderTakenOver")source.update({board:{...board,older:true}});
  if(mode==="missingTasks"){
    const item=itemRow("open","TICKET-12","Work","running",{stageId:"implement"});
@@ -508,9 +511,11 @@ test("an unknown state and a decision without a ticket leave empty lanes at zero
     assert.equal(await page.getByText(tickets).count(), 2);
   }
   await state.selectOption("all");
-  await change(page, "older");
+  await page.goto(`${url}?older#board`);
   await page.getByText("Capacity and start mode unknown").waitFor();
   assert.equal(await page.locator(".lane").getByText("Older tickets may still be open.").count(), 3);
+  await page.goto(`${url}#board`);
+  await button("Start TICKET-12").waitFor();
   await change(page, "unplaced");
   const inbox = page.getByRole("link", { name: "Open Inbox" });
   await inbox.waitFor();

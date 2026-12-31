@@ -17,12 +17,14 @@ export function Queue({
   state,
   coverage,
   fresh,
+  paused,
   retry,
 }: {
   board: Board;
   state: BoardSnapshot;
   coverage: Lanes["coverage"];
   fresh: boolean;
+  paused: boolean;
   retry: () => void;
 }) {
   const { admission: a } = board;
@@ -40,12 +42,12 @@ export function Queue({
           <>
             <b>{capacity(a)}</b>
             <span>{a.mode === "auto" ? "Automatic" : "Manual"} starts</span>
-            {a.draining && <b className="orange">No new starts</b>}
+            {a.draining && !paused && <b className="orange">No new starts</b>}
           </>
         ) : (
           <span>Capacity and start mode unknown</span>
         )}
-        {!fresh && " · Last board answer"}
+        {paused && <b>Paused until the factory has updated</b>}
         <span>By priority, then oldest first</span>
         <span className="grow" />
         {source && answer && !old && (
@@ -61,7 +63,7 @@ export function Queue({
           <>
             {!answer && !old && !busy && "No tracker answer yet"}
             {later && !busy && <span>Try again at {clock(later)}</span>}
-            <button type="button" disabled={busy || !!later} onClick={retry}>
+            <button type="button" disabled={busy || !!later || !fresh} onClick={retry}>
               {busy ? "Syncing…" : old ? "Retry" : `Sync ${name}`}
             </button>
           </>

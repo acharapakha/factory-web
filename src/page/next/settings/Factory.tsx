@@ -1,7 +1,6 @@
 import * as words from "@acharapakha/factory-client/words";
 import { useEffect, useRef, useState } from "react";
 import type { ProjectRow } from "../../../projects.ts";
-import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { canAdd } from "../../project-presses.ts";
@@ -18,7 +17,9 @@ import {
 } from "../../project-words.ts";
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
 import { openElsewhere } from "../../queue-view.ts";
-import { capacity, isFresh } from "../../view.ts";
+import { isLate } from "../../silence.ts";
+import { capacity, clock, isFresh } from "../../view.ts";
+import type { Answer } from "../all/boards.ts";
 import { useBoards } from "../all/useBoards.ts";
 import { openTicketsReason } from "../board/model.ts";
 import { countText, summary } from "../overview/summary.ts";
@@ -29,7 +30,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
 import { Addition, address, Progress } from "./Addition.tsx";
 import { Appearance } from "./Appearance.tsx";
-import { oldList, policy, unreported, when } from "./facts.ts";
+import { policy, unreported, when } from "./facts.ts";
 import { Project } from "./Project.tsx";
 import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
 import "./settings.css";
@@ -52,34 +53,32 @@ export default function Factory(props: Props) {
 }
 
 function Facts({
-  board,
+  answer: { board, since } = {},
   row,
-  old,
   now,
   retry,
   name,
 }: {
-  board: Board | null | undefined;
+  answer: Answer | undefined;
   row: ProjectRow | undefined;
-  old: boolean;
   now: number;
   retry: () => void;
   name: string;
 }) {
-  if (board === undefined) return <Skeleton shape="bars" />;
-  const fresh = board && isFresh({ board }, now);
-  const unavailable = !board ? "The board couldn't be read." : !fresh ? "The board answer is old." : undefined;
-  const admission = fresh ? board.admission : undefined;
-  const { total, incomplete } = fresh ? summary(board, now, true) : { total: "?", incomplete: "" };
+  if (!board && !isLate(since, now)) return <Skeleton shape="bars" />;
+  const fresh = !!board && isFresh({ board, problem: since }, now);
+  const unavailable = board ? undefined : "The board couldn't be read.";
+  const admission = board?.admission;
+  const { total, incomplete } = board ? summary(board, now, fresh) : { total: "?", incomplete: "" };
   const reason =
     board && incomplete
       ? (openTicketsReason(board.older, openElsewhere(board)) ??
         `Incomplete information about ${incomplete}. More decisions may be waiting.`)
       : unavailable;
   return (
-    <div className="row wrap">
+    <div className={board && !fresh ? "row wrap old" : "row wrap"}>
       <p>
-        {!fresh && "This project couldn't be read. "}
+        {board ? !fresh && `As of ${clock(board.asOf)} · ` : "This project couldn't be read. "}
         {admission ? capacity(admission) : unknownFact("Open count unknown", unavailable ?? unreported)}
         {" · "}
         <Count inline="text" value={total} reason={reason}>
@@ -88,7 +87,7 @@ function Facts({
         {" · "}
         {admission ? policy(admission) : unknownFact("Start mode unknown", unavailable ?? unreported)}
         {" · "}
-        {startStatus(row, admission, unavailable ?? (old ? oldList : undefined))}
+        {startStatus(row, admission, unavailable)}
       </p>
       {(!admission || total === "?") && (
         <button type="button" aria-label={`Retry ${name}`} onClick={retry}>
@@ -259,9 +258,7 @@ function List(props: Props) {
                       Change refused. {words.projectText(change, closed)}
                     </p>
                   ))}
-                {open && !pending && (
-                  <Facts board={answers.get(id)} {...{ row, old, now, name }} retry={() => retry(id)} />
-                )}
+                {open && !pending && <Facts answer={answers.get(id)} {...{ row, now, name }} retry={() => retry(id)} />}
               </div>
               {row?.state === "refused" && !row.changeOf && row.repository && row.linearTeam && canAdd(adding) && (
                 <button

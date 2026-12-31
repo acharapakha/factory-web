@@ -658,3 +658,12 @@ html:has(dialog[open]) {
   border-bottom: 2px solid currentColor;
   opacity: 1;
 }
+/* An old answer. The notice about the update is no part of it. */
+.old > :not(.update, .warning, dialog) {
+  opacity: 0.88;
+  filter: saturate(0.6);
+}
+/* Paler, the colored words would be too faint to read. The dot keeps the color. */
+.old .pill[class] {
+  color: var(--ink);
+}

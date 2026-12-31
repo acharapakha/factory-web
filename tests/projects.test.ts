@@ -9,6 +9,7 @@ import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import draining from "@acharapakha/factory-client/examples/intake/Admission/draining.json" with { type: "json" };
 import { type AddProject, type ControlProject, type Outcome, type Press, pressIn } from "../src/actions.ts";
+import type { Version } from "../src/new-version.ts";
 import { addingAnswered, addingListed, controlAnswered } from "../src/page/project-presses.ts";
 import {
   addingNotice,
@@ -777,4 +778,123 @@ test("Retry through the server skips a failed board and then a missing policy", 
   assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { items: [] });
   assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { admission: { draining: true } });
   assert.equal(reads, 3);
+});
+
+const newer = {
+  state: "available",
+  running: "a".repeat(40),
+  available: "b".repeat(40),
+  changes: ["Starts are faster"],
+  waitingFor: [],
+  staysOpen: [],
+  sentence: "A newer version is available.",
+};
+
+// Why: who may not choose still has to see the state, and an update that can't be read must not take the projects away.
+test("the list says what the factory tells of its update, and who may choose", async (t) => {
+  let operations = ["ListInstanceProjects", "GetNewVersion", "ChooseNewVersion"];
+  let version: object | undefined = newer;
+  const { login, asked } = await factory(t, (path) =>
+    path.startsWith("/v1/capabilities")
+      ? { versions, authorizedChoices: [SHOP], operations }
+      : path === "/v1/instance/new-version"
+        ? version
+        : { acceptsProjects: true, projects: [] },
+  );
+  const board = boardProjects(login, 0);
+  const { staysOpen: _, ...told } = newer;
+  assert.deepEqual((await board.list()).version, { ...told, mayChoose: true });
+  operations = ["GetNewVersion"];
+  assert.deepEqual((await board.list()).version, { ...told, mayChoose: false });
+  version = undefined;
+  operations = ["ListInstanceProjects", "GetNewVersion"];
+  assert.deepEqual(await board.list(), { state: "listed", rows: [], version: null });
+  asked.length = 0;
+  operations = ["ListInstanceProjects"];
+  assert.deepEqual(await board.list(), { state: "listed", rows: [] });
+  assert.ok(!asked.includes("/v1/instance/new-version"));
+});
+
+test("a choice about the update holds one known word", () => {
+  const press = { commandId: REQUEST, kind: "choose_version", choice: "once-idle" };
+  assert.deepEqual(pressIn(press), { commandId: REQUEST, action: { kind: "choose_version", choice: "once-idle" } });
+  assert.equal(pressIn({ ...press, choice: "later" }), undefined);
+  assert.equal(pressIn({ ...press, version: newer.available }), undefined);
+});
+
+/** A page whose factory tells `version`, and what it does with a choice. */
+function updates(act: (press: Press) => Promise<Outcome>) {
+  const told = { ...newer, mayChoose: true } as unknown as Version;
+  const listing = (version: Version | null) => ({ state: "listed", rows: [], version }) as const;
+  const source = scenarioSource({
+    initial: { board: { ok: false, problem: "no_answer" }, projects: listing(told) },
+    act,
+  });
+  const store = createProjectsStore(source, {
+    setProjects() {},
+    refresh() {},
+    refusedElsewhere: () => store.run("off"),
+  });
+  const read = async (projects?: Version | null | { ok: false; problem: "no_answer" | "login_refused" }) => {
+    if (projects !== undefined)
+      source.update({ projects: projects && "ok" in projects ? projects : listing(projects) }, false);
+    void store.retry();
+    await setImmediate();
+    return store.getSnapshot();
+  };
+  store.run("page");
+  return { store, read, told };
+}
+const silent = { ok: false, problem: "no_answer" } as const;
+
+// Why: a press without an answer must never look like an update that has begun, and pressed again it must count once.
+test("a lost choice leaves the update as the factory last told it, until the factory says something else", async (t) => {
+  const presses: Press[] = [];
+  const { store, read, told } = updates(async (press) => {
+    presses.push(press);
+    return { state: "unknown" };
+  });
+  t.after(() => store.run("off"));
+  await read();
+  await store.choose("now");
+  let now = await read();
+  assert.deepEqual([now.choosing.state, now.version?.state, now.updating], ["unknown", "available", undefined]);
+  await store.choose("now");
+  await store.choose("once-idle");
+  const [first, second, other] = presses.map(({ commandId }) => commandId);
+  assert.equal(second, first);
+  assert.notEqual(other, first);
+  now = await read({ ...told, state: "waiting" });
+  assert.deepEqual([now.choosing.state, now.version?.state], ["none", "waiting"]);
+  // Nothing can be chosen from an answer that isn't renewed, and not by somebody who may not.
+  await read(silent);
+  await store.choose("cancel");
+  await read({ ...told, mayChoose: false });
+  await store.choose("now");
+  assert.equal(presses.length, 3);
+});
+
+// Why: the restart follows the answer at once, so nothing else may tell the page that the silence is planned.
+test("only the factory's own word makes a silence a planned update, and what runs afterwards is named", async (t) => {
+  const { store, read, told } = updates(async () => ({ state: "done", version: { ...told, state: "updating" } }));
+  t.after(() => store.run("off"));
+  await read();
+  assert.equal((await read(silent)).updating, undefined);
+  await read(told);
+  await store.choose("now");
+  assert.ok(store.getSnapshot().updating);
+  assert.ok((await read(silent)).updating);
+  // The new factory can refuse the old login for a moment. The projects go, and that it was planned stays.
+  const refused = await read({ ok: false, problem: "login_refused" });
+  assert.deepEqual([refused.list, refused.version], [undefined, undefined]);
+  assert.ok(refused.updating);
+  store.run("page");
+  const after = { ...told, state: "current", running: newer.available } as const;
+  for (let i = 0; i < 2; i++) {
+    const back = await read(after);
+    assert.deepEqual(
+      [back.version?.state, back.version?.running, back.updating],
+      ["updated", newer.available, undefined],
+    );
+  }
 });

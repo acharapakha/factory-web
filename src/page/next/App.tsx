@@ -10,18 +10,20 @@ import {
 } from "react";
 import mark from "/assets/mark-light.svg";
 import type { Attempt } from "../../reads.ts";
-import type { BoardController } from "../controller.ts";
+import type { BoardController, BoardSnapshot } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
 import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
-import { age, isFresh } from "../view.ts";
+import { isLate, UPDATE_MS } from "../silence.ts";
+import { age, clock, isFresh } from "../view.ts";
 import { LoadingPage, LoadingTab, ticketTabs } from "./Loading.tsx";
 import { boardRoute, closeTicket, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { entries } from "./shell/entries.ts";
 import { listen } from "./shell/keys.ts";
+import { usePutAway } from "./shell/put-away.ts";
 import { options, Scope } from "./shell/Scope.tsx";
 import { SignIn, SignOut } from "./shell/Session.tsx";
 import { Tools } from "./shell/Tools.tsx";
@@ -37,6 +39,20 @@ const Agents = lazy(() => import("./agents/Agents.tsx"));
 const BoardPage = lazy(() => import("./board/Board.tsx"));
 const Factory = lazy(() => import("./settings/Factory.tsx"));
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
+const Update = lazy(() => import("./shell/Update.tsx"));
+
+/**
+ * What the pages show while no answer comes. The last answers stand as they were, and what was never read is on its way.
+ * The header says from when they are.
+ */
+function asRead(state: BoardSnapshot): BoardSnapshot {
+  const { queue, numbers } = state;
+  return {
+    ...state,
+    queue: { ...queue, failed: false },
+    ...(numbers.state === "unreadable" && { numbers: { state: "loading" } }),
+  };
+}
 
 function TicketDialog({ full, outline, children }: { full: boolean; outline: ReactNode; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -70,12 +86,31 @@ function TicketDialog({ full, outline, children }: { full: boolean; outline: Rea
   );
 }
 
+/** The control comes with the next drawing. On a phone the first one can be out of sight. */
+function focusSoon(selector: string) {
+  requestAnimationFrame(() =>
+    [...document.querySelectorAll<HTMLElement>(selector)].find((node) => node.checkVisibility())?.focus(),
+  );
+}
+
 export function App({ controller, projects }: { controller: BoardController; projects: ProjectsStore }) {
-  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const { connection, project, now, itemId } = state;
+  const given = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const { connection, project, now, itemId } = given;
+  const late = isLate(given.silentSince, now);
+  const fresh = connection.state === "shown" && isFresh(connection, now);
+  const state = fresh || late ? given : asRead(given);
   const snapshot = useSyncExternalStore(projects.subscribe, projects.getSnapshot);
   const { list, problem } = snapshot;
-  const loading = connection.state === "loading";
+  const { version, updating } = snapshot;
+  // The factory said so before it went. Later than this it isn't the update any more. An update that is only due has
+  // begun once the factory is silent.
+  const restarting =
+    updating !== undefined &&
+    now - updating < UPDATE_MS &&
+    (version?.state !== "due" || snapshot.problem !== undefined);
+  const loading =
+    connection.state === "loading" ||
+    (connection.state === "failed" && !late && ["offline", "no_answer"].includes(connection.problem));
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
   const { page, full, target, missing, setWish, pending } = useNavigation(controller);
@@ -117,6 +152,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
       phone.removeEventListener("change", resize);
     };
   }, []);
+  const [putAway, setPutAway] = usePutAway(version);
+  /** The notice was asked for again, so the keyboard goes there as soon as it is loaded. */
+  const wanted = useRef(false);
   const board = connection.state === "shown" ? connection.board : undefined;
   // Opening the full ticket closes Analytics. Keep just this attempt for the ticket and the browser title.
   const [kept, keep] = useState<Attempt>();
@@ -139,12 +177,15 @@ export function App({ controller, projects }: { controller: BoardController; pro
   if (connection.state === "failed" && connection.problem === "login_refused")
     return (
       <main className="alone">
-        <Notice>{PROBLEMS.login_refused}</Notice>
+        {restarting ? (
+          <p role="status">The factory is updating and comes back in about a minute.</p>
+        ) : (
+          <Notice>{PROBLEMS.login_refused}</Notice>
+        )}
         <SignOut controller={controller} />
       </main>
     );
 
-  const fresh = connection.state === "shown" && isFresh(connection, now);
   const data = board && summary(board, now, fresh, page.choices.oldest === "1");
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const known = choices.find((p) => p.id === current)?.name ?? project?.name;
@@ -180,6 +221,18 @@ export function App({ controller, projects }: { controller: BoardController; pro
       <LoadingTab tab={target.tab} />
     </div>
   );
+  const notable = restarting || (version && !["current", "updating"].includes(version.state));
+  const notice = notable && !(putAway && !restarting) && (
+    <Suspense>
+      <Update
+        {...{ projects, snapshot, restarting, current, wanted }}
+        away={() => {
+          setPutAway(true);
+          focusSoon("aside .updateAway, .toggle");
+        }}
+      />
+    </Suspense>
+  );
   const rail = (
     <>
       <nav aria-label="Main" onClickCapture={() => open(false)}>
@@ -195,13 +248,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
             <Icon name={e.page} size={17} />
             {e.label}
             {e.page === "inbox" && !all && data && data.total !== "0" && (
-              <span className="badge">
+              <span className={fresh ? "badge" : "badge old"}>
                 <Count inline="link" value={data.total} />
               </span>
             )}
           </a>
         ))}
       </nav>
+      {board && !fresh && <p className="small asOf">As of {clock(board.asOf)}</p>}
       <div className="group">Projects</div>
       <div className="projects">
         {choices.map((p) => (
@@ -217,10 +271,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
             {p.name}
           </a>
         ))}
-        {(!list && problem) || list?.state === "not_for_login" ? (
+        {(!list && isLate(snapshot.silentSince, now)) || list?.state === "not_for_login" ? (
           <p>Project list unavailable</p>
-        ) : isOld(snapshot, now) ? (
-          <p>Project list out of date</p>
+        ) : isOld(snapshot, now) && snapshot.at && (fresh || !board) ? (
+          <p className="small asOf">As of {clock(snapshot.at)}</p>
         ) : (
           !choices.length &&
           (list ? (
@@ -239,6 +293,20 @@ export function App({ controller, projects }: { controller: BoardController; pro
           if (e.target instanceof Element && e.target.closest("a")) open(false);
         }}
       >
+        {notable && putAway && !restarting && (
+          <button
+            type="button"
+            className="nav updateAway"
+            onClick={() => {
+              open(false);
+              wanted.current = true;
+              setPutAway(false);
+            }}
+          >
+            <Icon name="time" size={17} />
+            {version?.state === "available" ? "Update available" : "Factory update"}
+          </button>
+        )}
         <a
           href="#settings"
           className={selected === "settings" ? "nav selected" : "nav"}
@@ -315,21 +383,27 @@ export function App({ controller, projects }: { controller: BoardController; pro
               setWish={setWish}
               onBoard={onBoard}
             />
-            {!global && !all && !loading && (
+            {!global && !loading && (!all || (board && !fresh)) && (
               <span className="live" role="status" title={board ? `Updated ${age(board.asOf, now)}` : undefined}>
                 <i className={fresh ? "health" : "health warn"} />
                 {fresh
                   ? "Live"
                   : board
-                    ? "Out of date"
+                    ? `As of ${clock(board.asOf)}`
                     : connection.problem === "no_project"
                       ? "No project"
                       : "Offline"}
               </span>
             )}
           </header>
-          <main id="content" ref={main} tabIndex={-1}>
-            {!loading && global && (
+          <main
+            id="content"
+            ref={main}
+            tabIndex={-1}
+            className={board && !fresh && !all && !global ? "old" : undefined}
+          >
+            {!full && notice}
+            {connection.state !== "loading" && global && (
               <Suspense fallback={outline}>
                 <Factory
                   {...{ projects, snapshot, state, first, controller, choices, current }}
@@ -337,10 +411,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 />
               </Suspense>
             )}
-            {!global && !all && !loading && !fresh && (
+            {!global && (late || (!all && !board && !loading)) && (
               <Notice>
-                {connection.problem && PROBLEMS[connection.problem]}{" "}
-                {board && `Last updated ${age(board.asOf, now)}. Showing an old answer.`}
+                {"problem" in connection && connection.problem && PROBLEMS[connection.problem]}{" "}
                 <button type="button" onClick={controller.refresh}>
                   Refresh
                 </button>
@@ -359,7 +432,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 <AllProjects {...{ controller, state, current, choices, snapshot, page }} />
               </Suspense>
             ) : page.page === "analytics" && !global && board ? (
-              <Suspense fallback={outline}>{!full && <Analytics {...{ page, controller, state }} />}</Suspense>
+              <Suspense fallback={outline}>{!full && <Analytics {...{ page, controller, state, fresh }} />}</Suspense>
             ) : agents && !global && board && data ? (
               <Suspense fallback={outline}>
                 <Agents
@@ -373,6 +446,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 <BoardPage
                   key={board.projectId}
                   {...{ board, data, controller, state }}
+                  paused={version?.state === "waiting" || version?.state === "due"}
                   pending={target ? undefined : pending}
                   base={page}
                 />
@@ -415,7 +489,21 @@ export function App({ controller, projects }: { controller: BoardController; pro
                   key={JSON.stringify([current, itemId])}
                   pending={pending}
                   setWish={setWish}
-                  {...{ itemId, board, controller, state, page, full, target, name, fresh, toggle, historical }}
+                  {...{
+                    itemId,
+                    board,
+                    controller,
+                    state,
+                    page,
+                    full,
+                    target,
+                    name,
+                    fresh,
+                    toggle,
+                    historical,
+                    notice,
+                    late,
+                  }}
                 />
               ) : null}
             </TicketDialog>

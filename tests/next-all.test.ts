@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createBoardController } from "../src/page/controller.ts";
 import { liveSource } from "../src/page/live-source.ts";
-import { together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
+import { type Answer, together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
 import { hashOf, routeOf } from "../src/page/routes.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { ProjectRow } from "../src/projects.ts";
@@ -55,38 +55,58 @@ const other = { ...board, projectId: "second" };
 // Why: IDs are local to a project. A missing project leaves the factory totals unknown.
 test("matching runs, requests and deliveries count separately and only fresh boards contribute", () => {
   const answers = new Map([
-    ["proj-1", board],
-    ["second", other],
+    ["proj-1", { board }],
+    ["second", { board: other }],
   ]);
   const all = together(choices, answers, BASE_NOW, false);
   assert.deepEqual([all.agents, all.total, all.deliveries], ["2", "2", "2"]);
   assert.equal(all.projects.length, 2);
   const older = together(
     choices,
-    new Map(answers).set("second", { ...other, older: true, approvals: null }),
+    new Map(answers).set("second", { board: { ...other, older: true, approvals: null } }),
     BASE_NOW,
     false,
   );
   assert.deepEqual([older.total, older.deliveries, older.deliveriesComplete], ["?", "2", false]);
-  for (const value of [null, { ...other, asOf: new Date(BASE_NOW - 60001).toISOString() }, board]) {
-    const partial = together(
+  // An old answer keeps its numbers, and the totals say from when they are.
+  const asOf = new Date(BASE_NOW - 60_001).toISOString();
+  for (const [answer, from] of [
+    [{ board: { ...other, asOf } }, asOf],
+    [{ board: other, since: BASE_NOW - 1 }, other.asOf],
+  ] as const) {
+    const kept = together(choices, new Map<string, Answer>(answers).set("second", answer), BASE_NOW, false);
+    assert.deepEqual([kept.agents, kept.total, kept.deliveries, kept.asOf], ["2", "2", "2", from]);
+    assert.equal(kept.known[1]?.data.fresh, false);
+  }
+  assert.equal(all.asOf, undefined);
+  // Without any answer nothing is said until the silence is longer than an update.
+  for (const [since, total, problem] of [
+    [BASE_NOW - 179_999, "…", undefined],
+    [BASE_NOW - 180_000, "?", "Unavailable"],
+  ] as const) {
+    const silent = together(
       choices,
-      new Map([
-        ["proj-1", board],
-        ["second", value],
+      new Map<string, Answer>([
+        ["proj-1", { board }],
+        ["second", { since }],
       ]),
       BASE_NOW,
       false,
     );
-    assert.deepEqual([partial.agents, partial.total, partial.deliveries], ["?", "?", "1"]);
-    assert.equal(partial.projects[1]?.problem, value?.projectId === "second" ? "Out of date" : "Unavailable");
+    assert.deepEqual([silent.agents, silent.total, silent.deliveries], [total, total, "1"]);
+    assert.equal(silent.projects[1]?.problem, problem);
   }
-  const gaps = together(choices, new Map([["proj-1", { ...board, approvals: null, older: true }]]), BASE_NOW, false);
-  assert.deepEqual([gaps.total, gaps.agents, gaps.deliveries], ["?", "?", "1"]);
+  const gaps = together(
+    choices,
+    new Map([["proj-1", { board: { ...board, approvals: null, older: true } }]]),
+    BASE_NOW,
+    false,
+  );
+  assert.deepEqual([gaps.total, gaps.agents, gaps.deliveries], ["…", "…", "1"]);
   assert.equal(gaps.projects[1]?.loading, true);
   const limited = together(choices, answers, BASE_NOW, true);
   assert.deepEqual([limited.total, limited.deliveries], ["?", "2"]);
-  assert.equal(together(choices, new Map(), BASE_NOW, false).total, "?");
+  assert.equal(together(choices, new Map(), BASE_NOW, false).total, "…");
 });
 
 // Why: work in a project that is starting can't be read. Without its name the other totals would look complete.
@@ -104,7 +124,15 @@ test("a project that can't be opened yet is named and leaves the totals incomple
     closed.map(({ id }) => id),
     ["later"],
   );
-  const all = together([...choices.slice(0, 1), ...closed], new Map([["proj-1", board]]), BASE_NOW, false);
+  const all = together(
+    [...choices.slice(0, 1), ...closed],
+    new Map<string, Answer>([
+      ["proj-1", { board }],
+      ["later", { since: 0 }],
+    ]),
+    BASE_NOW,
+    false,
+  );
   assert.deepEqual([all.agents, all.total, all.deliveries], ["?", "?", "1"]);
   assert.match(all.projects[1]?.project.name ?? "", /^later · /);
 });
@@ -129,7 +157,7 @@ test("a list reads each other board once, limits concurrency and cancels on sign
   const controller = createBoardController(source, clock);
   controller.start();
   await clock.tick(0);
-  let answers: ReadonlyMap<string, Board | null> = new Map();
+  let answers: ReadonlyMap<string, Answer> = new Map();
   const { follow } = watchBoards(
     controller.readProject,
     (a) => {
@@ -143,10 +171,10 @@ test("a list reads each other board once, limits concurrency and cancels on sign
   assert.deepEqual(calls, ["one", "two", "three"]);
   await clock.tick(0);
   assert.deepEqual(calls, ["one", "two", "three", "four"]);
-  assert.equal(answers.get("two"), null, "mismatched answer");
+  assert.equal(answers.get("two")?.board, undefined, "mismatched answer");
   await clock.tick(15000);
   assert.ok(calls.includes("five"));
-  assert.equal(answers.get("one"), null);
+  assert.deepEqual(Object.keys(answers.get("one") ?? {}), ["since"]);
   assert.ok(aborted.includes("one"));
   source.signOut();
   assert.ok(aborted.includes("five"));
@@ -207,7 +235,7 @@ test("retry asks only for the failed board, once, before the next poll", async (
 test("a paused project list keeps the last board until the next answer", async () => {
   const clock = fakeClock();
   let current = other;
-  let answers: ReadonlyMap<string, Board | null> = new Map();
+  let answers: ReadonlyMap<string, Answer> = new Map();
   const { follow } = watchBoards(
     (_, receive) => {
       const timer = clock.setTimeout(() => receive({ ok: true, value: current, at: current.asOf }), 1);
@@ -220,13 +248,13 @@ test("a paused project list keeps the last board until the next answer", async (
   );
   follow(["second"]);
   await clock.tick(1);
-  assert.equal(answers.get("second"), other);
+  assert.deepEqual(answers.get("second"), { board: other });
   current = { ...other, items: [] };
   follow(["second"], true);
   await clock.tick(6000);
   follow(["second"]);
-  assert.equal(answers.get("second"), other);
+  assert.deepEqual(answers.get("second"), { board: other });
   await clock.tick(1);
-  assert.equal(answers.get("second"), current);
+  assert.deepEqual(answers.get("second"), { board: current });
   follow([]);
 });

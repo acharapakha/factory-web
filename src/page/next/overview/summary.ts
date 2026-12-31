@@ -61,11 +61,11 @@ export function firstNeeds<N extends Need>(needs: readonly N[]): { first: readon
   return { first, more: needs.length - first.length };
 }
 
-/** Whether nothing waits but what is decided. `total` is exact only for a whole and fresh answer. */
+/** Whether nothing waits but what is decided. Only a whole and fresh answer can tell. */
 export const caughtUp = (
-  { needs, total }: { needs: readonly Need[]; total: string },
+  { needs, total, fresh }: { needs: readonly Need[]; total: string; fresh: boolean },
   taken: ReadonlySet<string>,
-): boolean => total !== "?" && needs.every((n) => n.decides && taken.has(n.decides));
+): boolean => fresh && total !== "?" && needs.every((n) => n.decides && taken.has(n.decides));
 
 function attention(card: Card, row: Board["items"][number] | undefined) {
   const status = row?.status.status;
@@ -126,6 +126,9 @@ export function count(n: number, partial: boolean) {
   return partial ? "?" : String(n);
 }
 
+/** A number that nobody has read yet. A skeleton stands in its place. */
+export const COMING = "…";
+
 export function countText(value: string) {
   return value === "?" ? "unknown" : value;
 }
@@ -134,9 +137,14 @@ export function noDeliveries(complete: boolean) {
   return complete ? "Nothing delivered yet." : "No deliveries from today are loaded.";
 }
 
-export function summary(board: Board, clock: number, fresh: boolean, oldest = false) {
-  const view = viewOf(board, clock, fresh);
-  const { rows, total, counts } = decisionsOf(board, clock, fresh, oldest ? "oldest" : "critical", view);
+/**
+ * An old board is told as it was when it was read, with its numbers. The page says from when it is. `fresh` stays false
+ * for it, so that nothing can be decided from it.
+ */
+export function summary(board: Board, now: number, fresh: boolean, oldest = false) {
+  const clock = fresh ? now : Date.parse(board.asOf);
+  const view = viewOf(board, clock);
+  const { rows, total, counts } = decisionsOf(board, clock, true, oldest ? "oldest" : "critical", view);
   const allRead = counts.approval.complete && counts.question.complete;
   const missing = openElsewhere(board);
   const limited = missing === undefined ? board.older : missing > 0;
@@ -150,16 +158,14 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     .filter((c) => c.state !== "taken_over" && !asked.has(c.itemId))
     .toSorted((a, b) => Number(waitingForAgent(b.agentWork)) - Number(waitingForAgent(a.agentWork)));
   const unknown = view.unknown.filter((c) => !asked.has(c.itemId));
-  const incomplete = fresh
-    ? [
-        !counts.approval.complete && "approvals",
-        !counts.question.complete && "questions",
-        !counts.step.complete && "manual steps",
-        !counts.attention.complete && "open tickets",
-      ]
-        .filter(Boolean)
-        .join(", ")
-    : "";
+  const incomplete = [
+    !counts.approval.complete && "approvals",
+    !counts.question.complete && "questions",
+    !counts.step.complete && "manual steps",
+    !counts.attention.complete && "open tickets",
+  ]
+    .filter(Boolean)
+    .join(", ");
   const needs = rows.map((row): Need => {
     const { id, itemId: item, ticket, since: at, warning } = row;
     const common = { id, item, ticket, at };
@@ -226,11 +232,11 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     }
   });
 
-  const runs = runsOf(board, fresh);
+  const runs = runsOf(board, true);
   const unlisted = new Set(runs.unlisted);
-  const missingTasks = fresh
-    ? [...new Set(board.items.flatMap(({ status, ticket }) => (unlisted.has(status.itemId) ? [ticket.key] : [])))]
-    : [];
+  const missingTasks = [
+    ...new Set(board.items.flatMap(({ status, ticket }) => (unlisted.has(status.itemId) ? [ticket.key] : []))),
+  ];
   const byItem = Map.groupBy(runs.running, (run) => run.itemId);
   const working = new Set(byItem.keys());
   const preparing = new Set(
@@ -245,6 +251,7 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     incomplete,
     missingTasks,
     now: view.now,
+    asOf: board.asOf,
     fresh,
     work,
     takenOver,
@@ -256,11 +263,11 @@ export function summary(board: Board, clock: number, fresh: boolean, oldest = fa
     runs,
     waiting: count(runs.waiting.length, !runs.complete || !allRead),
     held: count(runs.held.length, !runs.complete || !allRead),
-    agents: count(runs.running.length, !fresh || !runs.complete),
+    agents: count(runs.running.length, !runs.complete),
     total: count(total.known, !total.complete || missingTasks.length > 0),
     active: count(work.length, partial || !allRead),
     deliveries: String(today.length),
-    deliveriesComplete: fresh && !partial && !board.older && delivered.every((c) => !!c.at),
+    deliveriesComplete: !partial && !board.older && delivered.every((c) => !!c.at),
   };
 }
 

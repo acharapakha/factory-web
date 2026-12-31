@@ -1,15 +1,15 @@
 import { sayingOf } from "../../checkpoints.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { stageName } from "../../path.ts";
-import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
-import { itemOf, looks, unknownTrackerState } from "../../view.ts";
+import { isLate } from "../../silence.ts";
+import { clock, itemOf, looks, unknownTrackerState } from "../../view.ts";
 import { phaseName } from "../agents/phase.ts";
 import { LoadingPage } from "../Loading.tsx";
 import { type ListRoute, overview } from "../navigation.ts";
 import { AgentLink, Decisions, Section } from "../overview/Overview.tsx";
-import { noDeliveries } from "../overview/summary.ts";
+import { COMING, noDeliveries } from "../overview/summary.ts";
 import { TicketCard } from "../overview/TicketCard.tsx";
 import type { Options } from "../shell/Scope.tsx";
 import { Count, countReason } from "../ui/Count.tsx";
@@ -69,11 +69,12 @@ export default function AllProjects(props: Props) {
     state: { now },
   } = props;
   const { answers } = useBoards(props);
-  const old = isOld(snapshot, now);
+  const silent = isLate(snapshot.silentSince, now);
   const limited = snapshot.list?.state === "older";
   const closed = unopened(snapshot.list);
-  for (const { id } of closed) answers.set(id, null);
-  const all = together([...choices, ...closed], answers, now, old || limited, page.choices.oldest === "1");
+  // Nobody serves these, so there is nothing to wait for.
+  for (const { id } of closed) answers.set(id, { since: 0 });
+  const all = together([...choices, ...closed], answers, now, limited, page.choices.oldest === "1");
   const { known, needs, gaps } = all;
   const stopping = known.some(({ data }) => rowsOf(data, "stopping").length);
   const inbox = page.page === "inbox";
@@ -99,7 +100,15 @@ export default function AllProjects(props: Props) {
           <div className={list ? "surface rows" : "cards"}>{rows}</div>
         ) : (
           <p>
-            {list ? noDeliveries(all.deliveriesComplete) : total === "0" ? "No active runs" : "Active work is unknown."}
+            {total === COMING ? (
+              <Skeleton />
+            ) : list ? (
+              noDeliveries(all.deliveriesComplete)
+            ) : total === "0" ? (
+              "No active runs"
+            ) : (
+              "Active work is unknown."
+            )}
           </p>
         )}
         {kind === "today" && rows.length > 0 && (
@@ -116,7 +125,7 @@ export default function AllProjects(props: Props) {
         const run = "runId" in row ? row.runId : undefined;
         const step = running && sayingOf(board, run);
         const phase = "phase" in row ? phaseName(row.phase) : undefined;
-        const status = itemOf(board, row.itemId, data.now, data.fresh).card?.presentation;
+        const status = itemOf(board, row.itemId, data.now).card?.presentation;
         const href =
           project.url +
           hashOf({ kind: "page", page: "agents", choices: {}, peek: { name: row.itemId, tab: running ? 1 : 0 } });
@@ -158,24 +167,37 @@ export default function AllProjects(props: Props) {
         {rows.length ? (
           <div className="surface rows">{rows}</div>
         ) : (
-          <p>{all.agents === "0" ? (stopping ? "No other active runs" : "No active runs") : "Agent count unknown"}</p>
+          <p>
+            {all.agents === COMING ? (
+              <Skeleton />
+            ) : all.agents === "0" ? (
+              stopping ? (
+                "No other active runs"
+              ) : (
+                "No active runs"
+              )
+            ) : (
+              "Agent count unknown"
+            )}
+          </p>
         )}
       </>
     );
   }
   if (!choices.length)
-    return !snapshot.problem && !snapshot.list ? (
+    return !silent && !snapshot.list ? (
       <LoadingPage page={page} />
     ) : (
       <Notice>Project list unavailable. Totals unknown.</Notice>
     );
   return (
-    <>
+    <div className={all.asOf ? "old" : undefined}>
       {limited && <Notice>This factory only lists projects available to this login. Totals may be incomplete.</Notice>}
-      {old && <Notice>Project list out of date. Totals may be incomplete.</Notice>}
       <div className="surface rows projectTotals">
         <div className="row wrap">
-          <strong className="grow">All projects</strong>
+          <strong className="grow">
+            All projects{all.asOf && <span className="small"> · As of {clock(all.asOf)}</span>}
+          </strong>
           <Counts data={all} />
           <span className="visuallyHidden">{totalsReason(all)}</span>
         </div>
@@ -186,6 +208,7 @@ export default function AllProjects(props: Props) {
             </span>
             <span className="grow">
               {project.name}
+              {data && !data.fresh && <span className="small"> · As of {clock(data.asOf)}</span>}
               {data?.incomplete && <span className="sub orange">Incomplete information about {data.incomplete}</span>}
             </span>
             {data ? <Counts data={data} /> : loading ? <Skeleton /> : <span className="orange">{problem}</span>}
@@ -193,7 +216,7 @@ export default function AllProjects(props: Props) {
           </a>
         ))}
       </div>
-      {gaps && <p className="muted small">Only fresh answers count.</p>}
+      {gaps && <p className="muted small">Only projects that could be read count.</p>}
       {agents ? (
         <>
           {runs("running", "Running agents")}
@@ -210,7 +233,8 @@ export default function AllProjects(props: Props) {
             data={{
               needs,
               total: all.total,
-              fresh: true,
+              fresh: !all.asOf,
+              asOf: all.asOf ?? "",
               incomplete: "",
               missingTasks: all.known.flatMap(({ data, project }) =>
                 data.missingTasks.map((ticket) => `${ticket} (${project.name})`),
@@ -230,6 +254,6 @@ export default function AllProjects(props: Props) {
           )}
         </>
       )}
-    </>
+    </div>
   );
 }

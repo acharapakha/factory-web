@@ -1,6 +1,7 @@
 // The projects of the factory: the list of them, and one set of reads and presses for each.
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { boardActions, NOT_SENT, type Outcome, type Press } from "./actions.ts";
+import { type Version, versionIn } from "./new-version.ts";
 import { boardReads, ReadFailed } from "./reads.ts";
 
 type Client = ReturnType<typeof createClient>;
@@ -10,7 +11,7 @@ type Row = Answer["projects"][number];
 export type ProjectRow = Omit<Row, "found" | "environment" | "proposedDevcontainer"> & {
   readonly setup?: Pick<NonNullable<Row["found"]>, "model" | "effort" | "workType" | "baseBranch">;
 };
-export type ProjectList =
+type Projects =
   | {
       readonly state: "listed";
       readonly rows: readonly ProjectRow[];
@@ -20,8 +21,15 @@ export type ProjectList =
   /** This factory can't list projects. It says only which ones this login opens. */
   | { readonly state: "older"; readonly projectIds: readonly string[] }
   | { readonly state: "not_for_login" };
+/**
+ * The list also says whether the factory has a newer version, because both belong to the whole factory. Null when that
+ * can't be read, and absent when this factory or login doesn't tell it.
+ */
+export type ProjectList = Projects & { readonly version?: Version | null };
 
 const WITHIN_MS = 30_000;
+/** The list of projects doesn't wait longer than this for what is only an addition to it. */
+const VERSION_WITHIN_MS = 2_000;
 const TEXT_LIMIT = 200;
 /** Names and teams are somebody else's text. The server writes out their invisible signs, as in every answer. */
 const cut = <T extends object>(value: T): T =>
@@ -50,10 +58,33 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
   let known: ReadonlySet<string> = new Set([login.projectId]);
   let last: { readonly answer: Promise<ProjectList>; readonly at: number; over: boolean } | undefined;
 
+  async function version(operations: readonly string[]): Promise<Pick<ProjectList, "version">> {
+    if (!operations.includes("GetNewVersion")) return {};
+    try {
+      const answer = await client.getNewVersion({ timeoutMs: VERSION_WITHIN_MS });
+      return { version: versionIn(answer, operations.includes("ChooseNewVersion")) };
+    } catch (error) {
+      return error instanceof ApiError && error.problem.code === "access_denied" ? {} : { version: null };
+    }
+  }
+
   async function ask(): Promise<ProjectList> {
     const call = { timeoutMs: WITHIN_MS };
     try {
       const { operations, authorizedChoices } = await client.getCapabilities(call);
+      const [projects, newer] = await Promise.all([listed(operations, authorizedChoices), version(operations)]);
+      return { ...projects, ...newer };
+    } catch (error) {
+      const code = error instanceof ApiError ? error.problem.code : undefined;
+      if (code === "access_denied") return { state: "not_for_login" };
+      console.error(`The factory gave no usable list of projects: ${code ?? "no answer"}`);
+      throw new ReadFailed(code === "unauthenticated" ? "login_refused" : "no_answer");
+    }
+  }
+
+  async function listed(operations: readonly string[], authorizedChoices: readonly string[]): Promise<Projects> {
+    const call = { timeoutMs: WITHIN_MS };
+    try {
       if (!operations.includes("ListInstanceProjects")) {
         return { state: "older", projectIds: [...new Set([login.projectId, ...authorizedChoices])] };
       }
@@ -72,10 +103,9 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
         ...(closed !== undefined && { closedBecause: closed }),
       });
     } catch (error) {
-      const code = error instanceof ApiError ? error.problem.code : undefined;
-      if (code === "access_denied") return { state: "not_for_login" };
-      console.error(`The factory gave no usable list of projects: ${code ?? "no answer"}`);
-      throw new ReadFailed(code === "unauthenticated" ? "login_refused" : "no_answer");
+      // Whoever may not list the projects can still learn of the update.
+      if (error instanceof ApiError && error.problem.code === "access_denied") return { state: "not_for_login" };
+      throw error;
     }
   }
 
@@ -114,11 +144,12 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
 
   /**
    * Carries out a press of the page that shows the project `shown`. A stop or a start names its own project, which has to
-   * be one that the factory lists, as for every read. An addition is about none. Undefined without such a project.
+   * be one that the factory lists, as for every read. An addition and an update are about none. Undefined without such a
+   * project.
    */
   async function act(press: Press, shown?: string): Promise<Outcome | undefined> {
     const { action } = press;
-    if (action.kind === "add_project") return addition(press).finally(forget);
+    if (action.kind === "add_project" || action.kind === "choose_version") return addition(press).finally(forget);
     const isControl = action.kind === "stop_project" || action.kind === "start_project";
     let project: Project | undefined;
     try {

@@ -5,10 +5,10 @@ import { sayingOf } from "../../checkpoints.ts";
 import { type BoardController, type BoardSnapshot, type Live, RUN_OVER } from "../../controller.ts";
 import { lasted } from "../../live.ts";
 import { stageName } from "../../path.ts";
-import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { type AutomatedWait, type HeldItem, type RunRow, WORKING } from "../../runs.ts";
+import { isLate } from "../../silence.ts";
 import { type Card, capacity, itemOf } from "../../view.ts";
 import { count, type Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
@@ -19,7 +19,7 @@ import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
-import { activityList, activityText } from "./activity.ts";
+import { activityList, activityText, asRead } from "./activity.ts";
 import { phaseName } from "./phase.ts";
 import "./agents.css";
 
@@ -33,20 +33,24 @@ interface Props {
   name: string;
 }
 
-function useActivity({ controller, data: { runs }, covered }: Props) {
+function useActivity({ controller, data: { runs, fresh }, covered }: Props) {
   const [answers, publish] = useState<ReadonlyMap<string, Live>>(new Map());
-  const follow = useMemo(() => activityList(controller.readActivity, publish), [controller]);
+  // When the whole factory is away, the page has to know it at once.
+  const follow = useMemo(
+    () => activityList(controller.readActivity, publish, undefined, controller.refresh),
+    [controller],
+  );
   useLayoutEffect(() => {
     const ids = runs.running.map((run) => run.runId);
     function update() {
-      follow(ids, covered || document.hidden || !runs.fresh);
+      follow(ids, covered || document.hidden || !fresh);
     }
     update();
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
-  }, [runs, covered, follow]);
+  }, [runs, fresh, covered, follow]);
   useLayoutEffect(() => () => follow([]), [follow]);
-  return answers;
+  return useMemo(() => (fresh ? answers : asRead(answers)), [answers, fresh]);
 }
 
 function peek(name: string, running = false) {
@@ -87,7 +91,7 @@ function Worker({
   } = props;
   const info = useId();
   const { ticket, title, stage, runId, itemId, signal } = run;
-  const activity = fresh && "role" in signal ? signal : undefined;
+  const activity = "role" in signal ? signal : undefined;
   const current = activity?.state === "read" ? activity.phase : run.phase;
   const over = RUN_OVER.includes(current);
   const measured =
@@ -95,7 +99,7 @@ function Worker({
   const phase = phaseName(current);
   const role = activity?.role;
   const part = stage && stageName(stage);
-  const step = fresh && !over && sayingOf(board, runId);
+  const step = !over && sayingOf(board, runId);
   const { word, tone } = card.presentation;
   return (
     <div className={card.agentWork?.state === "quiet" && tone === "orange" ? "worker silent" : "worker"}>
@@ -134,9 +138,9 @@ function Worker({
       </div>
       <div
         id={`${info}-activity`}
-        className={!fresh || signal.state === "old" || live?.state === "unreadable" ? "snippet unavailable" : "snippet"}
+        className={signal.state === "old" || live?.state === "unreadable" ? "snippet unavailable" : "snippet"}
       >
-        {activityText(live, fresh) ?? <Skeleton />}
+        {activityText(live) ?? <Skeleton />}
       </div>
       <div className="row wrap">
         {board.operations?.includes("StopWork") && WORKING.includes(current) && (
@@ -196,8 +200,7 @@ export default function Agents(props: Props) {
   const silent = count(stale.known, !stale.complete);
   const stopping = runs.other.filter((run) => run.phase === "stopping" && run.taskState === "running");
   const { admission } = board;
-  const policyKnown =
-    fresh && !!snapshot.list && !isOld(snapshot, state.now) && !snapshot.awaitingList.includes(board.projectId);
+  const policyKnown = !!snapshot.list && !snapshot.awaitingList.includes(board.projectId);
   const results = Object.fromEntries(
     Object.entries(state.sent).filter(
       ([, p]) => p.action.kind === "stop" || p.action.kind === "cancel" || p.action.kind === "resume",
@@ -210,8 +213,8 @@ export default function Agents(props: Props) {
   ] as const;
   const cards = useMemo(() => {
     const ids = new Set([...runs.running, ...runs.automated, ...runs.waiting, ...runs.held].map((row) => row.itemId));
-    return new Map([...ids].map((id) => [id, itemOf(board, id, now, fresh).card]));
-  }, [board, runs, now, fresh]);
+    return new Map([...ids].map((id) => [id, itemOf(board, id, now).card]));
+  }, [board, runs, now]);
   const current =
     question &&
     runs[question.list].some((row) => row.itemId === question.card.itemId && runIdOf(row) === question.runId)
@@ -320,7 +323,7 @@ export default function Agents(props: Props) {
           Running · <Count inline="text" value={agents} />
         </span>
         <span>
-          {fresh && admission ? (
+          {admission ? (
             capacity(admission)
           ) : (
             <>
@@ -328,7 +331,15 @@ export default function Agents(props: Props) {
             </>
           )}
         </span>
-        <span className="muted">{policyKnown ? starts(state.project?.state, admission) : "New starts unknown"}</span>
+        <span className="muted">
+          {policyKnown ? (
+            starts(state.project?.state, admission)
+          ) : snapshot.list || isLate(snapshot.silentSince, state.now) ? (
+            "New starts unknown"
+          ) : (
+            <Skeleton />
+          )}
+        </span>
       </div>
     </div>
   );

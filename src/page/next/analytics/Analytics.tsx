@@ -191,8 +191,10 @@ export default function Analytics({
   controller,
   state: { numbers, now },
   page,
+  fresh,
 }: {
   controller: BoardController;
+  fresh: boolean;
   state: BoardSnapshot;
   page: ListRoute;
 }) {
@@ -211,8 +213,9 @@ export default function Analytics({
   const answer = numbers.state === "read" ? numbers.numbers : undefined;
   const at = Date.parse(answer?.asOf ?? "");
   const old = numbersAreOld(numbers, now);
+  // While the whole factory is away, the last answer stands as it was.
   const options = useMemo(() => selection(page.choices, at), [page.choices, at]);
-  const data = useMemo(() => options && answer && report(answer, options, old), [answer, options, old]);
+  const data = useMemo(() => options && answer && report(answer, options, old && fresh), [answer, options, old, fresh]);
   if (!answer)
     return numbers.state === "unreadable" ? (
       <Notice>Can’t read analytics. Retrying in 30 seconds.</Notice>
@@ -240,7 +243,8 @@ export default function Analytics({
   const close = () => (history.state?.analytics ? history.back() : navigate(address(choices), true));
   return (
     <div className="analytics stack">
-      {old && (
+      {old && !fresh && <p className="small">As of {clock(new Date(at).toISOString())}</p>}
+      {old && fresh && (
         <Notice>
           Analytics out of date. Last answer {clock(new Date(at).toISOString())}. Retrying every 30 seconds.
         </Notice>

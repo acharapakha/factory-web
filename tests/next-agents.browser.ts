@@ -279,18 +279,27 @@ test("Agents bounds activity reads and stops when hidden, stale or left", async 
   await page.getByRole("heading", { name: "Overview" }).waitFor();
   await quiet();
   await page.goto(`${address}/?case=old#agents`);
-  await page.getByText(/Showing an old answer/).waitFor();
+  await page
+    .locator("header")
+    .getByText(/^As of \d\d:\d\d$/)
+    .waitFor();
   await page.getByRole("button", { name: "Resume" }).waitFor();
   assert.ok(await page.getByRole("button", { name: "Resume" }).isDisabled());
   assert.equal(await page.getByRole("button", { name: "Cancel run", disabled: false }).count(), 0);
-  await page.getByText("New starts unknown").waitFor();
-  const reason = "Not everything could be read, so there may be more.";
-  assert.equal(await page.locator(".agents section .section").getByTitle(reason).count(), 3);
-  assert.equal(await page.getByText("Open tickets and limit unknown").getByTitle(reason).innerText(), "unknown");
+  assert.equal(
+    await page
+      .getByRole("main")
+      .getByText(/unknown/i)
+      .count(),
+    0,
+  );
   assert.equal(await page.locator(".silent").count(), 0);
   assert.deepEqual(await calls(), []);
+  await page.clock.install();
   await page.goto(`${address}/?case=projects-old#agents`);
-  await page.getByText("Project list unavailable").waitFor();
   await page.getByText("10 open · 12 places").waitFor();
+  assert.equal(await page.getByText(/New starts unknown|list unavailable/).count(), 0);
+  await page.clock.fastForward(180_000);
+  await page.getByText("Project list unavailable").waitFor();
   await page.getByText("New starts unknown").waitFor();
 });

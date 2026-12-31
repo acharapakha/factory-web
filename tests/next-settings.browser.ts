@@ -34,6 +34,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     colorScheme: "dark",
   });
   const page = await context.newPage();
+  await page.clock.install();
   page.setDefaultTimeout(12000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -49,6 +50,8 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     unavailable: "",
     missing: false,
     docsWork: false,
+    /** How far the clock of the page is ahead. */
+    ahead: 0,
   };
   await page.route("**/data/**", (route) => {
     const request = route.request();
@@ -81,7 +84,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     return route.fulfill({
       json: {
         projectId,
-        asOf: new Date().toISOString(),
+        asOf: new Date(Date.now() + data.ahead).toISOString(),
         items: [],
         older: false,
         approvals: [],
@@ -102,7 +105,12 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const detached = () => page.locator("dialog").waitFor({ state: "detached" });
   const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  return { page, base: `${address}/`, data, answers, presses, receipts, button, detached, fits };
+  /** Lets the factory stay away for longer than an update takes. */
+  const late = async () => {
+    data.ahead += 180_000;
+    await page.clock.fastForward(180_000);
+  };
+  return { page, late, base: `${address}/`, data, answers, presses, receipts, button, detached, fits };
 }
 
 // Why: a missing chunk must leave a way out, even on a phone where a full ticket hides the list.
@@ -290,21 +298,35 @@ test("a project press stays with its revision and receipt through list changes",
   await button("Stop").click();
   await detached();
   await page.locator("#entry-docs:focus").waitFor();
-  await page.getByText(/Old project list/).waitFor();
+  await page.getByText(/Project controls wait for a new answer/).waitFor();
   await page.locator("dd").filter({ hasText: "Refreshing…" }).waitFor();
   assert.ok(await stop.isDisabled());
   await page.getByRole("link", { name: "All projects" }).click();
-  await page.getByText(/Automatic · Starts couldn't be read/).waitFor();
-  assert.equal(await page.getByText(/New starts open/).count(), 0);
+  // Shop keeps what was known of it. Docs waits for the list that follows its Stop.
+  await page
+    .locator("#entry-shop")
+    .getByText(/Automatic · New starts open/)
+    .waitFor();
+  assert.equal(
+    await page
+      .locator("#entry-docs")
+      .getByText(/New starts/)
+      .count(),
+    0,
+  );
   assert.ok(await button("Add project").isDisabled());
   assert.equal(await page.getByText(/Connected · Last read/).count(), 0);
 });
 
 // Why: a failed first read has no previous list and needs a retry of the list itself.
 test("project settings can retry a failed first project list read", async (t) => {
-  const { page, base, data, button, fits } = await setup(t, 400, [shop, docs]);
+  const { page, base, data, button, fits, late } = await setup(t, 400, [shop, docs]);
   data.failed = true;
   await page.goto(`${base}?project=docs#settings/project`);
+  await page.locator("main .skeleton").first().waitFor();
+  await page.getByText("0 open · 8 places").waitFor();
+  assert.equal(await page.getByText(/couldn't be read/).count(), 0);
+  await late();
   await page.getByText("Projects couldn't be read.", { exact: true }).waitFor();
   assert.equal(await page.getByText(/Old project list|The project list is old/).count(), 0);
   assert.equal(await button("Stop project Docs").count(), 0);
@@ -395,8 +417,12 @@ test("settings load on demand and the tracker follows the named project, includi
   // Why: only an older factory can tell us about starts from the board alone.
   data.failed = true;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await page.getByText(/Old project list/).waitFor();
-  await explained(main.locator("#starts"), "Starts couldn't be read", "The project list is old.");
+  await page.getByText(/Project controls wait for a new answer/).waitFor();
+  await main
+    .locator("#starts")
+    .getByText(/New starts closed · Draining/)
+    .waitFor();
+  assert.ok(await button("Stop project Docs").isDisabled());
   data.failed = false;
   data.list = { state: "listed", rows: [shop] };
   await page.reload();
@@ -423,7 +449,7 @@ test("settings load on demand and the tracker follows the named project, includi
 
 // Why: selecting a project must neither move it nor lend its numbers or a failed read to another row.
 test("Settings keeps engine order and retries one project from an old System link", async (t) => {
-  const { page, base, button, data, fits } = await setup(t, 1280, [shop, docs]);
+  const { page, base, button, data, fits, late } = await setup(t, 1280, [shop, docs]);
   const main = page.locator("main");
   data.docsWork = true;
   const shopFacts = main.getByText("0 open · 3 places · 0 waiting for you · Automatic · New starts open");
@@ -461,6 +487,10 @@ test("Settings keeps engine order and retries one project from an old System lin
   }
   data.unavailable = "shop";
   await page.reload();
+  await docsFacts.waitFor();
+  await main.locator(".skeleton").first().waitFor();
+  assert.equal(await main.getByText(/couldn't be read|Open count unknown/).count(), 0);
+  await late();
   await main.getByText("This project couldn't be read.").waitFor();
   await explained(main, "Open count unknown", "The board couldn't be read.");
   await explained(main, "Waiting count unknown", "The board couldn't be read.");
@@ -475,9 +505,9 @@ test("Settings keeps engine order and retries one project from an old System lin
   );
 });
 
-// Why: an ordinary failed refresh leaves an earlier board in memory. It cannot say how tickets start now.
-test("the project page shows only fresh starts and keeps focus after Retry on a phone", async (t) => {
-  const { page, base, button, fits, data } = await setup(t, 400, [
+// Why: a failed refresh leaves an earlier board in memory. It stays with its time, and only a long silence is a problem.
+test("the project page keeps the last starts with their time and keeps focus after Retry on a phone", async (t) => {
+  const { page, base, button, fits, data, late } = await setup(t, 400, [
     {
       ...shop,
       repository: "acme/shop",
@@ -505,15 +535,15 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
   assert.equal(await starts.locator("button, input, select").count(), 0);
   data.unavailable = "shop";
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page
+    .locator("main")
+    .getByText(/^As of \d\d:\d\d\.$/)
+    .waitFor();
+  assert.deepEqual(await facts.allInnerTexts(), ["0 open · 3 places", "Automatic", "New starts open"]);
+  assert.equal(await page.getByText(/Old board answer/).count(), 0);
+  await late();
   await page.getByText(/Old board answer/).waitFor();
-  const reason = "The board answer is old.";
-  assert.equal(await facts.count(), 3);
-  for (const fact of await facts.all()) {
-    await fact.getByTitle(reason).hover();
-    assert.equal(await fact.getByTitle(reason).innerText(), "Unknown");
-    assert.ok((await fact.ariaSnapshot()).includes(`Unknown. ${reason}`));
-  }
-  assert.doesNotMatch(await starts.innerText(), /0 open · 3 places|Automatic|New starts open/);
+  assert.deepEqual(await facts.allInnerTexts(), ["0 open · 3 places", "Automatic", "New starts open"]);
   data.unavailable = "";
   await Promise.all([page.waitForRequest("**/data/board?retry=1"), button("Retry").press("Enter")]);
   await starts.getByText("New starts open").waitFor({ timeout: 3000 });
@@ -533,8 +563,10 @@ test("the project page shows only fresh starts and keeps focus after Retry on a 
   await page.locator("section:focus").filter({ hasText: "Starts" }).waitFor({ timeout: 1000 });
   data.missing = true;
   await page.getByRole("link", { name: "All projects" }).click();
-  await button("Retry Shop").waitFor();
   const row = page.locator("main .projectEntry");
+  await row.getByText(/^As of \d\d:\d\d · 0 open · 3 places/).waitFor();
+  await late();
+  await button("Retry Shop").waitFor();
   await explained(row, "Open count unknown", unreported);
   await explained(row, "Start mode unknown", unreported);
   await explained(row, "Starts couldn't be read", unreported);
@@ -564,7 +596,7 @@ test("settings keep focus when the list withdraws a control", async (t) => {
   await add.focus();
   data.failed = true;
   await refresh();
-  await main.getByText(/Old project list/).waitFor();
+  await main.getByText(/Project controls wait for a new answer/).waitFor();
   assert.ok(await add.isDisabled());
   await page.keyboard.press("Enter");
   await add.and(page.locator(":focus")).waitFor();

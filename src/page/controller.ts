@@ -24,6 +24,7 @@ import {
   withoutRead,
 } from "./presses.ts";
 import { closedText } from "./project-words.ts";
+import { isLate, lostParts } from "./silence.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemNamed, itemOf } from "./view.ts";
 
@@ -81,6 +82,8 @@ export interface QueueState {
 
 export interface BoardSnapshot {
   readonly connection: Connection;
+  /** Since when the board is asked for without an answer. */
+  readonly silentSince: number | undefined;
   readonly project: ProjectRow | undefined;
   readonly now: number;
   readonly itemId: string | undefined;
@@ -197,6 +200,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let cancelSession: Cancel | undefined;
 
   let connection: Connection = { state: "loading" };
+  let silentSince: number | undefined;
   let now = clock.now();
   let itemId: string | undefined;
   let approvalsMap: Readonly<Record<string, Asked>> = {};
@@ -242,6 +246,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let cancelNumbers: Cancel | undefined;
   let numbersTimer: TimerHandle | undefined;
   let numbersViews = 0;
+  /** The last answers of pages that were left. Whoever comes back while the factory is away finds them again. */
+  let left: { readonly queue?: QueueState; readonly numbers?: Numbers } = {};
   let projects: ProjectList | undefined;
 
   let queueOpen = false;
@@ -255,6 +261,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
   let snapshot: BoardSnapshot = {
     connection,
+    silentSince,
     project: undefined,
     now,
     itemId,
@@ -285,6 +292,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const view = current();
     snapshot = {
       connection: view.connection,
+      silentSince,
       project: view.project,
       now,
       itemId: refused ? undefined : itemId,
@@ -425,6 +433,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     cancelSession = undefined;
     clearBoardPoll();
     connection = { state: "loading" };
+    silentSince = undefined;
+    left = {};
     stopReceipts();
     presses = withoutRead(presses);
     syncEffects();
@@ -516,8 +526,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const next = clock.now() + NUMBERS_EVERY_MS;
     cancelNumbers = read({ kind: "numbers" }, (result) => {
       cancelNumbers = undefined;
-      if (result.ok) countedState = { state: "read", numbers: result.value, failed: false };
-      else countedState = countedState.state === "read" ? { ...countedState, failed: true } : { state: "unreadable" };
+      if (result.ok) left = { ...left, numbers: result.value };
+      countedState = left.numbers
+        ? { state: "read", numbers: left.numbers, failed: !result.ok }
+        : { state: "unreadable" };
       numbersTimer = clock.setTimeout(pollNumbers, next - clock.now());
       notify();
     });
@@ -544,10 +556,13 @@ export function createBoardController(source: FactorySource, clock: Clock = real
             refreshing: false,
           }
         : {
-            ...queueState,
+            ...(queueState.queue ? queueState : (left.queue ?? queueState)),
             failed: true,
             refreshing: false,
           };
+      if (result.ok) left = { ...left, queue: queueState };
+      // The queue alone can fail. When the whole factory is away, the page has to know it at once.
+      if (!result.ok && silentSince === undefined) pollBoardSoon();
       if (queuePending && visible) {
         queuePending = false;
         pollQueue(false);
@@ -756,8 +771,14 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       return;
     }
     const before = startsToRead(presses);
-    cancelBoard = read({ kind: "board", ...(retry && { retry }) }, (result) => {
+    cancelBoard = read({ kind: "board", ...(retry && { retry }) }, (answer) => {
       cancelBoard = undefined;
+      const last = connection.state === "shown" ? connection.board : undefined;
+      const lost =
+        answer.ok && last && lostParts(last, answer.value) && !isLate(silentSince ?? clock.now(), clock.now());
+      const result = lost ? ({ ok: false, problem: "no_answer" } as const) : answer;
+      const returns = result.ok && silentSince !== undefined;
+      silentSince = result.ok ? undefined : (silentSince ?? clock.now());
       if (result.ok) {
         refused = undefined;
         if (connection.state === "shown" && connection.board.projectId !== result.value.projectId) {
@@ -770,6 +791,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         connection = { state: "shown", board: result.value };
         itemId = itemNamed(result.value, itemId);
         readReceipts();
+        // Otherwise they would stay old until their next turn.
+        if (returns && queueState.failed) pollQueue(false);
+        if (returns && (countedState.state === "unreadable" || (countedState.state === "read" && countedState.failed)))
+          pollNumbers();
       } else {
         connection =
           connection.state === "shown"
@@ -947,6 +972,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     setVisible(nextVisible) {
       visible = nextVisible;
       now = clock.now();
+      // Out of sight nobody asked, so a silence begins with the next question.
+      silentSince = undefined;
       checkpoints.setVisible(visible);
       if (!visible) {
         for (const cancel of listReads) cancel();
