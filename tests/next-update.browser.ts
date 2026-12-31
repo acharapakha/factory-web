@@ -214,11 +214,7 @@ for (const width of [1280, 400]) {
     assert.equal(await notice.getByRole("button").count(), 0);
     assert.doesNotMatch(await page.locator("body").innerText(), /terminal|unknown|doesn't answer/i);
     await usable();
-    // The new factory can refuse the login until it is ready. The page stays, also with a request that was never read.
-    factory.away = "login_refused";
-    await next();
-    await seen(page.getByRole("main").getByText("Keep export fast").first());
-    await seen(notice.getByText(CALM));
+    // A request that was never read sends nobody to a terminal either.
     await page.evaluate(() => {
       location.hash = "#ticket/work/2";
     });
@@ -229,6 +225,13 @@ for (const width of [1280, 400]) {
     await page.evaluate(() => {
       location.hash = "";
     });
+    // The new factory can refuse the login until it is ready. What it refuses goes at once, and the page stays calm.
+    factory.away = "login_refused";
+    await next();
+    await page.getByText("Keep export fast").first().waitFor({ state: "detached" });
+    await seen(notice.getByText(CALM));
+    assert.doesNotMatch(await page.locator("body").innerText(), /terminal|unknown|pnpm/i);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     factory.away = undefined;
     factory.version = { state: "current", running: NEXT, waitingFor: [], sentence: "Nothing newer.", mayChoose: true };
     await next(30_000);
@@ -267,8 +270,7 @@ for (const width of [1280, 400]) {
     assert.match(before, /Name of second/);
     await open("#board");
     await seen(page.getByRole("main").getByText("Keep export fast").first());
-    // The first answer of the restart can be a refused login.
-    factory.away = "login_refused";
+    factory.away = "offline";
     await next();
     await seen(notice.getByText(CALM));
     await seen(page.getByRole("main").getByText("Keep export fast").first());
@@ -289,6 +291,20 @@ for (const width of [1280, 400]) {
     await next();
     await seen(notice.getByText(`The factory now runs version ${NEXT.slice(0, 12)}`));
     assert.equal(factory.loads, 1);
+
+    // The first answer of the restart can also be a refused login.
+    factory.version = waiting;
+    await next();
+    await seen(notice.getByText(/once it is idle/));
+    factory.away = "login_refused";
+    await next();
+    await seen(notice.getByText(CALM));
+    assert.equal(await page.getByText("Name of second").count(), 0);
+    factory.away = undefined;
+    factory.version = { state: "current", running: NEXT, waitingFor: [], sentence: "Nothing newer.", mayChoose: true };
+    await next(10_000);
+    await seen(notice.getByText(`The factory now runs version ${NEXT.slice(0, 12)}`));
+    await seen(totals.getByText("Name of second").first());
 
     // The address of a ticket whose project is gone shows the notice, too.
     factory.missing = true;

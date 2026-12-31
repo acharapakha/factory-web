@@ -11,21 +11,10 @@ import { COMING, summary } from "../overview/summary.ts";
 export interface Answer {
   /** The last one that arrived. */
   readonly board?: Board;
-  /** The last one of a project that is refused, until it is clear whether only a restart refuses it. See `shownOf`. */
-  readonly withheld?: Board;
   /** Since when no newer one comes. */
   readonly since?: number;
 }
 export type Answers = ReadonlyMap<string, Answer>;
-
-/** A refused project stays hidden unless the page's own board is refused as well: then the factory restarts. */
-export const shownOf = (answers: Answers, ownRefused: boolean) =>
-  new Map(
-    [...answers].map(([id, { withheld, ...answer }]): [string, Answer] => [
-      id,
-      withheld && ownRefused ? { ...answer, board: withheld } : answer,
-    ]),
-  );
 
 // The selected project's regular board poll occupies the fourth place.
 // Queue each returning project behind the ones that haven't answered yet.
@@ -50,8 +39,7 @@ export function watchBoards(
           id,
           (result) => {
             active.delete(id);
-            const { board, withheld, since = clock.now() } = answers.get(id) ?? {};
-            const last = board ?? withheld;
+            const { board: last, since = clock.now() } = answers.get(id) ?? {};
             const next = result.ok && result.value.projectId === id ? result.value : undefined;
             const lost = next && lostParts(last, next) && !isLate(since, clock.now());
             // A refusal is an answer, too: nothing of that project may stay on the page.
@@ -67,11 +55,6 @@ export function watchBoards(
             pump();
           },
           manual,
-          () => {
-            const { board, withheld = board, since = clock.now() } = answers.get(id) ?? {};
-            answers.set(id, { ...(withheld && { withheld }), since });
-            publish(new Map(answers));
-          },
         ),
       );
     }

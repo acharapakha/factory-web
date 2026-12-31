@@ -133,9 +133,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const main = useRef<HTMLElement>(null);
   const title = missing ? "Page unavailable" : page.page.charAt(0).toUpperCase() + page.page.slice(1);
   useEffect(() => {
-    projects.run(allowed ? "page" : "off");
+    projects.run(allowed ? "page" : connection.state === "failed" ? "refused" : "off");
     if (!allowed) open(false);
-  }, [projects, allowed]);
+  }, [projects, allowed, connection.state]);
   // Each view asks only while it is open. What it read stays for the next visit, and goes with the login.
   const [kept] = useState(() => new Map<string, Answer>());
   const [activity] = useState(() => new Map<string, Live>());
@@ -177,14 +177,6 @@ export function App({ controller, projects }: { controller: BoardController; pro
     if (mobile) open(false);
     return <SignIn controller={controller} ended={!!connection.ended} />;
   }
-  if (connection.state === "failed" && connection.problem === "login_refused")
-    return (
-      <main className="alone">
-        <Notice>{PROBLEMS.login_refused}</Notice>
-        <SignOut controller={controller} />
-      </main>
-    );
-
   const data = board && summary(board, now, fresh, page.choices.oldest === "1");
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const known = choices.find((p) => p.id === current)?.name ?? project?.name;
@@ -214,6 +206,16 @@ export function App({ controller, projects }: { controller: BoardController; pro
       />
     </Suspense>
   );
+  if (connection.state === "failed" && connection.problem === "login_refused") {
+    // Until the next answer nobody knows whether a scheduled update has begun.
+    const asking = snapshot.updating !== undefined && snapshot.versionUnread && !isLate(snapshot.updating, now);
+    return (
+      <main className="alone">
+        {restarting ? notice : asking ? <Skeleton shape="bars" /> : <Notice>{PROBLEMS.login_refused}</Notice>}
+        <SignOut controller={controller} />
+      </main>
+    );
+  }
   const ticketOutline = target && (
     <div className="stack openingTicket">
       {full && notice}

@@ -1,14 +1,14 @@
 import { useLayoutEffect, useMemo, useState } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { Options } from "../shell/Scope.tsx";
-import { type Answer, type Answers, shownOf, watchBoards } from "./boards.ts";
+import { type Answer, type Answers, watchBoards } from "./boards.ts";
 
 export function useBoards({
   controller,
   choices,
   current,
   kept,
-  state: { connection, itemId, silentSince: since, ownRefused },
+  state: { connection, itemId, silentSince: since },
 }: {
   controller: BoardController;
   state: BoardSnapshot;
@@ -34,7 +34,7 @@ export function useBoards({
     return () => document.removeEventListener("visibilitychange", update);
   }, [choices, current, follow, ticketOpen]);
   useLayoutEffect(() => () => follow([...kept.keys()], true), [follow, kept]);
-  const answers = shownOf(others, ownRefused);
+  const answers = new Map(others);
   // While the page's own board is silent, what was read of the others before is no present answer either.
   if (since !== undefined)
     for (const [id, answer] of answers)

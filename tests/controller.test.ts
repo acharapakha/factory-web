@@ -1158,42 +1158,20 @@ test("a first answer without the approvals counts as none until the silence is l
   assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board });
 });
 
-// Why: a new factory can refuse the login until it is ready. Only a refusal that lasts may take the page away.
-test("a refused login keeps the board only while the factory restarts as it said", async (t) => {
+// Why: a refusal takes the project away in every case. That the factory restarts stays known, so the page can say so.
+test("a refused login takes the board away at once, also while the factory restarts as it said", async (t) => {
   const clock = fakeClock();
-  const board = sampleBoard();
-  const source = scenarioSource({ initial: { board }, now: BASE_NOW });
+  const source = scenarioSource({ initial: { board: sampleBoard() }, now: BASE_NOW });
   const controller = createBoardController(source, clock);
   t.after(() => controller.stop());
   controller.start();
   await flush();
-  controller.setRestart({ toldAt: BASE_NOW - 120_000, begun: true });
+  controller.setRestart({ toldAt: BASE_NOW, begun: true });
   source.update({ board: refused }, false);
   await clock.tick(5_000);
-  assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board, problem: "no_answer" });
-  assert.equal(controller.getSnapshot().restarting, true);
-  await clock.tick(60_000);
   checkRefusal(controller);
-});
-
-// Why: the last agent can finish between two reads, so the first thing the page hears of the restart can be a refusal.
-test("a refused login is no answer when a scheduled update can have begun, unless the factory goes on answering", async (t) => {
-  const clock = fakeClock();
-  const board = sampleBoard();
-  const source = scenarioSource({ initial: { board }, now: BASE_NOW });
-  const controller = createBoardController(source, clock);
-  t.after(() => controller.stop());
-  controller.start();
-  await flush();
-  controller.setRestart({ toldAt: BASE_NOW, begun: false });
-  source.update({ board: refused }, false);
-  await clock.tick(5_000);
-  assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board, problem: "no_answer" });
-  assert.equal(controller.getSnapshot().restarting, false);
+  assert.equal(controller.getSnapshot().restarting, true);
+  source.update({ board: sampleBoard() }, false);
   await clock.tick(5_000);
   assert.equal(controller.getSnapshot().connection.state, "shown");
-  // The list of projects still comes, so the factory didn't go, and the refusal is a real one.
-  controller.setRestart({ toldAt: clock.now() + 1, begun: false });
-  await clock.tick(5_000);
-  checkRefusal(controller);
 });

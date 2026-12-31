@@ -841,7 +841,7 @@ function updates(act: (press: Press) => Promise<Outcome>) {
       restart.now = now;
     },
     refresh() {},
-    refusedElsewhere: () => store.run("off"),
+    refusedElsewhere: () => store.run("refused"),
   });
   const read = async (
     projects?:
@@ -905,13 +905,11 @@ test("only the factory's own word makes a silence a planned update, and what run
   await store.choose("now");
   assert.ok(store.getSnapshot().updating);
   assert.ok((await read(silent)).updating);
-  // The new factory can refuse the old login for a moment. That is no answer, so the projects stay.
+  // The new factory can refuse the old login for a moment. The projects go, and its word about the update stays.
   const refused = await read({ ok: false, problem: "login_refused" });
-  assert.deepEqual(
-    [refused.list?.state, refused.problem, refused.version?.state],
-    ["listed", "login_refused", "updating"],
-  );
+  assert.deepEqual([refused.list, refused.version?.state], [undefined, "updating"]);
   assert.deepEqual(restart.now, { toldAt: refused.updating, begun: true });
+  store.run("page");
   const after = { ...told, state: "current", running: newer.available } as const;
   for (let i = 0; i < 2; i++) {
     const back = await read(after);
@@ -932,12 +930,26 @@ test("a scheduled update is a planned one as soon as the factory is silent", asy
     await read({ ...told, state: "waiting" });
     assert.equal(restart.now?.begun, false, "it still answers");
     const gone = await read(first);
-    assert.deepEqual([gone.list?.state, gone.version?.state, restart.now?.begun], ["listed", "waiting", true]);
+    assert.deepEqual([gone.version?.state, restart.now?.begun], ["waiting", true]);
+    store.run("page");
     const back = await read(after);
     assert.deepEqual(
       [back.version?.state, back.version?.running, restart.now],
       ["updated", newer.available, undefined],
     );
+  }
+  // The page's own board can be refused first. Whether that is the restart only the next answer about the update tells.
+  for (const [answer, begun] of [
+    [{ ...told, state: "waiting" }, false],
+    [silent, true],
+  ] as const) {
+    await read({ ...told, state: "waiting" });
+    store.run("refused");
+    assert.deepEqual([store.getSnapshot().list, store.getSnapshot().versionUnread], [undefined, true]);
+    await read(answer);
+    assert.equal(restart.now?.begun, begun);
+    store.run("page");
+    await read(after);
   }
   // Given up, the same version goes on, and nothing was updated.
   await read({ ...told, state: "waiting" });

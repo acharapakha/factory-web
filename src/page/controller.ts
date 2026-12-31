@@ -84,8 +84,6 @@ export interface BoardSnapshot {
   readonly connection: Connection;
   /** Since when the board is asked for without an answer. */
   readonly silentSince: number | undefined;
-  /** The last answer about the page's own board was a refusal that a restart can explain. */
-  readonly ownRefused: boolean;
   /** The factory said that it updates itself, and hasn't been away for longer than that takes. */
   readonly restarting: boolean;
   readonly project: ProjectRow | undefined;
@@ -141,19 +139,9 @@ export interface BoardController {
     query: { kind: K; id: string },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
-  /**
-   * While the factory can be restarting, a refusal is checked before it is the result. `withhold` tells of it at once:
-   * from then on the project may be shown only while `ownRefused`.
-   */
-  readProject(
-    projectId: string,
-    receive: (result: ReadResult<"board", Problem>) => void,
-    retry?: boolean,
-    withhold?: () => void,
-  ): Cancel;
+  readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
-  /** A new factory can refuse the login for a moment, so while it can be restarting that is no answer. */
   setRestart(restart: Restart | undefined): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
@@ -217,7 +205,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let connection: Connection = { state: "loading" };
   let silentSince: number | undefined;
   let restart: Restart | undefined;
-  let ownRefused = false;
   let now = clock.now();
   let itemId: string | undefined;
   let approvalsMap: Readonly<Record<string, Asked>> = {};
@@ -279,7 +266,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let snapshot: BoardSnapshot = {
     connection,
     silentSince,
-    ownRefused,
     restarting: false,
     project: undefined,
     now,
@@ -312,7 +298,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     snapshot = {
       connection: view.connection,
       silentSince,
-      ownRefused,
       restarting: restart?.begun === true && !isLate(restart.toldAt, now),
       project: view.project,
       now,
@@ -355,45 +340,22 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     return { cancel, result: promise.finally(() => clock.clearTimeout(timer)) };
   }
 
-  /** A scheduled restart hasn't begun if the factory goes on speaking of it after the page's board fell silent. */
-  function mayRestart() {
-    if (!restart || isLate(restart.toldAt, clock.now())) return false;
-    return restart.begun || silentSince === undefined || restart.toldAt <= silentSince + BOARD_EVERY_MS;
-  }
-
-  function read<Q extends ReadQuery>(
-    query: Q,
-    receive: (answer: ReadResult<Q["kind"], Problem>) => void,
-    withhold?: () => void,
-  ): Cancel {
+  function read<Q extends ReadQuery>(query: Q, receive: (answer: ReadResult<Q["kind"], Problem>) => void): Cancel {
     const within = query.kind === "queue" ? QUEUE_WITHIN_MS : READ_WITHIN_MS;
     const pending = request((signal) => source.read(query, signal), within);
     let cancelled = false;
-    let cancelCheck: Cancel | undefined;
     void pending.result.then((answer) => {
       if (cancelled) return;
-      const unready = !answer.ok && answer.problem === "login_refused" && mayRestart();
-      if (query.kind === "board" && query.projectId === undefined && ownRefused !== unready) {
-        ownRefused = unready;
-        notify();
-      }
       if (answer.ok) return receive(answer);
       if (answer.problem === "signed_out") return reset("signed_out");
-      const problem = unready ? "no_answer" : answer.problem;
       // The factory can refuse one project while the login is good. The page's own board tells when the login isn't.
       const elsewhere = query.kind === "board" && query.projectId !== undefined;
-      if (elsewhere && unready) {
-        withhold?.();
-        cancelCheck = read({ kind: "board", retry: true }, (own) =>
-          receive({ ok: false, problem: own.ok ? "login_refused" : "no_answer" }),
-        );
-      } else if (!elsewhere && (problem === "login_refused" || refused)) refuse(query);
-      else receive({ ok: false, problem });
+      if (!elsewhere && (answer.problem === "login_refused" || refused)) refuse(query);
+      else receive({ ok: false, problem: answer.problem });
     });
     return () => {
       cancelled = true;
       pending.cancel();
-      cancelCheck?.();
     };
   }
 
@@ -404,18 +366,13 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function listRead<Q extends Extract<ReadQuery, { kind: "board" | "activity" }>>(
     query: Q,
     receive: (result: ReadResult<Q["kind"], Problem>) => void,
-    withhold?: () => void,
   ): Cancel {
     if (!started || !visible || !canList() || (query.kind === "activity" && connection.state !== "shown"))
       return () => {};
-    const stop = read(
-      query,
-      (answer) => {
-        listReads.delete(cancel);
-        receive(answer);
-      },
-      withhold,
-    );
+    const stop = read(query, (answer) => {
+      listReads.delete(cancel);
+      receive(answer);
+    });
     const cancel = () => {
       listReads.delete(cancel);
       stop();
@@ -484,7 +441,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     clearBoardPoll();
     connection = { state: "loading" };
     silentSince = undefined;
-    ownRefused = false;
     left = {};
     stopReceipts();
     presses = withoutRead(presses);
@@ -1003,8 +959,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     readActivity(runId, receive) {
       return listRead({ kind: "activity", runId }, receive);
     },
-    readProject(projectId, receive, retry = false, withhold) {
-      return listRead({ kind: "board", projectId, ...(retry && { retry }) }, receive, withhold);
+    readProject(projectId, receive, retry = false) {
+      return listRead({ kind: "board", projectId, ...(retry && { retry }) }, receive);
     },
     setNumbersOpen(open) {
       numbersViews += open ? 1 : -1;
@@ -1032,7 +988,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       now = clock.now();
       // Out of sight nobody asked, so a silence begins with the next question.
       silentSince = undefined;
-      ownRefused = false;
       checkpoints.setVisible(visible);
       if (!visible) {
         for (const cancel of listReads) cancel();

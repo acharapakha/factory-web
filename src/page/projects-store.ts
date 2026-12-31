@@ -14,7 +14,7 @@ import {
   controlAnswered,
 } from "./project-presses.ts";
 import { oldAt, outdated, unready, unsent } from "./project-words.ts";
-import { type Restart, UPDATE_MS } from "./silence.ts";
+import { isLate, type Restart } from "./silence.ts";
 import type { FactorySource, Problem, ReadQuery } from "./source.ts";
 
 export interface ProjectsSnapshot {
@@ -46,7 +46,8 @@ export type Choosing =
   | { readonly state: "refused"; readonly press: Choice; readonly code: string }
   /** `from` is what the factory said before. Once it says something else, the lost answer no longer matters. */
   | { readonly state: "unknown"; readonly press: Choice; readonly from: string | undefined };
-export type Mode = "off" | "page";
+/** `refused`: the login is refused. Only whether a scheduled update has begun is asked then. */
+export type Mode = "off" | "page" | "refused";
 export type ProjectsStore = ReturnType<typeof createProjectsStore>;
 
 const PAGE_EVERY_MS = 5_000;
@@ -105,25 +106,39 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     for (const listener of listeners) listener();
   }
 
-  /** Nothing of the factory stays once the login or the session is refused. With a new board this starts anew. */
-  function clear() {
+  /**
+   * Nothing of the projects stays once the login or the session is refused. With a new board this starts anew. What the
+   * factory said of its own update outlives a refused login for as long as an update takes.
+   */
+  function clear(update = false) {
     session.abort();
     session = new AbortController();
     clearTimeout(timer);
     clearTimeout(receiptTimer);
     reading?.abort();
     leaveReceipt();
-    now = EMPTY;
+    const { version, versionAt, updating, problem } = now;
+    const kept = update && version && versionAt && updating !== undefined && !isLate(updating, Date.now());
+    now = {
+      ...EMPTY,
+      ...(kept && {
+        version: { ...version, waitingFor: [] },
+        versionAt,
+        versionUnread: true,
+        updating,
+        ...(problem && { problem }),
+      }),
+    };
     board.setProjects(undefined);
     set({});
   }
   function lose(problem: "signed_out" | "login_refused", query: ReadQuery) {
-    clear();
+    if (problem === "login_refused") now = { ...now, problem };
+    clear(problem === "login_refused");
     board.refusedElsewhere(problem, query);
   }
-  /** A new factory can refuse the login for a moment. Once it spoke of a restart, that is no answer for as long as one takes. */
   const loses = (problem: string | undefined): problem is "signed_out" | "login_refused" =>
-    problem === "signed_out" || (problem === "login_refused" && Date.now() >= (now.updating ?? 0) + UPDATE_MS);
+    problem === "signed_out" || problem === "login_refused";
 
   /** A question is about what the list said. Once that is old or different, no answer to it may be sent. */
   function judge() {
@@ -157,7 +172,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
   async function poll() {
     clearTimeout(timer);
     reading?.abort();
-    if (mode === "off" || !visible) return;
+    if (mode === "off" || !visible || (mode === "refused" && restartOf(now)?.begun !== false)) return;
     const own = new AbortController();
     reading = own;
     const signal = AbortSignal.any([own.signal, AbortSignal.timeout(READ_WITHIN_MS)]);
@@ -274,7 +289,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     run(next: Mode) {
       if (next === mode) return;
       mode = next;
-      if (mode === "off") return clear();
+      if (mode !== "page") clear(mode === "refused");
       void poll();
       void readReceipt();
     },

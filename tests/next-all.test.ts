@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createBoardController } from "../src/page/controller.ts";
 import { liveSource } from "../src/page/live-source.ts";
-import { type Answer, shownOf, together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
+import { type Answer, together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
 import { hashOf, routeOf } from "../src/page/routes.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { Problem, ReadResult } from "../src/page/source.ts";
@@ -260,56 +260,18 @@ test("a paused project list keeps the last board until the next answer", async (
   follow([]);
 });
 
-// Why: a factory that restarts can refuse everything for a moment, but a project it refuses alone has to go at once.
-test("during an update a refused project goes only if the page's own board still comes", async (t) => {
-  const clock = fakeClock();
-  const refusing = new Set<string>();
-  const source = scenarioSource({
-    initial: { board },
-    intercept: async (query) => {
-      if (query.kind !== "board") return;
-      const projectId = query.projectId ?? "proj-1";
-      if (refusing.has(projectId)) return { ok: false, problem: "login_refused" };
-      return { ok: true, value: { ...board, projectId }, at: board.asOf };
-    },
-  });
-  const controller = createBoardController(source, clock);
-  t.after(() => controller.stop());
-  controller.start();
-  await clock.tick(0);
-  const kept = new Map<string, Answer>();
-  const { follow } = watchBoards(controller.readProject, () => {}, clock, kept);
-  t.after(() => follow([], true));
-  follow(["second"]);
-  await clock.tick(0);
-  controller.setRestart({ toldAt: clock.now(), begun: true });
-  for (const id of ["proj-1", "second"]) refusing.add(id);
-  await clock.tick(5_000);
-  const shown = shownOf(kept, controller.getSnapshot().ownRefused).get("second");
-  assert.equal(shown?.board?.projectId, "second");
-  assert.equal(shown?.since, clock.now());
-  refusing.delete("proj-1");
-  await clock.tick(5_000);
-  assert.deepEqual(kept.get("second"), { since: 0 });
-  assert.equal(controller.getSnapshot().connection.state, "shown");
-});
-
-// Why: whether a refusal means a restart takes a while to find out. Until then nothing refused may stand on the page.
+// Why: the login may no longer read a refused project, so nothing of it may wait on the page for any other answer.
 for (const begun of [false, true])
-  test(`a refused project is hidden while the page's own board is asked, with the update ${begun ? "begun" : "waiting"}`, async (t) => {
+  test(`a refused project goes at once and stays away until it is read again, with the update ${begun ? "begun" : "waiting"}`, async (t) => {
     const clock = fakeClock();
-    type Reply = ReadResult<"board"> | { ok: false; problem: "offline" };
-    const refusal = { ok: false, problem: "login_refused" } as const;
-    let own: Reply | "slow" = { ok: true, value: board, at: board.asOf };
-    let second: Reply | "slow" = { ok: true, value: other, at: other.asOf };
+    let own: "answers" | "slow" = "answers";
+    let second: "answers" | "login_refused" | "no_answer" = "answers";
     const source = scenarioSource({
       initial: { board },
       intercept: async (query) => {
         if (query.kind !== "board") return;
-        const reply = query.projectId ? second : own;
-        if (reply === "slow") return new Promise<never>(() => {});
-        if (!reply.ok && reply.problem === "offline") throw new Error("offline");
-        return reply as ReadResult<"board">;
+        if (!query.projectId) return own === "slow" ? new Promise<never>(() => {}) : undefined;
+        return second === "answers" ? { ok: true, value: other, at: other.asOf } : { ok: false, problem: second };
       },
     });
     const controller = createBoardController(source, clock);
@@ -327,40 +289,23 @@ for (const begun of [false, true])
       kept,
     );
     t.after(() => follow([], true));
-    const row = () => {
-      const answers = shownOf(seen, controller.getSnapshot().ownRefused);
-      return together([{ id: "second", name: "Second", href: "" }], answers, clock.now(), false).projects[0];
-    };
     follow(["second"]);
     await clock.tick(0);
-    assert.equal(row()?.board, other);
+    assert.equal(seen.get("second")?.board, other);
     controller.setRestart({ toldAt: clock.now(), begun });
 
-    second = refusal;
+    second = "login_refused";
     own = "slow";
     await clock.tick(5_000);
-    assert.deepEqual([row()?.board, row()?.loading], [undefined, true], "hidden before the page's own board answers");
+    assert.deepEqual([seen.get("second"), kept.get("second")], [{ since: 0 }, { since: 0 }]);
+    second = "no_answer";
+    await clock.tick(5_000);
     follow(["second"], true);
     follow(["second"]);
-    assert.equal(row()?.board, undefined, "also after another page");
-    await clock.tick(15_000);
-    assert.equal(row()?.board, undefined, "silence of the page's own board proves nothing");
-
-    // Both are refused, so it is the login of a factory that restarts.
-    own = refusal;
-    controller.setRestart({ toldAt: clock.now(), begun: true });
-    await clock.tick(20_000);
-    assert.equal(row()?.board, other);
-    assert.equal(row()?.data?.fresh, false);
-
-    own = { ok: true, value: board, at: board.asOf };
-    second = "slow";
-    controller.refresh();
-    await clock.tick(0);
-    assert.equal(row()?.board, undefined, "hidden as soon as the page's own board is back");
-    second = refusal;
-    await clock.tick(25_000);
-    assert.deepEqual(kept.get("second"), { since: 0 }, "the login is good, so the refusal is a real one");
+    assert.equal(kept.get("second")?.board, undefined, "neither a silence nor another page brings it back");
+    second = "answers";
+    await clock.tick(5_000);
+    assert.equal(seen.get("second")?.board, other);
   });
 
 // Why: silence keeps the last answer also after another page was open, but a refusal has to take the project's work away.
