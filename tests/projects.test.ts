@@ -25,7 +25,7 @@ import {
   refusedFields,
   shownRows,
 } from "../src/page/project-words.ts";
-import { createProjectsStore } from "../src/page/projects-store.ts";
+import { createProjectsStore, isVersionOld } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { ReadQuery } from "../src/page/source.ts";
 import { boardProjects, type ProjectRow } from "../src/projects.ts";
@@ -237,6 +237,7 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   const refusals: string[] = [];
   const store = createProjectsStore(source, {
     setProjects: () => {},
+    setRestart: () => {},
     refresh: () => {},
     refusedElsewhere: (problem) => {
       refusals.push(problem);
@@ -419,6 +420,7 @@ async function managed(t: TestContext) {
   });
   const store = createProjectsStore(source, {
     setProjects: () => {},
+    setRestart: () => {},
     refresh: () => heard.push("refresh"),
     refusedElsewhere: (problem, query) => {
       heard.push(problem);
@@ -828,22 +830,36 @@ function updates(act: (press: Press) => Promise<Outcome>) {
   const listing = (version: Version | null) => ({ state: "listed", rows: [], version }) as const;
   const source = scenarioSource({
     initial: { board: { ok: false, problem: "no_answer" }, projects: listing(told) },
+    now: Date.now(),
     act,
   });
+  const restart: { until?: number | undefined } = {};
   const store = createProjectsStore(source, {
     setProjects() {},
+    setRestart(until) {
+      restart.until = until;
+    },
     refresh() {},
     refusedElsewhere: () => store.run("off"),
   });
-  const read = async (projects?: Version | null | { ok: false; problem: "no_answer" | "login_refused" }) => {
+  const read = async (
+    projects?:
+      | Version
+      | null
+      | { ok: false; problem: "no_answer" | "login_refused" }
+      | { state: "unread"; version: Version },
+  ) => {
     if (projects !== undefined)
-      source.update({ projects: projects && "ok" in projects ? projects : listing(projects) }, false);
+      source.update(
+        { projects: projects && ("ok" in projects || "version" in projects) ? projects : listing(projects) },
+        false,
+      );
     void store.retry();
     await setImmediate();
     return store.getSnapshot();
   };
   store.run("page");
-  return { store, read, told };
+  return { store, read, told, restart };
 }
 const silent = { ok: false, problem: "no_answer" } as const;
 
@@ -876,19 +892,25 @@ test("a lost choice leaves the update as the factory last told it, until the fac
 
 // Why: the restart follows the answer at once, so nothing else may tell the page that the silence is planned.
 test("only the factory's own word makes a silence a planned update, and what runs afterwards is named", async (t) => {
-  const { store, read, told } = updates(async () => ({ state: "done", version: { ...told, state: "updating" } }));
+  const { store, read, told, restart } = updates(async () => ({
+    state: "done",
+    version: { ...told, state: "updating" },
+  }));
   t.after(() => store.run("off"));
   await read();
   assert.equal((await read(silent)).updating, undefined);
+  assert.equal(restart.until, undefined);
   await read(told);
   await store.choose("now");
   assert.ok(store.getSnapshot().updating);
   assert.ok((await read(silent)).updating);
-  // The new factory can refuse the old login for a moment. The projects go, and that it was planned stays.
+  // The new factory can refuse the old login for a moment. That is no answer, so the projects stay.
   const refused = await read({ ok: false, problem: "login_refused" });
-  assert.deepEqual([refused.list, refused.version], [undefined, undefined]);
-  assert.ok(refused.updating);
-  store.run("page");
+  assert.deepEqual(
+    [refused.list?.state, refused.problem, refused.version?.state],
+    ["listed", "login_refused", "updating"],
+  );
+  assert.equal(restart.until, (refused.updating ?? 0) + 180_000);
   const after = { ...told, state: "current", running: newer.available } as const;
   for (let i = 0; i < 2; i++) {
     const back = await read(after);
@@ -897,4 +919,77 @@ test("only the factory's own word makes a silence a planned update, and what run
       ["updated", newer.available, undefined],
     );
   }
+});
+
+// Why: the last agent can finish between two reads, so the factory is gone before it says that the update is due.
+test("a scheduled update is a planned one as soon as the factory is silent", async (t) => {
+  const { store, read, told, restart } = updates(async () => ({ state: "unknown" }));
+  t.after(() => store.run("off"));
+  const after = { ...told, state: "current", running: newer.available } as const;
+  await read({ ...told, state: "waiting" });
+  assert.equal(restart.until, undefined, "it still answers");
+  await read(silent);
+  assert.ok(restart.until);
+  const back = await read(after);
+  assert.deepEqual(
+    [back.version?.state, back.version?.running, restart.until],
+    ["updated", newer.available, undefined],
+  );
+  // Given up, the same version goes on, and nothing was updated.
+  await read({ ...told, state: "waiting" });
+  assert.equal((await read({ ...told, state: "current" })).version?.state, "current");
+});
+
+// Why: a page that comes back into sight must not offer a choice about a version that is no longer the newest.
+test("nothing is chosen from a version that was read before the page was out of sight or a minute ago", async (t) => {
+  const presses: Press[] = [];
+  const { store, read, told } = updates(async (press) => {
+    presses.push(press);
+    return { state: "unknown" };
+  });
+  t.after(() => store.run("off"));
+  const now = await read(told);
+  assert.equal(isVersionOld(now, Date.now()), false);
+  assert.equal(isVersionOld(now, Date.now() + 61_000), true);
+  store.setVisible(false);
+  store.setVisible(true);
+  assert.equal(isVersionOld(store.getSnapshot(), Date.now()), true);
+  await store.choose("now");
+  assert.equal(presses.length, 0);
+  await setImmediate();
+  assert.equal(isVersionOld(store.getSnapshot(), Date.now()), false);
+});
+
+// Why: the factory can tell of its update while its list of projects fails. The owner still has to see and choose it.
+test("an update is told and can be chosen while the list of projects can't be read", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let told: object | undefined = newer;
+  const { login } = await factory(t, (path) =>
+    path.startsWith("/v1/capabilities")
+      ? {
+          versions,
+          authorizedChoices: [SHOP],
+          operations: ["ListInstanceProjects", "GetNewVersion", "ChooseNewVersion"],
+        }
+      : path === "/v1/instance/new-version"
+        ? told
+        : undefined,
+  );
+  const board = boardProjects(login, 60_000);
+  const { staysOpen: _, ...version } = newer;
+  assert.deepEqual(await board.list(), { state: "unread", version: { ...version, mayChoose: true } });
+  await assert.rejects(board.open(DOCS), { problem: "no_answer" });
+  told = undefined;
+  await assert.rejects(board.list(), { problem: "no_answer" });
+
+  const presses: Press[] = [];
+  const page = updates(async (press) => {
+    presses.push(press);
+    return { state: "unknown" };
+  });
+  t.after(() => page.store.run("off"));
+  const now = await page.read({ state: "unread", version: page.told });
+  assert.deepEqual([now.version?.state, now.list, now.problem], ["available", undefined, "no_answer"]);
+  await page.store.choose("now");
+  assert.equal(presses.length, 1);
 });

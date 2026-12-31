@@ -53,6 +53,8 @@ async function setup(t: TestContext, width: number, version: Version | null = av
     answer: undefined as object | undefined,
     presses: [] as { commandId: string; kind: string; choice: string }[],
     loads: 0,
+    /** The factory no longer has the project of the page. */
+    missing: false,
   };
   page.on("load", () => factory.loads++);
   const work = itemRow("work", "TICKET-12", "Keep export fast", "running", { stageId: "implement", phase: "in_turn" });
@@ -74,6 +76,8 @@ async function setup(t: TestContext, width: number, version: Version | null = av
           version: factory.version,
         },
       });
+    if (path === "/data/board" && factory.missing)
+      return route.fulfill({ status: 404, json: { problem: "no_project" } });
     if (path === "/data/board") {
       const projectId = route.request().headers()["x-board-project"] ?? "proj-1";
       const board = sampleBoard({ asOf, approvals: [openApproval({ itemId: "work" })], questions: [] });
@@ -209,12 +213,21 @@ for (const width of [1280, 400]) {
     assert.equal(await notice.getByRole("button").count(), 0);
     assert.doesNotMatch(await page.locator("body").innerText(), /terminal|unknown|doesn't answer/i);
     await usable();
-    // The new factory can refuse the login until it is ready.
+    // The new factory can refuse the login until it is ready. The page stays, also with a request that was never read.
     factory.away = "login_refused";
     await next();
-    await page.locator(".card").first().waitFor({ state: "detached" });
-    await seen(page.getByText(CALM));
-    assert.doesNotMatch(await page.locator("body").innerText(), /terminal/i);
+    await seen(page.getByRole("main").getByText("Keep export fast").first());
+    await seen(notice.getByText(CALM));
+    await page.evaluate(() => {
+      location.hash = "#ticket/work/2";
+    });
+    await seen(page.locator("#panel .skeleton").first());
+    await seen(notice.getByText(CALM));
+    await next();
+    assert.doesNotMatch(await page.locator("#panel").innerText(), /terminal|verified/i);
+    await page.evaluate(() => {
+      location.hash = "";
+    });
     factory.away = undefined;
     factory.version = { state: "current", running: NEXT, waitingFor: [], sentence: "Nothing newer.", mayChoose: true };
     await next(30_000);
@@ -235,6 +248,46 @@ for (const width of [1280, 400]) {
     await next();
     await seen(notice.getByText(/is available$/));
     assert.deepEqual(await notice.getByRole("button").allInnerTexts(), [""], "only Put away");
+    await usable();
+  });
+
+  // Why: the last agent can finish between two reads, so nothing says that the scheduled update begins now.
+  test(`a scheduled update is announced once the factory goes, and other views keep their content at ${width} px`, async (t) => {
+    const { page, base, factory, notice, next, usable } = await setup(t, width, waiting);
+    const open = (hash: string) =>
+      page.evaluate((to) => {
+        location.hash = to;
+      }, hash);
+    const totals = page.locator(".projectTotals");
+    await page.goto(`${base}/#overview?all=1`);
+    await seen(notice.getByText(/once it is idle/));
+    await page.waitForFunction(() => document.querySelectorAll(".projectTotals .skeleton").length === 0);
+    const before = (await totals.innerText()).replace(/\n?\s*· As of \d\d:\d\d/g, "");
+    assert.match(before, /Name of second/);
+    await open("#board");
+    await seen(page.getByRole("main").getByText("Keep export fast").first());
+    factory.away = "offline";
+    await next();
+    await seen(notice.getByText(CALM));
+    await open("#overview?all=1");
+    await seen(totals);
+    await next();
+    await seen(totals.getByText(/As of/).nth(2));
+    assert.equal((await totals.innerText()).replace(/\n?\s*· As of \d\d:\d\d/g, ""), before);
+    assert.doesNotMatch(await page.locator("body").innerText(), /unknown|terminal/i);
+    await usable();
+    factory.away = undefined;
+    factory.version = { state: "current", running: NEXT, waitingFor: [], sentence: "Nothing newer.", mayChoose: true };
+    await next();
+    await seen(notice.getByText(`The factory now runs version ${NEXT.slice(0, 12)}`));
+    assert.equal(factory.loads, 1);
+
+    // The address of a ticket whose project is gone shows the notice, too.
+    factory.missing = true;
+    factory.version = available;
+    await page.goto(`${base}/?project=gone#ticket/work/0`);
+    await seen(page.getByText(/This factory has no project with the ID/));
+    await seen(notice.getByRole("button", { name: "Update now" }));
     await usable();
   });
 

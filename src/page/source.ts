@@ -1,7 +1,7 @@
 // The one boundary between the web controller and where data comes from.
 
 import type { Outcome, Press } from "../actions.ts";
-import type { ProjectList } from "../projects.ts";
+import type { ProjectAnswer } from "../projects.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type {
   Activity,
@@ -49,7 +49,7 @@ export interface ReadValues {
   readonly usage: ItemUsage;
   readonly talk: Talk;
   readonly receipt: Outcome;
-  readonly projects: ProjectList;
+  readonly projects: ProjectAnswer;
   readonly review: Review;
   readonly checkpoints: Visits;
   readonly activity: Activity;

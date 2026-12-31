@@ -10,13 +10,14 @@ import {
 } from "react";
 import mark from "/assets/mark-light.svg";
 import type { Attempt } from "../../reads.ts";
-import type { BoardController, BoardSnapshot } from "../controller.ts";
+import type { BoardController, BoardSnapshot, Live } from "../controller.ts";
 import { PROBLEMS } from "../parts.tsx";
 import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
-import { isLate, UPDATE_MS } from "../silence.ts";
+import { isLate } from "../silence.ts";
 import { age, clock, isFresh } from "../view.ts";
+import type { Answer } from "./all/boards.ts";
 import { LoadingPage, LoadingTab, ticketTabs } from "./Loading.tsx";
 import { boardRoute, closeTicket, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
@@ -95,19 +96,13 @@ function focusSoon(selector: string) {
 
 export function App({ controller, projects }: { controller: BoardController; projects: ProjectsStore }) {
   const given = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const { connection, project, now, itemId } = given;
+  const { connection, project, now, itemId, restarting } = given;
   const late = isLate(given.silentSince, now);
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const state = fresh || late ? given : asRead(given);
   const snapshot = useSyncExternalStore(projects.subscribe, projects.getSnapshot);
   const { list, problem } = snapshot;
-  const { version, updating } = snapshot;
-  // The factory said so before it went. Later than this it isn't the update any more. An update that is only due has
-  // begun once the factory is silent.
-  const restarting =
-    updating !== undefined &&
-    now - updating < UPDATE_MS &&
-    (version?.state !== "due" || snapshot.problem !== undefined);
+  const { version } = snapshot;
   const loading =
     connection.state === "loading" ||
     (connection.state === "failed" && !late && ["offline", "no_answer"].includes(connection.problem));
@@ -141,6 +136,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
     projects.run(allowed ? "page" : "off");
     if (!allowed) open(false);
   }, [projects, allowed]);
+  // Each view asks only while it is open. What it read stays for the next visit, and goes with the login.
+  const [kept] = useState(() => new Map<string, Answer>());
+  const [activity] = useState(() => new Map<string, Live>());
+  useLayoutEffect(() => {
+    if (allowed) return;
+    kept.clear();
+    activity.clear();
+  }, [allowed, kept, activity]);
   useEffect(() => {
     const phone = matchMedia("(max-width:760px)");
     function resize() {
@@ -157,14 +160,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const wanted = useRef(false);
   const board = connection.state === "shown" ? connection.board : undefined;
   // Opening the full ticket closes Analytics. Keep just this attempt for the ticket and the browser title.
-  const [kept, keep] = useState<Attempt>();
+  const [opened, keep] = useState<Attempt>();
   const fromList = board && target && page.page === "analytics";
   const found =
     fromList && state.numbers.state === "read"
       ? state.numbers.numbers.attempts.find((a) => a.itemId === itemId)
       : undefined;
-  const historical = found ?? (fromList && kept?.itemId === itemId ? kept : undefined);
-  if (kept !== historical) keep(historical);
+  const historical = found ?? (fromList && opened?.itemId === itemId ? opened : undefined);
+  if (opened !== historical) keep(historical);
   const ticket =
     target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? "Ticket");
   useEffect(() => {
@@ -177,11 +180,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   if (connection.state === "failed" && connection.problem === "login_refused")
     return (
       <main className="alone">
-        {restarting ? (
-          <p role="status">The factory is updating and comes back in about a minute.</p>
-        ) : (
-          <Notice>{PROBLEMS.login_refused}</Notice>
-        )}
+        <Notice>{PROBLEMS.login_refused}</Notice>
         <SignOut controller={controller} />
       </main>
     );
@@ -201,8 +200,23 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const menu = <IconButton label="Open navigation" icon="menu" extra="toggle" click={toggle} />;
   const outline = <LoadingPage page={page} />;
   const Heading = full ? "h1" : "h2";
+  // A full ticket stands in the place of the page, unless its project can't be shown.
+  const inTicket = full && (loading || !!board);
+  const notable = restarting || (version && !["current", "updating"].includes(version.state));
+  const notice = notable && !(putAway && !restarting) && (
+    <Suspense>
+      <Update
+        {...{ projects, snapshot, now, restarting, current, wanted }}
+        away={() => {
+          setPutAway(true);
+          focusSoon("aside .updateAway, .toggle");
+        }}
+      />
+    </Suspense>
+  );
   const ticketOutline = target && (
     <div className="stack openingTicket">
+      {full && notice}
       <div className="row">
         {full && menu}
         <Heading className="grow" id="ticketTitle" tabIndex={-1}>
@@ -220,18 +234,6 @@ export function App({ controller, projects }: { controller: BoardController; pro
       </div>
       <LoadingTab tab={target.tab} />
     </div>
-  );
-  const notable = restarting || (version && !["current", "updating"].includes(version.state));
-  const notice = notable && !(putAway && !restarting) && (
-    <Suspense>
-      <Update
-        {...{ projects, snapshot, restarting, current, wanted }}
-        away={() => {
-          setPutAway(true);
-          focusSoon("aside .updateAway, .toggle");
-        }}
-      />
-    </Suspense>
   );
   const rail = (
     <>
@@ -361,7 +363,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
         {rail}
       </aside>
       <PageBoundary address={location.hash} fallback={unavailable}>
-        <div className="workspace" hidden={full && (loading || !!board)}>
+        <div className="workspace" hidden={inTicket}>
           <header>
             <div className="row heading">
               {menu}
@@ -402,11 +404,11 @@ export function App({ controller, projects }: { controller: BoardController; pro
             tabIndex={-1}
             className={board && !fresh && !all && !global ? "old" : undefined}
           >
-            {!full && notice}
+            {!inTicket && notice}
             {connection.state !== "loading" && global && (
               <Suspense fallback={outline}>
                 <Factory
-                  {...{ projects, snapshot, state, first, controller, choices, current }}
+                  {...{ projects, snapshot, state, first, controller, choices, current, kept }}
                   section={page.section}
                 />
               </Suspense>
@@ -429,7 +431,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               outline
             ) : all ? (
               <Suspense fallback={outline}>
-                <AllProjects {...{ controller, state, current, choices, snapshot, page }} />
+                <AllProjects {...{ controller, state, current, choices, snapshot, page, kept }} />
               </Suspense>
             ) : page.page === "analytics" && !global && board ? (
               <Suspense fallback={outline}>{!full && <Analytics {...{ page, controller, state, fresh }} />}</Suspense>
@@ -437,7 +439,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               <Suspense fallback={outline}>
                 <Agents
                   key={board.projectId}
-                  {...{ board, data, state, controller, name, snapshot }}
+                  {...{ board, data, state, controller, name, snapshot, activity }}
                   covered={!!target}
                 />
               </Suspense>

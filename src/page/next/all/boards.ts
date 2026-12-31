@@ -22,8 +22,10 @@ export function watchBoards(
   read: BoardController["readProject"],
   publish: (answers: Answers) => void,
   clock: Clock = realClock,
+  /** What was read before. Whoever keeps it finds it again after another page. */
+  answers = new Map<string, Answer>(),
 ) {
-  const answers = new Map<string, Answer>();
+  let idle = true;
   const ready = new Map<string, boolean>();
   const active = new Map<string, () => void>();
   const timers = new Map<string, TimerHandle>();
@@ -39,8 +41,11 @@ export function watchBoards(
             active.delete(id);
             const { board, since = clock.now() } = answers.get(id) ?? {};
             const next = result.ok && result.value.projectId === id ? result.value : undefined;
-            const lost = next && board && lostParts(board, next) && !isLate(since, clock.now());
-            answers.set(id, next && !lost ? { board: next } : { ...(board && { board }), since });
+            const lost = next && lostParts(board, next) && !isLate(since, clock.now());
+            // A refusal is an answer, too: nothing of that project may stay on the page.
+            if (!result.ok && (result.problem === "login_refused" || result.problem === "no_project"))
+              answers.set(id, { since: 0 });
+            else answers.set(id, next && !lost ? { board: next } : { ...(board && { board }), since });
             timers.set(
               id,
               clock.setTimeout(() => retry(id, false), BOARD_EVERY_MS),
@@ -70,9 +75,13 @@ export function watchBoards(
     for (const id of answers.keys()) if (!wanted.has(id)) answers.delete(id);
     if (size !== answers.size) publish(new Map(answers));
     if (paused) {
-      // Meanwhile nobody asks, so a silence begins with the next question.
-      for (const [id, { board }] of answers) answers.set(id, board ? { board } : {});
+      idle = true;
       return;
+    }
+    if (idle) {
+      // Meanwhile nobody asked, so a silence begins with this question. Its answer stays an old one until then.
+      for (const [id, answer] of answers) if (answer.since) answers.set(id, { ...answer, since: clock.now() });
+      idle = false;
     }
     for (const id of wanted) if (!active.has(id) && !timers.has(id) && !ready.has(id)) ready.set(id, false);
     pump();

@@ -5,6 +5,7 @@ import { liveSource } from "../src/page/live-source.ts";
 import { type Answer, together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
 import { hashOf, routeOf } from "../src/page/routes.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
+import type { Problem, ReadResult } from "../src/page/source.ts";
 import type { ProjectRow } from "../src/projects.ts";
 import type { Board } from "../src/reads.ts";
 import { BASE_NOW, fakeClock, itemRow, openApproval, sampleBoard } from "./examples.ts";
@@ -201,7 +202,7 @@ test("a project that refuses its board leaves the page's own board alone", async
   const answers: unknown[] = [];
   controller.readProject("second", (answer) => answers.push(answer));
   await clock.tick(5000);
-  assert.deepEqual(answers, [{ ok: false, problem: "no_answer" }]);
+  assert.deepEqual(answers, [{ ok: false, problem: "login_refused" }]);
   assert.equal(controller.getSnapshot().connection.state, "shown");
   assert.deepEqual(source.reads.at(-1), { kind: "board" });
   controller.stop();
@@ -257,4 +258,38 @@ test("a paused project list keeps the last board until the next answer", async (
   await clock.tick(1);
   assert.deepEqual(answers.get("second"), { board: current });
   follow([]);
+});
+
+// Why: silence keeps the last answer also after another page was open, but a refusal has to take the project's work away.
+test("a project's last board outlives its page and a silence, and goes when the factory refuses it", async () => {
+  const clock = fakeClock();
+  const kept = new Map<string, Answer>();
+  let result: ReadResult<"board", Problem> = { ok: true, value: other, at: other.asOf };
+  const open = () =>
+    watchBoards(
+      (_, receive) => {
+        const timer = clock.setTimeout(() => receive(result), 1);
+        return () => clock.clearTimeout(timer);
+      },
+      () => {},
+      clock,
+      kept,
+    ).follow;
+  const first = open();
+  first(["second"]);
+  await clock.tick(1);
+  result = { ok: false, problem: "no_answer" };
+  await clock.tick(5_001);
+  first([...kept.keys()], true);
+  await clock.tick(200_000);
+  assert.equal(clock.pendingCount, 0);
+  const again = open();
+  again(["second"]);
+  assert.deepEqual(kept.get("second"), { board: other, since: clock.now() }, "still an old answer");
+  await clock.tick(1);
+  assert.equal(kept.get("second")?.board, other);
+  result = { ok: false, problem: "login_refused" };
+  await clock.tick(5_001);
+  assert.deepEqual(kept.get("second"), { since: 0 });
+  again([]);
 });

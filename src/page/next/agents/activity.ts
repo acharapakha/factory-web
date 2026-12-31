@@ -46,9 +46,10 @@ export function activityList(
   publish: (answers: ReadonlyMap<string, Live>) => void,
   clock: Clock = realClock,
   lost: () => void = () => {},
+  /** What was read before. Whoever keeps it finds it again after another page. */
+  answers = new Map<string, Live>(),
 ) {
   const watches = new Map<string, Watch>();
-  const answers = new Map<string, Live>();
   const ready = new Set<string>();
   let pending = 0;
 

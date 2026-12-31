@@ -14,6 +14,7 @@ import {
   controlAnswered,
 } from "./project-presses.ts";
 import { oldAt, outdated, unready, unsent } from "./project-words.ts";
+import { UPDATE_MS } from "./silence.ts";
 import type { FactorySource, Problem, ReadQuery } from "./source.ts";
 
 export interface ProjectsSnapshot {
@@ -27,7 +28,9 @@ export interface ProjectsSnapshot {
   /** The last answer about a newer version of the factory, and when it came. */
   readonly version?: Version;
   readonly versionAt?: string;
-  /** When the factory last said that it updates itself. Without an answer since then it is restarting. */
+  /** The last question brought no newer answer, or nobody asked while the page was out of sight. */
+  readonly versionUnread?: true;
+  /** When the factory last said that it updates itself, now or once it is idle. */
   readonly updating?: number;
   readonly choosing: Choosing;
   readonly adding: Adding;
@@ -65,13 +68,21 @@ export interface Hearer {
   /** The login or the session is no longer good. The controller shows that and ends the rest. */
   readonly refusedElsewhere: (problem: "signed_out" | "login_refused", query: ReadQuery) => void;
   readonly setProjects: (list: ProjectList | undefined) => void;
+  /** Until when the factory restarts as it said. */
+  readonly setRestart: (until: number | undefined) => void;
   /** A project was stopped or started. */
   readonly refresh: () => void;
 }
 
 /** An old answer about the update is shown with its time, and nothing can be chosen from it. */
-export const isVersionOld = ({ problem, at, versionAt }: ProjectsSnapshot): boolean =>
-  problem !== undefined || (at !== undefined && versionAt !== undefined && versionAt < at);
+export const isVersionOld = ({ versionUnread, versionAt }: ProjectsSnapshot, now: number): boolean =>
+  versionUnread === true || (versionAt !== undefined && now >= oldAt(versionAt));
+
+/** The factory says so before it goes. An update that waits or is only due has begun once the factory is silent. */
+const restartUntil = ({ version, updating, problem, versionUnread }: ProjectsSnapshot): number | undefined =>
+  updating !== undefined && (version?.state === "updating" || (problem !== undefined && versionUnread))
+    ? updating + UPDATE_MS
+    : undefined;
 
 export function createProjectsStore(source: Pick<FactorySource, "read" | "act">, board: Hearer) {
   let mode: Mode = "off";
@@ -89,6 +100,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
 
   function set(change: Partial<ProjectsSnapshot>) {
     now = { ...now, ...change };
+    board.setRestart(restartUntil(now));
     clearTimeout(expiry);
     if (now.control.state === "asking" && now.at !== undefined) expiry = setTimeout(judge, oldAt(now.at) - Date.now());
     for (const listener of listeners) listener();
@@ -102,8 +114,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     clearTimeout(receiptTimer);
     reading?.abort();
     leaveReceipt();
-    // A restart can refuse the old login for a moment. That it was planned names nothing of the factory.
-    now = { ...EMPTY, ...(now.updating !== undefined && { updating: now.updating }) };
+    now = EMPTY;
     board.setProjects(undefined);
     set({});
   }
@@ -111,6 +122,9 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     clear();
     board.refusedElsewhere(problem, query);
   }
+  /** A new factory can refuse the login for a moment. While it restarts as it said, that is no answer. */
+  const loses = (problem: string | undefined): problem is "signed_out" | "login_refused" =>
+    problem === "signed_out" || (problem === "login_refused" && Date.now() >= (restartUntil(now) ?? 0));
 
   /** A question is about what the list said. Once that is old or different, no answer to it may be sent. */
   function judge() {
@@ -122,17 +136,21 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
 
   /** The first answer after an update can already be the usual one. The page still has to say what runs now. */
   function versionRead(given: Version, at: string) {
-    const back =
-      given.state === "current" &&
-      (now.updating !== undefined || (now.version?.state === "updated" && now.version.running === given.running));
-    const version: Version = back ? { ...given, state: "updated" } : given;
-    const { updating: _, ...rest } = now;
+    const { updating, versionUnread: _, ...rest } = now;
+    const last = now.version;
+    const same = last?.running === given.running;
+    // A scheduled update can also be given up. Then the same version goes on.
+    const back = updating !== undefined && (last?.state === "updating" || !same);
+    const version: Version =
+      given.state === "current" && (back || (last?.state === "updated" && same))
+        ? { ...given, state: "updated" }
+        : given;
     const settled = now.choosing.state === "unknown" && now.choosing.from !== version.state;
     now = {
       ...rest,
       version,
       versionAt: at,
-      ...((version.state === "due" || version.state === "updating") && { updating: Date.now() }),
+      ...(["waiting", "due", "updating"].includes(version.state) && { updating: Date.now() }),
       ...(settled && { choosing: { state: "none" } }),
     };
   }
@@ -146,22 +164,27 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     const signal = AbortSignal.any([own.signal, AbortSignal.timeout(READ_WITHIN_MS)]);
     const answer = await source.read(PROJECTS, signal).catch(() => ({ ok: false, problem: "offline" }) as const);
     if (own.signal.aborted) return;
-    if (answer.ok) {
+    if (answer.ok && answer.value.state !== "unread") {
       // A late timer must not let a new list renew a question that already expired.
       judge();
       const { problem: _, silentSince: __, ...rest } = now;
       const { version, ...list } = answer.value;
       now = { ...rest, list, at: answer.at };
       if (version) versionRead(version, answer.at);
-      else if (version === undefined) {
-        const { version: _, versionAt: __, updating: ___, ...others } = now;
+      else if (version === null) now = { ...now, ...(now.version && { versionUnread: true }) };
+      else {
+        const { version: _, versionAt: __, versionUnread: ___, updating: ____, ...others } = now;
         now = others;
       }
       board.setProjects(list);
       set(list.state === "listed" ? { awaitingList: [], adding: addingListed(now.adding, list.rows) } : {});
-    } else if (answer.problem === "login_refused" || answer.problem === "signed_out")
-      return lose(answer.problem, PROJECTS);
-    else set({ problem: answer.problem, silentSince: now.silentSince ?? Date.now() });
+    } else {
+      const problem = answer.ok ? "no_answer" : answer.problem;
+      if (loses(problem)) return lose(problem, PROJECTS);
+      if (answer.ok && answer.value.version) versionRead(answer.value.version, answer.at);
+      else now = { ...now, ...(now.version && { versionUnread: true }) };
+      set({ problem, silentSince: now.silentSince ?? Date.now() });
+    }
     judge();
     timer = setTimeout(poll, PAGE_EVERY_MS);
   }
@@ -188,8 +211,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     if (own.signal.aborted) return;
     asked = undefined;
     if (answer?.ok) controlled(commandId, answer.value);
-    else if (answer?.problem === "login_refused" || answer?.problem === "signed_out")
-      return lose(answer.problem, query);
+    else if (loses(answer?.problem)) return lose(answer.problem, query);
     clearTimeout(receiptTimer);
     receiptTimer = setTimeout(readReceipt, RECEIPT_EVERY_MS);
   }
@@ -263,6 +285,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       // Out of sight nobody asked, so a silence begins with the next question.
       const { silentSince: _, ...rest } = now;
       now = rest;
+      set(next && now.version ? { versionUnread: true } : {});
       judge();
       void poll();
       void readReceipt();
@@ -279,7 +302,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     /** The same choice again after a lost answer is the same press, so the factory carries it out once. */
     async choose(choice: ChooseVersion["choice"]) {
       const { choosing, version } = now;
-      if (choosing.state === "sending" || !version?.mayChoose || isVersionOld(now)) return;
+      if (choosing.state === "sending" || !version?.mayChoose || isVersionOld(now, Date.now())) return;
       const again = choosing.state === "unknown" && choosing.press.action.choice === choice;
       const press = again
         ? choosing.press

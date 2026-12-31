@@ -31,14 +31,16 @@ interface Props {
   snapshot: ProjectsSnapshot;
   covered: boolean;
   name: string;
+  /** What the agents did when it was last read. It outlives this page. */
+  activity: Map<string, Live>;
 }
 
-function useActivity({ controller, data: { runs, fresh }, covered }: Props) {
-  const [answers, publish] = useState<ReadonlyMap<string, Live>>(new Map());
+function useActivity({ controller, data: { runs, fresh }, covered, activity }: Props) {
+  const [answers, publish] = useState<ReadonlyMap<string, Live>>(() => new Map(activity));
   // When the whole factory is away, the page has to know it at once.
   const follow = useMemo(
-    () => activityList(controller.readActivity, publish, undefined, controller.refresh),
-    [controller],
+    () => activityList(controller.readActivity, publish, undefined, controller.refresh, activity),
+    [controller, activity],
   );
   useLayoutEffect(() => {
     const ids = runs.running.map((run) => run.runId);
@@ -49,7 +51,7 @@ function useActivity({ controller, data: { runs, fresh }, covered }: Props) {
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
   }, [runs, fresh, covered, follow]);
-  useLayoutEffect(() => () => follow([]), [follow]);
+  useLayoutEffect(() => () => follow([...activity.keys()], true), [follow, activity]);
   return useMemo(() => (fresh ? answers : asRead(answers)), [answers, fresh]);
 }
 

@@ -1132,6 +1132,9 @@ test("a page that is opened again while the factory is away finds the last queue
   source.update({ board: silent, queue: silent, numbers: silent }, false);
   controller.setQueueOpen(true);
   controller.setNumbersOpen(true);
+  // They stand there before any new answer.
+  assert.deepEqual(controller.getSnapshot().queue.queue, sampleQueue());
+  assert.deepEqual(controller.getSnapshot().numbers, { state: "read", numbers, failed: false });
   await flush();
   const { queue, numbers: shown } = controller.getSnapshot();
   assert.deepEqual([queue.queue, queue.failed], [sampleQueue(), true]);
@@ -1140,4 +1143,35 @@ test("a page that is opened again while the factory is away finds the last queue
   source.signOut("ABCD-EFGH");
   await clock.tick(5_000);
   assert.notEqual(controller.getSnapshot().queue.queue?.projectId, "proj-1");
+});
+
+// Why: without the approvals nobody knows whether the owner is needed, and a factory that starts soon has them.
+test("a first answer without the approvals counts as none until the silence is longer than an update", async (t) => {
+  const clock = fakeClock();
+  const board = { ...sampleBoard(), approvals: null };
+  const controller = createBoardController(scenarioSource({ initial: { board }, now: BASE_NOW }), clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem: "no_answer" });
+  await clock.tick(180_000);
+  assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board });
+});
+
+// Why: a new factory can refuse the login until it is ready. Only a refusal that lasts may take the page away.
+test("a refused login keeps the board only while the factory restarts as it said", async (t) => {
+  const clock = fakeClock();
+  const board = sampleBoard();
+  const source = scenarioSource({ initial: { board }, now: BASE_NOW });
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  controller.setRestart(BASE_NOW + 60_000);
+  source.update({ board: refused }, false);
+  await clock.tick(5_000);
+  assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board, problem: "no_answer" });
+  assert.equal(controller.getSnapshot().restarting, true);
+  await clock.tick(60_000);
+  checkRefusal(controller);
 });

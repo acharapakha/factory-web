@@ -43,6 +43,7 @@ function titleOf({ state, available, running }: Version): string {
 export default function Update({
   projects,
   snapshot,
+  now,
   restarting,
   current,
   wanted,
@@ -50,6 +51,7 @@ export default function Update({
 }: {
   projects: ProjectsStore;
   snapshot: ProjectsSnapshot;
+  now: number;
   restarting: boolean;
   /** The project of this page. Its tickets open without a new page. */
   current: string;
@@ -78,7 +80,7 @@ export default function Update({
     );
   if (!version) return null;
   const { state, changes, waitingFor, sentence, mayChoose } = version;
-  const old = isVersionOld(snapshot);
+  const old = isVersionOld(snapshot, now);
   const blocked = old || choosing.state === "sending";
   const button = (choice: Choice, says?: string) => (
     <div className="choice">

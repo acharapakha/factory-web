@@ -26,6 +26,8 @@ type Projects =
  * can't be read, and absent when this factory or login doesn't tell it.
  */
 export type ProjectList = Projects & { readonly version?: Version | null };
+/** Without a list the factory's word about its update still counts. */
+export type ProjectAnswer = ProjectList | { readonly state: "unread"; readonly version: Version };
 
 const WITHIN_MS = 30_000;
 /** The list of projects doesn't wait longer than this for what is only an addition to it. */
@@ -56,7 +58,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
   const opened = new Map<string, Project>();
   /** Before the first list it is the project of the settings. A list is then taken as it is. */
   let known: ReadonlySet<string> = new Set([login.projectId]);
-  let last: { readonly answer: Promise<ProjectList>; readonly at: number; over: boolean } | undefined;
+  let last: { readonly answer: Promise<ProjectAnswer>; readonly at: number; over: boolean } | undefined;
 
   async function version(operations: readonly string[]): Promise<Pick<ProjectList, "version">> {
     if (!operations.includes("GetNewVersion")) return {};
@@ -68,17 +70,23 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     }
   }
 
-  async function ask(): Promise<ProjectList> {
+  async function ask(): Promise<ProjectAnswer> {
     const call = { timeoutMs: WITHIN_MS };
+    let newer: Pick<ProjectList, "version"> = {};
     try {
       const { operations, authorizedChoices } = await client.getCapabilities(call);
-      const [projects, newer] = await Promise.all([listed(operations, authorizedChoices), version(operations)]);
+      const asked = version(operations).then((answer) => {
+        newer = answer;
+      });
+      const projects = await listed(operations, authorizedChoices).finally(() => asked);
       return { ...projects, ...newer };
     } catch (error) {
       const code = error instanceof ApiError ? error.problem.code : undefined;
       if (code === "access_denied") return { state: "not_for_login" };
       console.error(`The factory gave no usable list of projects: ${code ?? "no answer"}`);
-      throw new ReadFailed(code === "unauthenticated" ? "login_refused" : "no_answer");
+      if (code === "unauthenticated") throw new ReadFailed("login_refused");
+      if (newer.version) return { state: "unread", version: newer.version };
+      throw new ReadFailed("no_answer");
     }
   }
 
@@ -110,7 +118,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
   }
 
   /** All tabs share an answer for a short while, and one question at a time. */
-  function list(): Promise<ProjectList> {
+  function list(): Promise<ProjectAnswer> {
     if (last && (!last.over || Date.now() - last.at < keepMs)) return last.answer;
     const asked = { answer: ask(), at: Date.now(), over: false };
     last = asked;
@@ -118,6 +126,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
       (list) => {
         if (last !== asked) return;
         asked.over = true;
+        if (list.state === "unread") last = undefined;
         if (list.state === "older") known = new Set(list.projectIds);
         if (list.state === "listed") known = new Set(list.rows.flatMap(({ projectId }) => projectId ?? []));
       },
@@ -135,7 +144,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
 
   /** Undefined for a project that the factory doesn't name. */
   async function open(projectId = login.projectId): Promise<Project | undefined> {
-    if (!known.has(projectId)) await list();
+    if (!known.has(projectId) && (await list()).state === "unread") throw new ReadFailed("no_answer");
     if (!known.has(projectId)) return undefined;
     const project = opened.get(projectId) ?? projectOf({ ...login, projectId }, keepMs);
     opened.set(projectId, project);

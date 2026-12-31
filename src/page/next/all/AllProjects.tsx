@@ -16,7 +16,7 @@ import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
-import { together, unopened } from "./boards.ts";
+import { type Answer, together, unopened } from "./boards.ts";
 import { useBoards } from "./useBoards.ts";
 import "./all.css";
 
@@ -27,6 +27,7 @@ interface Props {
   choices: Options;
   current: string;
   page: ListRoute;
+  kept: Map<string, Answer>;
 }
 
 type Data = ReturnType<typeof together>["known"][number]["data"];

@@ -84,6 +84,8 @@ export interface BoardSnapshot {
   readonly connection: Connection;
   /** Since when the board is asked for without an answer. */
   readonly silentSince: number | undefined;
+  /** The factory said that it updates itself, and hasn't been away for longer than that takes. */
+  readonly restarting: boolean;
   readonly project: ProjectRow | undefined;
   readonly now: number;
   readonly itemId: string | undefined;
@@ -140,6 +142,8 @@ export interface BoardController {
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
+  /** Until when the factory restarts as it said. A new factory can refuse the login for a moment, so that is no answer. */
+  setRestart(until: number | undefined): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
   /** Reads the board anew, because something else has changed what it says. */
@@ -201,6 +205,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
   let connection: Connection = { state: "loading" };
   let silentSince: number | undefined;
+  let restartUntil: number | undefined;
   let now = clock.now();
   let itemId: string | undefined;
   let approvalsMap: Readonly<Record<string, Asked>> = {};
@@ -262,6 +267,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let snapshot: BoardSnapshot = {
     connection,
     silentSince,
+    restarting: false,
     project: undefined,
     now,
     itemId,
@@ -293,6 +299,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     snapshot = {
       connection: view.connection,
       silentSince,
+      restarting: restartUntil !== undefined && now < restartUntil,
       project: view.project,
       now,
       itemId: refused ? undefined : itemId,
@@ -340,12 +347,14 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     let cancelled = false;
     void pending.result.then((answer) => {
       if (cancelled) return;
-      if (answer.ok) receive(answer);
-      else if (answer.problem === "signed_out") reset("signed_out");
+      if (answer.ok) return receive(answer);
+      if (answer.problem === "signed_out") return reset("signed_out");
+      const restarts = restartUntil !== undefined && clock.now() < restartUntil;
+      const problem = restarts && answer.problem === "login_refused" ? "no_answer" : answer.problem;
       // The factory can refuse one project while the login is good. The page's own board tells when the login isn't.
-      else if (query.kind === "board" && query.projectId !== undefined) receive({ ok: false, problem: "no_answer" });
-      else if (answer.problem === "login_refused" || refused) refuse(query);
-      else receive({ ok: false, problem: answer.problem });
+      const elsewhere = query.kind === "board" && query.projectId !== undefined;
+      if (!elsewhere && (problem === "login_refused" || refused)) refuse(query);
+      else receive({ ok: false, problem });
     });
     return () => {
       cancelled = true;
@@ -384,6 +393,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       refused = elsewhere ? query : BOARD;
     }
     connection = { state: "failed", problem: "login_refused" };
+    left = {};
     syncEffects();
     boardTimer = clock.setTimeout(pollBoard, BOARD_EVERY_MS);
     notify();
@@ -556,7 +566,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
             refreshing: false,
           }
         : {
-            ...(queueState.queue ? queueState : (left.queue ?? queueState)),
+            ...queueState,
             failed: true,
             refreshing: false,
           };
@@ -598,17 +608,20 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const board = connection.state === "shown" ? connection.board : undefined;
 
     if (!canList()) for (const cancel of listReads) cancel();
+    // What a page showed before stands there again at once. Its own read then renews it.
+    const failed = connection.state === "shown" && connection.problem !== undefined;
 
     const wantNumbers = board !== undefined && numbersViews > 0;
     if (wantNumbers !== (countedState.state !== "closed")) {
-      countedState = { state: wantNumbers ? "loading" : "closed" };
+      if (!wantNumbers) countedState = { state: "closed" };
+      else countedState = left.numbers ? { state: "read", numbers: left.numbers, failed } : { state: "loading" };
       pollNumbers();
     }
 
     const wantQueue = board !== undefined && queueOpen;
     if (wantQueue && !queueActive) {
       queueActive = true;
-      queueState = EMPTY_QUEUE;
+      queueState = left.queue ? { ...left.queue, failed } : EMPTY_QUEUE;
       if (started && visible) pollQueue(false);
     } else if (!wantQueue && queueActive) {
       queueActive = false;
@@ -774,8 +787,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     cancelBoard = read({ kind: "board", ...(retry && { retry }) }, (answer) => {
       cancelBoard = undefined;
       const last = connection.state === "shown" ? connection.board : undefined;
-      const lost =
-        answer.ok && last && lostParts(last, answer.value) && !isLate(silentSince ?? clock.now(), clock.now());
+      const lost = answer.ok && lostParts(last, answer.value) && !isLate(silentSince ?? clock.now(), clock.now());
       const result = lost ? ({ ok: false, problem: "no_answer" } as const) : answer;
       const returns = result.ok && silentSince !== undefined;
       silentSince = result.ok ? undefined : (silentSince ?? clock.now());
@@ -967,6 +979,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     },
     setProjects(list) {
       projects = list;
+      notify();
+    },
+    setRestart(until) {
+      if (until === restartUntil) return;
+      restartUntil = until;
       notify();
     },
     setVisible(nextVisible) {

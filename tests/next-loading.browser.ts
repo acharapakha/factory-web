@@ -17,6 +17,7 @@ const source=scenarioSource({
   window.dispatchEvent(new Event("reading"));
   await new Promise(resolve=>window.addEventListener("answer",resolve,{once:true}));
   if(location.search==="?fail")return {ok:false,problem:"no_answer"};
+  if(location.search==="?part")return {ok:true,value:{...board,approvals:null,allApprovals:false},at:board.asOf};
  }
 });
 window.addEventListener("refresh",()=>source.update({board:{...board,items:[]}}));
@@ -159,13 +160,16 @@ test("a failed first read keeps the skeleton, and a long silence is explained", 
   const page = await browser.newPage();
   page.setDefaultTimeout(4000);
   await page.clock.install();
-  await page.goto(`${address}/?fail`);
   const main = page.getByRole("main");
-  await main.locator(".skeleton").first().waitFor();
-  await page.evaluate(() => window.dispatchEvent(new Event("answer")));
-  await page.waitForTimeout(500);
-  await main.locator(".skeleton").first().waitFor();
-  assert.doesNotMatch(await page.locator("body").innerText(), /answer|unknown|unavailable|Offline/i);
+  // The list of the work without the inbox doesn't say whether the owner is needed.
+  for (const search of ["?part", "?fail"]) {
+    await page.goto(`${address}/${search}`);
+    await main.locator(".skeleton").first().waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("answer")));
+    await page.waitForTimeout(500);
+    await main.locator(".skeleton").first().waitFor();
+    assert.doesNotMatch(await page.locator("body").innerText(), /answer|unknown|unavailable|Offline/i);
+  }
   await page.clock.fastForward(180_000);
   await main.getByText(/The factory doesn't answer/).waitFor();
   await main.getByRole("button", { name: "Refresh" }).waitFor();
