@@ -184,10 +184,10 @@ test("a tracker-only problem stands in progress before active work", () => {
   assert.deepEqual(
     result.rows.map(({ key, lane }) => [key, lane]),
     [
+      ["EX-50", "queue"],
       ["EX-2", "progress"],
       ["TICKET-12", "progress"],
       ["EX-1", "progress"],
-      ["EX-50", "queue"],
     ],
   );
   assert.equal(startOf(row, board, { queue: answered(queue), sent: {} }, result.coverage, true), undefined);
@@ -313,14 +313,14 @@ test("waiting, working, failed, cancelled, unknown and delivered work are told a
   assert.deepEqual(
     result.rows.map((row) => [row.key, row.lane, row.group, row.state]),
     [
-      ["EX-6", "progress", "waiting", "waiting"],
-      ["EX-7", "progress", "waiting", "waiting"],
-      ["EX-5", "progress", "working", "working"],
       ["EX-31", "queue", "ready", undefined],
       ["EX-33", "queue", "blocked", undefined],
       ["EX-3", "queue", "cancelled", "cancelled"],
       ["EX-2", "queue", "unknown", "unknown"],
       ["EX-4", "queue", "past_failure", "failed"],
+      ["EX-6", "progress", "waiting", "waiting"],
+      ["EX-7", "progress", "waiting", "waiting"],
+      ["EX-5", "progress", "working", "working"],
       ["EX-1", "delivered", "delivered", "delivered"],
     ],
   );

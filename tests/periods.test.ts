@@ -4,12 +4,13 @@ import { test } from "node:test";
 import { endsIn, intervalsOf, type Period, periodsOf, type Range } from "../src/page/periods.ts";
 import type { Attempt, Numbers } from "../src/reads.ts";
 
-// A zone with daylight saving: nothing here may depend on the local calendar.
+// A zone with daylight saving: a day where the browser is can have 23 or 25 hours.
 process.env.TZ = "Europe/Berlin";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const utc = (text: string) => Date.parse(`${text}Z`);
+const local = (date: string) => new Date(`${date}T00:00:00`).getTime();
 const NOW = utc("2030-01-16T15:30:00.123");
 const iso = ({ from, until }: Period) => [new Date(from).toISOString(), new Date(until).toISOString()];
 const periods = (range: Range, now = NOW) => {
@@ -42,7 +43,7 @@ const tickets = (attempts: readonly Attempt[], period: Period) =>
   endsIn(numbers(attempts), period).completions.map(({ attempt }) => attempt.ticket);
 
 // Why: a comparison of two lengths of time says nothing.
-test("a rolling day spans 24 hours, several days span UTC days, and the period before is as long", () => {
+test("a rolling day spans 24 hours, several days span local days, and the period before has as many", () => {
   const day = periods(1);
   assert.deepEqual(day.current, { from: NOW + 1 - DAY, until: NOW + 1 });
   assert.deepEqual(day.previous, { from: NOW + 1 - 2 * DAY, until: NOW + 1 - DAY });
@@ -52,33 +53,31 @@ test("a rolling day spans 24 hours, several days span UTC days, and the period b
     [90, "2029-10-19", "2029-07-21"],
   ] as const) {
     const { current, previous } = periods(range);
-    assert.deepEqual(current, { from: utc(`${from}T00:00:00`), until: utc("2030-01-17T00:00:00") });
-    assert.deepEqual(previous, { from: utc(`${before}T00:00:00`), until: current.from });
-    assert.equal(current.until - current.from, range * DAY);
-    assert.equal(previous.until - previous.from, range * DAY);
+    assert.deepEqual(current, { from: local(from), until: utc("2030-01-16T23:00:00") });
+    assert.deepEqual(previous, { from: local(before), until: current.from });
   }
-  assert.equal(periods(7, utc("2030-01-16T00:00:00")).current.until, utc("2030-01-17T00:00:00"));
+  assert.equal(periods(7, utc("2030-01-15T23:00:00")).current.until, utc("2030-01-16T23:00:00"));
 });
 
 // Why: the owner picks dates, and another period than the chosen one would mislead.
 test("chosen dates are both included, and dates that don't exist or don't fit are refused", () => {
   const one = periods({ from: "2030-01-05", to: "2030-01-05" });
-  assert.deepEqual(iso(one.current), ["2030-01-05T00:00:00.000Z", "2030-01-06T00:00:00.000Z"]);
-  assert.deepEqual(iso(one.previous), ["2030-01-04T00:00:00.000Z", "2030-01-05T00:00:00.000Z"]);
-  const last = attempt("EX-1", "delivered", { movedAt: "2030-01-05T23:59:59.999Z" });
+  assert.deepEqual(iso(one.current), ["2030-01-04T23:00:00.000Z", "2030-01-05T23:00:00.000Z"]);
+  assert.deepEqual(iso(one.previous), ["2030-01-03T23:00:00.000Z", "2030-01-04T23:00:00.000Z"]);
+  const last = attempt("EX-1", "delivered", { movedAt: "2030-01-05T22:59:59.999Z" });
   assert.deepEqual(tickets([last], one.current), ["EX-1"]);
 
-  for (const [from, to, days] of [
-    ["2028-02-28", "2028-03-01", 3],
-    ["2030-01-31", "2030-02-01", 2],
-    ["2030-03-31", "2030-03-31", 1],
-    ["2030-10-27", "2030-10-27", 1],
-    ["2030-01-01", "2030-03-31", 90],
+  for (const [from, to, hours, before] of [
+    ["2028-02-28", "2028-03-01", 72, "2028-02-25"],
+    ["2030-01-31", "2030-02-01", 48, "2030-01-29"],
+    ["2030-03-31", "2030-03-31", 23, "2030-03-30"],
+    ["2030-10-27", "2030-10-27", 25, "2030-10-26"],
+    ["2030-01-01", "2030-03-31", 90 * 24 - 1, "2029-10-03"],
   ] as const) {
     const { current, previous } = periods({ from, to });
-    assert.equal(current.from, utc(`${from}T00:00:00`));
-    assert.equal(current.until - current.from, days * DAY);
-    assert.deepEqual(previous, { from: current.from - days * DAY, until: current.from });
+    assert.equal(current.from, local(from));
+    assert.equal(current.until - current.from, hours * HOUR);
+    assert.deepEqual(previous, { from: local(before), until: current.from });
   }
 
   for (const [from, to] of [
@@ -177,4 +176,12 @@ test("intervals cover a period exactly once, and those before have the same boun
   const short = intervalsOf(current, "week").at(-1);
   assert.equal(short && short.until - short.from, 2 * DAY);
   assert.equal(intervalsOf(periods(1).current, "hour").length, 24);
+  // The clocks change on 31 March, and each bar still holds one day of the calendar.
+  assert.deepEqual(
+    intervalsOf(periods({ from: "2030-03-30", to: "2030-04-01" }).current, "day"),
+    ["2030-03-30", "2030-03-31", "2030-04-01"].map((date, i, all) => ({
+      from: local(date),
+      until: local(all[i + 1] ?? "2030-04-02"),
+    })),
+  );
 });

@@ -6,11 +6,11 @@ import { type AgentWork, type ApprovalCard, byNewestStart, type Card, failureSet
 
 export type Lane = "queue" | "progress" | "attention" | "delivered" | "taken_over";
 
-/** The groups of each lane, in the order of their rows. */
+/** The lanes in the order in which a ticket moves, after what needs the owner. Each has its groups in the order of their rows. */
 const GROUPS = {
   attention: ["approval", "needs_you", "stuck"],
-  progress: ["waiting", "started_problem", "working"],
   queue: ["failed", "ready", "was_ready", "blocked", "cancelled", "unknown", "past_failure"],
+  progress: ["waiting", "started_problem", "working"],
   delivered: ["delivered"],
   taken_over: ["taken_over"],
 } as const satisfies Record<Lane, readonly string[]>;

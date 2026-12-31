@@ -269,7 +269,7 @@ test("the board shows one current card per ticket with folded history and an unr
     await page.getByRole("region", { name: "Needs you" }).getByText("None loaded").waitFor();
     assert.deepEqual(
       await page.locator(".lane").evaluateAll((lanes) => lanes.map((lane) => lane.getAttribute("aria-label"))),
-      ["Needs you", "In progress", "Queue", "Delivered"],
+      ["Needs you", "Queue", "In progress", "Delivered"],
     );
     if (width === 400) await choice.selectOption("delivered");
     const delivered = page.locator('[id="item:closed0"]');
@@ -314,9 +314,11 @@ test("the list keeps fifty rows at a time", async (t) => {
   await button("Previous 50").waitFor();
   assert.equal(await page.locator(".ticketrow").count(), 18);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // The work under way follows the whole queue.
+  const paused = page.locator(".ticketrow").filter({ hasText: "Waiting for input" });
+  await paused.getByText("Stopped", { exact: true }).waitFor();
   await button("Previous 50").click();
-  await page.locator(".ticketrow").first().getByText("paused", { exact: true }).waitFor();
-  await page.locator(".ticketrow").first().getByText("Stopped", { exact: true }).waitFor();
+  await page.locator(".ticketrow").first().getByText("An earlier attempt", { exact: true }).waitFor();
   await button("Start task0").waitFor();
 });
 

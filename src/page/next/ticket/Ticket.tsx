@@ -81,12 +81,8 @@ export default function Ticket(props: Props) {
 
   const tabs: Tab[] = [];
   if (card || (state.checkpoints.state === "read" && state.checkpoints.visits.length)) tabs.push(0);
-  if (
-    (target.tab === 1 && state.live.state === "loading") ||
-    state.live.state === "unreadable" ||
-    (state.live.state === "read" && state.live.activity.turn !== null)
-  )
-    tabs.push(1);
+  // From the start of a run to its end, so that no answer moves the tabs beside it.
+  if (state.live.state !== "none") tabs.push(1);
   // A reason being written keeps its place when the request goes or the inbox can't be read.
   const [writing, hold] = useState(false);
   if (open.length || writing) tabs.push(2);

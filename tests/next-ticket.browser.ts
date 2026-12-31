@@ -230,7 +230,7 @@ test("ticket routes keep the list, focus and live text on both screens", async (
     await page.getByText(/Reading <script>/).waitFor();
     assert.equal(await page.getByRole("tab", { name: "Changes" }).count(), 0);
     await page.getByRole("tab", { name: "Live" }).click();
-    await page.locator(".live li").filter({ hasText: "Read a file, 0:01" }).waitFor();
+    await page.locator(".live li").filter({ hasText: "Read a file, 1s" }).waitFor();
     await page.getByText("<b>plain text</b>").waitFor();
     assert.equal(await page.locator('.instruction [aria-hidden="true"]').textContent(), "I");
     await page.keyboard.press("i");
@@ -635,14 +635,14 @@ test("the board sends the owner’s reason and confirms irreversible work", asyn
   }
 });
 
-// Why: the ticket price covers its earlier tries and names any missing prices.
-test("ticket metrics show the cost of all tries above the open attempt", async (t) => {
+// Why: the ticket price covers its earlier tries and names any missing prices. It comes late, so nothing stands below it.
+test("ticket metrics show the cost of all tries below the open attempt", async (t) => {
   const { page, address } = await setup(t);
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 840 });
     await page.goto(`${address}/?case=retries#ticket/item-1/3`);
     await page.getByText("Prices read at", { exact: false }).waitFor();
-    assert.deepEqual(await page.locator("#panel h2").allInnerTexts(), ["This ticket", "This attempt"]);
+    assert.deepEqual(await page.locator("#panel h2").allInnerTexts(), ["This attempt", "This ticket"]);
     const text = await page.locator("#panel").innerText();
     assert.match(
       text,

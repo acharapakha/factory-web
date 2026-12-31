@@ -104,10 +104,10 @@ describe("Agent work on the board and ticket", () => {
       resultsOf(all, {}).pages.list.rows.map(({ group, agentWork }) => [group, agentWork?.state]),
       [
         ["needs_you", "idle"],
-        ["started_problem", "idle"],
-        ["working", "working"],
         ["ready", undefined],
         ["blocked", undefined],
+        ["started_problem", "idle"],
+        ["working", "working"],
       ],
     );
   });

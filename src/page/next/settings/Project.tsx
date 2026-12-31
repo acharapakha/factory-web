@@ -38,7 +38,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const old = isOld(snapshot, now);
   const pending = awaitingList.includes(current);
   const row = list?.state === "listed" ? list.rows.find((r) => r.projectId === current) : undefined;
-  const name = row?.name ?? (current || "Project");
+  const name = row?.name ?? ((list || snapshot.problem) && current ? current : "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
   const waiting = !list && !snapshot.problem;

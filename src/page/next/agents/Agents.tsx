@@ -3,6 +3,7 @@ import type { Board } from "../../../reads.ts";
 import { type AgentRow, agentsOf } from "../../agents.ts";
 import { sayingOf } from "../../checkpoints.ts";
 import { type BoardController, type BoardSnapshot, type Live, RUN_OVER } from "../../controller.ts";
+import { lasted } from "../../live.ts";
 import { stageName } from "../../path.ts";
 import { isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
@@ -18,7 +19,7 @@ import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Results } from "../ui/Results.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
-import { activityList, activityText, signalAge } from "./activity.ts";
+import { activityList, activityText } from "./activity.ts";
 import { phaseName } from "./phase.ts";
 import "./agents.css";
 
@@ -90,7 +91,7 @@ function Worker({
   const current = activity?.state === "read" ? activity.phase : run.phase;
   const over = RUN_OVER.includes(current);
   const measured =
-    activity?.state === "read" && !over && activity.ageMs !== undefined ? signalAge(activity.ageMs) : undefined;
+    activity?.state === "read" && !over && activity.ageMs !== undefined ? lasted(activity.ageMs) : undefined;
   const phase = phaseName(current);
   const role = activity?.role;
   const part = stage && stageName(stage);
@@ -243,7 +244,7 @@ export default function Agents(props: Props) {
         )}
         <span className="grow" />
         <time dateTime={board.asOf} className="small">
-          {new Date(board.asOf).toLocaleTimeString("en-GB", { timeZone: "UTC" })} UTC
+          {new Date(board.asOf).toLocaleTimeString("en-GB")}
         </time>
       </div>
       {!runs.complete && fresh && (

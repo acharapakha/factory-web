@@ -1,24 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { attemptCost, counted, endWord, numbersAreOld } from "../../numbers.ts";
+import { dateOf } from "../../periods.ts";
 import { hashOf } from "../../routes.ts";
+import { clock } from "../../view.ts";
 import { LoadingPage } from "../Loading.tsx";
 import { type ListRoute, navigate } from "../navigation.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Distribution, History, type Inspect } from "./Charts.tsx";
-import {
-  date,
-  type Figure,
-  intervals,
-  periodLabel,
-  type Report,
-  ranges,
-  report,
-  selection,
-  tokenCount,
-} from "./model.ts";
-import { duration, utc } from "./time.ts";
+import { type Figure, intervals, periodLabel, type Report, ranges, report, selection, tokenCount } from "./model.ts";
+import { duration } from "./time.ts";
 import "./analytics.css";
 
 type Options = NonNullable<ReturnType<typeof selection>>;
@@ -67,7 +59,7 @@ function Controls({ options, now }: { options: Options; now: number }) {
       </select>
       {custom && (
         <Dialog
-          title="Custom dates · UTC"
+          title="Custom dates"
           close={() => {
             show(false);
             warn(false);
@@ -83,10 +75,10 @@ function Controls({ options, now }: { options: Options; now: number }) {
           >
             <p>Include both dates, up to 90 days.</p>
             <label>
-              From <input type="date" name="from" required defaultValue={date(current.from)} />
+              From <input type="date" name="from" required defaultValue={dateOf(current.from)} />
             </label>
             <label>
-              To <input type="date" name="to" required defaultValue={date(current.until - 1)} />
+              To <input type="date" name="to" required defaultValue={dateOf(current.until - 1)} />
             </label>
             {invalid && <Notice>Choose dates in order, at most 90 days apart including both days.</Notice>}
             <button className="primary" type="submit">
@@ -126,7 +118,7 @@ function Evidence({
             <span className="grow">
               <strong>{a.ticket}</strong> {a.title}
               <span className="sub">
-                {endWord(end)} · {utc(at)}
+                {endWord(end)} · {clock(new Date(at).toISOString())}
                 {elapsed >= 0 && ` · ${duration(elapsed)}`}
               </span>
               {a.endReason && <span className="sub">{a.endReason}</span>}
@@ -248,12 +240,16 @@ export default function Analytics({
   const close = () => (history.state?.analytics ? history.back() : navigate(address(choices), true));
   return (
     <div className="analytics stack">
-      {old && <Notice>Analytics out of date. Last answer {utc(at)}. Retrying every 30 seconds.</Notice>}
+      {old && (
+        <Notice>
+          Analytics out of date. Last answer {clock(new Date(at).toISOString())}. Retrying every 30 seconds.
+        </Notice>
+      )}
       <section className="surface pad stack">
         <div className="row wrap">
           <div className="grow period">
-            <strong>{periodLabel(current, rolling)} UTC</strong>
-            {data.previous && <p className="small">vs {periodLabel(previous, rolling)} UTC</p>}
+            <strong>{periodLabel(current, rolling)}</strong>
+            {data.previous && <p className="small">vs {periodLabel(previous, rolling)}</p>}
           </div>
           <Controls options={options} now={at} />
         </div>

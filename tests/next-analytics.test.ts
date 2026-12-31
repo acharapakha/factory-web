@@ -5,6 +5,9 @@ import { report, selection, weekCost } from "../src/page/next/analytics/model.ts
 import type { Attempt, Cost, Numbers } from "../src/reads.ts";
 import { BASE_NOW, itemRow, sampleBoard } from "./examples.ts";
 
+// The addresses below hold instants, so the zone is fixed. The periods have tests of their own in another one.
+process.env.TZ = "UTC";
+
 const now = Date.parse("2030-01-15T12:00Z");
 const asOf = new Date(now).toISOString();
 const day = 86400000;
@@ -26,7 +29,7 @@ function read(extra: Partial<Numbers> = {}, old = false, choices: Record<string,
 }
 
 // Why: a pasted address can carry impossible dates or an interval from a different range.
-test("UTC range choices keep their valid intervals and reject invalid dates", () => {
+test("range choices keep their valid intervals and reject invalid dates", () => {
   const custom = { range: "custom", from: "2030-01-01", to: "2030-01-02", interval: "six" };
   assert.deepEqual(selection(custom, now)?.choices, custom);
   assert.equal(selection({ ...custom, to: "2030-02-31" }, now), undefined);
@@ -63,7 +66,7 @@ test("the figures, bins and named failures have the same contributors", () => {
 });
 
 // Why: the same address must survive another failure or midnight without changing its meaning.
-test("reason codes and UTC interval starts identify the same attempts after refresh", () => {
+test("reason codes and interval starts identify the same attempts after refresh", () => {
   const failed = { ...attempt(1, 1, "failed"), endReason: "ci_failed:test" };
   const initial = read({ attempts: [failed] });
   const reason = initial.failures[0]?.id;
@@ -206,12 +209,13 @@ test("only reported usage and priced starts contribute, preserving bounds and ga
 
 // Why: two pages with different sums for the same days would make both worthless.
 test("the week's cost on Overview is the one in Analytics and says why it isn't whole", () => {
-  const same = (extra: Partial<Numbers>, value: string, reason = "") => {
+  const same = (extra: Partial<Numbers>, value: string, gaps?: string, atMost = false) => {
     assert.equal(read({ spend, ...extra }).values.cost?.value, value);
-    assert.equal(
-      weekCost({ attempts, spend, asOf, older: false, ...extra }),
-      `Estimated cost ${value}${reason && ` · ${reason}`}`,
-    );
+    assert.deepEqual(weekCost({ attempts, spend, asOf, older: false, ...extra }), {
+      text: `Estimated cost ${value}`,
+      ...(gaps && { gaps }),
+      atMost,
+    });
   };
   const first = (extra: Partial<Cost>) => ({
     spend: { ...spend, unlinked: [{ itemId: "item-0", cost: { ...cost, ...extra } }] },
@@ -219,16 +223,18 @@ test("the week's cost on Overview is the one in Analytics and says why it isn't 
   same({}, "$7.07");
   same({ older: true }, "at least $7.07", "Older starts weren’t read");
   same(first({ usd: null }), "at least $6.06", "Some prices are missing");
-  same(first({ atMost: true }), "at most $7.07", "A higher rate may have been counted");
+  same(first({ atMost: true }), "at most $7.07", undefined, true);
   const { movedAt: _, ...undated } = { ...attempt(0, 1), itemId: "undated" };
   same({ attempts: [...attempts, undated] }, "at least $7.07", "Some end times are missing");
   const odd = { ...attempt(0, 1, "new_status"), itemId: "odd" };
   same({ attempts: [...attempts, odd] }, "at least $7.07", "Some states are unknown");
-  assert.equal(weekCost({ attempts, spend: null, asOf, older: false }), "Cost unknown · Prices unavailable");
-  assert.equal(weekCost({ attempts: [], spend, asOf, older: false }), "Cost unknown · No finished attempt has a price");
+  assert.equal(weekCost({ attempts, spend: null, asOf, older: false }).text, "Cost unknown · Prices unavailable");
+  assert.equal(
+    weekCost({ attempts: [], spend, asOf, older: false }).text,
+    "Cost unknown · No finished attempt has a price",
+  );
 });
 
-// Why: crossing UTC midnight changes the strip even in a browser on the previous local day.
 test("Overview marks the partial week and leaves out older endings", () => {
   const items = [0, 7].map((i) => itemRow(`item-${i}`, "TICKET-12", undefined, "closed", { minutesAgo: i * 1440 + 1 }));
   assert.deepEqual(weekOf({ ...sampleBoard({ asOf: new Date(BASE_NOW).toISOString() }), items, older: true }), {

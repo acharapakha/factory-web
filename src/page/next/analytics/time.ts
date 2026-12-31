@@ -1,5 +1,3 @@
-export const utc = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-
 export function duration(ms: number) {
   if (ms > 0 && ms < 1000) return "<1s";
   const seconds = Math.round(ms / 1000);

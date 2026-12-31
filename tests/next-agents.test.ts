@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createBoardController, type Live } from "../src/page/controller.ts";
-import { activityList, activityText, signalAge } from "../src/page/next/agents/activity.ts";
+import { lasted } from "../src/page/live.ts";
+import { activityList, activityText } from "../src/page/next/agents/activity.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import { fakeClock, noTurn, sampleActivity, sampleBoard } from "./examples.ts";
 
@@ -143,7 +144,7 @@ test("only a present turn describes work in progress", () => {
 
 // Why: crossing a minute must never round up the measured silence.
 test("the signal uses only completed seconds, minutes and hours", () => {
-  assert.deepEqual([0, 59999, 60000, 195000, 3600000].map(signalAge), ["0s", "59s", "1m 0s", "3m 15s", "1h 0m"]);
+  assert.deepEqual([0, 59999, 60000, 195000, 3600000].map(lasted), ["0s", "59s", "1m 0s", "3m 15s", "1h 0m"]);
 });
 
 // Why: the first agent to answer on return must not erase the other agents' last reported turns.

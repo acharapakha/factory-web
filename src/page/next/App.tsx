@@ -147,7 +147,10 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const data = board && summary(board, now, fresh, page.choices.oldest === "1");
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
-  const name = choices.find((p) => p.id === current)?.name ?? project?.name ?? (current || "Choose project");
+  const known = choices.find((p) => p.id === current)?.name ?? project?.name;
+  // The ID stands for the name only once the list can't give one.
+  const naming = !known && !list && !problem;
+  const name = known ?? (naming ? "Project" : current || "Choose project");
 
   const first = !missing && !settings && list?.state === "listed" && (!choices.length || settingUp === page);
   const global = settings || first;
@@ -296,7 +299,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               {menu}
               <h1 tabIndex={-1}>{title}</h1>
               {!global &&
-                (loading && !all && !current ? (
+                (!all && (naming || (loading && !current)) ? (
                   <span className="muted single">
                     <Skeleton />
                   </span>

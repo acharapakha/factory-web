@@ -19,6 +19,7 @@ import { TicketCard } from "./TicketCard.tsx";
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
 const Costs = lazy(() => import("./Costs.tsx"));
+const CostNote = lazy(async () => ({ default: (await import("./Costs.tsx")).CostNote }));
 const Manual = lazy(() => import("./Manual.tsx"));
 function peek(base: ListRoute, name: string, request?: number) {
   return hashOf({
@@ -293,7 +294,14 @@ export function Overview({
                   </Suspense>
                 </span>
               )}
-              {url && <TrackerLink url={url} />}
+              {url ? (
+                <TrackerLink url={url} />
+              ) : (
+                // The tracker answers after the board, and not for each ticket. The link's place stays either way.
+                <span className="link pending" aria-hidden="true">
+                  Tracker ↗
+                </span>
+              )}
             </TicketCard>
           );
         })}
@@ -349,18 +357,18 @@ export function Overview({
           )}
           {week && (
             <a className="row wrap surface week" href="#analytics?range=7&interval=day">
-              <strong>7 days · UTC</strong>
+              <strong>7 days</strong>
               <span>{week.count} delivered</span>
               {week.medianMs !== undefined && <span>Median {duration(week.medianMs)}</span>}
-              <span>
-                <Suspense fallback={<Skeleton />}>
-                  <Costs state={state} />
-                </Suspense>
-              </span>
               {(week.partial || unknown.length > 0) && <span className="orange">Partial</span>}
               <span className="grow" />
               <span className="purple">
                 Analytics <Icon name="arrow" size={14} />
+              </span>
+              <span className="cost">
+                <Suspense fallback={<Skeleton />}>
+                  <Costs state={state} />
+                </Suspense>
               </span>
             </a>
           )}
@@ -379,6 +387,11 @@ export function Overview({
           )}
           <Section title="Delivered today" count={deliveries} />
           {today.length ? attempts(today, true) : <p>{noDeliveries(data.deliveriesComplete)}</p>}
+          {(week || today.length > 0) && (
+            <Suspense>
+              <CostNote state={state} itemIds={today.map((card) => card.itemId)} week={Boolean(week)} />
+            </Suspense>
+          )}
         </>
       )}
     </>

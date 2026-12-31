@@ -32,7 +32,7 @@ test("each way of having no text has a line of its own", () => {
   assert.match(note(null), /can't be read/);
   assert.equal(saidOf(sampleActivity([])), undefined);
   const view = saidOf(sampleActivity([], { said: said({ state: "text", messages: [message] }) }));
-  assert.deepEqual(view, { messages: [{ key: 4, at: "0:30", text: "I read it.\n\nThen I test.", cut: true }] });
+  assert.deepEqual(view, { messages: [{ key: 4, at: "30s", text: "I read it.\n\nThen I test.", cut: true }] });
 });
 
 // Why: the text is private. After a sign-out nobody at this screen may still read it.

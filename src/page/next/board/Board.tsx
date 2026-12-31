@@ -83,9 +83,12 @@ export default function BoardPage({ board, data, base, state, controller, pendin
   const { pages, matches, folded, query, priority, status, filtered } = resultsOf(all, choices, selected);
   const hasTakeovers = rows.some(({ lane }) => lane === "taken_over");
   const columns = laneOrder.filter((l) => l !== "taken_over" || hasTakeovers);
+  const filled = (l: Lane) => matches.some((row) => row.lane === l);
+  // A phone shows one lane. Without a choice, work under way comes before the queue.
   const lane =
     columns.find((l) => l === choices.lane) ??
-    columns.find((l) => matches.some((row) => row.lane === l)) ??
+    (["attention", "progress"] as const).find(filled) ??
+    columns.find(filled) ??
     "attention";
   const search = useRef<HTMLInputElement>(null);
   const typing = useRef(false);

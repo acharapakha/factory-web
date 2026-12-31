@@ -38,13 +38,15 @@ export function attemptCost(cost: Cost): string | undefined {
   return money && usd(money).replace(/^./, (first) => first.toUpperCase());
 }
 
-export const HIGHER_RATE = "A higher rate may have been counted";
+function spentOn({ spend }: Numbers, itemId: string) {
+  const ticket = spend?.tickets.find(({ tries }) => tries.some((start) => start.itemId === itemId));
+  return { ticket, cost: ticket?.total ?? spend?.unlinked?.find((start) => start.itemId === itemId)?.cost };
+}
 
-/** What all tries of the item's ticket cost, with the reason for each part that isn't known. */
-export function ticketCost({ spend }: Numbers, itemId: string): string {
-  if (!spend) return "Cost unknown · Prices unavailable";
-  const ticket = spend.tickets.find(({ tries }) => tries.some((start) => start.itemId === itemId));
-  const cost = ticket?.total ?? spend.unlinked?.find((start) => start.itemId === itemId)?.cost;
+/** What all tries of the item's ticket cost, with the reasons that are its own. `costNote` has the shared ones. */
+export function ticketCost(numbers: Numbers, itemId: string): string {
+  if (!numbers.spend) return "Cost unknown";
+  const { ticket, cost } = spentOn(numbers, itemId);
   if (!cost) return "Cost unknown · Not in the spending report";
   const money = sum([cost]);
   if (!money) return "Cost unknown · No run has a price";
@@ -52,10 +54,19 @@ export function ticketCost({ spend }: Numbers, itemId: string): string {
   return [
     `Est. cost ${usd(money)}${tries > 1 ? ` for ${tries} tries` : ""}`,
     cost.unpriced > 0 && `${counted(cost.unpriced, "run")} without a price`,
-    cost.atMost && HIGHER_RATE,
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** What holds for the costs of all these items, to be said once. `atMost` tells of a sum shown beside them. */
+export function costNote(numbers: Numbers, itemIds: readonly string[], atMost = false): string | undefined {
+  if (!numbers.spend) return "Prices unavailable";
+  const higher = itemIds.some((id) => {
+    const { cost } = spentOn(numbers, id);
+    return cost?.atMost && cost.usd !== null;
+  });
+  return atMost || higher ? "“At most” and “about” · A higher rate may have been counted" : undefined;
 }
 
 export const counted = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;

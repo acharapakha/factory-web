@@ -62,27 +62,23 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     assert.match((await taken.getAttribute("href")) ?? "", /^\/\?project=portal#/);
     await main.getByText("Shipped portal").waitFor();
     const totals = main.locator(".projectTotals");
-    assert.deepEqual(await totals.locator("div b").allTextContents(), ["unknown", "unknown", "2"]);
+    assert.deepEqual(await totals.locator("div b").allTextContents(), ["unknown", "unknown", "unknown", "2"]);
     // Why: the reason belongs to the link's description, leaving its name readable.
     const agents = main.getByRole("link", { name: "Agent count unknown", exact: true });
     const reason = "Not everything could be read, so there may be more.";
     assert.equal(await agents.getAttribute("aria-description"), reason);
     assert.equal(await agents.getByTitle(reason).innerText(), "unknown");
-    assert.equal(await totals.getByTitle(reason).count(), 2);
+    assert.equal(await totals.getByTitle(reason).count(), 3);
     assert.deepEqual(await totals.locator("a").filter({ hasText: "Portal" }).locator("b").allTextContents(), [
+      "1",
       "1",
       "2",
       "1",
     ]);
     const delivered = main.locator(".section").filter({ hasText: "Delivered today" });
     assert.equal(await delivered.locator(".count").innerText(), "2");
-    // Why: the board reads no costs of other projects, and each ticket must say so itself.
-    for (const name of ["home", "portal"])
-      await main
-        .locator("a.ticketrow")
-        .filter({ hasText: `Shipped ${name}` })
-        .getByText("Cost unknown here · Open the project to see it")
-        .waitFor();
+    // Why: the board reads no costs of other projects, and must say so.
+    await main.getByText("Costs are unknown here. Open a project to see them.", { exact: true }).waitFor();
     const decisions = main.locator(".section").filter({ hasText: "Needs you" }).locator(".count");
     assert.equal(await decisions.innerText(), "unknown");
     assert.equal(await decisions.getAttribute("title"), reason);
