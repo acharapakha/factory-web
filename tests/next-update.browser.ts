@@ -48,7 +48,7 @@ async function setup(t: TestContext, width: number, version: Version | null = av
   const factory = {
     version,
     /** What every read gets instead of an answer. */
-    away: undefined as "offline" | "no_answer" | "login_refused" | undefined,
+    away: undefined as "offline" | "no_answer" | "login_refused" | "pending" | undefined,
     /** An answer to a press. Without one the connection breaks. */
     answer: undefined as object | undefined,
     presses: [] as { commandId: string; kind: string; choice: string }[],
@@ -65,6 +65,7 @@ async function setup(t: TestContext, width: number, version: Version | null = av
       factory.presses.push(route.request().postDataJSON());
       return factory.answer ? route.fulfill({ json: factory.answer }) : route.abort();
     }
+    if (factory.away === "pending") return;
     if (factory.away === "offline") return route.abort();
     if (factory.away) return route.fulfill({ status: 502, json: { problem: factory.away } });
     const asOf = new Date(Date.now() + ahead).toISOString();
@@ -266,12 +267,19 @@ for (const width of [1280, 400]) {
     assert.match(before, /Name of second/);
     await open("#board");
     await seen(page.getByRole("main").getByText("Keep export fast").first());
-    factory.away = "offline";
+    // The first answer of the restart can be a refused login.
+    factory.away = "login_refused";
     await next();
     await seen(notice.getByText(CALM));
+    await seen(page.getByRole("main").getByText("Keep export fast").first());
+    // What was read before the silence has its time at once, also while the next answer is on its way.
+    factory.away = "pending";
+    await open("#settings");
+    await seen(page.locator(".projectEntry .old").nth(1));
     await open("#overview?all=1");
-    await seen(totals);
-    await next();
+    await seen(totals.getByText(/As of/).nth(2));
+    factory.away = "offline";
+    await next(20_000);
     await seen(totals.getByText(/As of/).nth(2));
     assert.equal((await totals.innerText()).replace(/\n?\s*· As of \d\d:\d\d/g, ""), before);
     assert.doesNotMatch(await page.locator("body").innerText(), /unknown|terminal/i);

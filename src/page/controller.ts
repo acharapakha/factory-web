@@ -24,7 +24,7 @@ import {
   withoutRead,
 } from "./presses.ts";
 import { closedText } from "./project-words.ts";
-import { isLate, lostParts } from "./silence.ts";
+import { isLate, lostParts, type Restart } from "./silence.ts";
 import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 import { itemNamed, itemOf } from "./view.ts";
 
@@ -142,8 +142,8 @@ export interface BoardController {
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
-  /** Until when the factory restarts as it said. A new factory can refuse the login for a moment, so that is no answer. */
-  setRestart(until: number | undefined): void;
+  /** A new factory can refuse the login for a moment, so while it can be restarting that is no answer. */
+  setRestart(restart: Restart | undefined): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
   /** Reads the board anew, because something else has changed what it says. */
@@ -205,7 +205,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
   let connection: Connection = { state: "loading" };
   let silentSince: number | undefined;
-  let restartUntil: number | undefined;
+  let restart: Restart | undefined;
   let now = clock.now();
   let itemId: string | undefined;
   let approvalsMap: Readonly<Record<string, Asked>> = {};
@@ -299,7 +299,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     snapshot = {
       connection: view.connection,
       silentSince,
-      restarting: restartUntil !== undefined && now < restartUntil,
+      restarting: restart?.begun === true && !isLate(restart.toldAt, now),
       project: view.project,
       now,
       itemId: refused ? undefined : itemId,
@@ -341,24 +341,36 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     return { cancel, result: promise.finally(() => clock.clearTimeout(timer)) };
   }
 
+  /** A scheduled restart hasn't begun if the factory goes on speaking of it after the page's board fell silent. */
+  function mayRestart() {
+    if (!restart || isLate(restart.toldAt, clock.now())) return false;
+    return restart.begun || silentSince === undefined || restart.toldAt <= silentSince + BOARD_EVERY_MS;
+  }
+
   function read<Q extends ReadQuery>(query: Q, receive: (answer: ReadResult<Q["kind"], Problem>) => void): Cancel {
     const within = query.kind === "queue" ? QUEUE_WITHIN_MS : READ_WITHIN_MS;
     const pending = request((signal) => source.read(query, signal), within);
     let cancelled = false;
+    let cancelCheck: Cancel | undefined;
     void pending.result.then((answer) => {
       if (cancelled) return;
       if (answer.ok) return receive(answer);
       if (answer.problem === "signed_out") return reset("signed_out");
-      const restarts = restartUntil !== undefined && clock.now() < restartUntil;
-      const problem = restarts && answer.problem === "login_refused" ? "no_answer" : answer.problem;
+      const unready = answer.problem === "login_refused" && mayRestart();
+      const problem = unready ? "no_answer" : answer.problem;
       // The factory can refuse one project while the login is good. The page's own board tells when the login isn't.
       const elsewhere = query.kind === "board" && query.projectId !== undefined;
-      if (!elsewhere && (problem === "login_refused" || refused)) refuse(query);
+      if (elsewhere && unready)
+        cancelCheck = read({ kind: "board", retry: true }, (own) =>
+          receive({ ok: false, problem: own.ok ? "login_refused" : "no_answer" }),
+        );
+      else if (!elsewhere && (problem === "login_refused" || refused)) refuse(query);
       else receive({ ok: false, problem });
     });
     return () => {
       cancelled = true;
       pending.cancel();
+      cancelCheck?.();
     };
   }
 
@@ -981,9 +993,9 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       projects = list;
       notify();
     },
-    setRestart(until) {
-      if (until === restartUntil) return;
-      restartUntil = until;
+    setRestart(next) {
+      if (next?.toldAt === restart?.toldAt && next?.begun === restart?.begun) return;
+      restart = next;
       notify();
     },
     setVisible(nextVisible) {

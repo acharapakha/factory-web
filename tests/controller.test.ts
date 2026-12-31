@@ -1167,11 +1167,33 @@ test("a refused login keeps the board only while the factory restarts as it said
   t.after(() => controller.stop());
   controller.start();
   await flush();
-  controller.setRestart(BASE_NOW + 60_000);
+  controller.setRestart({ toldAt: BASE_NOW - 120_000, begun: true });
   source.update({ board: refused }, false);
   await clock.tick(5_000);
   assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board, problem: "no_answer" });
   assert.equal(controller.getSnapshot().restarting, true);
   await clock.tick(60_000);
+  checkRefusal(controller);
+});
+
+// Why: the last agent can finish between two reads, so the first thing the page hears of the restart can be a refusal.
+test("a refused login is no answer when a scheduled update can have begun, unless the factory goes on answering", async (t) => {
+  const clock = fakeClock();
+  const board = sampleBoard();
+  const source = scenarioSource({ initial: { board }, now: BASE_NOW });
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  controller.setRestart({ toldAt: BASE_NOW, begun: false });
+  source.update({ board: refused }, false);
+  await clock.tick(5_000);
+  assert.deepEqual(controller.getSnapshot().connection, { state: "shown", board, problem: "no_answer" });
+  assert.equal(controller.getSnapshot().restarting, false);
+  await clock.tick(5_000);
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+  // The list of projects still comes, so the factory didn't go, and the refusal is a real one.
+  controller.setRestart({ toldAt: clock.now() + 1, begun: false });
+  await clock.tick(5_000);
   checkRefusal(controller);
 });

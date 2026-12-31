@@ -7,6 +7,12 @@ export const UPDATE_MS = 3 * 60_000;
 export const isLate = (since: number | undefined, now: number): boolean =>
   since !== undefined && now - since >= UPDATE_MS;
 
+/** What the factory said of a restart: when it last spoke of one, and whether it has begun or is only scheduled. */
+export interface Restart {
+  readonly toldAt: number;
+  readonly begun: boolean;
+}
+
 /**
  * Whether an answer lacks a part that the last one had. A factory that stops or starts can give the list of its work and
  * nothing beside it, so such an answer counts as none until the silence is late. The first answer needs the approvals:

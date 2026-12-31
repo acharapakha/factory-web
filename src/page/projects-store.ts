@@ -14,7 +14,7 @@ import {
   controlAnswered,
 } from "./project-presses.ts";
 import { oldAt, outdated, unready, unsent } from "./project-words.ts";
-import { UPDATE_MS } from "./silence.ts";
+import { type Restart, UPDATE_MS } from "./silence.ts";
 import type { FactorySource, Problem, ReadQuery } from "./source.ts";
 
 export interface ProjectsSnapshot {
@@ -68,8 +68,7 @@ export interface Hearer {
   /** The login or the session is no longer good. The controller shows that and ends the rest. */
   readonly refusedElsewhere: (problem: "signed_out" | "login_refused", query: ReadQuery) => void;
   readonly setProjects: (list: ProjectList | undefined) => void;
-  /** Until when the factory restarts as it said. */
-  readonly setRestart: (until: number | undefined) => void;
+  readonly setRestart: (restart: Restart | undefined) => void;
   /** A project was stopped or started. */
   readonly refresh: () => void;
 }
@@ -79,10 +78,10 @@ export const isVersionOld = ({ versionUnread, versionAt }: ProjectsSnapshot, now
   versionUnread === true || (versionAt !== undefined && now >= oldAt(versionAt));
 
 /** The factory says so before it goes. An update that waits or is only due has begun once the factory is silent. */
-const restartUntil = ({ version, updating, problem, versionUnread }: ProjectsSnapshot): number | undefined =>
-  updating !== undefined && (version?.state === "updating" || (problem !== undefined && versionUnread))
-    ? updating + UPDATE_MS
-    : undefined;
+const restartOf = ({ version, updating, problem, versionUnread }: ProjectsSnapshot): Restart | undefined =>
+  updating === undefined
+    ? undefined
+    : { toldAt: updating, begun: version?.state === "updating" || (problem !== undefined && versionUnread === true) };
 
 export function createProjectsStore(source: Pick<FactorySource, "read" | "act">, board: Hearer) {
   let mode: Mode = "off";
@@ -100,7 +99,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
 
   function set(change: Partial<ProjectsSnapshot>) {
     now = { ...now, ...change };
-    board.setRestart(restartUntil(now));
+    board.setRestart(restartOf(now));
     clearTimeout(expiry);
     if (now.control.state === "asking" && now.at !== undefined) expiry = setTimeout(judge, oldAt(now.at) - Date.now());
     for (const listener of listeners) listener();
@@ -122,9 +121,9 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     clear();
     board.refusedElsewhere(problem, query);
   }
-  /** A new factory can refuse the login for a moment. While it restarts as it said, that is no answer. */
+  /** A new factory can refuse the login for a moment. Once it spoke of a restart, that is no answer for as long as one takes. */
   const loses = (problem: string | undefined): problem is "signed_out" | "login_refused" =>
-    problem === "signed_out" || (problem === "login_refused" && Date.now() >= (restartUntil(now) ?? 0));
+    problem === "signed_out" || (problem === "login_refused" && Date.now() >= (now.updating ?? 0) + UPDATE_MS);
 
   /** A question is about what the list said. Once that is old or different, no answer to it may be sent. */
   function judge() {

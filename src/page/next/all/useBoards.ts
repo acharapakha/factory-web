@@ -35,6 +35,11 @@ export function useBoards({
   }, [choices, current, follow, ticketOpen]);
   useLayoutEffect(() => () => follow([...kept.keys()], true), [follow, kept]);
   const answers = new Map(others);
+  // While the page's own board is silent, what was read of the others before is no present answer either.
+  if (since !== undefined)
+    for (const [id, answer] of others)
+      if (answer.board && answer.since === undefined && Date.parse(answer.board.asOf) < since)
+        answers.set(id, { ...answer, since });
   if (current)
     answers.set(current, {
       ...(connection.state === "shown" && { board: connection.board }),

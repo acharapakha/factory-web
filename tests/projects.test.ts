@@ -27,6 +27,7 @@ import {
 } from "../src/page/project-words.ts";
 import { createProjectsStore, isVersionOld } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
+import type { Restart } from "../src/page/silence.ts";
 import type { ReadQuery } from "../src/page/source.ts";
 import { boardProjects, type ProjectRow } from "../src/projects.ts";
 import { serveBoard } from "../src/server.ts";
@@ -833,11 +834,11 @@ function updates(act: (press: Press) => Promise<Outcome>) {
     now: Date.now(),
     act,
   });
-  const restart: { until?: number | undefined } = {};
+  const restart: { now?: Restart | undefined } = {};
   const store = createProjectsStore(source, {
     setProjects() {},
-    setRestart(until) {
-      restart.until = until;
+    setRestart(now) {
+      restart.now = now;
     },
     refresh() {},
     refusedElsewhere: () => store.run("off"),
@@ -899,7 +900,7 @@ test("only the factory's own word makes a silence a planned update, and what run
   t.after(() => store.run("off"));
   await read();
   assert.equal((await read(silent)).updating, undefined);
-  assert.equal(restart.until, undefined);
+  assert.equal(restart.now, undefined);
   await read(told);
   await store.choose("now");
   assert.ok(store.getSnapshot().updating);
@@ -910,7 +911,7 @@ test("only the factory's own word makes a silence a planned update, and what run
     [refused.list?.state, refused.problem, refused.version?.state],
     ["listed", "login_refused", "updating"],
   );
-  assert.equal(restart.until, (refused.updating ?? 0) + 180_000);
+  assert.deepEqual(restart.now, { toldAt: refused.updating, begun: true });
   const after = { ...told, state: "current", running: newer.available } as const;
   for (let i = 0; i < 2; i++) {
     const back = await read(after);
@@ -926,15 +927,18 @@ test("a scheduled update is a planned one as soon as the factory is silent", asy
   const { store, read, told, restart } = updates(async () => ({ state: "unknown" }));
   t.after(() => store.run("off"));
   const after = { ...told, state: "current", running: newer.available } as const;
-  await read({ ...told, state: "waiting" });
-  assert.equal(restart.until, undefined, "it still answers");
-  await read(silent);
-  assert.ok(restart.until);
-  const back = await read(after);
-  assert.deepEqual(
-    [back.version?.state, back.version?.running, restart.until],
-    ["updated", newer.available, undefined],
-  );
+  // The first thing the page hears of the restart can also be a refused login.
+  for (const first of [silent, { ok: false, problem: "login_refused" } as const]) {
+    await read({ ...told, state: "waiting" });
+    assert.equal(restart.now?.begun, false, "it still answers");
+    const gone = await read(first);
+    assert.deepEqual([gone.list?.state, gone.version?.state, restart.now?.begun], ["listed", "waiting", true]);
+    const back = await read(after);
+    assert.deepEqual(
+      [back.version?.state, back.version?.running, restart.now],
+      ["updated", newer.available, undefined],
+    );
+  }
   // Given up, the same version goes on, and nothing was updated.
   await read({ ...told, state: "waiting" });
   assert.equal((await read({ ...told, state: "current" })).version?.state, "current");

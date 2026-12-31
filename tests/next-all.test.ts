@@ -260,6 +260,39 @@ test("a paused project list keeps the last board until the next answer", async (
   follow([]);
 });
 
+// Why: a factory that restarts can refuse everything for a moment, but a project it refuses alone has to go at once.
+test("during an update a refused project goes only if the page's own board still comes", async (t) => {
+  const clock = fakeClock();
+  const refusing = new Set<string>();
+  const source = scenarioSource({
+    initial: { board },
+    intercept: async (query) => {
+      if (query.kind !== "board") return;
+      const projectId = query.projectId ?? "proj-1";
+      if (refusing.has(projectId)) return { ok: false, problem: "login_refused" };
+      return { ok: true, value: { ...board, projectId }, at: board.asOf };
+    },
+  });
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await clock.tick(0);
+  const kept = new Map<string, Answer>();
+  const { follow } = watchBoards(controller.readProject, () => {}, clock, kept);
+  t.after(() => follow([], true));
+  follow(["second"]);
+  await clock.tick(0);
+  controller.setRestart({ toldAt: clock.now(), begun: true });
+  for (const id of ["proj-1", "second"]) refusing.add(id);
+  await clock.tick(5_000);
+  assert.equal(kept.get("second")?.board?.projectId, "second");
+  assert.equal(kept.get("second")?.since, clock.now());
+  refusing.delete("proj-1");
+  await clock.tick(5_000);
+  assert.deepEqual(kept.get("second"), { since: 0 });
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+});
+
 // Why: silence keeps the last answer also after another page was open, but a refusal has to take the project's work away.
 test("a project's last board outlives its page and a silence, and goes when the factory refuses it", async () => {
   const clock = fakeClock();
