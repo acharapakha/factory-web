@@ -235,7 +235,7 @@ export default function Ticket(props: Props) {
             </div>
           ) : (
             <Notice>
-              This item is outside the latest {board.items.length} attempts.{" "}
+              This item is not among the {board.items.length} attempts that the board shows.{" "}
               {historical && record ? (
                 <span>
                   Recorded {endWord(record.end ?? historical.status)}

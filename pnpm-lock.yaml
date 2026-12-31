@@ -186,8 +186,8 @@ importers:
   .:
     devDependencies:
       '@acharapakha/factory-client':
-        specifier: https://github.com/acharapakha/factory/releases/download/client-v1.5.0/factory-client-1.5.0.tgz
-        version: https://github.com/acharapakha/factory/releases/download/client-v1.5.0/factory-client-1.5.0.tgz
+        specifier: https://github.com/acharapakha/factory/releases/download/client-v1.7.0/factory-client-1.7.0.tgz
+        version: https://github.com/acharapakha/factory/releases/download/client-v1.7.0/factory-client-1.7.0.tgz
       '@axe-core/playwright':
         specifier: ^4.14.1
         version: 4.14.1(playwright-core@1.66.1)
@@ -221,9 +221,9 @@ importers:
 
 packages:
 
-  '@acharapakha/factory-client@https://github.com/acharapakha/factory/releases/download/client-v1.5.0/factory-client-1.5.0.tgz':
-    resolution: {integrity: sha512-cFE0c2hd4SKmEb/cWheu5hla+2Ux5VyAPf290tWXZ3kAERIWHJVDcgtzlrxiT9Q2nNnpMzhxUXZfLpTdW3OiMw==, tarball: https://github.com/acharapakha/factory/releases/download/client-v1.5.0/factory-client-1.5.0.tgz}
-    version: 1.5.0
+  '@acharapakha/factory-client@https://github.com/acharapakha/factory/releases/download/client-v1.7.0/factory-client-1.7.0.tgz':
+    resolution: {integrity: sha512-EYPMICTKZOuiTkPnCnkb3pz7nwHJ/iWEzif//4oWtnlMq1k1iyMtwFeACTQ/5R/qDKWnv/sEj9ahw1hpIZec1g==, tarball: https://github.com/acharapakha/factory/releases/download/client-v1.7.0/factory-client-1.7.0.tgz}
+    version: 1.7.0
 
   '@axe-core/playwright@4.14.1':
     resolution: {integrity: sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==}
@@ -748,7 +748,7 @@ packages:
 
 snapshots:
 
-  '@acharapakha/factory-client@https://github.com/acharapakha/factory/releases/download/client-v1.5.0/factory-client-1.5.0.tgz': {}
+  '@acharapakha/factory-client@https://github.com/acharapakha/factory/releases/download/client-v1.7.0/factory-client-1.7.0.tgz': {}
 
   '@axe-core/playwright@4.14.1(playwright-core@1.66.1)':
     dependencies:

@@ -243,15 +243,9 @@ test("the board offers a graph, and each view keeps its address", () => {
 // Why: the board warns of older attempts only when some are open, or nobody can tell.
 test("the notice on older attempts speaks only of open or unknown ones", () => {
   assert.equal(olderNotice(25, 0), undefined);
-  assert.equal(olderNotice(25, 1), "1 older attempt is still open. It isn't on this board, which shows the latest 25.");
-  assert.equal(
-    olderNotice(25, 2),
-    "2 older attempts are still open. They aren't on this board, which shows the latest 25.",
-  );
-  assert.equal(
-    olderNotice(25, undefined),
-    "This board shows the latest 25 attempts. Whether older ones are still open is unknown.",
-  );
+  assert.equal(olderNotice(25, 1), "1 other attempt is still open. It isn't on this board, which shows 25.");
+  assert.equal(olderNotice(25, 2), "2 other attempts are still open. They aren't on this board, which shows 25.");
+  assert.equal(olderNotice(25, undefined), "This board shows 25 attempts. Whether others are still open is unknown.");
 });
 
 // Why: the time on a card must be that of the request that waits longest, and never a guess.

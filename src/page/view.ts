@@ -237,6 +237,12 @@ const planNeedsPerson = (row: Row) => {
   return wait?.kind === "plan_publication" && /^\d+:\d+:(repair|confirm_absent):/.test(wait.reason ?? "");
 };
 
+/** What the item waited for is gone, and only a person can cancel it and start the ticket again. */
+const lostItsWait = (row: Row) => {
+  const wait = currentWait(row);
+  return wait?.kind === "standstill" && (wait.reason === "lost" || wait.reason === "review");
+};
+
 /** Which part of the board an item belongs to. The words themselves come from the terminal. */
 function stateOf(row: Row, now: number, openApprovals: number | null, asked: boolean | null): State {
   const { status, progress, reason } = row;
@@ -271,7 +277,7 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
     default:
       return "unknown";
   }
-  if (askingWork(row) || planNeedsPerson(row)) return "needs_you";
+  if (askingWork(row) || planNeedsPerson(row) || lostItsWait(row)) return "needs_you";
   if (wait && wait !== "resume") return wait === "approval" ? "needs_you" : "waiting";
   if (isMerged(progress)) return "working";
   const task = agentTask(status);

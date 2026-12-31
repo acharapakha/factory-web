@@ -345,7 +345,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             )}
             {!global && !all && board?.closed && <Notice>{board.closed}</Notice>}
             {!global && !all && page.page === "overview" && board?.older && (
-              <p>Only the latest {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
+              <p>Only {board.items.length} attempts are shown. Today’s results may be incomplete.</p>
             )}
             {missing ? (
               <Notice>Check the address or open Overview.</Notice>

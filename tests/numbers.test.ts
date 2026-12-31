@@ -156,28 +156,71 @@ test("the server reads the list to its end, once for all tabs, and goes on witho
   let clock = 0;
   t.mock.method(performance, "now", () => clock);
   const paths: string[] = [];
+  let hidden = false;
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : input);
     paths.push(`${url.pathname.split("/").at(-1)}${url.search}`);
     const headers = { "Cache-Control": "no-store" };
     if (!url.pathname.endsWith("/work")) return new Response("", { status: 500 });
     const [item] = workList.value.items;
-    const second = url.searchParams.has("cursor");
-    return Response.json({ projectId: "proj-1", items: [item], ...(!second && { next: "more" }) }, { headers });
+    const started = (itemId: string, startedAt: string) => ({
+      ...item,
+      startedAt,
+      status: { ...item?.status, itemId },
+      reason: { ...item?.reason, itemId },
+      progress: { ...item?.progress, itemId },
+    });
+    const open = started("open", "2030-01-01T00:00:00.000Z");
+    const ended = started("ended", "2030-01-02T00:00:00.000Z");
+    if (url.searchParams.has("cursor"))
+      return Response.json({ projectId: "proj-1", items: [ended, open] }, { headers });
+    const counts = { ...headers, "Factory-Work-List-Open-Count": hidden ? "1/2" : "1" };
+    return Response.json({ projectId: "proj-1", items: [open], next: "more" }, { headers: counts });
   });
   t.mock.method(console, "error", () => {});
   const reads = boardReads({ baseUrl: "http://127.0.0.1:1", token: "t".repeat(43), projectId: "proj-1" }, 0);
   const [first, second] = await Promise.all([reads.numbers(), reads.numbers()]);
   assert.equal(first, second);
-  assert.deepEqual([first.attempts.length, first.older, first.spend], [2, false, null]);
+  // The factory puts open items first, and one that ends between two pages comes twice.
+  assert.deepEqual(
+    first.attempts.map(({ itemId }) => itemId),
+    ["ended", "open"],
+  );
+  assert.deepEqual([first.older, first.spend], [false, null]);
   assert.deepEqual(paths.slice(0, 2), ["work?limit=100", "work?limit=100&cursor=more"]);
   const count = paths.length;
   clock = 20_000;
   await reads.numbers();
   assert.equal(paths.length, count);
   clock = 20_001;
-  await reads.numbers();
+  hidden = true;
+  assert.equal((await reads.numbers()).older, true, "an open item is on no page");
   assert.ok(paths.length > count);
+});
+
+// Why: an item that comes twice makes room for one more page, and what is then cut must not look complete.
+test("Analytics gets the 500 newest attempts, and says so when it leaves some out", async (t) => {
+  const [item] = workList.value.items;
+  const all = Array.from({ length: 599 }, (_, i) => {
+    const itemId = `item-${i}`;
+    const startedAt = new Date(BASE_NOW - i * 1_000).toISOString();
+    const of = (part: object | undefined) => ({ ...part, itemId });
+    return { ...item, startedAt, status: of(item?.status), reason: of(item?.reason), progress: of(item?.progress) };
+  });
+  // The last of the first page comes again on the second.
+  const rows = [...all.slice(0, 100), ...all.slice(99)];
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (!url.pathname.endsWith("/work")) return new Response("", { status: 500 });
+    const from = Number(url.searchParams.get("cursor") ?? 0);
+    const next = from + 100 < rows.length ? { next: String(from + 100) } : {};
+    const answer = { projectId: "proj-1", items: rows.slice(from, from + 100), ...next };
+    return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
+  });
+  t.mock.method(console, "error", () => {});
+  const login = { baseUrl: "http://127.0.0.1:1", token: "t".repeat(43), projectId: "proj-1" };
+  const { attempts, older } = await boardReads(login, 0).numbers();
+  assert.deepEqual([attempts.length, attempts.at(-1)?.itemId, older], [500, "item-499", true]);
 });
 
 // Why: both numbers rest on fields of the factory's answers, and a wrong one would look like a real number.

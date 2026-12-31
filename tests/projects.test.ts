@@ -108,6 +108,13 @@ test("only a project that the factory names is opened, and each with reads of it
     { name: "shop", projectId: SHOP, state: "ready" },
     { name: "docs", projectId: DOCS, state: "ready" },
   ];
+  // Why: the project's environment can hold private settings, and the page gets this list.
+  projects = projects.map((row) => ({
+    ...row,
+    environment: '{"env":{"A":"private"}}',
+    proposedDevcontainer: "a.json",
+  }));
+  assert.doesNotMatch(JSON.stringify(await board.list()), /private|a\.json|environment/);
   const second = await board.open(DOCS);
   assert.ok(second && second !== first);
   assert.equal(await board.open(DOCS), second);
@@ -164,7 +171,7 @@ test("a refused addition says why and stays refused, whatever an older list hold
 
 test("the hosts are named once the new project is ready, and not for one that is refused", () => {
   const ready = addingListed({ state: "taken", press: addition }, [row({ requestId: REQUEST })]);
-  assert.match(addingNotice(ready)?.text ?? "", /reach no network host yet\..*allowedHosts/);
+  assert.match(addingNotice(ready)?.text ?? "", /limits this project to named hosts.*allowedHosts/);
   assert.doesNotMatch(addingNotice(addingListed(ready, [refusedRow]))?.text ?? "", /allowedHosts/);
 });
 
