@@ -949,12 +949,14 @@ export function boardReads(
           });
         cursor = next;
       } while (cursor !== undefined && found.size < ATTEMPTS_LIMIT);
-      const attempts = [...found.values()].toSorted((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+      const attempts = [...found.values()]
+        .toSorted((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+        .slice(0, ATTEMPTS_LIMIT);
       const spend = await read(signal, (signal) => client.getProjectSpend({ signal }), "item").catch(optional);
       return {
         asOf,
         attempts,
-        older: cursor !== undefined || hidden,
+        older: cursor !== undefined || hidden || found.size > ATTEMPTS_LIMIT,
         spend: spend
           ? {
               priceListDate: spend.priceListDate,

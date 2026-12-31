@@ -192,7 +192,9 @@ test("a plan that waits for a person needs you on every page", () => {
     const board = boardOf({ status: "running", openApprovals: 0, waitsFor: { kind: "standstill", reason }, tasks: [] });
     const { card } = itemOf(board, "item", NOW);
     assert.equal(card?.state, state, reason);
-    if (state === "needs_you") assert.match(card?.next ?? "", /cancel the item and start the ticket again/, reason);
+    if (state !== "needs_you") continue;
+    assert.match(card?.next ?? "", /cancel the item and start the ticket again/, reason);
+    assert.equal(summary(board, NOW, true).needs[0]?.reason, card?.next, reason);
   }
   for (const step of ["retry", "search"]) {
     const board = boardOf({ status: "running", openApprovals: 0, ...publication(`3:5:${step}:fourth`) });

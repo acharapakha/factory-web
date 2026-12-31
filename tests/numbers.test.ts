@@ -198,6 +198,31 @@ test("the server reads the list to its end, once for all tabs, and goes on witho
   assert.ok(paths.length > count);
 });
 
+// Why: an item that comes twice makes room for one more page, and what is then cut must not look complete.
+test("Analytics gets the 500 newest attempts, and says so when it leaves some out", async (t) => {
+  const [item] = workList.value.items;
+  const all = Array.from({ length: 599 }, (_, i) => {
+    const itemId = `item-${i}`;
+    const startedAt = new Date(BASE_NOW - i * 1_000).toISOString();
+    const of = (part: object | undefined) => ({ ...part, itemId });
+    return { ...item, startedAt, status: of(item?.status), reason: of(item?.reason), progress: of(item?.progress) };
+  });
+  // The last of the first page comes again on the second.
+  const rows = [...all.slice(0, 100), ...all.slice(99)];
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (!url.pathname.endsWith("/work")) return new Response("", { status: 500 });
+    const from = Number(url.searchParams.get("cursor") ?? 0);
+    const next = from + 100 < rows.length ? { next: String(from + 100) } : {};
+    const answer = { projectId: "proj-1", items: rows.slice(from, from + 100), ...next };
+    return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
+  });
+  t.mock.method(console, "error", () => {});
+  const login = { baseUrl: "http://127.0.0.1:1", token: "t".repeat(43), projectId: "proj-1" };
+  const { attempts, older } = await boardReads(login, 0).numbers();
+  assert.deepEqual([attempts.length, attempts.at(-1)?.itemId, older], [500, "item-499", true]);
+});
+
 // Why: both numbers rest on fields of the factory's answers, and a wrong one would look like a real number.
 test("the server takes the stage entries and the sums from the factory's answers", async (t) => {
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
