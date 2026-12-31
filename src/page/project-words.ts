@@ -113,7 +113,7 @@ export function outdated(action: ControlProject, listed: Listed, now: number): O
 
 export const NO_CONTROL = "This factory can't stop or start a project yet. Update the factory.";
 export const HOSTS =
-  "Its agents reach no network host yet. If its checks install packages, the owner adds the hosts to allowedHosts in the project's file and starts the factory again before the first ticket.";
+  "If the factory limits this project to named hosts, its agents reach none yet. If its checks install packages, the owner adds the hosts to allowedHosts in the project's file and starts the factory again before the first ticket.";
 /** Whether a new project is set up, so that the owner can prepare its hosts. One that only starts again can have them. */
 export const isComing = ({ state, changeOf }: ProjectRow): boolean =>
   changeOf === undefined && ["checking", "setting_up"].includes(state);

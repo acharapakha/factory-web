@@ -162,7 +162,7 @@ export interface Board {
   /** When the factory was asked. */
   readonly asOf: string;
   readonly items: Awaited<ReturnType<Client["listWork"]>>["items"];
-  /** Whether older items follow, which are not here. */
+  /** Whether the factory has other items, which are not here. */
   readonly older: boolean;
   /** Null when the inbox can't be read. */
   readonly approvals: readonly OpenApproval[] | null;
@@ -248,7 +248,7 @@ export interface Numbers {
   readonly asOf: string;
   /** The newest start first. */
   readonly attempts: readonly Attempt[];
-  /** Whether older ones follow, which are not here. */
+  /** Whether the factory has others, which are not here. */
   readonly older: boolean;
   /** Null when it can't be read. */
   readonly spend: {
@@ -722,7 +722,11 @@ export function boardReads(
     const signal = deadline();
     try {
       // The items come first: an approval that is asked for in between then shows up, and none is hidden.
-      const { items, next } = await read(signal, (signal) => client.listWork({}, { signal }));
+      let hidden = false;
+      const onWorkListOpenCount = (shown: number, total: number) => {
+        hidden = shown < total;
+      };
+      const { items, next } = await read(signal, (signal) => client.listWork({}, { signal, onWorkListOpenCount }));
       const [open, asked, own, starts, checkpoints, offered, agentSignals] = await Promise.all([
         approvals(signal),
         questions(items, signal),
@@ -736,7 +740,7 @@ export function boardReads(
         projectId,
         asOf,
         items,
-        older: next !== undefined,
+        older: next !== undefined || hidden,
         ...(runs && { runTools: true }),
         ...open,
         ...asked,
@@ -917,13 +921,22 @@ export function boardReads(
     const asOf = new Date().toISOString();
     const signal = deadline();
     try {
-      const attempts: Attempt[] = [];
+      // Open items come first, and one that ends between two pages comes again. The later answer is the newer one.
+      const found = new Map<string, Attempt>();
+      let hidden = false;
+      const onWorkListOpenCount = (shown: number, total: number) => {
+        hidden ||= shown < total;
+      };
       let cursor: string | undefined;
       do {
         const page = { limit: 100, ...(cursor !== undefined && { cursor }) };
-        const { items, next } = await read(signal, (signal) => client.listWork(page, { signal }), checkProject);
+        const { items, next } = await read(
+          signal,
+          (signal) => client.listWork(page, { signal, onWorkListOpenCount }),
+          checkProject,
+        );
         for (const { ticket, startedAt, status, reason } of items)
-          attempts.push({
+          found.set(status.itemId, {
             itemId: status.itemId,
             ticket: ticket.key,
             ...(ticket.title !== undefined && { title: shorten(ticket.title) }),
@@ -935,12 +948,13 @@ export function boardReads(
             ...(reason.endReason !== undefined && { endReason: reason.endReason }),
           });
         cursor = next;
-      } while (cursor !== undefined && attempts.length < ATTEMPTS_LIMIT);
+      } while (cursor !== undefined && found.size < ATTEMPTS_LIMIT);
+      const attempts = [...found.values()].toSorted((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
       const spend = await read(signal, (signal) => client.getProjectSpend({ signal }), "item").catch(optional);
       return {
         asOf,
         attempts,
-        older: cursor !== undefined,
+        older: cursor !== undefined || hidden,
         spend: spend
           ? {
               priceListDate: spend.priceListDate,

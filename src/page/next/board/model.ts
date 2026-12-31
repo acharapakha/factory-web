@@ -57,10 +57,9 @@ export function rowPresentation({ card, group }: LaneRow): StatusPresentation {
 /** What to say of the attempts older than the ones shown. Nothing when none of them is open. */
 export function olderNotice(shown: number, open: number | undefined): string | undefined {
   if (open === 0) return;
-  if (open === undefined)
-    return `This board shows the latest ${shown} attempts. Whether older ones are still open is unknown.`;
+  if (open === undefined) return `This board shows ${shown} attempts. Whether others are still open is unknown.`;
   const [still, they] = open === 1 ? ["attempt is", "It isn't"] : ["attempts are", "They aren't"];
-  return `${open} older ${still} still open. ${they} on this board, which shows the latest ${shown}.`;
+  return `${open} other ${still} still open. ${they} on this board, which shows ${shown}.`;
 }
 
 /** The decisions with no ticket on the board. Manual steps are only counted, any other one is a warning. */

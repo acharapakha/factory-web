@@ -182,6 +182,18 @@ test("a plan that waits for a person needs you on every page", () => {
     const { waiting, held } = runsOf(board, true);
     assert.deepEqual([waiting.map(({ itemId }) => itemId), held], [["item"], []], example);
   }
+  for (const [reason, state] of [
+    ["lost", "needs_you"],
+    ["review", "needs_you"],
+    ["restart", "waiting"],
+    ["answer", "waiting"],
+    ["unknown", "waiting"],
+  ] as const) {
+    const board = boardOf({ status: "running", openApprovals: 0, waitsFor: { kind: "standstill", reason }, tasks: [] });
+    const { card } = itemOf(board, "item", NOW);
+    assert.equal(card?.state, state, reason);
+    if (state === "needs_you") assert.match(card?.next ?? "", /cancel the item and start the ticket again/, reason);
+  }
   for (const step of ["retry", "search"]) {
     const board = boardOf({ status: "running", openApprovals: 0, ...publication(`3:5:${step}:fourth`) });
     assert.equal(itemOf(board, "item", NOW).card?.state, "waiting", step);

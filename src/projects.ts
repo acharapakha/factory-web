@@ -7,7 +7,7 @@ type Client = ReturnType<typeof createClient>;
 type Answer = Awaited<ReturnType<Client["listInstanceProjects"]>>;
 /** A project, or a request to add or change one. */
 type Row = Answer["projects"][number];
-export type ProjectRow = Omit<Row, "found"> & {
+export type ProjectRow = Omit<Row, "found" | "environment" | "proposedDevcontainer"> & {
   readonly setup?: Pick<NonNullable<Row["found"]>, "model" | "effort" | "workType" | "baseBranch">;
 };
 export type ProjectList =
@@ -61,11 +61,14 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
       const closed = closedBecause ?? (acceptsProjects ? undefined : "unknown");
       return cut({
         state: "listed",
-        rows: projects.map(({ found, ...row }) => {
-          if (!found) return row;
-          const { model, effort, workType, baseBranch } = found;
-          return { ...row, setup: { model, effort, workType, baseBranch } };
-        }),
+        rows: projects.map(
+          // What a project keeps for its environment can be private, and no page shows it.
+          ({ found, environment: _, proposedDevcontainer: __, ...row }) => {
+            if (!found) return row;
+            const { model, effort, workType, baseBranch } = found;
+            return { ...row, setup: { model, effort, workType, baseBranch } };
+          },
+        ),
         ...(closed !== undefined && { closedBecause: closed }),
       });
     } catch (error) {
