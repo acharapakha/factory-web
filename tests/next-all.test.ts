@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { Version } from "../src/new-version.ts";
 import { createBoardController } from "../src/page/controller.ts";
@@ -8,7 +8,7 @@ import { type Answer, refusedOnes, together, unopened, watchBoards } from "../sr
 import { createProjectsStore } from "../src/page/projects-store.ts";
 import { hashOf, routeOf } from "../src/page/routes.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
-import type { Problem, ReadResult } from "../src/page/source.ts";
+import type { Problem, ReadQuery, ReadResult } from "../src/page/source.ts";
 import type { ProjectRow } from "../src/projects.ts";
 import type { Board } from "../src/reads.ts";
 import { BASE_NOW, fakeClock, itemRow, openApproval, sampleBoard } from "./examples.ts";
@@ -299,7 +299,7 @@ for (const state of ["waiting", "updating"] as const)
           : ({ ok: false, problem: second } as ReadResult<"board">);
       },
     });
-    const controller = createBoardController(source, clock, (id) => projects.refuse(id));
+    const controller = createBoardController(source, clock, (id, problem) => projects.refuse(id, problem));
     const projects = createProjectsStore(source, controller);
     t.after(() => {
       projects.run("off");
@@ -356,6 +356,73 @@ for (const state of ["waiting", "updating"] as const)
       assert.deepEqual(projects.getSnapshot().refused, []);
     }
   });
+
+/** The page of `proj-1`, wired as in `main.tsx`, with a second project beside it. */
+async function paged(t: TestContext, answers: (query: ReadQuery) => object | undefined | Promise<never>) {
+  const clock = fakeClock();
+  const rows = [
+    { projectId: "proj-1", name: "Home", state: "ready", revision: "1" },
+    { projectId: "second", name: "Secret", state: "ready", revision: "1" },
+  ] as unknown as ProjectRow[];
+  const source = scenarioSource({
+    initial: { board },
+    act: async () => ({ state: "unknown" }),
+    intercept: async (query) => {
+      const given = answers(query);
+      if (given) return given as ReadResult<never>;
+      if (query.kind !== "projects") return;
+      return { ok: true, value: { state: "listed", rows }, at: new Date().toISOString() };
+    },
+  });
+  const controller = createBoardController(source, clock, (id, problem) => projects.refuse(id, problem));
+  const projects = createProjectsStore(source, controller);
+  t.after(() => {
+    projects.run("off");
+    controller.stop();
+  });
+  controller.start();
+  projects.run("page");
+  await clock.tick(0);
+  await setImmediate();
+  const everything = () => JSON.stringify([controller.getSnapshot(), projects.getSnapshot(), [...projects.kept]]);
+  return { clock, controller, projects, everything };
+}
+
+// Why: the page's own board is one more copy of a project, and its next answer can take long.
+for (const problem of ["login_refused", "no_project"] as const)
+  test(`a receipt that says ${problem} takes the page's own board away at once`, async (t) => {
+    let away = false;
+    const { clock, controller, projects, everything } = await paged(t, ({ kind }) => {
+      if (kind === "receipt") return { ok: false, problem };
+      return kind === "board" && away ? new Promise<never>(() => {}) : undefined;
+    });
+    away = true;
+    await clock.tick(5_000);
+    assert.match(everything(), /Working.*Home/);
+    projects.ask({ kind: "stop_project", projectId: "proj-1", revision: "1" }, "Home");
+    projects.answer(true);
+    await setImmediate();
+    assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem });
+    assert.doesNotMatch(everything(), /Working|TICKET-12|Home/);
+    assert.match(everything(), /Secret/, "another project stays");
+  });
+
+// Why: any read can be the first to hear that the session is over, also the one that asks whether a project is back.
+test("a session that ends while a refused project is asked for again takes everything away", async (t) => {
+  let problem = "login_refused";
+  const { controller, projects, everything } = await paged(t, (query) =>
+    query.kind === "board" && query.projectId ? { ok: false, problem } : undefined,
+  );
+  controller.readProject("second", () => {});
+  await setImmediate();
+  assert.deepEqual(projects.getSnapshot().refused, ["second"]);
+  assert.match(everything(), /Working.*Home/);
+  problem = "signed_out";
+  void projects.retry();
+  await setImmediate();
+  assert.deepEqual(controller.getSnapshot().connection, { state: "signed_out", ended: true });
+  assert.doesNotMatch(everything(), /Working|TICKET-12|Home/);
+});
 
 // Why: a refused project that nobody mentions would make the totals look complete.
 test("a refused project has no name in All projects and leaves the totals incomplete", () => {

@@ -1038,20 +1038,27 @@ test("whoever sees no board can still sign out", async (t) => {
 });
 
 // Why: a login that lost the page's own project gets no more of it, also not as an old answer.
-test("a project that the factory no longer names loses its last board at once", async (t) => {
-  const clock = fakeClock();
-  const source = scenarioSource({ initial: { board: sampleBoard() }, now: BASE_NOW });
-  const gone: string[] = [];
-  const controller = createBoardController(source, clock, (id) => gone.push(id));
-  t.after(() => controller.stop());
-  controller.start();
-  await flush();
-  assert.equal(controller.getSnapshot().connection.state, "shown");
-  source.update({ board: { ok: false, problem: "no_project" } }, false);
-  await clock.tick(5_000);
-  assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem: "no_project" });
-  assert.deepEqual(gone, [sampleBoard().projectId]);
-});
+for (const kind of ["board", "usage"] as const)
+  test(`a project that the factory no longer names loses its last board at once, told by its ${kind}`, async (t) => {
+    const clock = fakeClock();
+    const source = scenarioSource({ initial: { board: sampleBoard() }, now: BASE_NOW });
+    const gone: string[] = [];
+    const controller = createBoardController(source, clock, (id, problem) => {
+      gone.push(id);
+      controller.projectRefused(id, problem);
+    });
+    t.after(() => controller.stop());
+    controller.start();
+    await flush();
+    assert.equal(controller.getSnapshot().connection.state, "shown");
+    const missing = { ok: false, problem: "no_project" } as const;
+    source.update(kind === "board" ? { board: missing } : { usage: { "item-2": missing } }, false);
+    if (kind === "board") await clock.tick(5_000);
+    else controller.setItemId("item-2");
+    await flush();
+    assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem: "no_project" });
+    assert.deepEqual(gone, [sampleBoard().projectId]);
+  });
 
 // Why: whoever writes a link knows the ticket's key, not the ID that the factory gave its attempt.
 test("a ticket's key opens its latest attempt, and an item ID exactly that one", async (t) => {

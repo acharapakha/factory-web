@@ -16,7 +16,7 @@ import {
 } from "./project-presses.ts";
 import { oldAt, outdated, unready, unsent } from "./project-words.ts";
 import { isLate, type Restart } from "./silence.ts";
-import type { FactorySource, Problem } from "./source.ts";
+import type { FactorySource, Problem, ReadQuery, ReadResult, Refusal } from "./source.ts";
 
 export interface ProjectsSnapshot {
   readonly list?: ProjectList;
@@ -73,6 +73,8 @@ export interface Hearer {
   /** The session is over. The controller shows that and ends the rest. */
   readonly signedOut: () => void;
   readonly setProjects: (list: ProjectList | undefined) => void;
+  /** If the page shows this project, its board goes at once, too. */
+  readonly projectRefused: (projectId: string, problem: Refusal) => void;
   readonly setRestart: (restart: Restart | undefined) => void;
   /** Something else has changed what the board says, or may no longer be read. */
   readonly refresh: () => void;
@@ -173,19 +175,45 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
   }
 
   /**
-   * The one place that drops a project the factory refuses: its board, its name, the links to its tickets and a question
-   * about it go at once, with an update or without. They come back only after its board was read again.
+   * The one place that drops a project the factory refuses: its board, also the one of the page, its name, the links to
+   * its tickets and a question about it go at once, with an update or without. They come back only after its board was
+   * read again.
    */
-  function refuse(projectId: string) {
+  function refuse(projectId: string, problem: Refusal) {
+    const again = refused.get(projectId) === false;
     refused.set(projectId, false);
     kept.delete(projectId);
+    board.projectRefused(projectId, problem);
     const { control } = now;
     const about = "press" in control ? control.press.action : "action" in control ? control.action : undefined;
-    // An outdated question no longer says which project it was about.
-    const goes = control.state === "outdated" || about?.projectId === projectId;
+    // An outdated question no longer says which project it was about. Of one refused before there can be none.
+    const goes = (control.state === "outdated" && !again) || about?.projectId === projectId;
     if (goes) leaveReceipt();
     set(goes ? { control: { state: "none" } } : {});
     board.setProjects(now.list);
+  }
+
+  /**
+   * Every read of this store. Any of them can be the first to hear that the session is over or a project refused, so
+   * both are carried out here. Undefined when nobody waits for the answer any more.
+   */
+  async function ask<Q extends ReadQuery>(
+    query: Q,
+    own: AbortSignal,
+  ): Promise<ReadResult<Q["kind"], Problem> | undefined> {
+    const within = AbortSignal.any([own, AbortSignal.timeout(READ_WITHIN_MS)]);
+    const answer = await source.read(query, within).catch(() => ({ ok: false, problem: "offline" }) as const);
+    if (own.aborted) return undefined;
+    if (answer.ok) return answer;
+    const { problem } = answer;
+    if (problem === "signed_out") {
+      lose();
+      return undefined;
+    }
+    const projectId = "projectId" in query ? query.projectId : undefined;
+    if (projectId !== undefined && (problem === "login_refused" || problem === "no_project"))
+      refuse(projectId, problem);
+    return { ok: false, problem };
   }
 
   /** A question is about what the list said. Once that is old or different, no answer to it may be sent. */
@@ -225,9 +253,8 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     let back = false;
     for (const projectId of now.refused) {
       if (signal.aborted || mode !== "page" || !visible) break;
-      const within = AbortSignal.any([signal, AbortSignal.timeout(READ_WITHIN_MS)]);
-      const answer = await source.read({ kind: "board", projectId }, within).catch(() => undefined);
-      if (signal.aborted || !answer?.ok || answer.value.projectId !== projectId) continue;
+      const answer = await ask({ kind: "board", projectId }, signal);
+      if (!answer?.ok || answer.value.projectId !== projectId) continue;
       refused.set(projectId, true);
       back = true;
     }
@@ -241,9 +268,8 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     if (mode === "off" || !visible || (mode === "refused" && restartOf(now)?.begun !== false)) return;
     const own = new AbortController();
     reading = own;
-    const signal = AbortSignal.any([own.signal, AbortSignal.timeout(READ_WITHIN_MS)]);
-    const answer = await source.read(PROJECTS, signal).catch(() => ({ ok: false, problem: "offline" }) as const);
-    if (own.signal.aborted) return;
+    const answer = await ask(PROJECTS, own.signal);
+    if (!answer) return;
     if (answer.ok && answer.value.state !== "unread") {
       // A late timer must not let a new list renew a question that already expired.
       judge();
@@ -262,7 +288,6 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       void askRefused();
     } else {
       const problem = answer.ok ? "no_answer" : answer.problem;
-      if (problem === "signed_out") return lose();
       const { silentSince = Date.now() } = now;
       if (problem === "login_refused") {
         // Nothing of the list may stay. Whether the login is refused, too, only the page's own board tells.
@@ -294,13 +319,10 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     const own = new AbortController();
     asked = own;
     const query = { kind: "receipt", commandId, projectId: action.projectId } as const;
-    const within = AbortSignal.any([own.signal, AbortSignal.timeout(READ_WITHIN_MS)]);
-    const answer = await source.read(query, within).catch(() => undefined);
-    if (own.signal.aborted) return;
+    const answer = await ask(query, own.signal);
+    if (!answer) return;
     asked = undefined;
-    if (answer?.ok) controlled(commandId, answer.value);
-    else if (answer?.problem === "signed_out") return lose();
-    else if (answer?.problem === "login_refused" || answer?.problem === "no_project") refuse(action.projectId);
+    if (answer.ok) controlled(commandId, answer.value);
     clearTimeout(receiptTimer);
     receiptTimer = setTimeout(readReceipt, RECEIPT_EVERY_MS);
   }

@@ -25,7 +25,7 @@ import {
 } from "./presses.ts";
 import { closedText } from "./project-words.ts";
 import { isLate, lostParts, type Restart } from "./silence.ts";
-import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, SignInResult } from "./source.ts";
+import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, Refusal, SignInResult } from "./source.ts";
 import { itemNamed, itemOf } from "./view.ts";
 
 type Press = AnyPress<Action>;
@@ -142,6 +142,8 @@ export interface BoardController {
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
+  /** Drops the board at once if it is the one of this project. */
+  projectRefused(projectId: string, problem: Refusal): void;
   setRestart(restart: Restart | undefined): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
@@ -198,7 +200,7 @@ export function createBoardController(
   source: FactorySource,
   clock: Clock = realClock,
   /** Hears at once which project the factory refuses, before anybody else gets the answer. */
-  projectRefused: (projectId: string) => void = () => {},
+  tellRefused: (projectId: string, problem: Refusal) => void = () => {},
 ): BoardController {
   let started = false;
   let visible = true;
@@ -349,18 +351,18 @@ export function createBoardController(
     void pending.result.then((answer) => {
       if (cancelled) return;
       if (answer.ok) return receive(answer);
-      if (answer.problem === "signed_out") return reset("signed_out");
+      const { problem } = answer;
+      if (problem === "signed_out") return reset("signed_out");
       // The factory can refuse one project while the login is good. The page's own board tells when the login isn't.
-      const elsewhere = query.kind === "board" && query.projectId !== undefined;
-      if (
-        query.kind === "board" &&
-        (answer.problem === "no_project" || (elsewhere && answer.problem === "login_refused"))
-      ) {
-        const id = query.projectId ?? (connection.state === "shown" ? connection.board.projectId : undefined);
-        if (id !== undefined) projectRefused(id);
+      const other = query.kind === "board" ? query.projectId : undefined;
+      if (problem === "no_project" || (other !== undefined && problem === "login_refused")) {
+        const id = other ?? (connection.state === "shown" ? connection.board.projectId : undefined);
+        if (id !== undefined) tellRefused(id, problem);
+        // The page that asked can be gone with its project.
+        if (cancelled) return;
       }
-      if (!elsewhere && (answer.problem === "login_refused" || refused)) refuse(query);
-      else receive({ ok: false, problem: answer.problem });
+      if (other === undefined && (problem === "login_refused" || refused)) refuse(query);
+      else receive({ ok: false, problem });
     });
     return () => {
       cancelled = true;
@@ -390,11 +392,11 @@ export function createBoardController(
     return cancel;
   }
 
-  function refuse(query: ReadQuery) {
+  function refuse(query: ReadQuery, problem: Refusal = "login_refused") {
     clearBoardPoll();
     stopReceipts();
-    refused = query.kind === "queue" ? { kind: "queue", askNow: false } : BOARD;
-    connection = { state: "failed", problem: "login_refused" };
+    if (problem === "login_refused") refused = query.kind === "queue" ? { kind: "queue", askNow: false } : BOARD;
+    connection = { state: "failed", problem };
     left = {};
     syncEffects();
     boardTimer = clock.setTimeout(pollBoard, BOARD_EVERY_MS);
@@ -984,6 +986,10 @@ export function createBoardController(
     setProjects(list) {
       projects = list;
       notify();
+    },
+    projectRefused(projectId, problem) {
+      if (connection.state !== "shown" || connection.board.projectId !== projectId) return;
+      refuse(BOARD, problem);
     },
     setRestart(next) {
       if (next?.toldAt === restart?.toldAt && next?.begun === restart?.begun) return;

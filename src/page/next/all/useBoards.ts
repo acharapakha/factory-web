@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { Options } from "../shell/Scope.tsx";
-import { type Answer, type Answers, watchBoards } from "./boards.ts";
+import { type Answer, watchBoards } from "./boards.ts";
 
 export function useBoards({
   controller,
@@ -17,9 +17,10 @@ export function useBoards({
   /** The answers of this session. They outlive the page that asked for them. */
   kept: Map<string, Answer>;
 }) {
-  const [others, publish] = useState<Answers>(() => new Map(kept));
+  // The page only draws again. A copy here would outlive a project that the factory refuses.
+  const [, publish] = useState({});
   const { follow, retry } = useMemo(
-    () => watchBoards(controller.readProject, publish, undefined, kept),
+    () => watchBoards(controller.readProject, () => publish({}), undefined, kept),
     [controller, kept],
   );
   const ticketOpen = connection.state === "shown" && itemId !== undefined;
@@ -34,7 +35,7 @@ export function useBoards({
     return () => document.removeEventListener("visibilitychange", update);
   }, [choices, current, follow, ticketOpen]);
   useLayoutEffect(() => () => follow([...kept.keys()], true), [follow, kept]);
-  const answers = new Map(others);
+  const answers = new Map(kept);
   // While the page's own board is silent, what was read of the others before is no present answer either.
   if (since !== undefined)
     for (const [id, answer] of answers)

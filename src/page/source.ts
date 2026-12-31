@@ -21,6 +21,8 @@ import type { RunActions } from "../run-actions.ts";
 
 /** `offline`: the board's own server does not answer. `no_project`: the page's address names one that isn't there. */
 export type Problem = ReadProblem | "offline" | "no_project";
+/** What says that a project may no longer be read. */
+export type Refusal = Extract<Problem, "login_refused" | "no_project">;
 export type ReadFailure = Problem | "signed_out";
 
 export type ReadQuery =

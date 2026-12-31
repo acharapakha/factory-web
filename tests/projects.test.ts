@@ -236,6 +236,7 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   const heard: string[] = [];
   const store = createProjectsStore(source, {
     setProjects: () => {},
+    projectRefused: () => {},
     setRestart: () => {},
     refresh: () => heard.push("refresh"),
     signedOut: () => {
@@ -417,6 +418,7 @@ async function managed(t: TestContext) {
   });
   const store = createProjectsStore(source, {
     setProjects: () => {},
+    projectRefused: () => {},
     setRestart: () => {},
     refresh: () => heard.push("refresh"),
     signedOut: () => heard.push("signed_out"),
@@ -656,12 +658,15 @@ test("a lost press is settled by its receipt while no list arrives, with one que
 test("a question about a refused project goes with it, and one about another project stays", async (t) => {
   const { store, jump, control } = await managed(t);
   store.ask(stopOf(DOCS), "docs");
-  store.refuse(SHOP);
+  store.refuse(SHOP, "login_refused");
   assert.equal(control().state, "asking");
   jump(61_000);
   store.answer(true);
   assert.equal(control().state, "outdated");
-  store.refuse(DOCS);
+  // The store asks for a refused project again and again. It had no part in this question.
+  store.refuse(SHOP, "login_refused");
+  assert.equal(control().state, "outdated");
+  store.refuse(DOCS, "login_refused");
   assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /"docs"|"shop"/);
 });
 
@@ -843,6 +848,7 @@ function updates(act: (press: Press) => Promise<Outcome>) {
   const restart: { now?: Restart | undefined } = {};
   const store = createProjectsStore(source, {
     setProjects() {},
+    projectRefused() {},
     setRestart(now) {
       restart.now = now;
     },
