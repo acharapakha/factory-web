@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ProjectRow } from "../../../projects.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { useKeptPlace } from "../../kept-place.ts";
+import { HOSTS } from "../../project-notices.ts";
 import { canAdd } from "../../project-presses.ts";
 import {
   canOpen,
   fieldsOf,
-  HOSTS,
   isComing,
   isOld,
   NO_FIELDS,

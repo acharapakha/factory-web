@@ -2,16 +2,9 @@ import { projectLook, projectText } from "@acharapakha/factory-client/words";
 import { useEffect, useRef, useState } from "react";
 import type { AddField } from "../../../actions.ts";
 import { useKeptPlace } from "../../kept-place.ts";
+import { addingNotice, HOSTS } from "../../project-notices.ts";
 import { type Adding, canAdd } from "../../project-presses.ts";
-import {
-  addingNotice,
-  FIELD_PROBLEMS,
-  type Fields,
-  HOSTS,
-  heldFields,
-  refusedFields,
-  requestOf,
-} from "../../project-words.ts";
+import { FIELD_PROBLEMS, type Fields, heldFields, refusedFields, requestOf } from "../../project-words.ts";
 import type { ProjectsStore } from "../../projects-store.ts";
 import { Dialog } from "../ui/controls.tsx";
 
