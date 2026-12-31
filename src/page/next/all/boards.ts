@@ -11,10 +11,21 @@ import { COMING, summary } from "../overview/summary.ts";
 export interface Answer {
   /** The last one that arrived. */
   readonly board?: Board;
+  /** The last one of a project that is refused, until it is clear whether only a restart refuses it. See `shownOf`. */
+  readonly withheld?: Board;
   /** Since when no newer one comes. */
   readonly since?: number;
 }
 export type Answers = ReadonlyMap<string, Answer>;
+
+/** A refused project stays hidden unless the page's own board is refused as well: then the factory restarts. */
+export const shownOf = (answers: Answers, ownRefused: boolean) =>
+  new Map(
+    [...answers].map(([id, { withheld, ...answer }]): [string, Answer] => [
+      id,
+      withheld && ownRefused ? { ...answer, board: withheld } : answer,
+    ]),
+  );
 
 // The selected project's regular board poll occupies the fourth place.
 // Queue each returning project behind the ones that haven't answered yet.
@@ -39,13 +50,15 @@ export function watchBoards(
           id,
           (result) => {
             active.delete(id);
-            const { board, since = clock.now() } = answers.get(id) ?? {};
+            const { board, withheld, since = clock.now() } = answers.get(id) ?? {};
+            const last = board ?? withheld;
             const next = result.ok && result.value.projectId === id ? result.value : undefined;
-            const lost = next && lostParts(board, next) && !isLate(since, clock.now());
+            const lost = next && lostParts(last, next) && !isLate(since, clock.now());
             // A refusal is an answer, too: nothing of that project may stay on the page.
             if (!result.ok && (result.problem === "login_refused" || result.problem === "no_project"))
               answers.set(id, { since: 0 });
-            else answers.set(id, next && !lost ? { board: next } : { ...(board && { board }), since });
+            else if (next) answers.set(id, lost ? { ...(last && { board: last }), since } : { board: next });
+            else answers.set(id, { ...answers.get(id), since });
             timers.set(
               id,
               clock.setTimeout(() => retry(id, false), BOARD_EVERY_MS),
@@ -54,6 +67,11 @@ export function watchBoards(
             pump();
           },
           manual,
+          () => {
+            const { board, withheld = board, since = clock.now() } = answers.get(id) ?? {};
+            answers.set(id, { ...(withheld && { withheld }), since });
+            publish(new Map(answers));
+          },
         ),
       );
     }
