@@ -10,7 +10,7 @@ import { App } from "./App.tsx";
 import { followDrafts } from "./words.ts";
 
 const source = liveSource();
-const controller = createBoardController(source, undefined, (id, problem) => projects.refuse(id, problem));
+const controller = createBoardController(source);
 const projects = createProjectsStore(source, controller);
 
 function visibility() {

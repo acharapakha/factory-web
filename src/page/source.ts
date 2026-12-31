@@ -21,9 +21,11 @@ import type { RunActions } from "../run-actions.ts";
 
 /** `offline`: the board's own server does not answer. `no_project`: the page's address names one that isn't there. */
 export type Problem = ReadProblem | "offline" | "no_project";
-/** What says that a project may no longer be read. */
-export type Refusal = Extract<Problem, "login_refused" | "no_project">;
 export type ReadFailure = Problem | "signed_out";
+/** The factory answered that something may not be read. Every other failure is no answer. */
+export type Refusal = Extract<ReadFailure, "login_refused" | "no_project" | "signed_out">;
+export const isRefusal = (problem: ReadFailure): problem is Refusal =>
+  problem === "login_refused" || problem === "no_project" || problem === "signed_out";
 
 export type ReadQuery =
   | { readonly kind: "board"; readonly projectId?: string; readonly retry?: boolean }

@@ -14,6 +14,13 @@ export interface Restart {
 }
 
 /**
+ * How long nobody asks again for what the factory refused. Each refusal takes everything off the page, so asking often
+ * would make the page flicker. A restart is short, and its refusals can be over at once.
+ */
+export const askAgainMs = (restart: Restart | undefined, now: number): number =>
+  restart?.begun && !isLate(restart.toldAt, now) ? 5_000 : 60_000;
+
+/**
  * Whether an answer lacks a part that the last one had. A factory that stops or starts can give the list of its work and
  * nothing beside it, so such an answer counts as none until the silence is late. The first answer needs the approvals:
  * without them nobody knows whether the owner is needed.

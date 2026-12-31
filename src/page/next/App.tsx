@@ -132,15 +132,21 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const main = useRef<HTMLElement>(null);
   const title = missing ? "Page unavailable" : page.page.charAt(0).toUpperCase() + page.page.slice(1);
   useEffect(() => {
-    projects.run(allowed ? "page" : connection.state === "failed" ? "refused" : "off");
+    // After a refusal the board is read afresh, and the list and the update beside it.
+    if (connection.state !== "loading")
+      projects.run(allowed ? "page" : connection.state === "failed" ? "refused" : "off");
     if (!allowed) open(false);
   }, [projects, allowed, connection.state]);
   // Each view asks only while it is open. What it read stays for the next visit, and goes with the login.
   const { kept } = projects;
+  const shown = connection.state === "shown";
+  // Settings stays open while everything is read afresh after a refusal, so what is typed there isn't lost.
+  const [begun, begin] = useState(false);
+  if (connection.state !== "loading" && begun !== (connection.state !== "signed_out")) begin(!begun);
   const [activity] = useState(() => new Map<string, Live>());
   useLayoutEffect(() => {
-    if (!allowed) activity.clear();
-  }, [allowed, activity]);
+    if (!shown) activity.clear();
+  }, [shown, activity]);
   useEffect(() => {
     const phone = matchMedia("(max-width:760px)");
     function resize() {
@@ -181,11 +187,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const naming = !known && !list && !problem;
   const name = known ?? (naming ? "Project" : current || "Choose project");
 
-  const first =
-    !missing &&
-    !settings &&
-    list?.state === "listed" &&
-    ((!choices.length && !snapshot.refused.length) || settingUp === page);
+  const first = !missing && !settings && list?.state === "listed" && (!choices.length || settingUp === page);
   const global = settings || first;
   const selected = full || missing || first ? undefined : page.page;
   const all = !global && page.choices.all === "1";
@@ -408,7 +410,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             className={board && !fresh && !all && !global ? "old" : undefined}
           >
             {!inTicket && notice}
-            {connection.state !== "loading" && global && (
+            {(begun || connection.state !== "loading") && global && (
               <Suspense fallback={outline}>
                 <Factory
                   {...{ projects, snapshot, state, first, controller, choices, current, kept }}
@@ -416,7 +418,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 />
               </Suspense>
             )}
-            {!global && (late || (!all && !board && !loading)) && (
+            {!global && !(late && connection.state === "loading") && (late || (!all && !board && !loading)) && (
               <Notice>
                 {"problem" in connection && connection.problem && PROBLEMS[connection.problem]}{" "}
                 <button type="button" onClick={controller.refresh}>
@@ -431,7 +433,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             {missing ? (
               <Notice>Check the address or open Overview.</Notice>
             ) : loading ? (
-              outline
+              !(begun && global) && outline
             ) : all ? (
               <Suspense fallback={outline}>
                 <AllProjects {...{ controller, state, current, choices, snapshot, page, kept }} />

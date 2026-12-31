@@ -24,9 +24,10 @@ import {
   refusedFields,
   shownRows,
 } from "../src/page/project-words.ts";
-import { createProjectsStore, isVersionOld } from "../src/page/projects-store.ts";
+import { createProjectsStore, type Hearer, isVersionOld } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { Restart } from "../src/page/silence.ts";
+import type { Refusal } from "../src/page/source.ts";
 import { boardProjects, type ProjectRow } from "../src/projects.ts";
 import { serveBoard } from "../src/server.ts";
 import { sessions } from "../src/sessions.ts";
@@ -229,21 +230,38 @@ test("a board opens once the factory serves the project, and its hosts are named
   assert.equal(isComing(row({ changeOf: DOCS, state: "checking" })), false);
 });
 
+/** The page's board beside the list. As in the page, a refusal comes back to the store at once. */
+function beside(more: Partial<Hearer> = {}): Hearer {
+  let throwAway: (problem: Refusal) => void = () => {};
+  return {
+    setProjects() {},
+    setRestart() {},
+    refresh() {},
+    ...more,
+    onRefusal(next) {
+      throwAway = next;
+    },
+    refused(problem) {
+      throwAway(problem);
+      more.refused?.(problem);
+    },
+  };
+}
+
 test("a list that can't be renewed stays as an old one, and goes with the login", async () => {
   const list = { state: "listed", rows: [row({ projectId: DOCS })] } as const;
   const board = { ok: false, problem: "no_answer" } as const;
   const source = scenarioSource({ initial: { board, projects: list } });
   const heard: string[] = [];
-  const store = createProjectsStore(source, {
-    setProjects: () => {},
-    projectRefused: () => {},
-    setRestart: () => {},
-    refresh: () => heard.push("refresh"),
-    signedOut: () => {
-      heard.push("signed_out");
-      store.run("off");
-    },
-  });
+  const store = createProjectsStore(
+    source,
+    beside({
+      refused(problem) {
+        heard.push(problem);
+        if (problem === "signed_out") store.run("off");
+      },
+    }),
+  );
   const reread = async () => {
     store.setVisible(false);
     store.setVisible(true);
@@ -258,7 +276,6 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   assert.deepEqual([old.list, old.problem], [list, "no_answer"]);
   source.update({ projects: list });
   assert.equal((await reread()).problem, undefined);
-  // Whether the login is refused only the page's own board tells, so it is asked at once.
   for (const problem of ["login_refused", "signed_out"] as const) {
     source.update({ projects: { ok: false, problem } });
     assert.equal((await reread()).list, undefined);
@@ -266,7 +283,7 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
     store.run("page");
     assert.deepEqual((await reread()).list, list);
   }
-  assert.deepEqual(heard, ["refresh", "signed_out"]);
+  assert.deepEqual(heard, ["login_refused", "signed_out"]);
   store.run("off");
   assert.equal(store.getSnapshot().list, undefined);
 });
@@ -416,13 +433,10 @@ async function managed(t: TestContext) {
       return held.receipts ? new Promise<never>(() => {}) : undefined;
     },
   });
-  const store = createProjectsStore(source, {
-    setProjects: () => {},
-    projectRefused: () => {},
-    setRestart: () => {},
-    refresh: () => heard.push("refresh"),
-    signedOut: () => heard.push("signed_out"),
-  });
+  const store = createProjectsStore(
+    source,
+    beside({ refresh: () => heard.push("refresh"), refused: (problem) => heard.push(problem) }),
+  );
   t.after(() => store.run("off"));
   const later = async (ms: number) => {
     source.advance(ms);
@@ -648,26 +662,7 @@ test("a lost press is settled by its receipt while no list arrives, with one que
   assert.ok(again.state === "unknown");
   source.update({ receipts: { [again.press.commandId]: { ok: false, problem: "login_refused" } } });
   await later(5_000);
-  // Only that project is refused, and it goes as after any other refusal.
-  assert.deepEqual([control().state, heard], ["none", ["refresh"]]);
-  assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /"docs"/);
-  assert.deepEqual(store.getSnapshot().refused, [DOCS]);
-});
-
-// Why: a question names its project, and once it is outdated it no longer says which one that was.
-test("a question about a refused project goes with it, and one about another project stays", async (t) => {
-  const { store, jump, control } = await managed(t);
-  store.ask(stopOf(DOCS), "docs");
-  store.refuse(SHOP, "login_refused");
-  assert.equal(control().state, "asking");
-  jump(61_000);
-  store.answer(true);
-  assert.equal(control().state, "outdated");
-  // The store asks for a refused project again and again. It had no part in this question.
-  store.refuse(SHOP, "login_refused");
-  assert.equal(control().state, "outdated");
-  store.refuse(DOCS, "login_refused");
-  assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /"docs"|"shop"/);
+  assert.deepEqual([control().state, heard], ["none", ["refresh", "login_refused"]]);
 });
 
 test("whoever stops waiting for one receipt doesn't wait for it with the next press", async (t) => {
@@ -846,15 +841,14 @@ function updates(act: (press: Press) => Promise<Outcome>) {
     act,
   });
   const restart: { now?: Restart | undefined } = {};
-  const store = createProjectsStore(source, {
-    setProjects() {},
-    projectRefused() {},
-    setRestart(now) {
-      restart.now = now;
-    },
-    refresh() {},
-    signedOut() {},
-  });
+  const store = createProjectsStore(
+    source,
+    beside({
+      setRestart(now) {
+        restart.now = now;
+      },
+    }),
+  );
   const read = async (
     projects?:
       | Version

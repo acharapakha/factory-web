@@ -24,8 +24,17 @@ import {
   withoutRead,
 } from "./presses.ts";
 import { closedText } from "./project-words.ts";
-import { isLate, lostParts, type Restart } from "./silence.ts";
-import type { ChangeHint, FactorySource, Problem, ReadQuery, ReadResult, Refusal, SignInResult } from "./source.ts";
+import { askAgainMs, isLate, lostParts, type Restart } from "./silence.ts";
+import {
+  type ChangeHint,
+  type FactorySource,
+  isRefusal,
+  type Problem,
+  type ReadQuery,
+  type ReadResult,
+  type Refusal,
+  type SignInResult,
+} from "./source.ts";
 import { itemNamed, itemOf } from "./view.ts";
 
 type Press = AnyPress<Action>;
@@ -142,16 +151,15 @@ export interface BoardController {
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
-  /** Drops the board at once if it is the one of this project. */
-  projectRefused(projectId: string, problem: Refusal): void;
   setRestart(restart: Restart | undefined): void;
   setVisible(visible: boolean): void;
   refreshClock(): void;
   /** Reads the board anew, because something else has changed what it says. */
   refresh(): void;
   retryBoard(): void;
-  /** A read or a press beside the board found the session over. */
-  signedOut(): void;
+  /** A read or a press beside the board was refused. Everything kept goes, here and with whoever asked to be told. */
+  refused(problem: Refusal): void;
+  onRefusal(throwAway: (problem: Refusal) => void): void;
 }
 
 export const BOARD_EVERY_MS = 5_000;
@@ -196,12 +204,7 @@ const EMPTY_QUEUE: QueueState = { failed: false, refreshing: false };
 const BOARD: ReadQuery = { kind: "board" };
 
 /** Creates the board's external store for a single window against any `FactorySource`. */
-export function createBoardController(
-  source: FactorySource,
-  clock: Clock = realClock,
-  /** Hears at once which project the factory refuses, before anybody else gets the answer. */
-  tellRefused: (projectId: string, problem: Refusal) => void = () => {},
-): BoardController {
+export function createBoardController(source: FactorySource, clock: Clock = realClock): BoardController {
   let started = false;
   let visible = true;
   let cancelSession: Cancel | undefined;
@@ -285,6 +288,11 @@ export function createBoardController(
     queue: queueState,
   };
 
+  /** What the page keeps beside this controller. */
+  let throwAwayRest: (problem: Refusal) => void = () => {};
+  /** Other projects that the factory refused, and until when that answer is given again without asking. */
+  const refusedOthers = new Map<string, { readonly problem: "login_refused" | "no_project"; readonly until: number }>();
+
   // A refused item may no longer exist. Check the project even after navigating away.
   // The board comes back only once this read succeeds.
   let refused: ReadQuery | undefined;
@@ -352,17 +360,15 @@ export function createBoardController(
       if (cancelled) return;
       if (answer.ok) return receive(answer);
       const { problem } = answer;
-      if (problem === "signed_out") return reset("signed_out");
-      // The factory can refuse one project while the login is good. The page's own board tells when the login isn't.
       const other = query.kind === "board" ? query.projectId : undefined;
-      if (problem === "no_project" || (other !== undefined && problem === "login_refused")) {
-        const id = other ?? (connection.state === "shown" ? connection.board.projectId : undefined);
-        if (id !== undefined) tellRefused(id, problem);
-        // The page that asked can be gone with its project.
-        if (cancelled) return;
-      }
-      if (other === undefined && (problem === "login_refused" || refused)) refuse(query);
-      else receive({ ok: false, problem });
+      if (isRefusal(problem)) {
+        if (other !== undefined && problem !== "signed_out")
+          refusedOthers.set(other, { problem, until: clock.now() + askAgainMs(restart, clock.now()) });
+        throwAway(problem, other === undefined ? query : undefined);
+        // The view that asked is gone with what it showed, unless no board was shown.
+        if (other === undefined || problem === "signed_out" || cancelled) return;
+      } else if (other === undefined && refused) return throwAway("login_refused", query);
+      receive({ ok: false, problem });
     });
     return () => {
       cancelled = true;
@@ -392,15 +398,32 @@ export function createBoardController(
     return cancel;
   }
 
-  function refuse(query: ReadQuery, problem: Refusal = "login_refused") {
-    clearBoardPoll();
-    stopReceipts();
-    if (problem === "login_refused") refused = query.kind === "queue" ? { kind: "queue", askNow: false } : BOARD;
-    connection = { state: "failed", problem };
+  /**
+   * The one place that throws away everything kept, of all projects, once the factory refuses anything. Without a query
+   * the refusal wasn't about the page's own project. Its board is then read afresh and tells whether the login is good.
+   */
+  function throwAway(problem: Refusal, query?: ReadQuery) {
+    if (problem === "signed_out") return reset("signed_out");
+    // Without a first project this answer comes with every read. What is here then was read after it.
+    const known = query && problem === "no_project" && connection.state === "failed" && connection.problem === problem;
     left = {};
+    if (query) {
+      clearBoardPoll();
+      stopReceipts();
+      refused =
+        problem === "no_project" ? undefined : query.kind === "queue" ? { kind: "queue", askNow: false } : BOARD;
+      if (problem === "no_project") silentSince ??= clock.now();
+      connection = { state: "failed", problem };
+      boardTimer = clock.setTimeout(pollBoard, BOARD_EVERY_MS);
+    } else if (connection.state !== "failed") {
+      clearBoardPoll();
+      stopReceipts();
+      connection = { state: "loading" };
+    }
     syncEffects();
-    boardTimer = clock.setTimeout(pollBoard, BOARD_EVERY_MS);
+    if (!known) throwAwayRest(problem);
     notify();
+    if (connection.state === "loading") pollBoard();
   }
 
   function clearBoardPoll() {
@@ -449,6 +472,7 @@ export function createBoardController(
     connection = { state: "loading" };
     silentSince = undefined;
     left = {};
+    refusedOthers.clear();
     stopReceipts();
     presses = withoutRead(presses);
     syncEffects();
@@ -459,6 +483,7 @@ export function createBoardController(
     if (state === "signed_out") refused = undefined;
     clearData();
     connection = ended ? { state: "signed_out", ended: true } : { state };
+    if (state === "signed_out") throwAwayRest(state);
     now = clock.now();
     notify();
   }
@@ -812,10 +837,8 @@ export function createBoardController(
         if (returns && (countedState.state === "unreadable" || (countedState.state === "read" && countedState.failed)))
           pollNumbers();
       } else {
-        // A project that the factory no longer names is refused, too.
-        if (result.problem === "no_project") left = {};
         connection =
-          connection.state === "shown" && result.problem !== "no_project"
+          connection.state === "shown"
             ? { ...connection, problem: result.problem }
             : { state: "failed", problem: result.problem };
       }
@@ -969,6 +992,12 @@ export function createBoardController(
       return listRead({ kind: "activity", runId }, receive);
     },
     readProject(projectId, receive, retry = false) {
+      const known = refusedOthers.get(projectId);
+      if (known && !retry && clock.now() < known.until && canList()) {
+        const { problem } = known;
+        const timer = clock.setTimeout(() => receive({ ok: false, problem }), 0);
+        return () => clock.clearTimeout(timer);
+      }
       return listRead({ kind: "board", projectId, ...(retry && { retry }) }, receive);
     },
     setNumbersOpen(open) {
@@ -986,10 +1015,6 @@ export function createBoardController(
     setProjects(list) {
       projects = list;
       notify();
-    },
-    projectRefused(projectId, problem) {
-      if (connection.state !== "shown" || connection.board.projectId !== projectId) return;
-      refuse(BOARD, problem);
     },
     setRestart(next) {
       if (next?.toldAt === restart?.toldAt && next?.begun === restart?.begun) return;
@@ -1026,8 +1051,11 @@ export function createBoardController(
     },
     refresh: pollBoardSoon,
     retryBoard: () => pollBoard(true),
-    signedOut() {
-      if (started && connection.state !== "signed_out") reset("signed_out");
+    refused(problem) {
+      if (started && connection.state !== "signed_out") throwAway(problem);
+    },
+    onRefusal(next) {
+      throwAwayRest = next;
     },
   };
 }

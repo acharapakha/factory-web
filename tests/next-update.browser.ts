@@ -323,35 +323,54 @@ for (const width of [1280, 400]) {
     await usable();
   });
 
-  // Why: the login may no longer read a refused project, so its name, its tickets and their links go with its board.
+  // Why: a login that is refused one project may have lost more, so nothing of any project waits for the next answer.
   for (const state of ["waiting", "updating"] as const)
-    test(`a refused project leaves the notice, the list and the picker with its board while ${state} at ${width} px`, async (t) => {
+    test(`a refused project takes everything off the page until it is read afresh while ${state} at ${width} px`, async (t) => {
       const { page, base, factory, notice, next, usable } = await setup(t, width, { ...waiting, state });
       const totals = page.locator(".projectTotals");
-      const theirs = /Name of second|TICKET-20|project=second/;
       await page.goto(`${base}/#overview?all=1`);
       await seen(totals.getByText("Name of second"));
       await page.waitForFunction(() => document.querySelectorAll(".projectTotals .skeleton").length === 0);
       if (state === "waiting") await seen(notice.getByRole("link", { name: "TICKET-20" }));
-      // Nothing newer comes of the update or of the list, so only the refusal can take the old words away.
-      if (state === "waiting") factory.version = null;
-      else factory.listAway = true;
+      // The list doesn't answer, so only the refusal can take the old words away.
+      factory.listAway = true;
       factory.refuses = "second";
       await next();
-      await seen(totals.getByText("A project that the factory refuses"));
-      assert.doesNotMatch(await page.content(), theirs);
-      await seen(totals.getByText("Name of proj-1"));
-      await seen(state === "waiting" ? notice.getByRole("link", { name: "TICKET-12" }) : notice.getByText(CALM));
+      await totals.waitFor({ state: "detached" });
+      assert.doesNotMatch(await page.content(), /Name of|TICKET-|project=second/);
       await usable();
-      factory.version = { ...waiting, state };
       factory.listAway = false;
       await next();
-      assert.doesNotMatch(await page.content(), theirs);
+      await seen(totals.getByText("Name of proj-1"));
+      await seen(totals.getByText(/Unavailable/));
+      if (state === "updating") await seen(notice.getByText(CALM));
       factory.refuses = undefined;
-      await next();
+      await next(60_000);
+      await totals.getByText(/Unavailable/).waitFor({ state: "detached" });
       await seen(totals.getByText("Name of second"));
       if (state === "waiting") await seen(notice.getByRole("link", { name: "TICKET-20" }));
+      assert.equal(factory.loads, 1);
     });
+
+  // Why: everything is read afresh after a refusal. What somebody types meanwhile is theirs and must not go with it.
+  test(`a refusal leaves a half written request for a project as it was at ${width} px`, async (t) => {
+    const { page, base, factory, next } = await setup(t, width, null);
+    await page.goto(`${base}/#settings/projects`);
+    const entries = page.locator(".projectEntry");
+    await seen(entries.getByText("Name of second"));
+    await page.getByRole("button", { name: "Add project" }).click();
+    const field = page.getByLabel("Repository", { exact: true });
+    await field.fill("acme/docs");
+    factory.listAway = true;
+    factory.refuses = "second";
+    await next();
+    await entries.first().waitFor({ state: "detached" });
+    factory.listAway = false;
+    await next();
+    await seen(entries.getByText("Name of second"));
+    assert.equal(await field.inputValue(), "acme/docs");
+    assert.ok(await field.evaluate((node) => node === document.activeElement));
+  });
 
   // Why: the owner reads on while the factory is away for any reason, and must not take the old for the present.
   test(`a minute without answers keeps every page as it was at ${width} px`, async (t) => {

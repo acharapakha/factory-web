@@ -5,6 +5,7 @@ import { BOARD_EVERY_MS, type BoardController, type Clock, realClock, type Timer
 import { compareDecisions } from "../../decisions.ts";
 import { canOpen } from "../../project-words.ts";
 import { isLate, lostParts } from "../../silence.ts";
+import { isRefusal } from "../../source.ts";
 import { isFresh } from "../../view.ts";
 import { COMING, summary } from "../overview/summary.ts";
 
@@ -42,9 +43,9 @@ export function watchBoards(
             const { board: last, since = clock.now() } = answers.get(id) ?? {};
             const next = result.ok && result.value.projectId === id ? result.value : undefined;
             const lost = next && lostParts(last, next) && !isLate(since, clock.now());
-            // Of a refused project the store has already dropped the last answer.
             if (next) answers.set(id, lost ? { ...(last && { board: last }), since } : { board: next });
-            else answers.set(id, { ...answers.get(id), since });
+            // For a refused project there is nothing to wait for. Its last answer went with the refusal.
+            else answers.set(id, { ...answers.get(id), since: !result.ok && isRefusal(result.problem) ? 0 : since });
             timers.set(
               id,
               clock.setTimeout(() => retry(id, false), BOARD_EVERY_MS),
@@ -112,9 +113,6 @@ export function unopened(list: ProjectList | undefined): Project[] {
       : [],
   );
 }
-/** Nothing of a refused project is shown. Without a word about it the totals would look complete. */
-export const refusedOnes = (ids: readonly string[]): Project[] =>
-  ids.map((id) => ({ id, name: "A project that the factory refuses", href: "#settings/projects" }));
 export function together(
   choices: readonly Project[],
   answers: Answers,

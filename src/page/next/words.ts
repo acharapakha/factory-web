@@ -20,8 +20,8 @@ export function followDrafts(controller: BoardController) {
   window.addEventListener("pagehide", clear);
   controller.subscribe(() => {
     const { connection, sent } = controller.getSnapshot();
-    if (connection.state === "failed" && connection.problem === "login_refused") {
-      // The board hides its forms until access returns. Keep drafts tied to the last shown project.
+    if (connection.state === "loading" || (connection.state === "failed" && connection.problem === "login_refused")) {
+      // The board hides its forms until it is read again. Keep drafts tied to the last shown project.
       clearStopped();
       return;
     }

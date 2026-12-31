@@ -1023,7 +1023,7 @@ test("a session that ends beside the board ends the board, too", async (t) => {
   t.after(() => controller.stop());
   controller.start();
   await flush();
-  controller.signedOut();
+  controller.refused("signed_out");
   assert.deepEqual(controller.getSnapshot().connection, { state: "signed_out", ended: true });
 });
 
@@ -1042,11 +1042,9 @@ for (const kind of ["board", "usage"] as const)
   test(`a project that the factory no longer names loses its last board at once, told by its ${kind}`, async (t) => {
     const clock = fakeClock();
     const source = scenarioSource({ initial: { board: sampleBoard() }, now: BASE_NOW });
-    const gone: string[] = [];
-    const controller = createBoardController(source, clock, (id, problem) => {
-      gone.push(id);
-      controller.projectRefused(id, problem);
-    });
+    const told: string[] = [];
+    const controller = createBoardController(source, clock);
+    controller.onRefusal((problem) => told.push(problem));
     t.after(() => controller.stop());
     controller.start();
     await flush();
@@ -1057,7 +1055,9 @@ for (const kind of ["board", "usage"] as const)
     else controller.setItemId("item-2");
     await flush();
     assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem: "no_project" });
-    assert.deepEqual(gone, [sampleBoard().projectId]);
+    // Without a first project the same answer comes again and again. It must not take a request for one away.
+    if (kind === "board") await clock.tick(20_000);
+    assert.deepEqual(told, ["no_project"]);
   });
 
 // Why: whoever writes a link knows the ticket's key, not the ID that the factory gave its attempt.
