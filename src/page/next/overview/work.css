@@ -200,6 +200,11 @@
 .progress .done {
   background: light-dark(#7257e5, #a893ff);
 }
+/* The ticket rests in this part, so nothing moves. */
+.progress .now {
+  background: var(--purple);
+  opacity: 0.6;
+}
 .progress .current {
   position: relative;
   overflow: hidden;
@@ -298,7 +303,7 @@
     padding: 12px;
   }
   .ticketrow > .link {
-    grid-column: 1 / -1;
+    grid-column: 3;
     justify-self: end;
   }
   .ticketrow strong {
@@ -358,18 +363,52 @@
   background: var(--soft);
 }
 
+/* The longest text has two lines. They have their place while the costs are read. */
 .cost {
-  max-width: 280px;
+  display: grid;
+  align-content: center;
+  justify-items: end;
+  flex: none;
+  width: 280px;
+  min-height: 2lh;
   text-align: right;
   font-size: var(--text-xs);
   line-height: var(--line-xs);
 }
 @media (max-width: 760px) {
   .cost {
-    grid-column: 1 / -1;
-    max-width: none;
+    grid-column: 1 / 3;
+    width: auto;
+    justify-items: start;
     text-align: left;
   }
+}
+@media (max-width: 1000px) {
+  .ticketrow:has(> .cost) {
+    flex-wrap: wrap;
+  }
+  .ticketrow:has(> .cost) > .attempt {
+    flex-basis: 100%;
+  }
+  .ticketrow > .cost {
+    flex: 1;
+    justify-items: start;
+    text-align: left;
+  }
+}
+.week .cost {
+  width: 100%;
+  min-height: 1lh;
+  justify-items: start;
+  text-align: left;
+}
+@media (max-width: 760px) {
+  .week .cost {
+    min-height: 2lh;
+  }
+}
+.pending {
+  visibility: hidden;
 }
 
 .agentWork {

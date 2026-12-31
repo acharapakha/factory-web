@@ -45,7 +45,7 @@ function Table({
         </thead>
         <tbody>
           {rows.map(({ label, cells }) => (
-            <tr key={label}>
+            <tr key={cells.at(-1)?.id}>
               <th scope="row">{label}</th>
               {cells.map((f) => (
                 <td key={f.id}>
@@ -77,13 +77,13 @@ export function History({ columns, inspect }: { columns: Report["columns"]; insp
         <h2 className="grow">Finished work</h2>
         <span className="small">← → Move · Enter for all outcomes</span>
       </div>
-      <section className="historyViewport" dir="rtl" aria-label="Finished attempts by interval in UTC">
+      <section className="historyViewport" dir="rtl" aria-label="Finished attempts by interval">
         <div className="bars" dir="ltr" style={{ minWidth: columns.length * 44 }}>
           {columns.map((c, i) => (
             <button
               type="button"
               key={c.id}
-              aria-label={`${c.value} ${c.tick}${c.tick === c.label ? "" : ` · ${c.label}`} UTC · ${c.groups.map((g) => `${g.value} ${g.word}`).join(", ")}`}
+              aria-label={`${c.value} ${c.tick}${c.tick === c.label ? "" : ` · ${c.label}`} · ${c.groups.map((g) => `${g.value} ${g.word}`).join(", ")}`}
               className="plain"
               tabIndex={active === c ? 0 : -1}
               onFocus={() => select(i)}
@@ -113,13 +113,13 @@ export function History({ columns, inspect }: { columns: Report["columns"]; insp
       </section>
       {active && (
         <div className="row wrap legend">
-          <strong>{active.label} UTC</strong>
+          <strong>{active.label}</strong>
           {active.groups.map((f) => (
             <button
               key={f.id}
               type="button"
               className="plain"
-              aria-label={`${f.label} UTC · ${f.value}`}
+              aria-label={`${f.label} · ${f.value}`}
               onClick={() => inspect(f)}
             >
               <i />
@@ -130,7 +130,7 @@ export function History({ columns, inspect }: { columns: Report["columns"]; insp
       )}
       <Table
         name="Finished work"
-        headers={["UTC", ...(active?.groups.map((g) => g.word) ?? []), "Total"]}
+        headers={["Time", ...(active?.groups.map((g) => g.word) ?? []), "Total"]}
         rows={columns.map((c) => ({ label: c.label, cells: [...c.groups, c] }))}
         inspect={inspect}
       />

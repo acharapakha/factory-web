@@ -28,7 +28,7 @@ test("one search visits both kinds of line in turn order", () => {
   const { lines } = output(message(1, "Read first"), message(11, "Read again"));
   assert.deepEqual(
     lines.map((l) => l.text),
-    ["Read first", "Read a file, 0:02", "Read again", "Runs a command, for 0:48"],
+    ["Read first", "Read a file, 2s", "Read again", "Runs a command, for 48s"],
   );
   const found = findIn(lines, "read");
   assert.equal(new Set(found.hits).size, 3);

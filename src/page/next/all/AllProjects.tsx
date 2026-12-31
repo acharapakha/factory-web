@@ -37,16 +37,19 @@ function rowsOf({ runs }: Data, group: Group) {
     : runs[group];
 }
 
-type Counts = Pick<ReturnType<typeof together>, "agents" | "total" | "deliveries">;
+type Counts = Pick<ReturnType<typeof together>, "active" | "agents" | "total" | "deliveries">;
 function totalsReason(data: Counts) {
-  return countReason(data.agents, data.total, data.deliveries);
+  return countReason(data.active, data.agents, data.total, data.deliveries);
 }
 
 function Counts({ data }: { data: Counts }) {
   return (
     <span className="row small">
       <span>
-        <Count inline="total" value={data.agents} /> at work
+        <Count inline="total" value={data.active} /> in progress
+      </span>
+      <span>
+        <Count inline="total" value={data.agents} /> {data.agents === "1" ? "agent" : "agents"} at work
       </span>
       <span>
         <Count inline="total" value={data.total} /> {data.total === "1" ? "needs" : "need"} you
@@ -80,9 +83,11 @@ export default function AllProjects(props: Props) {
     const list = kind === "today" || kind === "failed";
     const rows = known.flatMap(({ data, project }) =>
       data[kind].map((card) => (
-        <TicketCard key={JSON.stringify([project.id, card.itemId])} {...{ card, data, project, list }} base={overview}>
-          {kind === "today" && <span className="cost">Cost unknown here · Open the project to see it</span>}
-        </TicketCard>
+        <TicketCard
+          key={JSON.stringify([project.id, card.itemId])}
+          {...{ card, data, project, list }}
+          base={overview}
+        />
       )),
     );
     if (!rows.length && !total) return null;
@@ -96,6 +101,9 @@ export default function AllProjects(props: Props) {
           <p>
             {list ? noDeliveries(all.deliveriesComplete) : total === "0" ? "No active runs" : "Active work is unknown."}
           </p>
+        )}
+        {kind === "today" && rows.length > 0 && (
+          <p className="muted small">Costs are unknown here. Open a project to see them.</p>
         )}
       </>
     );

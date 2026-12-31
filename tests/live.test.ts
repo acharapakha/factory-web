@@ -17,14 +17,14 @@ test("one line per call says what the agent does and how long it took", () => {
       ["run", 50],
     ]),
   );
-  assert.equal(view?.head, "Writer · turn 1 · 1:00");
+  assert.equal(view?.head, "Writer · turn 1 · 1m 0s");
   assert.deepEqual(
     view?.actions.map(({ at, text, state }) => `${at} ${text} (${state})`),
     [
-      "0:02 Read a file, 0:03 (done)",
-      "0:06 Tried to run a command, 0:34, failed (problem)",
-      "0:41 Used another tool, 0:01 (done)",
-      "0:50 Runs a command, for 0:10 (now)",
+      "2s Read a file, 3s (done)",
+      "6s Tried to run a command, 34s, failed (problem)",
+      "41s Used another tool, 1s (done)",
+      "50s Runs a command, for 10s (now)",
     ],
   );
 });

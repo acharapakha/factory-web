@@ -2,11 +2,14 @@
 import type { Board } from "../reads.ts";
 import type { Period } from "./periods.ts";
 
-const DAY = 86_400_000;
+/** The first moment of the day, where the browser is, that many days after `at`. A day can have 23 or 25 hours. */
+export function dayStart(at: number, days = 0): number {
+  const day = new Date(at);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days).getTime();
+}
 
 export function calendarDays(days: 7 | 30 | 90, now: number): Period {
-  const until = (Math.floor(now / DAY) + 1) * DAY;
-  return { from: until - days * DAY, until };
+  return { from: dayStart(now, 1 - days), until: dayStart(now, 1) };
 }
 
 export function middleTime(sorted: readonly number[]) {

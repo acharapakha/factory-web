@@ -3,6 +3,7 @@ import { calendarDays } from "../../delivery.ts";
 import { ENDS, endWord, failureCode, failureReason, HIGHER_RATE, sum, usd } from "../../numbers.ts";
 import {
   type Completion,
+  dateOf,
   endsIn,
   type Interval,
   intervalsOf,
@@ -16,15 +17,14 @@ import { duration } from "./time.ts";
 
 export const ranges = { 1: "24 hours", 7: "7 days", 30: "30 days", 90: "90 days", custom: "Custom dates" };
 export const intervals = { hour: "Hourly", six: "6 hours", day: "Daily", week: "Weekly" };
-export const date = (at: number) => new Date(at).toISOString().slice(0, 10);
-const stamp = (at: number) => new Date(at).toISOString().slice(11, 16);
-const day = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+const stamp = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const day = (at: number) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 export const periodLabel = ({ from, until }: Period, rolling: boolean) =>
   rolling
-    ? `${day.format(from)} ${stamp(from)} – ${day.format(until - 1)} ${stamp(until - 1)}`
-    : date(from) === date(until - 1)
-      ? date(from)
-      : `${day.format(from)} – ${day.format(until - 1)}, ${date(until - 1).slice(0, 4)}`;
+    ? `${day(from)} ${stamp(from)} – ${day(until - 1)} ${stamp(until - 1)}`
+    : dateOf(from) === dateOf(until - 1)
+      ? dateOf(from)
+      : `${day(from)} – ${day(until - 1)}, ${dateOf(until - 1).slice(0, 4)}`;
 
 type Choices = Readonly<Record<string, string>>;
 export function selection({ range, from = "", to = "", interval }: Choices, now: number) {
@@ -32,7 +32,7 @@ export function selection({ range, from = "", to = "", interval }: Choices, now:
     range === "custom" ? { from, to } : range === "1" ? 1 : range === "30" ? 30 : range === "90" ? 90 : 7;
   const periods = periodsOf(choice, now);
   if (!periods) return;
-  const days = (periods.current.until - periods.current.from) / 86_400_000;
+  const days = Math.round((periods.current.until - periods.current.from) / 86_400_000);
   const steps: Interval[] =
     days === 1 ? ["hour", "six"] : days <= 7 ? ["day", "six"] : days <= 30 ? ["day", "week"] : ["week", "day"];
   const step = steps.find((s) => s === interval) ?? steps[0] ?? "day";
@@ -182,9 +182,9 @@ export function report(numbers: Numbers, options: NonNullable<ReturnType<typeof 
     const key = options.rolling ? i : from;
     const matches = rows.filter((r) => r.at >= from && r.at < until);
     const hourly = options.step === "hour" || options.step === "six";
-    const tick = hourly ? stamp(from) : day.format(from);
+    const tick = hourly ? stamp(from) : day(from);
     const label = hourly
-      ? `${day.format(from)} ${tick} – ${stamp(until)}`
+      ? `${day(from)} ${tick} – ${stamp(until)}`
       : options.step === "week"
         ? periodLabel({ from, until }, false)
         : tick;

@@ -10,14 +10,6 @@ import {
 } from "../../controller.ts";
 import { liveOf } from "../../live.ts";
 
-/** The factory measured this interval at the time of its answer. */
-export function signalAge(ms: number) {
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
 /** Prefer work still under way over earlier calls. Private turn output belongs on the ticket. */
 export function activityText(live: Live | undefined, fresh: boolean) {
   if (!fresh) return "Activity out of date";

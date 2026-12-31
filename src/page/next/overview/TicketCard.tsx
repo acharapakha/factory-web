@@ -7,6 +7,7 @@ import {
   type AgentWork,
   age,
   type Card,
+  ENDED,
   isPaused,
   retryText,
   type StatusPresentation,
@@ -66,6 +67,8 @@ export function TicketCard({
     card?.path,
     read?.state === "read" ? read : last ? { state: "read", visits: last, old: true } : undefined,
   );
+  // Once a ticket has ended, only its page tells of an earlier return.
+  const again = path?.again && !(card && ENDED.includes(card.state));
   const stage = path?.parts.find((part) => part.current)?.part.name;
   const waiting = waitingForAgent(work);
   // The factory goes on by itself, so one line is enough. The ticket and the tooltip hold the rest.
@@ -127,7 +130,7 @@ export function TicketCard({
       {!decision && note && card?.state !== "delivered" && <span className="checkpoint">{note}</span>}
       {card && (
         <span className="row meta wrap">
-          {path?.again
+          {again
             ? "Returned"
             : (card.pullRequest?.label ??
               (!board && work?.state === "working" && data.fresh && data.working.has(card.itemId) ? (
@@ -178,7 +181,7 @@ export function TicketCard({
             unknownWait && UNKNOWN_WORK,
             wait && card.next && card.next !== retry && `Next · ${card.next}`,
             steps ?? "Path unknown",
-            path?.again && "Returned for another pass.",
+            again && "Returned for another pass.",
             path?.partial && "What follows is unknown.",
           ]
             .filter(Boolean)

@@ -27,21 +27,6 @@ export default function Metrics({
   const elapsed = card.at ? Date.parse(card.at) - Date.parse(card.startedAt) : Number.NaN;
   return (
     <>
-      {ticket && ticket.tries.length > 1 && (
-        <section className="surface pad stack">
-          <h2>This ticket</h2>
-          <div>{counted(ticket.tries.length, "try", "tries")}</div>
-          <strong>Estimated cost</strong>
-          <div>
-            {ticket.total.usd === null
-              ? "Cost unknown"
-              : `${attemptCost(ticket.total)} at list prices on ${spend?.priceListDate}`}
-          </div>
-          {ticket.total.unpriced > 0 && (
-            <p className="orange">{counted(ticket.total.unpriced, "run")} without a price</p>
-          )}
-        </section>
-      )}
       <section className="surface pad stack">
         <h2>This attempt</h2>
         {elapsed > 0 && (
@@ -76,6 +61,22 @@ export default function Metrics({
           </p>
         )}
       </section>
+      {/* It comes with the prices, so it stands where it moves nothing. */}
+      {ticket && ticket.tries.length > 1 && (
+        <section className="surface pad stack">
+          <h2>This ticket</h2>
+          <div>{counted(ticket.tries.length, "try", "tries")}</div>
+          <strong>Estimated cost</strong>
+          <div>
+            {ticket.total.usd === null
+              ? "Cost unknown"
+              : `${attemptCost(ticket.total)} at list prices on ${spend?.priceListDate}`}
+          </div>
+          {ticket.total.unpriced > 0 && (
+            <p className="orange">{counted(ticket.total.unpriced, "run")} without a price</p>
+          )}
+        </section>
+      )}
     </>
   );
 }

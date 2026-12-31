@@ -92,7 +92,7 @@ test("analytics opens exact chart contributors and returns to them from the tick
   await detached();
   const bars = page.locator(".bars button");
   assert.equal(await bars.count(), 7);
-  assert.match((await bars.last().getAttribute("aria-label")) ?? "", /^2 Jan 15 UTC/);
+  assert.match((await bars.last().getAttribute("aria-label")) ?? "", /^2 Jan 15 · 1 Delivered/);
   await bars.last().focus();
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
@@ -234,7 +234,7 @@ test("analytics keeps dates and interval on Back and reload, marks incomplete da
       .last()
       .evaluate((el) => el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().left >= 0),
   );
-  assert.match((await page.locator(".bars button").first().getAttribute("aria-label")) ?? "", /^0 12:00 /);
+  assert.match((await page.locator(".bars button").first().getAttribute("aria-label")) ?? "", /^0 04:00 /);
   await range.selectOption("7");
   await interval.selectOption("six");
   await range.selectOption("custom");
@@ -330,7 +330,7 @@ test("the last 24 hours keep the open list and the focused bar when a new answer
   data.asOf = "2030-01-15T12:01:00Z";
   const before = reads.length;
   await page.clock.fastForward(30_000);
-  await page.getByRole("heading", { name: /11:01 – 12:01/ }).waitFor();
+  await page.getByRole("heading", { name: /03:01 – 04:01/ }).waitFor();
   assert.equal(reads.length, before + 1);
   assert.deepEqual(await ids(), ["item-0", "item-14"]);
   await page.keyboard.press("Escape");
@@ -338,7 +338,7 @@ test("the last 24 hours keep the open list and the focused bar when a new answer
   data.asOf = "2030-01-15T12:02:00Z";
   await page.clock.fastForward(30_000);
   await page
-    .getByText(/11:02 – 12:02/)
+    .getByText(/03:02 – 04:02/)
     .first()
     .waitFor();
   assert.equal(await bar.evaluate((node) => node === document.activeElement), true);
@@ -356,7 +356,7 @@ test("Overview shows Partial for an undated delivery and an expired bar says it 
   await first.focus();
   await page.keyboard.press("Enter");
   assert.deepEqual(await ids(), ["item-6"]);
-  data.asOf = "2030-01-16T00:01Z";
+  data.asOf = "2030-01-16T08:01Z";
   await page.reload();
   await page.getByRole("heading", { name: "Group unavailable" }).waitFor();
   assert.equal(await page.locator("dialog a.evidence").count(), 0);

@@ -52,12 +52,12 @@ export interface LiveView {
   readonly turn?: number | null;
 }
 
-/** `0:07`, `12:30` or `1:02:03`. */
+/** `7s`, `12m 30s` or `1h 2m`. Never like a time of day. */
 export function lasted(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
-  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-  const two = (n: number) => String(n).padStart(2, "0");
-  return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return `${seconds}s`;
+  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 /** One line per call: its end takes the place of its start. */

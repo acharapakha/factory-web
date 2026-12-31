@@ -6,7 +6,7 @@ import projectSpend from "@acharapakha/factory-client/examples/usage/ProjectSpen
 import workList from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import waiting from "@acharapakha/factory-client/examples/work/WorkStatus/waiting.json" with { type: "json" };
 import { type Cost, createBoardController, type Numbers, scenarioSource } from "../src/page/client.ts";
-import { attemptCost, numbersAreOld, ticketCost } from "../src/page/numbers.ts";
+import { attemptCost, costNote, numbersAreOld, ticketCost } from "../src/page/numbers.ts";
 import { boardReads } from "../src/reads.ts";
 import { BASE_NOW, fakeClock, sampleBoard } from "./examples.ts";
 
@@ -82,15 +82,18 @@ test("a delivered ticket shows what all its tries cost, or why that isn't known"
   assert.equal(costOf(cost("4.20")), "Est. cost $4.20");
   assert.equal(costOf(cost("4.20"), 3), "Est. cost $4.20 for 3 tries");
   assert.equal(costOf(cost("4.20", { unpriced: 2 })), "Est. cost at least $4.20 · 2 runs without a price");
-  assert.equal(costOf(cost("4.20", { atMost: true })), "Est. cost at most $4.20 · A higher rate may have been counted");
-  assert.equal(
-    costOf(cost("4.20", { atMost: true, unpriced: 1 })),
-    "Est. cost about $4.20 · 1 run without a price · A higher rate may have been counted",
-  );
+  assert.equal(costOf(cost("4.20", { atMost: true })), "Est. cost at most $4.20");
+  assert.equal(costOf(cost("4.20", { atMost: true, unpriced: 1 })), "Est. cost about $4.20 · 1 run without a price");
   assert.equal(costOf(cost(null, { unpriced: 1 })), "Cost unknown · No run has a price");
   assert.equal(costOf(cost("4.20"), 1, "alone"), "Est. cost $0.40");
   assert.equal(costOf(cost("4.20"), 1, "missing"), "Cost unknown · Not in the spending report");
-  assert.equal(ticketCost(numbers([]), "item-0"), "Cost unknown · Prices unavailable");
+  assert.equal(ticketCost(numbers([]), "item-0"), "Cost unknown");
+  assert.equal(costNote(numbers([]), ["item-0"]), "Prices unavailable");
+  const total = cost("4.20", { atMost: true });
+  const spend = { priceListDate: "2030-01-01", tickets: [], unlinked: [{ itemId: "item-0", cost: total }] };
+  const note = "“At most” and “about” · A higher rate may have been counted";
+  assert.equal(costNote(numbers([], { spend }), ["other", "item-0"]), note);
+  assert.equal(costNote(numbers([], { spend }), ["other"]), undefined);
 });
 
 // A second tab can start with a shared answer, then return while another read is still pending.
