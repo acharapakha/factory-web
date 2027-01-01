@@ -16,6 +16,7 @@ type Projects =
   | {
       readonly state: "listed";
       readonly rows: readonly ProjectRow[];
+      readonly defaultProjectId?: string;
       /** Why the factory takes no request now. */
       readonly closedBecause?: NonNullable<Answer["closedBecause"]>;
     }
@@ -114,6 +115,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
       const closed = closedBecause ?? (acceptsProjects ? undefined : "unknown");
       const list = cut({
         state: "listed" as const,
+        defaultProjectId: login.projectId,
         rows: projects.map(
           // Keep private environment text out of the installation-wide list.
           ({ found, environment: _, proposedDevcontainer: __, ...row }) => {

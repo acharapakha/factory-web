@@ -10,6 +10,7 @@ import { setImmediate } from "node:timers/promises";
 import draining from "@acharapakha/factory-client/examples/intake/Admission/draining.json" with { type: "json" };
 import { type AddProject, type ControlProject, type Outcome, type Press, pressIn } from "../src/actions.ts";
 import type { Version } from "../src/new-version.ts";
+import { markOf, shownRows } from "../src/page/next/settings/facts.ts";
 import { addingNotice, controlNotice } from "../src/page/project-notices.ts";
 import { addingAnswered, addingListed, controlAnswered } from "../src/page/project-presses.ts";
 import {
@@ -19,10 +20,8 @@ import {
   fieldsOf,
   heldFields,
   isComing,
-  markOf,
   outdated,
   refusedFields,
-  shownRows,
 } from "../src/page/project-words.ts";
 import { createProjectsStore, type Hearer, isVersionOld } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
@@ -873,7 +872,11 @@ test("only the four initial agent settings leave the server", async (t) => {
       ? { versions, authorizedChoices: [DOCS], operations: ["ListInstanceProjects"] }
       : { acceptsProjects: true, projects: [{ ...project, found }] },
   );
-  assert.deepEqual(await boardProjects(login, 0).list(), { state: "listed", rows: [{ ...project, setup }] });
+  assert.deepEqual(await boardProjects(login, 0).list(), {
+    state: "listed",
+    defaultProjectId: login.projectId,
+    rows: [{ ...project, setup }],
+  });
 });
 
 // Why: a page retry must reach the engine before the four-second cache expires.
@@ -1019,10 +1022,10 @@ test("the list says what the factory tells of its update, and who may choose", a
   assert.deepEqual((await board.list()).version, { ...told, mayChoose: false });
   version = undefined;
   operations = ["ListInstanceProjects", "GetNewVersion"];
-  assert.deepEqual(await board.list(), { state: "listed", rows: [], version: null });
+  assert.deepEqual(await board.list(), { state: "listed", defaultProjectId: login.projectId, rows: [], version: null });
   asked.length = 0;
   operations = ["ListInstanceProjects"];
-  assert.deepEqual(await board.list(), { state: "listed", rows: [] });
+  assert.deepEqual(await board.list(), { state: "listed", defaultProjectId: login.projectId, rows: [] });
   assert.ok(!asked.includes("/v1/instance/new-version"));
 });
 

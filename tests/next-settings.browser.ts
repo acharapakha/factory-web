@@ -44,7 +44,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
   const receipts: string[][] = [];
   const answers: unknown[] = [];
   const data = {
-    list: { state: "listed", rows } as ProjectList,
+    list: { state: "listed", rows, defaultProjectId: "shop" } as ProjectList,
     receipt: { state: "unknown" },
     failed: false,
     partial: false,
@@ -422,8 +422,8 @@ test("settings load on demand and the tracker follows the named project, includi
   await tracker.getByTitle(noSync).hover();
   assert.ok((await tracker.ariaSnapshot()).includes(`Last sync unknown. ${noSync}`));
   const setupCard = main.locator("section").filter({ has: page.getByRole("heading", { name: "Setup" }) });
-  assert.deepEqual(await setupCard.locator("dt").allTextContents(), ["Repository", "Linear team", "Agents"]);
-  assert.equal(await setupCard.getByText("The factory doesn't tell the board.", { exact: true }).count(), 3);
+  assert.deepEqual(await setupCard.locator("dt").allTextContents(), ["Repository", "Linear team"]);
+  assert.equal(await setupCard.getByText("The factory doesn't tell the board.", { exact: true }).count(), 2);
   await page.getByText(/New starts open/).waitFor();
   await button("Sync now").click();
   await button("Sync now").and(page.locator(":focus")).waitFor();
@@ -696,7 +696,7 @@ test("project settings save Work and Agents and reload the factory values", asyn
     }
     assert.equal(press.kind, "change_project");
     assert.equal(press.revision, "one");
-    rows[0] = { ...shop, changeOf: shop.projectId, requestId: press.commandId, state: "setting_up" };
+    rows[0] = { ...shop, changeOf: shop.projectId, requestId: press.commandId, state: "checking" };
     data.restarting = true;
     return route.fulfill({ json: { state: "accepted" } });
   });
@@ -760,17 +760,44 @@ test("project settings save Work and Agents and reload the factory values", asyn
     1,
   );
   assert.equal(await page.getByRole("link", { name: "acme/shop" }).isVisible(), true);
+  await page.reload();
+  const settings = page.locator("main");
+  await settings.getByRole("heading", { name: "Project settings" }).waitFor();
+  const check = settings.locator(".pill.blue").getByText("Checking", { exact: true });
+  await check.waitFor();
+  const tooltip = await check.getAttribute("title");
+  assert.ok(tooltip && /check/i.test(tooltip), tooltip ?? undefined);
+  for (const label of ["Tracker teams", "Work type", "Model", "Effort", "Automatic start", "Concurrent tickets"]) {
+    assert.equal(await page.getByLabel(label).isDisabled(), true, label);
+  }
+  await settings.getByRole("link", { name: "All projects" }).click();
+  const entry = settings.getByRole("link", { name: /^Shop\b/ });
+  const listCheck = entry.locator(".pill.blue").getByText("Checking", { exact: true });
+  await listCheck.waitFor();
+  assert.equal(await listCheck.getAttribute("title"), tooltip);
+  await entry.click();
+  await settings.getByRole("heading", { name: "Project settings" }).waitFor();
+  await settings.getByRole("link", { name: "All projects" }).click();
+  await entry.waitFor();
+  await button("Open navigation").click();
+  await page
+    .locator(".mobile .projects")
+    .getByRole("link", { name: /^Shop\b/ })
+    .click();
+  await settings.getByRole("heading", { name: "Project settings" }).waitFor();
+  await settings.getByRole("link", { name: "All projects" }).click();
+  await entry.waitFor();
+  await page.getByRole("button", { name: /^Find or do/ }).click();
+  const palette = page.getByRole("dialog", { name: "Find or do" });
+  await palette.getByRole("combobox").fill("shop settings");
+  await palette.getByRole("option", { name: /Shop.*settings/i }).click();
+  await settings.getByRole("heading", { name: "Project settings" }).waitFor();
   assert.ok(rows[0]?.requestId);
   rows[0] = { ...original, revision: "two", requestId: rows[0].requestId };
   data.lead = { model: "example-next", effort: "high" };
   data.restarting = false;
   await late();
-  await button("Save project settings")
-    .locator("..")
-    .getByRole("status")
-    .filter({ hasText: "Project settings saved." })
-    .and(page.locator(".green").filter({ has: page.locator("svg") }))
-    .waitFor();
+  await model.and(page.locator(":enabled")).waitFor();
   assert.partialDeepStrictEqual(presses[1], {
     kind: "change_project",
     linearTeams: ["Writing", "Web"],
@@ -788,25 +815,44 @@ test("project settings save Work and Agents and reload the factory values", asyn
 
 test("project settings show why the factory refused a team change", async (t) => {
   const rows: ProjectRow[] = [shop];
-  const { page, base, data, button, presses } = await setup(t, 1280, rows);
+  const { page, base, data, button, presses } = await setup(t, 1440, rows);
   data.operations = ["ChangeProject"];
   data.lead = { model: "example-current", effort: "medium" };
   await page.route("**/data/actions", (route) => {
     const press = route.request().postDataJSON();
     presses.push(press);
     const { commandId } = press;
+    if (press.workType) {
+      rows[0] = { ...shop, revision: "two", requestId: commandId, since: "2026-12-30T12:00:00Z" };
+      return route.fulfill({ json: { state: "accepted" } });
+    }
     rows.push({
       name: "Shop",
       changeOf: shop.projectId,
       requestId: commandId,
       state: "refused",
-      problem: { step: "checking", code: "team_not_found" },
-      linearTeam: "Missing",
+      since: "2026-12-30T11:00:00Z",
+      problem: { step: "checking", code: "team_not_found", subject: "Missing" },
     });
     return route.fulfill({ json: { state: "accepted" } });
   });
   await page.goto(`${base}#settings/project`);
-  await page.getByLabel("Tracker teams").fill("Writing, Missing");
+  const teamsField = page.getByLabel("Tracker teams");
+  await teamsField.waitFor();
+  assert.ok(
+    await teamsField.evaluate((element: HTMLInputElement) => {
+      const style = getComputedStyle(element);
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      if (!context) return false;
+      context.font = style.font;
+      return (
+        context.measureText(element.placeholder).width <
+        element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      );
+    }),
+  );
+  await teamsField.fill("Writing, Missing");
   await button("Save project settings").click();
   await page
     .locator("#linearTeams-error")
@@ -822,6 +868,57 @@ test("project settings show why the factory refused a team change", async (t) =>
   assert.equal(presses.length, 1);
   await page.getByRole("status").filter({ hasText: "Empty fields keep their current settings." }).waitFor();
   assert.equal(await teams.getAttribute("aria-invalid"), "false");
+  await page.reload();
+  await page
+    .locator("#linearTeams-error")
+    .filter({ hasText: /"Missing"/ })
+    .waitFor({ timeout: 3000 });
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByText(/Change refused.*"Missing"/).waitFor();
+  await page
+    .locator("main")
+    .getByRole("link", { name: /^Shop\b/ })
+    .click();
+  await page.getByLabel("Work type").fill("code");
+  await button("Save project settings").click();
+  await page.getByRole("status").filter({ hasText: "Project settings saved." }).waitFor();
+  const refusal = page.getByText(/Couldn’t save|Change refused/);
+  assert.equal(await refusal.count(), 0);
+  await page.reload();
+  await teams.waitFor();
+  assert.equal(await refusal.count(), 0);
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.locator(".projectEntry").getByText("Shop", { exact: true }).waitFor();
+  assert.equal(await refusal.count(), 0);
+});
+
+// Reloading during a change still lets the later refusal replace the checking state.
+test("project settings show a refusal that arrives after reloading during a check", async (t) => {
+  const prior = { ...shop, requestId: "earlier-save", since: "2026-12-30T10:00:00Z" };
+  const rows: ProjectRow[] = [{ ...prior, state: "starting", changeOf: shop.projectId, requestId: "latest-change" }];
+  const { page, base, data, late } = await setup(t, 1280, rows);
+  data.operations = ["ChangeProject"];
+  data.restarting = true;
+  await page.goto(`${base}#settings/project`);
+  await page.locator("main .pill.blue").getByText("Starting", { exact: true }).waitFor();
+  await page.reload();
+  await page.locator("main .pill.blue").getByText("Starting", { exact: true }).waitFor();
+  assert.ok(await page.getByLabel("Tracker teams").isDisabled());
+  rows[0] = prior;
+  rows.push({
+    name: "Shop",
+    changeOf: shop.projectId,
+    requestId: "latest-change",
+    state: "refused",
+    since: "2026-12-30T11:00:00Z",
+    problem: { step: "checking", code: "team_ambiguous", subject: "Writing" },
+  });
+  data.restarting = false;
+  await late();
+  await page
+    .locator("#linearTeams-error")
+    .filter({ hasText: /"Writing"/ })
+    .waitFor();
 });
 
 // A malformed ID stays local. A valid ID refused during setup shows the factory's reason at the field.

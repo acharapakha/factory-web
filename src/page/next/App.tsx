@@ -179,7 +179,12 @@ export function App({ controller, projects }: { controller: BoardController; pro
   if (opened !== historical) keep(historical);
   const ticket =
     target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? "Ticket");
-  const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? previous?.projectId ?? "";
+  const current =
+    board?.projectId ??
+    new URLSearchParams(location.search).get("project") ??
+    previous?.projectId ??
+    (settings && list?.state === "listed" ? list.defaultProjectId : undefined) ??
+    "";
   const known = choices.find((p) => p.id === current)?.name ?? project?.name;
   // The ID stands for the name only once the list can't give one.
   const naming = !known && !list && !problem;
@@ -276,7 +281,15 @@ export function App({ controller, projects }: { controller: BoardController; pro
           <a
             key={p.id}
             onClick={() => open(false)}
-            href={current === p.id ? hashOf(boardRoute) : p.board}
+            href={
+              p.checking
+                ? current === p.id
+                  ? "#settings/project"
+                  : p.href
+                : current === p.id
+                  ? hashOf(boardRoute)
+                  : p.board
+            }
             className="nav"
           >
             <span className="pi">

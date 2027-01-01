@@ -1,7 +1,7 @@
 import { projectLook } from "@acharapakha/factory-client/words";
 import { useId, useState } from "react";
 import type { ProjectList, ProjectRow } from "../../../projects.ts";
-import { canOpen } from "../../project-words.ts";
+import { canOpen, checkingSettings } from "../../project-words.ts";
 import { hashOf, type Page } from "../../routes.ts";
 import { boardRoute } from "../navigation.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -11,20 +11,28 @@ export function options(list: ProjectList | undefined, page: Page, previous?: Pr
   const listed = list?.state === "listed" ? list.rows : !list && previous ? [previous] : [];
   const rows =
     list?.state === "older"
-      ? list.projectIds.map((id) => ({ id, name: id }))
+      ? list.projectIds.map((id) => ({ id, name: id, checking: false }))
       : listed.flatMap((entry) => {
-          const row = previous && entry.projectId === previous.projectId && entry.changeOf ? previous : entry;
-          return row.projectId && canOpen(row)
-            ? [{ id: row.projectId, name: row.name + (row.state === "ready" ? "" : ` · ${projectLook(row.state)}`) }]
+          const checking = checkingSettings(entry);
+          const row = previous && entry.projectId === previous.projectId && checking ? previous : entry;
+          return row.projectId && (checking || canOpen(row))
+            ? [
+                {
+                  id: row.projectId,
+                  name: row.name + (checking || row.state === "ready" ? "" : ` · ${projectLook(row.state)}`),
+                  checking,
+                },
+              ]
             : [];
         });
-  return rows.map(({ id, name }) => {
+  return rows.map(({ id, name, checking }) => {
     const path = `/?project=${encodeURIComponent(id)}`;
     return {
       id,
       name,
       board: `${path}${hashOf(boardRoute)}`,
-      href: `${path}${hash}`,
+      href: `${path}${checking ? "#settings/project" : hash}`,
+      checking,
     };
   });
 }
@@ -48,7 +56,7 @@ export function Scope({
     name = "All projects";
   }
   if ((all || choices.length > 1) && ["overview", "inbox", "agents"].includes(page)) {
-    choices = [{ id: "*", name: "All projects", href: `#${page}?all=1`, board: "" }, ...choices];
+    choices = [{ id: "*", name: "All projects", href: `#${page}?all=1`, board: "", checking: false }, ...choices];
   }
   const id = useId();
   const [query, filter] = useState("");

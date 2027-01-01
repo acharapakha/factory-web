@@ -1,4 +1,4 @@
-import { projectText, reasonText } from "@acharapakha/factory-client/words";
+import { reasonText } from "@acharapakha/factory-client/words";
 import {
   type ChangeEvent,
   type ComponentProps,
@@ -17,6 +17,7 @@ import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Environment, type EnvironmentDraft, environmentValues, STEPS } from "./Environment.tsx";
+import { settingsRefusal, settingsRefusalText, undatedChange } from "./facts.ts";
 
 const FIELD_LABELS = { linearTeams: "Tracker teams", workType: "Work type", model: "Model", effort: "Effort" };
 type ProjectField = keyof typeof FIELD_LABELS;
@@ -145,7 +146,11 @@ export function Options({
   const canSet = !!admission && shown?.operations?.includes("SetAdmission");
   const canChange = shown?.operations?.includes("ChangeProject");
   const matching = request?.kind === "change_project" && rows.find((row) => row.requestId === request.commandId);
-  const refused = matching && matching.state === "refused" ? matching : undefined;
+  const latest =
+    changing && request?.kind !== "change_project"
+      ? undefined
+      : settingsRefusal(rows, projectId, row, request?.commandId);
+  const refused = latest === "undated" ? undefined : latest;
   const saved =
     request?.kind === "change_project" &&
     (request.outcome?.state === "done" || (matching && matching.projectId === projectId && !matching.changeOf));
@@ -155,11 +160,11 @@ export function Options({
     (outcome?.state === "unknown" && !matching) || (outcome?.state === "accepted" && request?.kind === "set_admission");
   const busy = pending || unknown;
   const editable = canChange && row?.state === "ready" && !!revision;
-  const lead = shown?.leadAgent;
-  const agentOrigin = lead?.origin ? lead.origin.replaceAll("_", " ") : "recorded project setup";
-  const history = rows.filter((entry) => entry.changeOf === projectId && entry.state === "refused");
+  const showFields = editable || changing;
+  const lead = shown?.leadAgent ?? (changing ? row?.setup : undefined);
+  const agentOrigin = shown?.leadAgent?.origin?.replaceAll("_", " ") ?? "recorded project setup";
   const changeStatus = refused
-    ? projectText(refused)
+    ? settingsRefusalText(refused)
     : saved
       ? submittedEnvironment
         ? "Environment settings saved. Build check deferred until ticket start."
@@ -312,11 +317,11 @@ export function Options({
       case "team_not_found":
       case "team_ambiguous":
       case "team_in_use":
-        problems.linearTeams = projectText(refused);
+        problems.linearTeams = settingsRefusalText(refused);
         break;
       case "provider_unavailable":
       case "custom_profiles":
-        for (const field of submittedAgentFields) problems[field] = projectText(refused);
+        for (const field of submittedAgentFields) problems[field] = settingsRefusalText(refused);
         break;
     }
   }
@@ -342,9 +347,11 @@ export function Options({
     projectError ||
     (editable && problemLabels.length
       ? `Check ${problemLabels.join(", ")}.`
-      : request?.kind === "change_project"
+      : request?.kind === "change_project" || refused
         ? result
-        : undefined);
+        : latest === "undated"
+          ? undatedChange
+          : undefined);
   const admissionTone =
     admissionError || outcome?.state === "refused" ? "error" : outcome?.state === "done" ? "saved" : "pending";
   const projectTone =
@@ -368,27 +375,28 @@ export function Options({
                 The factory’s start policy controls whether ready tickets start by themselves and how many can run at
                 once. Changes apply to new starts as soon as the factory saves them.
               </p>
-              {!canSet && (
+              {!canSet && !changing && (
                 <p className="small">
                   Change the start policy with <code>admission</code> in the factory terminal.
                 </p>
               )}
             </div>
-            {canSet && (
+            {(canSet || changing) && (
               <form className="row wrap" onSubmit={saveAdmission} noValidate>
-                <label className="stack" key={admission.mode}>
+                <label className="stack" key={admission?.mode}>
                   Automatic start
-                  <select name="mode" defaultValue={admission.mode} disabled={admissionDisabled}>
+                  <select name="mode" defaultValue={admission?.mode ?? ""} disabled={admissionDisabled}>
+                    {!admission && <option value="">Unknown</option>}
                     <option value="auto">Automatic</option>
                     <option value="manual">Manual</option>
                   </select>
                 </label>
-                <label className="stack" key={admission.maxOpen}>
+                <label className="stack" key={admission?.maxOpen}>
                   Concurrent tickets
                   <input
                     name="maxOpen"
                     type="number"
-                    defaultValue={admission.maxOpen}
+                    defaultValue={admission?.maxOpen}
                     disabled={admissionDisabled}
                     aria-invalid={!!admissionError}
                     aria-describedby={admissionError ? "places-error" : undefined}
@@ -412,13 +420,13 @@ export function Options({
             <div className="grow">
               <strong>Tracker teams</strong>
               <p className="small">Choose which teams supply new tickets after the project restarts.</p>
-              <p className="small">Current teams are in the project file.</p>
+              <p className="small">Use comma-separated names or keys. Current teams are in the project file.</p>
             </div>
-            {editable && (
+            {showFields && (
               <SettingInput
                 field="linearTeams"
                 {...draftInput("linearTeams")}
-                placeholder="Team names or keys, comma-separated"
+                placeholder="Docs, Web"
                 disabled={disableChange}
                 problem={problems.linearTeams}
               />
@@ -430,7 +438,7 @@ export function Options({
               <p className="small">Choose the workflow for new tickets after the project restarts.</p>
               <p className="small">Current work type is in the project file.</p>
             </div>
-            {editable && (
+            {showFields && (
               <SettingInput
                 field="workType"
                 {...draftInput("workType")}
@@ -461,13 +469,13 @@ export function Options({
                   <p id={`${field}-help`} className="small">
                     {editable && `Type the ${field} ID. The factory doesn’t provide a list of choices. `}
                     {lead
-                      ? editable
+                      ? showFields
                         ? `Source: ${agentOrigin}.`
                         : `${lead[field]} · ${agentOrigin}`
                       : "The factory didn’t report the current value."}
                   </p>
                 </div>
-                {editable && (
+                {showFields && (
                   <SettingInput
                     field={field}
                     problem={problems[field]}
@@ -516,12 +524,7 @@ export function Options({
         </p>
       )}
       {!editable && projectResult && <SaveStatus text={projectResult} tone={projectTone} />}
-      {!canSet && admissionResult && <SaveStatus text={admissionResult} tone={admissionTone} />}
-      {history
-        .filter((entry) => entry !== refused)
-        .map((entry) => (
-          <SaveStatus key={entry.requestId ?? entry.since} tone="error" text={projectText(entry)} />
-        ))}
+      {!canSet && !changing && admissionResult && <SaveStatus text={admissionResult} tone={admissionTone} />}
     </>
   );
 }
