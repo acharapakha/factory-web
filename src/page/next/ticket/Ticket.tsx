@@ -82,6 +82,8 @@ export default function Ticket(props: Props) {
   const allowStart = !card || canRestart(state, card, onBoard, fresh);
   const heading = useRef<HTMLHeadingElement>(null);
   const [dock, attach] = useState<HTMLElement | null>(null);
+  // Keep the timestamp's space when an offline ticket receives its first live answer.
+  const [openedFromSnapshot] = useState(state.connection.state === "shown" && state.connection.restored);
 
   const tabs: Tab[] = [];
   if (card || (state.checkpoints.state === "read" && state.checkpoints.visits.length)) tabs.push(0);
@@ -211,9 +213,11 @@ export default function Ticket(props: Props) {
           <h1 id="ticketTitle" ref={heading} tabIndex={-1}>
             {card?.title || card?.ticket || historical?.title || historical?.ticket || itemId}
           </h1>
-          <p className="small">
-            As of {clock(board.asOf)}.{!fresh && " Actions wait for a new answer."}
-          </p>
+          {(!fresh || openedFromSnapshot) && (
+            <p className="small">
+              As of {clock(board.asOf)}.{!fresh && " Actions wait for a new answer."}
+            </p>
+          )}
           {props.late && (
             <Notice>
               {problem && PROBLEMS[problem]}

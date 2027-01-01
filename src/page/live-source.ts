@@ -65,6 +65,7 @@ export function liveSource(): FactorySource {
   }
 
   let offline: ReturnType<typeof import("./offline-answers.ts").offlineSession> | undefined;
+  let enableOffline: (() => Promise<void>) | undefined;
   const changed = (key: string) => !temporary && offline?.changed(key);
 
   async function read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>> {
@@ -135,7 +136,7 @@ export function liveSource(): FactorySource {
           // The code was already consumed. A previous key may still be readable.
           temporary = true;
         }
-        if (!temporary) await offline?.enable(key);
+        if (!temporary) await enableOffline?.();
         return { ok: true };
       }
       return { ok: false, problem: typeof problem === "string" ? problem : "refused" };
@@ -192,13 +193,16 @@ export function liveSource(): FactorySource {
     kept: (query) => offline?.kept(query, shown),
     forget: () => offline?.forget(),
     async prepareOffline(quiet) {
-      try {
-        const { offlineSession } = await import("./offline-answers.ts");
-        offline = offlineSession(named, sessionKey, quiet);
-        await offline.enable(sessionKey());
-      } catch {
-        // A missing offline chunk leaves the live board available.
-      }
+      enableOffline = async () => {
+        try {
+          const { offlineSession } = await import("./offline-answers.ts");
+          offline ??= offlineSession(named, sessionKey, quiet);
+          await offline.enable(sessionKey());
+        } catch {
+          // A missing offline chunk leaves the live board available.
+        }
+      };
+      if (sessionKey() || navigator.serviceWorker?.controller) await enableOffline();
     },
   };
 }
