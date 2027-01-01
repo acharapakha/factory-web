@@ -190,6 +190,7 @@ export function liveSource(): FactorySource {
     signIn,
     endSession,
     changes,
+    hasSession: () => !!sessionKey(),
     kept: (query) => offline?.kept(query, shown),
     forget: () => offline?.forget(),
     async prepareOffline(quiet) {

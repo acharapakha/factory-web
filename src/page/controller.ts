@@ -665,7 +665,9 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     }
 
     const wantQueue =
-      started && queueOpen && (board !== undefined || (queueWhileLoading && connection.state === "loading"));
+      started &&
+      queueOpen &&
+      (board !== undefined || (queueWhileLoading && connection.state === "loading" && source.hasSession?.() !== false));
     if (wantQueue && !queueActive) {
       queueActive = true;
       const saved = left.queue === undefined ? source.kept?.({ kind: "queue", askNow: false }) : undefined;

@@ -105,7 +105,10 @@ const restartOf = ({ version, updating, problem, versionUnread }: ProjectsSnapsh
     ? undefined
     : { toldAt: updating, begun: version?.state === "updating" || (problem !== undefined && versionUnread === true) };
 
-export function createProjectsStore(source: Pick<FactorySource, "read" | "act" | "kept">, board: Hearer) {
+export function createProjectsStore(
+  source: Pick<FactorySource, "read" | "act" | "kept" | "hasSession">,
+  board: Hearer,
+) {
   let onSettingsSaved: (() => void) | undefined;
   let mode: Mode = "off";
   let visible = true;
@@ -376,7 +379,8 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
     getSnapshot: () => now,
     kept,
     retry: poll,
-    run(next: Mode) {
+    run(next: Mode, beforeBoard = false) {
+      if (next === "page" && beforeBoard && source.hasSession?.() === false) return;
       if (next === mode) return;
       mode = next;
       if (mode !== "page") clear(mode === "refused");

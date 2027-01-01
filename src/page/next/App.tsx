@@ -58,7 +58,8 @@ function wantsQueue({ page, target, missing }: ReturnType<typeof current>, conne
     (page.page === "overview" &&
       page.choices.all !== "1" &&
       !missing &&
-      (connection.state === "loading" || (connection.state === "shown" && !!connection.board.items.length)))
+      ((connection.state === "loading" && new URLSearchParams(location.search).has("project")) ||
+        (connection.state === "shown" && !!connection.board.items.length)))
   );
 }
 
@@ -166,6 +167,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
     // The factory list can be read while the project's first board is on its way.
     projects.run(
       allowed || connection.state === "loading" ? "page" : connection.state === "failed" ? "refused" : "off",
+      connection.state === "loading",
     );
     if (!allowed) open(false);
   }, [projects, allowed, connection.state]);

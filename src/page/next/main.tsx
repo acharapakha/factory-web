@@ -23,7 +23,7 @@ window.addEventListener("pageshow", controller.refreshClock);
 followDrafts(controller);
 async function start() {
   controller.start();
-  projects.run("page");
+  projects.run("page", controller.getSnapshot().connection.state === "loading");
   // A failed chunk is reported by the view's error boundary.
   await prepareView(controller).catch(() => undefined);
   const root = document.getElementById("root");
