@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { chromium, type Page, type Route } from "playwright-core";
+import type { Page, Route } from "playwright-core";
 import type { Board } from "../src/reads.ts";
+import { openBrowser } from "./browser.ts";
 import { DOCS, SHOP, setup } from "./engine.ts";
 import { sampleBoard } from "./examples.ts";
 
@@ -9,7 +10,7 @@ import { sampleBoard } from "./examples.ts";
 async function opened(t: TestContext, mode?: Parameters<typeof setup>[1]) {
   const board = await setup(t, mode);
   await board.start();
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1280, height: 840 }, reducedMotion: "reduce" });
   context.setDefaultTimeout(15000);
@@ -330,9 +331,16 @@ test("a decision and an instruction reach the factory from the page, with every 
   assert.equal((await lines.count()) - first, 1002);
 
   await board.answers("changed");
-  // The browser adds this header itself, and a forwarded question lacks it.
-  const passed = async (route: Route) =>
-    route.fetch({ headers: { ...(await route.request().allHeaders()), "sec-fetch-site": "same-origin" } });
+  // Playwright forwards through Node, whose resolver may not recognise the browser's loopback name.
+  const passed = async (route: Route) => {
+    const url = new URL(route.request().url());
+    const host = url.host;
+    url.hostname = "127.0.0.1";
+    return route.fetch({
+      url: url.href,
+      headers: { ...(await route.request().allHeaders()), host, "sec-fetch-site": "same-origin" },
+    });
+  };
   let digest = "";
   await page.route("**/data/approvals/appr-2", async (route) => {
     const response = await passed(route);

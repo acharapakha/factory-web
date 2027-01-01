@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
-import { chromium } from "playwright-core";
 import type { Numbers } from "../src/reads.ts";
+import { openBrowser } from "./browser.ts";
 import { itemRow, sampleBoard } from "./examples.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 async function setup(t: TestContext, width: number) {
   const address = await scenarioPage(t, readFileSync(new URL("../src/page/live-source.ts", import.meta.url), "utf8"));
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage({
     viewport: { width, height: 840 },

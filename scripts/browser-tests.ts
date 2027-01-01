@@ -22,11 +22,64 @@ export function choice(part: string | undefined, all: string[]): readonly string
   return GROUPS[part] ?? all.filter((file) => !named.includes(file));
 }
 
+const boardOnly =
+  /^(?:[^/]+\.md|LICENSE|\.editorconfig|\.git(?:ignore|attributes)|biome\.json|assets\/.*|tests\/[^/]+\.test\.ts|tests\/built\.ts|scripts\/(?:git-hooks\.ts|public-text(?:\.test)?\.ts|(?:test_)?already.tested\.py)|\.github\/(?:CODEOWNERS|dependabot\.yml|workflows\/release\.yml))$/;
+
+export function affected(paths: string[], all: string[]): string[] {
+  const selected = new Set<string>();
+  for (const path of paths) {
+    if (boardOnly.test(path)) continue;
+    const suite = /^tests\/([^/]+\.(?:browser|engine)\.ts)$/.exec(path)?.[1];
+    if (suite) selected.add(suite);
+    else if (/^(?:scripts\/build\.ts|tests\/(?:engine|start-board|commands-api)\.ts)$/.test(path))
+      for (const file of GROUPS.engine ?? []) selected.add(file);
+    else if (path === "tests/scenario-page.ts") {
+      for (const file of all) if (!GROUPS.engine?.includes(file)) selected.add(file);
+    } else if (path === "tests/browser.ts") {
+      for (const file of all) if (file.endsWith(".browser.ts")) selected.add(file);
+    } else {
+      // The suites load the shared board application. Unknown inputs can also affect the whole build.
+      return all;
+    }
+  }
+  return all.filter((file) => selected.has(file));
+}
+
+function changed(root: string): string[] {
+  const git = (...args: string[]) => {
+    const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    if (result.status !== 0)
+      throw new Error("Could not read the changed files from Git; set BASE to an available comparison commit.");
+    return result.stdout.trimEnd().split("\0").filter(Boolean);
+  };
+  const [base] = git("rev-parse", "--verify", "--end-of-options", `${process.env.BASE ?? "HEAD"}^{commit}`);
+  if (!base) throw new Error("Could not resolve BASE to a Git commit.");
+  return [
+    ...git("diff", "--name-only", "--no-renames", "-z", base, "--"),
+    ...git("ls-files", "-z", "--others", "--exclude-standard"),
+  ];
+}
+
 if (import.meta.main) {
-  const folder = join(import.meta.dirname, "../tests");
-  const files = globSync(["*.browser.ts", "*.engine.ts"], { cwd: folder });
-  const tests = choice(process.argv[2], files).map((file) => join(folder, file));
-  if (!tests.length) throw new Error("No tests in this part");
-  const args = ["--test", "--test-concurrency=1", ...tests];
-  process.exitCode = spawnSync(process.execPath, args, { stdio: "inherit" }).status ?? 1;
+  try {
+    const root = join(import.meta.dirname, "..");
+    const folder = join(root, "tests");
+    const files = globSync(["*.browser.ts", "*.engine.ts"], { cwd: folder });
+    const part = process.argv[2];
+    const tests = part === "--changed" ? affected(changed(root), files) : choice(part, files);
+    if (!tests.length && part === "--changed") console.log("No browser or engine suites affected.");
+    else {
+      if (!tests.length) throw new Error("No tests in this part.");
+      console.log(`Browser and engine suites: ${tests.join(", ")}`);
+      const { runBrowserTests } = await import("./browser-environment.ts");
+      process.exitCode = await runBrowserTests(
+        root,
+        tests.map((file) => join(folder, file)),
+        tests.some((file) => file.endsWith(".engine.ts") || GROUPS.engine?.includes(file)),
+      );
+    }
+  } catch (error) {
+    console.error(`Browser checks could not run: ${error instanceof Error ? error.message : "unknown setup error"}`);
+    process.exitCode = 1;
+  }
 }

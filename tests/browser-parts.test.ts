@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { choice, PARTS } from "../scripts/browser-tests.ts";
+import { affected, choice, PARTS } from "../scripts/browser-tests.ts";
+
+// Why: docs and unit tests need no browser, and a suite-only edit must run the suite that changed.
+test("changed files select the browser suites that use them", () => {
+  const files = ["next-ticket.browser.ts", "next-session.browser.ts", "next-board.browser.ts", "server.engine.ts"];
+  assert.deepEqual(affected(["README.md", "tests/actions.test.ts"], files), []);
+  assert.deepEqual(affected(["tests/next-ticket.browser.ts"], files), ["next-ticket.browser.ts"]);
+  assert.deepEqual(affected(["tests/deleted.browser.ts"], files), []);
+  assert.deepEqual(affected(["tests/engine.ts"], files), ["next-session.browser.ts", "server.engine.ts"]);
+  assert.deepEqual(affected(["tests/scenario-page.ts"], files), ["next-ticket.browser.ts", "next-board.browser.ts"]);
+  assert.deepEqual(affected(["src/page/next/boot.js"], files), files);
+});
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8");
 

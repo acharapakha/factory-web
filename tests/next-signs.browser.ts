@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { chromium, type Locator } from "playwright-core";
+import type { Locator } from "playwright-core";
+import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 // Costs, the agent's activity, the tracker and the project list wait until the test lets them go.
@@ -43,7 +44,7 @@ export const liveSource=()=>source;
 
 async function setup(t: TestContext) {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const context = await browser.newContext({ timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
   const page = await context.newPage();

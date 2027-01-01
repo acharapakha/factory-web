@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
@@ -58,7 +59,7 @@ export const liveSource=()=>source;
 
 async function setup(t: TestContext, mode: "stop" | "approval" | "" = "") {
   const address = await scenarioPage(t, `const mode = ${JSON.stringify(mode)};\n${SOURCE}`);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(5000);

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
@@ -49,7 +50,7 @@ test("the board keeps project and appearance across documents and returns focus 
   timeout: 120_000,
 }, async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const phone = width === 400;
@@ -169,7 +170,7 @@ test("the board leaves old and incomplete answers uncertain and clears every vie
   timeout: 90_000,
 }, async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await page.clock.install();

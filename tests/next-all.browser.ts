@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { hashOf } from "../src/page/routes.ts";
+import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
@@ -41,7 +41,7 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
   );
   assert.deepEqual(hashes, ["#overview?all=1", "#inbox?all=1", "#agents?all=1"]);
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const page = await browser.newPage({ viewport: { width, height: 840 }, reducedMotion: "reduce" });

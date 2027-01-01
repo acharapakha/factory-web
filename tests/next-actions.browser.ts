@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { chromium } from "playwright-core";
 import { pressIn } from "../src/actions.ts";
+import { openBrowser } from "./browser.ts";
 import { DIGEST_A, DIGEST_B } from "./examples.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
@@ -56,7 +56,7 @@ async function setup(t: TestContext, expected: object) {
   // Exercise the same server boundary the scenario source replaces.
   assert.deepEqual(pressIn({ commandId: "id", ...expected })?.action, expected);
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage({ reducedMotion: "reduce" });
   const errors: string[] = [];
