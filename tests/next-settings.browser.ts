@@ -1018,7 +1018,9 @@ for (const width of [1440, 400]) {
     const labelBox = await environment.getByText("Test command", { exact: true }).boundingBox();
     const sourceBox = await source.boundingBox();
     const commandBox = await command.boundingBox();
-    assert.ok(labelBox && sourceBox && commandBox);
+    const introStatus = await environment.getByText("No project environment is set.", { exact: true }).boundingBox();
+    assert.ok(labelBox && sourceBox && commandBox && introStatus);
+    assert.equal(introStatus.x, labelBox.x);
     assert.equal(commandBox.height, sourceBox.height);
     if (width === 400) assert.ok(labelBox.y < commandBox.y);
     else assert.ok(labelBox.x + labelBox.width < commandBox.x);

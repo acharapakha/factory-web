@@ -119,6 +119,9 @@
 .projectSettings input[name="linearTeams"] {
   width: 31ch;
 }
+.environmentSettings > .stack {
+  align-items: stretch;
+}
 .environmentControl {
   display: grid;
   gap: 6px;
