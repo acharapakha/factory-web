@@ -37,23 +37,45 @@ export const markOf = ({ state }: ProjectRow): string =>
 type Rows = Extract<ProjectList, { readonly state: "listed" }>;
 
 /** A refused change is a row of its own. It stands at the project that it was for. */
-const refusedChanges = ({ rows }: Rows, { projectId }: ProjectRow): readonly ProjectRow[] =>
-  rows.filter((row) => row.projectId === undefined && row.changeOf !== undefined && row.changeOf === projectId);
+const refusedChanges = (rows: readonly ProjectRow[], projectId: string | undefined) =>
+  rows.filter(
+    (row) => !row.projectId && row.state === "refused" && row.changeOf !== undefined && row.changeOf === projectId,
+  );
 export const shownRows = (list: Rows): readonly ProjectRow[] => {
-  const changes = new Set(list.rows.flatMap((row) => refusedChanges(list, row)));
+  const changes = new Set(list.rows.flatMap((row) => refusedChanges(list.rows, row.projectId)));
   return list.rows.filter((row) => !changes.has(row));
 };
 
-export function settingsRefusal(rows: readonly ProjectRow[], projectId: string, commandId: string | undefined) {
-  return commandId
-    ? rows.find((row) => row.changeOf === projectId && row.requestId === commandId && row.state === "refused")
-    : undefined;
+export const undatedChange =
+  "The factory didn’t report when the settings changed. Check the project file for the current settings.";
+
+export function settingsRefusal(
+  rows: readonly ProjectRow[],
+  projectId: string,
+  project: ProjectRow | undefined,
+  commandId?: string,
+) {
+  const refusals = refusedChanges(rows, projectId);
+  if (commandId) return refusals.find((row) => row.requestId === commandId);
+  if (!project || !refusals.length) return undefined;
+
+  // After a reload, refusals have their own rows. Compare their times with the applied project row.
+  const appliedAt = Date.parse(project.since ?? "");
+  if (!Number.isFinite(appliedAt) && project.requestId) return "undated" as const;
+  const dated = refusals.map((row) => ({ row, at: Date.parse(row.since ?? "") }));
+  if (dated.some(({ at }) => !Number.isFinite(at))) {
+    return dated.length === 1 && !Number.isFinite(appliedAt) ? refusals[0] : ("undated" as const);
+  }
+  dated.sort((a, b) => b.at - a.at);
+  const latest = dated[0];
+  if (!latest || latest.at <= appliedAt) return undefined;
+  return dated[1]?.at === latest.at ? ("undated" as const) : latest.row;
 }
 
 export function settingsRefusalText(row: ProjectRow) {
   const { problem } = row;
   // For team_in_use, subject is the other project, not the team.
-  if (problem?.code === "team_not_found" && problem.subject && !row.linearTeam)
+  if ((problem?.code === "team_not_found" || problem?.code === "team_ambiguous") && problem.subject && !row.linearTeam)
     return projectText({ ...row, linearTeam: problem.subject });
   return projectText(row);
 }

@@ -16,7 +16,7 @@ export const canOpen = ({ projectId, state }: ProjectRow): boolean =>
 
 /** A project can have settings to show while its board is unavailable. */
 export const checkingSettings = ({ projectId, changeOf, state }: ProjectRow): boolean =>
-  projectId !== undefined && changeOf === projectId && ["checking", "setting_up"].includes(state);
+  projectId !== undefined && changeOf === projectId && ["checking", "setting_up", "starting"].includes(state);
 
 /** What can be done with it now. A list without its revision comes from a factory that can't do it. */
 export function controlOf({ projectId, revision, state }: ProjectRow): ControlProject | undefined {

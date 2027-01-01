@@ -823,7 +823,7 @@ test("project settings show why the factory refused a team change", async (t) =>
     presses.push(press);
     const { commandId } = press;
     if (press.workType) {
-      rows[0] = { ...shop, revision: "two", requestId: commandId };
+      rows[0] = { ...shop, revision: "two", requestId: commandId, since: "2026-12-30T12:00:00Z" };
       return route.fulfill({ json: { state: "accepted" } });
     }
     rows.push({
@@ -831,6 +831,7 @@ test("project settings show why the factory refused a team change", async (t) =>
       changeOf: shop.projectId,
       requestId: commandId,
       state: "refused",
+      since: "2026-12-30T11:00:00Z",
       problem: { step: "checking", code: "team_not_found", subject: "Missing" },
     });
     return route.fulfill({ json: { state: "accepted" } });
@@ -867,6 +868,17 @@ test("project settings show why the factory refused a team change", async (t) =>
   assert.equal(presses.length, 1);
   await page.getByRole("status").filter({ hasText: "Empty fields keep their current settings." }).waitFor();
   assert.equal(await teams.getAttribute("aria-invalid"), "false");
+  await page.reload();
+  await page
+    .locator("#linearTeams-error")
+    .filter({ hasText: /"Missing"/ })
+    .waitFor({ timeout: 3000 });
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByText(/Change refused.*"Missing"/).waitFor();
+  await page
+    .locator("main")
+    .getByRole("link", { name: /^Shop\b/ })
+    .click();
   await page.getByLabel("Work type").fill("code");
   await button("Save project settings").click();
   await page.getByRole("status").filter({ hasText: "Project settings saved." }).waitFor();
@@ -878,6 +890,35 @@ test("project settings show why the factory refused a team change", async (t) =>
   await page.getByRole("link", { name: "All projects" }).click();
   await page.locator(".projectEntry").getByText("Shop", { exact: true }).waitFor();
   assert.equal(await refusal.count(), 0);
+});
+
+// Reloading during a change still lets the later refusal replace the checking state.
+test("project settings show a refusal that arrives after reloading during a check", async (t) => {
+  const prior = { ...shop, requestId: "earlier-save", since: "2026-12-30T10:00:00Z" };
+  const rows: ProjectRow[] = [{ ...prior, state: "starting", changeOf: shop.projectId, requestId: "latest-change" }];
+  const { page, base, data, late } = await setup(t, 1280, rows);
+  data.operations = ["ChangeProject"];
+  data.restarting = true;
+  await page.goto(`${base}#settings/project`);
+  await page.locator("main .pill.blue").getByText("Starting", { exact: true }).waitFor();
+  await page.reload();
+  await page.locator("main .pill.blue").getByText("Starting", { exact: true }).waitFor();
+  assert.ok(await page.getByLabel("Tracker teams").isDisabled());
+  rows[0] = prior;
+  rows.push({
+    name: "Shop",
+    changeOf: shop.projectId,
+    requestId: "latest-change",
+    state: "refused",
+    since: "2026-12-30T11:00:00Z",
+    problem: { step: "checking", code: "team_ambiguous", subject: "Writing" },
+  });
+  data.restarting = false;
+  await late();
+  await page
+    .locator("#linearTeams-error")
+    .filter({ hasText: /"Writing"/ })
+    .waitFor();
 });
 
 // A malformed ID stays local. A valid ID refused during setup shows the factory's reason at the field.

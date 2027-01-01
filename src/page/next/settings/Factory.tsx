@@ -21,7 +21,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
 import { Addition, address, Progress } from "./Addition.tsx";
 import { Appearance } from "./Appearance.tsx";
-import { policy, settingsRefusal, settingsRefusalText, shownRows, unreported, when } from "./facts.ts";
+import { policy, settingsRefusal, settingsRefusalText, shownRows, undatedChange, unreported, when } from "./facts.ts";
 import { Project } from "./Project.tsx";
 import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
 import "./settings.css";
@@ -250,7 +250,7 @@ function List(props: Props) {
               const open = id && (!row || canOpen(row) || checking);
               const refusal =
                 id && list?.state === "listed" && !checking
-                  ? settingsRefusal(list.rows, id, settings?.projectId === id ? settings.commandId : row?.requestId)
+                  ? settingsRefusal(list.rows, id, row, settings?.projectId === id ? settings.commandId : undefined)
                   : undefined;
               const active = id && id === current;
               const pending = !!id && awaitingList.includes(id);
@@ -276,7 +276,11 @@ function List(props: Props) {
                     </p>
                   )}
                   {row && isComing(row) && <p className="small">{HOSTS}</p>}
-                  {refusal && <p className="red">Change refused. {settingsRefusalText(refusal)}</p>}
+                  {refusal === "undated" ? (
+                    <p className="small">{undatedChange}</p>
+                  ) : (
+                    refusal && <p className="red">Change refused. {settingsRefusalText(refusal)}</p>
+                  )}
                 </>
               );
               return (

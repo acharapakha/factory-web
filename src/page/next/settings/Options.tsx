@@ -17,7 +17,7 @@ import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Environment, type EnvironmentDraft, environmentValues, STEPS } from "./Environment.tsx";
-import { settingsRefusal, settingsRefusalText } from "./facts.ts";
+import { settingsRefusal, settingsRefusalText, undatedChange } from "./facts.ts";
 
 const FIELD_LABELS = { linearTeams: "Tracker teams", workType: "Work type", model: "Model", effort: "Effort" };
 type ProjectField = keyof typeof FIELD_LABELS;
@@ -146,10 +146,11 @@ export function Options({
   const canSet = !!admission && shown?.operations?.includes("SetAdmission");
   const canChange = shown?.operations?.includes("ChangeProject");
   const matching = request?.kind === "change_project" && rows.find((row) => row.requestId === request.commandId);
-  const refused =
+  const latest =
     changing && request?.kind !== "change_project"
       ? undefined
-      : settingsRefusal(rows, projectId, request ? request.commandId : row?.requestId);
+      : settingsRefusal(rows, projectId, row, request?.commandId);
+  const refused = latest === "undated" ? undefined : latest;
   const saved =
     request?.kind === "change_project" &&
     (request.outcome?.state === "done" || (matching && matching.projectId === projectId && !matching.changeOf));
@@ -348,7 +349,9 @@ export function Options({
       ? `Check ${problemLabels.join(", ")}.`
       : request?.kind === "change_project" || refused
         ? result
-        : undefined);
+        : latest === "undated"
+          ? undatedChange
+          : undefined);
   const admissionTone =
     admissionError || outcome?.state === "refused" ? "error" : outcome?.state === "done" ? "saved" : "pending";
   const projectTone =
