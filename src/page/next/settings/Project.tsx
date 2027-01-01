@@ -5,6 +5,7 @@ import { PROBLEMS } from "../../parts.tsx";
 import { canAsk } from "../../project-presses.ts";
 import { canOpen, controlOf, hasNoControl, isOld, NO_CONTROL, unready } from "../../project-words.ts";
 import { syncTiming } from "../../queue-rules.ts";
+import { isLate } from "../../silence.ts";
 import { capacity, clock, isFresh } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -14,7 +15,6 @@ import type { ProjectProps } from "./Factory.tsx";
 import {
   github,
   missingState,
-  oldList,
   policy,
   refreshing,
   tracker,
@@ -28,21 +28,23 @@ import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Sta
 const focus = (node: HTMLElement | null) => node?.focus();
 
 export function Project({ projects, controller, snapshot, current, state }: ProjectProps) {
-  const { connection, now, queue } = state;
+  const { connection, now, queue, silentSince } = state;
   const { control, list, awaitingList } = snapshot;
   const board = connection.state === "shown" ? connection.board : undefined;
   const fresh = connection.state === "shown" && isFresh(connection, now);
-  const admission = fresh ? board?.admission : undefined;
-  const reason = !board ? "The board couldn't be read." : fresh ? unreported : "The board answer is old.";
-  const unknown = unknownFact("Unknown", reason);
+  const late = isLate(silentSince, now);
+  const admission = board?.admission;
+  const reason = board ? unreported : "The board couldn't be read.";
+  const unknown = board || late ? unknownFact("Unknown", reason) : <Skeleton />;
   const old = isOld(snapshot, now);
+  const listLate = isLate(snapshot.silentSince, now);
   const pending = awaitingList.includes(current);
   const row = list?.state === "listed" ? list.rows.find((r) => r.projectId === current) : undefined;
-  const name = row?.name ?? ((list || snapshot.problem) && current ? current : "Project");
+  const name = row?.name ?? ((list || listLate) && current ? current : "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
-  const waiting = !list && !snapshot.problem;
-  const noList = !list && snapshot.problem ? unreadableList : undefined;
+  const waiting = !list && !listLate;
+  const noList = !list && listLate ? unreadableList : undefined;
   const missing = waiting ? (
     <Skeleton />
   ) : (
@@ -68,7 +70,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const { busy, later, source } = syncTiming(current, queue, now);
   const syncDisabled = busy || !!later;
   const blocked = unready(snapshot, now);
-  const unavailable = noList ?? (old ? oldList : !row && list?.state !== "older" ? missingState : undefined);
+  const unavailable = noList ?? (!row && list?.state !== "older" ? missingState : undefined);
   const status = waiting ? (
     <Skeleton />
   ) : pending ? (
@@ -98,7 +100,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
       </div>
     );
   return (
-    <div className="projectSettings stack" {...place}>
+    <div className={board && !fresh ? "projectSettings stack old" : "projectSettings stack"} {...place}>
       {back}
       <div className="row wrap">
         <h2 ref={heading} tabIndex={-1}>
@@ -129,6 +131,8 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
             </button>
           )}
         </div>
+      ) : !late ? (
+        <p className="small">{board ? `As of ${clock(board.asOf)}.` : <Skeleton />}</p>
       ) : (
         <Notice>
           {"problem" in connection && connection.problem && PROBLEMS[connection.problem]}{" "}
@@ -185,7 +189,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
         <dl>
           <dt>Status</dt>
           <dd>
-            {board && !queue.queue && !queue.failed ? <Skeleton /> : syncReason ? unknownFact(sync, syncReason) : sync}
+            {!late && !queue.queue && !queue.failed ? <Skeleton /> : syncReason ? unknownFact(sync, syncReason) : sync}
           </dd>
           {(source || queue.failed) && (
             <>
@@ -213,7 +217,7 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
           <dt>Mode</dt>
           <dd>{admission ? policy(admission) : unknown}</dd>
           <dt>Status</dt>
-          <dd>{fresh ? status : unknown}</dd>
+          <dd>{board ? status : unknown}</dd>
         </dl>
       </section>
       {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}

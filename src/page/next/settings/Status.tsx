@@ -3,8 +3,11 @@ import type { RefObject } from "react";
 import type { ProjectRow } from "../../../projects.ts";
 import type { Admission } from "../../../reads.ts";
 import { PROBLEMS } from "../../parts.tsx";
-import { controlNotice, isOld, markOf } from "../../project-words.ts";
+import { controlNotice } from "../../project-notices.ts";
+import { isOld, markOf } from "../../project-words.ts";
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
+import { isLate } from "../../silence.ts";
+import { clock } from "../../view.ts";
 import { Count } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
@@ -65,8 +68,9 @@ export function ListStatus({
   connected?: boolean;
 }) {
   const { list, at, problem } = snapshot;
+  const late = isLate(snapshot.silentSince, now);
   if (!list)
-    return problem ? (
+    return problem && late ? (
       <Notice>
         <strong>{unreadableList}</strong> {PROBLEMS[problem]}{" "}
         <button type="button" aria-label="Retry project list" onClick={projects.retry}>
@@ -76,7 +80,9 @@ export function ListStatus({
     ) : connected ? (
       <Skeleton shape="rows" count={3} />
     ) : null;
-  if (isOld(snapshot, now))
+  if (isOld(snapshot, now) && !late)
+    return at && <p className="small lastRead">As of {clock(at)}. Project controls wait for a new answer.</p>;
+  if (late)
     return (
       <Notice>
         {at && <strong>Old project list from {when(at, now)}.</strong>}

@@ -10,13 +10,14 @@ const board=sampleBoard({approvals:[]});
 const slowQueue=location.hash.startsWith("#board");
 const source=scenarioSource({
  signInCode:location.search==="?signed-out"?"ABCD-EFGH":undefined,
- initial:{board:{...board,items:slowQueue?[]:board.items.slice(0,1)},queue:sampleQueue({at:board.asOf})},
+ initial:{board:{...board,items:slowQueue?[]:board.items.slice(0,1)},projects:{state:"listed",rows:[{projectId:"proj-1",name:"Shop",state:"ready"}]},queue:sampleQueue({at:board.asOf})},
  intercept:async q=>{
   if(slowQueue&&q.kind==="queue")await new Promise(resolve=>window.addEventListener("queue",resolve,{once:true}));
   if(q.kind!=="board")return;
   window.dispatchEvent(new Event("reading"));
   await new Promise(resolve=>window.addEventListener("answer",resolve,{once:true}));
   if(location.search==="?fail")return {ok:false,problem:"no_answer"};
+  if(location.search==="?part")return {ok:true,value:{...board,approvals:null,allApprovals:false},at:board.asOf};
  }
 });
 window.addEventListener("refresh",()=>source.update({board:{...board,items:[]}}));
@@ -151,17 +152,25 @@ test("Board reserves the toolbar and lane picker before the board answers", asyn
   }
 });
 
-// Why: an unanswered board must explain the failure and offer a way to retry.
-test("a failed first read replaces the skeleton with the factory error", async (t) => {
+// Why: a factory that restarts comes back by itself. Only a longer silence needs an explanation and a way to retry.
+test("a failed first read keeps the skeleton, and a long silence is explained", async (t) => {
   const address = await scenarioPage(t, SOURCE);
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(4000);
-  await page.goto(`${address}/?fail`);
+  await page.clock.install();
   const main = page.getByRole("main");
-  await main.locator(".skeleton").first().waitFor();
-  await page.evaluate(() => window.dispatchEvent(new Event("answer")));
+  // The list of the work without the inbox doesn't say whether the owner is needed.
+  for (const search of ["?part", "?fail"]) {
+    await page.goto(`${address}/${search}`);
+    await main.locator(".skeleton").first().waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("answer")));
+    await page.waitForTimeout(500);
+    await main.locator(".skeleton").first().waitFor();
+    assert.doesNotMatch(await page.locator("body").innerText(), /answer|unknown|unavailable|Offline/i);
+  }
+  await page.clock.fastForward(180_000);
   await main.getByText(/The factory doesn't answer/).waitFor();
   await main.getByRole("button", { name: "Refresh" }).waitFor();
   assert.equal(await main.locator(".skeleton").count(), 0);

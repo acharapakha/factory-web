@@ -212,8 +212,14 @@ test("Overview shows the cost of a week without deliveries", async (t) => {
   await week.getByText("0 delivered").waitFor();
   await page.route("**/data/board", (route) => route.abort(), { times: 1 });
   await page.clock.fastForward(5_000);
-  await week.waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Refresh" }).click();
+  // Why: a missing answer takes nothing away that was known before.
+  await page
+    .locator("header")
+    .getByText(/^As of/)
+    .waitFor();
+  await week.getByText("Estimated cost $1.01").waitFor();
+  await page.clock.fastForward(5_000);
+  await page.locator("header").getByText("Live", { exact: true }).waitFor();
   await week.getByText("Estimated cost $1.01").waitFor();
   assert.deepEqual(reads, ["proj-1"]);
   await week.click();
@@ -363,7 +369,7 @@ test("Overview shows Partial for an undated delivery and an expired bar says it 
 });
 
 // Why: an answer shared with another tab still has time left when the owner returns.
-test("a pending read on return keeps a fresh trend open and marks an expired answer old", async (t) => {
+test("a pending read on return keeps the trend open and gives an expired answer its time", async (t) => {
   const { base, page, data, ids } = await setup(t, 1280);
   await page.goto(`${base}#analytics`);
   await page.getByRole("button", { name: "50% faster" }).click();
@@ -373,7 +379,7 @@ test("a pending read on return keeps a fresh trend open and marks an expired ans
       Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
       document.dispatchEvent(new Event("visibilitychange"));
     }, value);
-  const stale = page.getByText(/Analytics out of date/);
+  const stale = page.getByRole("main").getByText(/^As of \d\d:\d\d$/);
   for (const elapsed of [15_000, 65_000]) {
     await hide(true);
     await page.clock.fastForward(elapsed);
@@ -395,7 +401,7 @@ test("a pending read on return keeps a fresh trend open and marks an expired ans
         assert.equal((await ids()).length, 14);
       } else {
         await stale.waitFor();
-        await page.getByRole("heading", { name: "Group unavailable" }).waitFor();
+        assert.equal((await ids()).length, 14);
       }
     } finally {
       data.asOf = await page.evaluate(() => new Date().toISOString());

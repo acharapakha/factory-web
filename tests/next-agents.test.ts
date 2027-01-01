@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createBoardController, type Live } from "../src/page/controller.ts";
 import { lasted } from "../src/page/live.ts";
-import { activityList, activityText } from "../src/page/next/agents/activity.ts";
+import { activityList, activityText, asRead } from "../src/page/next/agents/activity.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
 import { fakeClock, noTurn, sampleActivity, sampleBoard } from "./examples.ts";
 
@@ -134,11 +134,22 @@ test("only a present turn describes work in progress", () => {
     ["edit_file", 5, 6],
   ]);
   const live = { state: "read", activity, old: false } as const;
-  assert.match(activityText(live, true) ?? "", /Searches the files/);
-  assert.match(activityText({ ...live, old: true }, true) ?? "", /out of date/);
-  assert.match(activityText(live, false) ?? "", /out of date/);
+  assert.match(activityText(live) ?? "", /Searches the files/);
+  assert.match(activityText({ ...live, old: true }) ?? "", /out of date/);
+  // Without a board the last answer stands, and the page says from when it is.
+  assert.deepEqual(
+    [
+      ...asRead(
+        new Map([
+          ["run", { ...live, old: true }],
+          ["other", { state: "unreadable" }],
+        ]),
+      ),
+    ],
+    [["run", live]],
+  );
   for (const phase of ["stopped", "completed", "cancelled"]) {
-    assert.doesNotMatch(activityText({ ...live, activity: { ...activity, phase } }, true) ?? "", /Searches/);
+    assert.doesNotMatch(activityText({ ...live, activity: { ...activity, phase } }) ?? "", /Searches/);
   }
 });
 
@@ -176,6 +187,6 @@ test("paused activity stays marked old until each run answers", async () => {
   follow(ids, true);
   follow(ids);
   await clock.tick(1);
-  assert.match(activityText(live.get(activity.runId), true) ?? "", /out of date/);
+  assert.match(activityText(live.get(activity.runId)) ?? "", /out of date/);
   follow([]);
 });

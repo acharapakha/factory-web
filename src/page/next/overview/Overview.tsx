@@ -5,7 +5,7 @@ import { weekOf } from "../../delivery.ts";
 import { TrackerLink } from "../../parts.tsx";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
-import { age, type Card, looks, unknownTrackerState } from "../../view.ts";
+import { age, type Card, clock, looks, unknownTrackerState } from "../../view.ts";
 import { duration } from "../analytics/time.ts";
 import { trackerOf } from "../board/model.ts";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
@@ -13,7 +13,7 @@ import { Count, countReason } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
-import { firstNeeds, type Need, noDeliveries, type Summary } from "./summary.ts";
+import { COMING, firstNeeds, type Need, noDeliveries, type Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
@@ -50,6 +50,8 @@ export function AgentLink({ agents, href }: { agents: string; href: string }) {
           <span>
             Agent count <Count inline="link" value={agents} />
           </span>
+        ) : agents === COMING ? (
+          <Skeleton />
         ) : (
           `${agents} ${agents === "1" ? "agent" : "agents"}`
         )}
@@ -59,7 +61,7 @@ export function AgentLink({ agents, href }: { agents: string; href: string }) {
 }
 
 type Entry = Need & { project?: { url: string; name: string } };
-type Inbox = Pick<Summary, "now" | "fresh" | "total" | "incomplete" | "missingTasks"> & { needs: Entry[] };
+type Inbox = Pick<Summary, "now" | "asOf" | "fresh" | "total" | "incomplete" | "missingTasks"> & { needs: Entry[] };
 function DecisionRow({
   need: n,
   controls,
@@ -101,7 +103,7 @@ function DecisionRow({
           )}
         </span>
       </span>
-      {data.fresh && n.at && (
+      {n.at && (
         <time dateTime={n.at} className={data.now - Date.parse(n.at) >= 3600000 ? "orange small" : "muted small"}>
           {age(n.at, data.now)}
         </time>
@@ -220,6 +222,10 @@ export function Decisions({
         </div>
       ) : kind ? (
         <p>{total === "?" ? "No matches in the answers available." : "No matching decisions."}</p>
+      ) : total === COMING ? (
+        <Skeleton shape="rows" />
+      ) : total === "0" && !data.fresh ? (
+        <p>Nothing needed you at {clock(data.asOf)}.</p>
       ) : total === "0" ? (
         <p className="green">✓ All caught up</p>
       ) : (
@@ -308,7 +314,7 @@ export function Overview({
       </div>
     );
   }
-  const week = !inbox && data.fresh && state.connection.state === "shown" && weekOf(state.connection.board);
+  const week = !inbox && state.connection.state === "shown" && weekOf(state.connection.board);
   useEffect(() => {
     if (inbox) return;
     controller.setNumbersOpen(true);

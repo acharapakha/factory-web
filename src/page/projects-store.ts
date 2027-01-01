@@ -1,10 +1,13 @@
 // Keeps the list of projects up to date and sends the presses about them. It runs beside the board's own controller,
 // because the list belongs to the factory and not to the project that the page shows.
-import type { AddProject, ControlProject, Outcome, Press } from "../actions.ts";
+import type { AddProject, ChooseVersion, ControlProject, Outcome, Press } from "../actions.ts";
+import type { Version } from "../new-version.ts";
 import type { ProjectList } from "../projects.ts";
 import { newId } from "./ids.ts";
+import type { Answer } from "./next/all/boards.ts";
 import {
   type Adding,
+  addingAlone,
   addingAnswered,
   addingListed,
   type Controlling,
@@ -13,7 +16,16 @@ import {
   controlAnswered,
 } from "./project-presses.ts";
 import { oldAt, outdated, unready, unsent } from "./project-words.ts";
-import type { FactorySource, Problem, ReadQuery } from "./source.ts";
+import { askAgainMs, isLate, type Restart } from "./silence.ts";
+import {
+  type FactorySource,
+  isRefusal,
+  type Problem,
+  type ReadQuery,
+  type ReadResult,
+  type Refusal,
+  refusalIn,
+} from "./source.ts";
 
 export interface ProjectsSnapshot {
   readonly list?: ProjectList;
@@ -21,12 +33,31 @@ export interface ProjectsSnapshot {
   readonly at?: string;
   /** Why there is no newer list. The one here is then the last that arrived. */
   readonly problem?: Problem;
+  /** Since when there is none. */
+  readonly silentSince?: number;
+  /** The last answer about a newer version of the factory, and when it came. */
+  readonly version?: Version;
+  readonly versionAt?: string;
+  /** The last question brought no newer answer, or nobody asked while the page was out of sight. */
+  readonly versionUnread?: true;
+  /** When the factory last said that it updates itself, now or once it is idle. */
+  readonly updating?: number;
+  readonly choosing: Choosing;
   readonly adding: Adding;
   readonly control: Controlling;
   /** These projects need a list asked for after the command succeeded or its answer was uncertain. */
   readonly awaitingList: readonly string[];
 }
-export type Mode = "off" | "page";
+type Choice = Press<ChooseVersion>;
+/** A choice about the update. That it has begun only an answer of the factory says. */
+export type Choosing =
+  | { readonly state: "none" }
+  | { readonly state: "sending"; readonly press: Choice }
+  | { readonly state: "refused"; readonly press: Choice; readonly code: string }
+  /** `from` is what the factory said before. Once it says something else, the lost answer no longer matters. */
+  | { readonly state: "unknown"; readonly press: Choice; readonly from: string | undefined };
+/** `refused`: the login is refused. Only whether a scheduled update has begun is asked then. */
+export type Mode = "off" | "page" | "refused";
 export type ProjectsStore = ReturnType<typeof createProjectsStore>;
 
 const PAGE_EVERY_MS = 5_000;
@@ -36,16 +67,33 @@ const READ_WITHIN_MS = 35_000;
 const ACT_WITHIN_MS = 60_000;
 
 const PROJECTS = { kind: "projects" } as const;
-const EMPTY: ProjectsSnapshot = { awaitingList: [], adding: { state: "none" }, control: { state: "none" } };
+const EMPTY: ProjectsSnapshot = {
+  awaitingList: [],
+  adding: { state: "none" },
+  control: { state: "none" },
+  choosing: { state: "none" },
+};
 
-/** What the board's controller has to hear, because it has the same login and shows one of the projects. */
+/** What the board's controller has to hear, because it has the same session and shows one of the projects. */
 export interface Hearer {
-  /** The login or the session is no longer good. The controller shows that and ends the rest. */
-  readonly refusedElsewhere: (problem: "signed_out" | "login_refused", query: ReadQuery) => void;
+  /** Tells of a refusal. The board throws away everything kept, and calls what `onRefusal` was given. */
+  readonly refused: (problem: Refusal) => void;
+  readonly onRefusal: (throwAway: (problem: Refusal) => void) => void;
   readonly setProjects: (list: ProjectList | undefined) => void;
-  /** A project was stopped or started. */
+  readonly setRestart: (restart: Restart | undefined) => void;
+  /** Something else has changed what the board says. */
   readonly refresh: () => void;
 }
+
+/** An old answer about the update is shown with its time, and nothing can be chosen from it. */
+export const isVersionOld = ({ versionUnread, versionAt }: ProjectsSnapshot, now: number): boolean =>
+  versionUnread === true || (versionAt !== undefined && now >= oldAt(versionAt));
+
+/** The factory says so before it goes. An update that waits or is only due has begun once the factory is silent. */
+const restartOf = ({ version, updating, problem, versionUnread }: ProjectsSnapshot): Restart | undefined =>
+  updating === undefined
+    ? undefined
+    : { toldAt: updating, begun: version?.state === "updating" || (problem !== undefined && versionUnread === true) };
 
 export function createProjectsStore(source: Pick<FactorySource, "read" | "act">, board: Hearer) {
   let mode: Mode = "off";
@@ -60,29 +108,67 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
   /** Ends with the session. What comes back later is for nobody. */
   let session = new AbortController();
   const listeners = new Set<() => void>();
+  /** The last boards of the other projects. They outlive the view that asked for them. */
+  const kept = new Map<string, Answer>();
 
   function set(change: Partial<ProjectsSnapshot>) {
     now = { ...now, ...change };
+    board.setRestart(restartOf(now));
     clearTimeout(expiry);
     if (now.control.state === "asking" && now.at !== undefined) expiry = setTimeout(judge, oldAt(now.at) - Date.now());
     for (const listener of listeners) listener();
   }
 
-  /** Nothing of the factory stays once the login or the session is refused. With a new board this starts anew. */
-  function clear() {
+  /**
+   * Nothing of the projects stays once anything is refused. With a new board this starts anew. What the factory said of
+   * its own update outlives a refusal for as long as an update takes, unless the session is over.
+   */
+  function clear(update = false, adding = EMPTY.adding) {
     session.abort();
     session = new AbortController();
     clearTimeout(timer);
     clearTimeout(receiptTimer);
     reading?.abort();
     leaveReceipt();
-    now = EMPTY;
+    kept.clear();
+    const { version, versionAt, updating, problem, silentSince } = now;
+    const stays = update && version && versionAt && updating !== undefined && !isLate(updating, Date.now());
+    now = {
+      ...EMPTY,
+      adding,
+      ...(stays && {
+        version: { ...version, waitingFor: [] },
+        versionAt,
+        versionUnread: true,
+        updating,
+      }),
+      // How long the list has been missing is nothing of a project, and tells when to say so.
+      ...(update && problem && { problem }),
+      ...(update && silentSince !== undefined && { silentSince }),
+    };
     board.setProjects(undefined);
     set({});
   }
-  function lose(problem: "signed_out" | "login_refused", query: ReadQuery) {
-    clear();
-    board.refusedElsewhere(problem, query);
+  board.onRefusal((problem) => {
+    // While the login is refused nothing is kept here, and the question about the update goes on.
+    if (mode === "refused" && problem !== "signed_out") return;
+    // A request is the owner's own. That a project is missing says nothing about it, but a refused login ends it.
+    clear(problem !== "signed_out", problem === "no_project" ? addingAlone(now.adding) : EMPTY.adding);
+    if (mode === "page" && problem !== "signed_out") timer = setTimeout(poll, 0);
+  });
+
+  /** Every read of this store. Undefined when nobody waits for the answer any more. */
+  async function ask<Q extends ReadQuery>(
+    query: Q,
+    own: AbortSignal,
+  ): Promise<ReadResult<Q["kind"], Problem> | undefined> {
+    const within = AbortSignal.any([own, AbortSignal.timeout(READ_WITHIN_MS)]);
+    const answer = await source.read(query, within).catch(() => ({ ok: false, problem: "offline" }) as const);
+    if (own.aborted) return undefined;
+    if (answer.ok) return answer;
+    const { problem } = answer;
+    if (isRefusal(problem)) board.refused(problem);
+    return problem === "signed_out" ? undefined : { ok: false, problem };
   }
 
   /** A question is about what the list said. Once that is old or different, no answer to it may be sent. */
@@ -93,28 +179,64 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     if (why) set({ control: { state: "outdated", name: control.name, why } });
   }
 
+  /** The first answer after an update can already be the usual one. The page still has to say what runs now. */
+  function versionRead(given: Version, at: string) {
+    const { updating, versionUnread: _, ...rest } = now;
+    const last = now.version;
+    const same = last?.running === given.running;
+    // A scheduled update can also be given up. Then the same version goes on.
+    const back = updating !== undefined && (last?.state === "updating" || !same);
+    const version: Version =
+      given.state === "current" && (back || (last?.state === "updated" && same))
+        ? { ...given, state: "updated" }
+        : given;
+    const settled = now.choosing.state === "unknown" && now.choosing.from !== version.state;
+    now = {
+      ...rest,
+      // While the login is refused only the update itself is asked for.
+      version: mode === "page" ? version : { ...version, waitingFor: [] },
+      versionAt: at,
+      ...(["waiting", "due", "updating"].includes(version.state) && { updating: Date.now() }),
+      ...(settled && { choosing: { state: "none" } }),
+    };
+  }
+
   async function poll() {
     clearTimeout(timer);
     reading?.abort();
-    if (mode === "off" || !visible) return;
+    if (mode === "off" || !visible || (mode === "refused" && restartOf(now)?.begun !== false)) return;
     const own = new AbortController();
     reading = own;
-    const signal = AbortSignal.any([own.signal, AbortSignal.timeout(READ_WITHIN_MS)]);
-    const answer = await source.read(PROJECTS, signal).catch(() => ({ ok: false, problem: "offline" }) as const);
-    if (own.signal.aborted) return;
-    if (answer.ok) {
+    const answer = await ask(PROJECTS, own.signal);
+    if (!answer) return;
+    if (answer.ok && answer.value.state !== "unread") {
       // A late timer must not let a new list renew a question that already expired.
       judge();
-      const { problem: _, ...rest } = now;
-      const list = answer.value;
-      now = { ...rest, list, at: answer.at };
-      board.setProjects(list);
-      set(list.state === "listed" ? { awaitingList: [], adding: addingListed(now.adding, list.rows) } : {});
-    } else if (answer.problem === "login_refused" || answer.problem === "signed_out")
-      return lose(answer.problem, PROJECTS);
-    else set({ problem: answer.problem });
+      const { problem: _, silentSince: __, ...rest } = now;
+      const { version, ...list } = answer.value;
+      now = mode === "page" ? { ...rest, list, at: answer.at } : rest;
+      if (version) versionRead(version, answer.at);
+      else if (version === null) now = { ...now, ...(now.version && { versionUnread: true }) };
+      else {
+        const { version: _, versionAt: __, versionUnread: ___, updating: ____, ...others } = now;
+        now = others;
+      }
+      // An answer without a list names no project either.
+      const adding = addingListed(now.adding, list.state === "listed" ? list.rows : []);
+      set({ adding, ...(list.state === "listed" && { awaitingList: [] }) });
+      board.setProjects(now.list);
+    } else {
+      const problem = answer.ok ? "no_answer" : answer.problem;
+      const { silentSince = Date.now() } = now;
+      if (answer.ok && answer.value.version) versionRead(answer.value.version, answer.at);
+      else now = { ...now, ...(now.version && { versionUnread: true }) };
+      set({ problem, silentSince });
+    }
     judge();
-    timer = setTimeout(poll, PAGE_EVERY_MS);
+    clearTimeout(timer);
+    // While the login is refused nothing is shown that could flicker.
+    const refusedNow = mode === "page" && !answer.ok && isRefusal(answer.problem);
+    timer = setTimeout(poll, refusedNow ? askAgainMs(restartOf(now), Date.now()) : PAGE_EVERY_MS);
   }
 
   /** Whoever stops waiting for one press must not hold up the receipt of the next. */
@@ -134,13 +256,10 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     const own = new AbortController();
     asked = own;
     const query = { kind: "receipt", commandId, projectId: action.projectId } as const;
-    const within = AbortSignal.any([own.signal, AbortSignal.timeout(READ_WITHIN_MS)]);
-    const answer = await source.read(query, within).catch(() => undefined);
-    if (own.signal.aborted) return;
+    const answer = await ask(query, own.signal);
+    if (!answer) return;
     asked = undefined;
-    if (answer?.ok) controlled(commandId, answer.value);
-    else if (answer?.problem === "login_refused" || answer?.problem === "signed_out")
-      return lose(answer.problem, query);
+    if (answer.ok) controlled(commandId, answer.value);
     clearTimeout(receiptTimer);
     receiptTimer = setTimeout(readReceipt, RECEIPT_EVERY_MS);
   }
@@ -168,8 +287,9 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       .act(press, AbortSignal.any([signal, AbortSignal.timeout(ACT_WITHIN_MS)]))
       .catch((): Outcome => ({ state: "unknown" }));
     if (signal.aborted) return undefined;
-    if (outcome.state !== "refused" || outcome.code !== "signed_out") return outcome;
-    lose("signed_out", PROJECTS);
+    const problem = refusalIn(outcome);
+    if (!problem) return outcome;
+    board.refused(problem);
     return undefined;
   }
   /** The page draws the age of the list only now and then, so it is judged here again. */
@@ -200,17 +320,22 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       };
     },
     getSnapshot: () => now,
+    kept,
     retry: poll,
     run(next: Mode) {
       if (next === mode) return;
       mode = next;
-      if (mode === "off") return clear();
+      if (mode !== "page") clear(mode === "refused");
       void poll();
       void readReceipt();
     },
     setVisible(next: boolean) {
       if (next === visible) return;
       visible = next;
+      // Out of sight nobody asked, so a silence begins with the next question.
+      const { silentSince: _, ...rest } = now;
+      now = rest;
+      set(next && now.version ? { versionUnread: true } : {});
       judge();
       void poll();
       void readReceipt();
@@ -223,6 +348,25 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     },
     leaveAddition() {
       if (now.adding.state !== "sending") set({ adding: { state: "none" } });
+    },
+    /** The same choice again after a lost answer is the same press, so the factory carries it out once. */
+    async choose(choice: ChooseVersion["choice"]) {
+      const { choosing, version } = now;
+      if (choosing.state === "sending" || !version?.mayChoose || isVersionOld(now, Date.now())) return;
+      const again = choosing.state === "unknown" && choosing.press.action.choice === choice;
+      const press = again
+        ? choosing.press
+        : { commandId: newId(), action: { kind: "choose_version" as const, choice } };
+      set({ choosing: { state: "sending", press } });
+      const outcome = await send(press);
+      if (!outcome) return;
+      if (outcome.state === "refused") set({ choosing: { state: "refused", press, code: outcome.code } });
+      else if (outcome.state === "done" && outcome.version) {
+        versionRead(outcome.version, new Date().toISOString());
+        set({ choosing: { state: "none" } });
+      } else set({ choosing: { state: "unknown", press, from: version.state } });
+      // A list that was asked for before the choice must not take its place.
+      void poll();
     },
     ask(action: ControlProject, name: string) {
       if (canAsk(now.control) && !now.awaitingList.includes(action.projectId))

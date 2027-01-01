@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { chatClient } from "./chat.ts";
+import { type Version, versionIn } from "./new-version.ts";
 import { type Opened, runClient } from "./run-actions.ts";
 
 /** What the owner does with the work of one project. */
@@ -65,7 +66,9 @@ export type ControlProject = {
 };
 export type ProjectAction = AddProject | ControlProject;
 /** Everything here names exactly what the page showed, so the factory can refuse it once that has changed. */
-export type Action = TicketAction | ProjectAction | OpenFolder;
+export type Action = TicketAction | ProjectAction | OpenFolder | ChooseVersion;
+/** When the factory updates itself. The answer has no receipt, and the same ID again counts once. */
+export type ChooseVersion = { readonly kind: "choose_version"; readonly choice: "now" | "once-idle" | "cancel" };
 /** Opening a run’s folder locally has an immediate answer and no command receipt. */
 type OpenFolder = { readonly kind: "open_folder"; readonly itemId: string; readonly runId: string };
 
@@ -89,6 +92,8 @@ export type Outcome =
       readonly already?: true;
       readonly kept?: Kept;
       readonly opened?: Opened;
+      /** What the factory says of its update after a choice. */
+      readonly version?: Version;
     }
   /** The factory has stored it, and its worker still has to carry it out. */
   | { readonly state: "accepted" }
@@ -157,6 +162,7 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   add_project: { repository: typed, linearTeam: typed, name: maybe(typed) },
   stop_project: { projectId: id, revision: id },
   start_project: { projectId: id, revision: id },
+  choose_version: { choice: (v) => v === "now" || v === "once-idle" || v === "cancel" },
 };
 
 /** The press in a request, or undefined if it holds anything but the known fields in their form. */
@@ -173,23 +179,24 @@ export function pressIn(body: Readonly<Record<string, unknown>> | undefined): Pr
   return known && good ? { commandId, action: action as unknown as Action } : undefined;
 }
 
-const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project" | "open_folder">, string>> = {
-  approve: "SubmitApprovalDecision",
-  reject: "SubmitApprovalDecision",
-  send_back: "SendBackApproval",
-  start: "SubmitIntake",
-  take_over: "TakeOverWork",
-  stop: "StopWork",
-  report: "HumanReport",
-  direction: "SubmitDirection",
-  answer: "AnswerAsk",
-  resume: "ResumeWork",
-  cancel: "CancelWork",
-  ask: "AskTicket",
-  instruct: "SubmitSteer",
-  stop_project: "ControlProjectLifecycle",
-  start_project: "ControlProjectLifecycle",
-};
+const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project" | "open_folder" | "choose_version">, string>> =
+  {
+    approve: "SubmitApprovalDecision",
+    reject: "SubmitApprovalDecision",
+    send_back: "SendBackApproval",
+    start: "SubmitIntake",
+    take_over: "TakeOverWork",
+    stop: "StopWork",
+    report: "HumanReport",
+    direction: "SubmitDirection",
+    answer: "AnswerAsk",
+    resume: "ResumeWork",
+    cancel: "CancelWork",
+    ask: "AskTicket",
+    instruct: "SubmitSteer",
+    stop_project: "ControlProjectLifecycle",
+    start_project: "ControlProjectLifecycle",
+  };
 /** With these the factory may have stored the command, or may still be at it. */
 const UNSURE = ["POLICY_STORE_UNAVAILABLE"];
 const WITHIN_MS = 30_000;
@@ -318,14 +325,17 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   }
 
   async function requireOperations(...needed: string[]) {
-    const available = await client.getProjectCapabilities(call).catch(() => undefined);
+    const available = await client.getProjectCapabilities(call).catch((error: unknown) => {
+      if (error instanceof ApiError && error.problem.code === "unauthenticated") throw error;
+      return undefined;
+    });
     if (!available || available.projectId !== login.projectId) throw new Refused("not_sent");
     if (!needed.every((op) => available.operations.includes(op))) throw new Refused("unsupported");
   }
 
   async function send(
     commandId: Receipt["commandId"],
-    action: Exclude<Action, AddProject | OpenFolder>,
+    action: Exclude<Action, AddProject | OpenFolder | ChooseVersion>,
     onKeptFolder: (path: string, until: string) => void,
   ): Promise<Receipt> {
     switch (action.kind) {
@@ -483,6 +493,10 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     const commandId = given as Receipt["commandId"];
     try {
       if (action.kind === "add_project") return await add(commandId, action);
+      if (action.kind === "choose_version") {
+        const { answer } = await client.chooseNewVersion({ requestId: commandId, choice: action.choice }, call);
+        return { state: "done", version: versionIn(answer, true) };
+      }
       if (action.kind === "open_folder") {
         const runs = runClient(client);
         if (!runs) throw new Refused("unsupported");

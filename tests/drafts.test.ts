@@ -54,6 +54,18 @@ test("a draft returns when the same project recovers from a refused login", asyn
   assert.equal(words.get(instruct), "Run the checks");
 });
 
+// Why: another project's refusal reads the page's own board afresh. The owner's words must not go with the old one.
+test("a draft stays while the board is read afresh after a refusal elsewhere", async (t) => {
+  const { board, controller, source } = await withRefusedLogin(t);
+  source.update({ board });
+  await flush();
+  controller.refused("no_project");
+  assert.equal(controller.getSnapshot().connection.state, "loading");
+  await flush();
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+  assert.equal(words.get(instruct), "Run the checks");
+});
+
 test("signing out during a refused login clears the draft", async (t) => {
   const { controller } = await withRefusedLogin(t);
   assert.equal(await controller.signOut(), true);

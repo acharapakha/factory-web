@@ -60,6 +60,7 @@ export async function commandsApi(t: TestContext, upstream?: string) {
     question: false,
     operations: undefined as string[] | undefined,
     steps: [] as readonly object[],
+    refuseLogin: false,
   };
   const say = (response: ServerResponse, status: number, body: object) =>
     response
@@ -153,6 +154,7 @@ export async function commandsApi(t: TestContext, upstream?: string) {
     };
     const itemId = /\/work\/([^/]+)\//.exec(pathname)?.[1];
     if (asked.method === "GET") {
+      if (pathname.endsWith("/capabilities") && control.refuseLogin) return problem(response, 401, "unauthenticated");
       if (pathname.endsWith("/capabilities") && control.operations)
         return say(response, 200, { ...capabilities.value, operations: control.operations });
       const known = receipts.get(/\/commands\/([^/]+)$/.exec(pathname)?.[1] ?? "");

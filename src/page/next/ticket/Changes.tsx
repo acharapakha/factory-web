@@ -8,6 +8,7 @@ import { type Diff, type DiffLine, readDiff } from "../../diff.ts";
 import { CriticalWord } from "../../parts.tsx";
 import { actionKey, busyFor } from "../../presses.ts";
 import { NO_CHANGE, OpenPoints, Request } from "../../Request.tsx";
+import { isAway } from "../../silence.ts";
 import { obstacle } from "../../view.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
@@ -409,7 +410,7 @@ export default function Changes(props: Props) {
         <Notice>This request number isn’t on the board.</Notice>
       ) : read && explanation ? (
         <Review key={key} detail={read} explanation={explanation} approval={approval} props={props} />
-      ) : asked?.state === "loading" ? (
+      ) : asked?.state === "loading" || isAway(state) ? (
         <Skeleton shape="panel" />
       ) : (
         <Notice>

@@ -106,7 +106,7 @@ export function TicketCard({
   const rank = priority && <Priority value={priority} />;
   const board = base.page === "board";
   const at = card && (card.state === "delivered" || list ? card.at : card.startedAt);
-  const time = data.fresh && at && (
+  const time = at && (
     <time className="small" dateTime={at}>
       {age(at, data.now)}
     </time>
@@ -133,7 +133,7 @@ export function TicketCard({
           {again
             ? "Returned"
             : (card.pullRequest?.label ??
-              (!board && work?.state === "working" && data.fresh && data.working.has(card.itemId) ? (
+              (!board && work?.state === "working" && data.working.has(card.itemId) ? (
                 <>
                   <Icon name="agents" size={15} />
                   {data.preparing.has(card.itemId) ? "Preparing" : stage}

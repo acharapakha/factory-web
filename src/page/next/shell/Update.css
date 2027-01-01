@@ -1,0 +1,19 @@
+.update {
+  max-width: 1450px;
+  margin: 0 auto 16px;
+}
+.update ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.updateChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px 24px;
+}
+.updateChoices p {
+  margin-top: 5px;
+}
+.update .answer:empty {
+  display: none;
+}

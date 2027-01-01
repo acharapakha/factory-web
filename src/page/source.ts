@@ -1,7 +1,7 @@
 // The one boundary between the web controller and where data comes from.
 
 import type { Outcome, Press } from "../actions.ts";
-import type { ProjectList } from "../projects.ts";
+import type { ProjectAnswer } from "../projects.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type {
   Activity,
@@ -22,6 +22,16 @@ import type { RunActions } from "../run-actions.ts";
 /** `offline`: the board's own server does not answer. `no_project`: the page's address names one that isn't there. */
 export type Problem = ReadProblem | "offline" | "no_project";
 export type ReadFailure = Problem | "signed_out";
+/** The factory answered that something may not be read. Every other failure is no answer. */
+export type Refusal = Extract<ReadFailure, "login_refused" | "no_project" | "signed_out">;
+export const isRefusal = (problem: string): problem is Refusal =>
+  problem === "login_refused" || problem === "no_project" || problem === "signed_out";
+/** A press can hear of it first. To a press the factory says in its own word that it refuses the login. */
+export const refusalIn = (outcome: Outcome): Refusal | undefined => {
+  if (outcome.state !== "refused") return undefined;
+  const code = outcome.code === "unauthenticated" ? "login_refused" : outcome.code;
+  return isRefusal(code) ? code : undefined;
+};
 
 export type ReadQuery =
   | { readonly kind: "board"; readonly projectId?: string; readonly retry?: boolean }
@@ -49,7 +59,7 @@ export interface ReadValues {
   readonly usage: ItemUsage;
   readonly talk: Talk;
   readonly receipt: Outcome;
-  readonly projects: ProjectList;
+  readonly projects: ProjectAnswer;
   readonly review: Review;
   readonly checkpoints: Visits;
   readonly activity: Activity;

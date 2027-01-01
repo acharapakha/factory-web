@@ -1,4 +1,5 @@
-import { countText } from "../overview/summary.ts";
+import { COMING, countText } from "../overview/summary.ts";
+import { Skeleton } from "./Skeleton.tsx";
 
 const missing = "Not everything could be read, so there may be more.";
 
@@ -18,6 +19,7 @@ export function Count({
   inline?: "text" | "link" | "total";
   children?: string;
 }) {
+  if (value === COMING) return <Skeleton />;
   const text = children ?? countText(value);
   const Tag = inline === "total" ? "b" : "span";
   const className = inline ? undefined : "count";

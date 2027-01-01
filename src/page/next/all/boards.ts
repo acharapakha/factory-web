@@ -4,10 +4,18 @@ import type { Board } from "../../../reads.ts";
 import { BOARD_EVERY_MS, type BoardController, type Clock, realClock, type TimerHandle } from "../../controller.ts";
 import { compareDecisions } from "../../decisions.ts";
 import { canOpen } from "../../project-words.ts";
+import { isLate, lostParts } from "../../silence.ts";
+import { isRefusal } from "../../source.ts";
 import { isFresh } from "../../view.ts";
-import { summary } from "../overview/summary.ts";
+import { COMING, summary } from "../overview/summary.ts";
 
-export type Answers = ReadonlyMap<string, Board | null>;
+export interface Answer {
+  /** The last one that arrived. */
+  readonly board?: Board;
+  /** Since when no newer one comes. */
+  readonly since?: number;
+}
+export type Answers = ReadonlyMap<string, Answer>;
 
 // The selected project's regular board poll occupies the fourth place.
 // Queue each returning project behind the ones that haven't answered yet.
@@ -15,8 +23,10 @@ export function watchBoards(
   read: BoardController["readProject"],
   publish: (answers: Answers) => void,
   clock: Clock = realClock,
+  /** What was read before. Whoever keeps it finds it again after another page. */
+  answers = new Map<string, Answer>(),
 ) {
-  const answers = new Map<string, Board | null>();
+  let idle = true;
   const ready = new Map<string, boolean>();
   const active = new Map<string, () => void>();
   const timers = new Map<string, TimerHandle>();
@@ -30,7 +40,12 @@ export function watchBoards(
           id,
           (result) => {
             active.delete(id);
-            answers.set(id, result.ok && result.value.projectId === id ? result.value : null);
+            const { board: last, since = clock.now() } = answers.get(id) ?? {};
+            const next = result.ok && result.value.projectId === id ? result.value : undefined;
+            const lost = next && lostParts(last, next) && !isLate(since, clock.now());
+            if (next) answers.set(id, lost ? { ...(last && { board: last }), since } : { board: next });
+            // For a refused project there is nothing to wait for. Its last answer went with the refusal.
+            else answers.set(id, { ...answers.get(id), since: !result.ok && isRefusal(result.problem) ? 0 : since });
             timers.set(
               id,
               clock.setTimeout(() => retry(id, false), BOARD_EVERY_MS),
@@ -59,7 +74,15 @@ export function watchBoards(
     const size = answers.size;
     for (const id of answers.keys()) if (!wanted.has(id)) answers.delete(id);
     if (size !== answers.size) publish(new Map(answers));
-    if (paused) return;
+    if (paused) {
+      idle = true;
+      return;
+    }
+    if (idle) {
+      // Meanwhile nobody asked, so a silence begins with this question. Its answer stays an old one until then.
+      for (const [id, answer] of answers) if (answer.since) answers.set(id, { ...answer, since: clock.now() });
+      idle = false;
+    }
     for (const id of wanted) if (!active.has(id) && !timers.has(id) && !ready.has(id)) ready.set(id, false);
     pump();
   }
@@ -101,16 +124,17 @@ export function together(
   const projects = [...unique.values()].map((choice) => {
     const { id } = choice;
     const project = { ...choice, url: `/?project=${encodeURIComponent(id)}` };
-    const board = answers.get(id);
-    if (board === undefined) return { project, loading: true };
-    if (!board || board.projectId !== id) return { project, problem: "Unavailable" };
-    if (!isFresh({ board }, now)) return { project, problem: "Out of date" };
-    return { project, data: summary(board, now, true, oldest), board };
+    const { board, since } = answers.get(id) ?? {};
+    if (board?.projectId !== id)
+      return isLate(since, now) ? { project, problem: "Unavailable" } : { project, loading: true };
+    return { project, data: summary(board, now, isFresh({ board, problem: since }, now), oldest), board };
   });
   const known = projects.flatMap((p) => (p.data ? [p] : []));
+  const loading = projects.some((p) => p.loading);
   const missing = !projects.length || known.length !== projects.length;
   function sum(key: "agents" | "total" | "active") {
     const counts = known.map(({ data }) => data[key]);
+    if (loading) return COMING;
     return missing || partialList || counts.includes("?") ? "?" : String(counts.reduce((n, c) => n + Number(c), 0));
   }
   const totals = { agents: sum("agents"), total: sum("total"), active: sum("active") };
@@ -124,9 +148,12 @@ export function together(
     )
     .sort((a, b) => compareDecisions(a.row, b.row, oldest))
     .map((entry) => entry.need);
+  // Old answers count, too. The page then says since when the oldest of them stands.
+  const [oldestRead] = known.flatMap(({ data }) => (data.fresh ? [] : [data.asOf])).toSorted();
   return {
     projects,
     known,
+    asOf: oldestRead,
     needs,
     ...totals,
     gaps: Object.values(totals).includes("?"),

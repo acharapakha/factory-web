@@ -77,7 +77,8 @@ test("the board has one entry and stays within the first load budget", (t) => {
     const size = gzipSync(bytes).length;
     zipped += size;
     if (scripts.includes(name) && !first.has(name)) continue;
-    if (/(Agents|AllProjects|Analytics|Commands|Factory|Ticket|Changes|Metrics)-[^/\\]*\.css$/.test(name)) continue;
+    if (/(Agents|AllProjects|Analytics|Commands|Factory|Ticket|Changes|Metrics|Update)-[^/\\]*\.css$/.test(name))
+      continue;
     raw += bytes.length;
     compressed += size;
   }
@@ -85,5 +86,6 @@ test("the board has one entry and stays within the first load budget", (t) => {
   t.diagnostic(`First load including board and font: ${raw} bytes raw, ${compressed} bytes gzip`);
   assert.ok(raw <= 550000);
   // The shared sentences of the factory grow with what it can say, and the first page needs them.
-  assert.ok(compressed <= 176000);
+  // They also need to keep and date an old answer before the notice about an update is loaded.
+  assert.ok(compressed <= 178000);
 });

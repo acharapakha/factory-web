@@ -71,6 +71,8 @@ export function addingListed(adding: Adding, rows: readonly ProjectRow[]): Addin
   if (adding.state === "none") return adding;
   const { press } = adding;
   const row = rows.find(({ requestId }) => requestId === press.commandId);
+  // Without any project in the list, the name of an added one goes, too. A request of somebody else is no project.
+  if (!row && adding.state === "taken" && !rows.some(({ projectId }) => projectId)) return { state: "taken", press };
   if (row?.state === "refused") return { state: "refused", press, why: row };
   return row && (adding.state === "unknown" || adding.state === "taken") ? { state: "taken", press, row } : adding;
 }
@@ -90,4 +92,14 @@ export function controlAnswered(control: Controlling, commandId: string, outcome
     case "unknown":
       return control.state === "unknown" ? control : { state: "unknown", press, name };
   }
+}
+
+/**
+ * What the owner asked for, without what the factory said of it. The answer to a press on its way is for nobody then, so
+ * only the next list tells whether the factory has it.
+ */
+export function addingAlone(adding: Adding): Adding {
+  if (adding.state === "sending") return { state: "unknown", press: adding.press };
+  const told = adding.state === "taken" || (adding.state === "refused" && !("code" in adding.why));
+  return told ? { state: "taken", press: adding.press } : adding;
 }

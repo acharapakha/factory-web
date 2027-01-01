@@ -174,10 +174,10 @@ test("a stopped run leaves the ticket Stopped unless another run needs the owner
     assert.equal(rows[0]?.lane, "progress");
     assert.equal(filterRows(rows, { query: "", status: "paused" }).length, 1);
     const project = { id: data.projectId, name: "Example", href: "/" };
-    const all = together([project], new Map([[project.id, data]]), BASE_NOW, false);
+    const all = together([project], new Map([[project.id, { board: data }]]), BASE_NOW, false);
     const { questions, ...unread } = data;
     for (const partial of [unread, { ...data, approvals: null }]) {
-      const result = together([project], new Map([[project.id, partial]]), BASE_NOW, false);
+      const result = together([project], new Map([[project.id, { board: partial }]]), BASE_NOW, false);
       assert.equal(result.known[0]?.data.held, "?");
       assert.deepEqual([result.known[0]?.data.active, result.active], ["?", "?"]);
     }
@@ -230,7 +230,8 @@ test("only complete, fresh answers can clear the inbox", () => {
   ]) {
     assert.equal(summary(partial, BASE_NOW, true).total, "?");
   }
-  assert.equal(summary(empty, BASE_NOW, false).total, "?");
+  // An old answer keeps its number for the page, which says from when it is. `caughtUp` doesn't take it.
+  assert.equal(summary(empty, BASE_NOW, false).total, "0");
   assert.equal(summary({ ...board, older: true }, BASE_NOW, true).total, "?");
 });
 
@@ -295,7 +296,9 @@ test("agent counts use running assignments, deliveries use known dates, gaps sta
   assert.equal(partial.agents, "?");
   assert.equal(partial.deliveries, "0");
   assert.equal(partial.deliveriesComplete, false);
-  assert.equal(summary({ ...covered, items: [active] }, BASE_NOW, false).work[0]?.path?.fresh, false);
+  // An old board is told as it was when it was read. Only `fresh` lets something be decided from it.
+  const old = summary({ ...covered, items: [active] }, BASE_NOW + 600_000, false);
+  assert.deepEqual([old.fresh, old.now, old.work[0]?.path?.fresh], [false, Date.parse(covered.asOf), true]);
 });
 
 // Why: a run occupies a place even while its workspace is being prepared.

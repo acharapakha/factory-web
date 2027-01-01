@@ -4,17 +4,17 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { json } from "node:stream/consumers";
+import { json, text } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import draining from "@acharapakha/factory-client/examples/intake/Admission/draining.json" with { type: "json" };
 import { type AddProject, type ControlProject, type Outcome, type Press, pressIn } from "../src/actions.ts";
+import type { Version } from "../src/new-version.ts";
+import { addingNotice, controlNotice } from "../src/page/project-notices.ts";
 import { addingAnswered, addingListed, controlAnswered } from "../src/page/project-presses.ts";
 import {
-  addingNotice,
   canOpen,
   closedText,
-  controlNotice,
   controlOf,
   fieldsOf,
   heldFields,
@@ -24,10 +24,12 @@ import {
   refusedFields,
   shownRows,
 } from "../src/page/project-words.ts";
-import { createProjectsStore } from "../src/page/projects-store.ts";
+import { createProjectsStore, type Hearer, isVersionOld } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";
-import type { ReadQuery } from "../src/page/source.ts";
+import type { Restart } from "../src/page/silence.ts";
+import type { Refusal } from "../src/page/source.ts";
 import { boardProjects, type ProjectRow } from "../src/projects.ts";
+import { ReadFailed } from "../src/reads.ts";
 import { serveBoard } from "../src/server.ts";
 import { sessions } from "../src/sessions.ts";
 import { freePort } from "./start-board.ts";
@@ -60,6 +62,14 @@ test("a press about projects holds exactly the known fields", () => {
     assert.equal(pressIn(wrong), undefined, JSON.stringify(wrong));
 });
 
+const REFUSED_LOGIN = {
+  type: "urn:factory:problem:unauthenticated",
+  title: "unauthenticated",
+  status: 401,
+  code: "unauthenticated",
+  retryable: false,
+  correlationId: "request-1",
+};
 /** A factory that answers each call by its path. */
 async function factory(t: TestContext, answers: (path: string) => object | undefined | Promise<object>) {
   const asked: string[] = [];
@@ -67,8 +77,11 @@ async function factory(t: TestContext, answers: (path: string) => object | undef
     asked.push(url);
     const body = await answers(url);
     if (!body) return response.destroy();
+    const refused = body === REFUSED_LOGIN;
     response
-      .writeHead(url.endsWith("/project-requests") ? 202 : 200, { "Content-Type": "application/json" })
+      .writeHead(refused ? 401 : url.endsWith("/project-requests") ? 202 : 200, {
+        "Content-Type": refused ? "application/problem+json" : "application/json",
+      })
       .end(JSON.stringify(body));
   }).listen(0, "127.0.0.1");
   t.after(() => {
@@ -229,19 +242,38 @@ test("a board opens once the factory serves the project, and its hosts are named
   assert.equal(isComing(row({ changeOf: DOCS, state: "checking" })), false);
 });
 
+/** The page's board beside the list. As in the page, a refusal comes back to the store at once. */
+function beside(more: Partial<Hearer> = {}): Hearer {
+  let throwAway: (problem: Refusal) => void = () => {};
+  return {
+    setProjects() {},
+    setRestart() {},
+    refresh() {},
+    ...more,
+    onRefusal(next) {
+      throwAway = next;
+    },
+    refused(problem) {
+      throwAway(problem);
+      more.refused?.(problem);
+    },
+  };
+}
+
 test("a list that can't be renewed stays as an old one, and goes with the login", async () => {
   const list = { state: "listed", rows: [row({ projectId: DOCS })] } as const;
   const board = { ok: false, problem: "no_answer" } as const;
   const source = scenarioSource({ initial: { board, projects: list } });
-  const refusals: string[] = [];
-  const store = createProjectsStore(source, {
-    setProjects: () => {},
-    refresh: () => {},
-    refusedElsewhere: (problem) => {
-      refusals.push(problem);
-      store.run("off");
-    },
-  });
+  const heard: string[] = [];
+  const store = createProjectsStore(
+    source,
+    beside({
+      refused(problem) {
+        heard.push(problem);
+        if (problem === "signed_out") store.run("off");
+      },
+    }),
+  );
   const reread = async () => {
     store.setVisible(false);
     store.setVisible(true);
@@ -256,18 +288,69 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   assert.deepEqual([old.list, old.problem], [list, "no_answer"]);
   source.update({ projects: list });
   assert.equal((await reread()).problem, undefined);
-  // The board has the same login, so it has to hear of it.
   for (const problem of ["login_refused", "signed_out"] as const) {
     source.update({ projects: { ok: false, problem } });
     assert.equal((await reread()).list, undefined);
     source.update({ projects: list });
     store.run("page");
-    await setImmediate();
-    assert.deepEqual(store.getSnapshot().list, list);
+    assert.deepEqual((await reread()).list, list);
   }
-  assert.deepEqual(refusals, ["login_refused", "signed_out"]);
+  assert.deepEqual(heard, ["login_refused", "signed_out"]);
   store.run("off");
   assert.equal(store.getSnapshot().list, undefined);
+});
+
+// Why: a name that the factory told can stand in any list and in the result of a request, also before a project is there.
+test("a missing project takes every list away, but not the owner's own request for a project", async (t) => {
+  const source = scenarioSource({
+    initial: { board: { ok: false, problem: "no_answer" }, projects: { state: "listed", rows: [] } },
+    act: async () => ({ state: "unknown" }),
+  });
+  const board = beside();
+  const store = createProjectsStore(source, board);
+  t.after(() => store.run("off"));
+  const listed = async (...rows: ProjectRow[]) => {
+    source.update({ projects: { state: "listed", rows } });
+    void store.retry();
+    await setImmediate();
+  };
+  store.run("page");
+  await setImmediate();
+  store.add(addition.action);
+  await setImmediate();
+  board.refused("no_project");
+  assert.equal(store.getSnapshot().list, undefined);
+  assert.equal(store.getSnapshot().adding.state, "unknown");
+  const requestId = (store.getSnapshot().adding as { press: Press }).press.commandId;
+  const forgets = () => {
+    board.refused("no_project");
+    assert.match(JSON.stringify(store.getSnapshot().adding), /taken/);
+    assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /told/);
+  };
+  await listed(row({ requestId, name: "told", state: "setting_up" }));
+  assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
+  forgets();
+  await listed(row({ requestId, projectId: DOCS, name: "told" }));
+  assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
+  forgets();
+  // A list without any project takes the name of the added one away, too.
+  const other = row({ requestId: "another", name: "other", state: "setting_up" });
+  for (const projects of [
+    { state: "listed", rows: [] },
+    { state: "listed", rows: [other] },
+    { state: "not_for_login" },
+  ] as const) {
+    await listed(row({ requestId, projectId: DOCS, name: "told" }));
+    assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
+    source.update({ projects });
+    void store.retry();
+    await setImmediate();
+    assert.match(JSON.stringify(store.getSnapshot().adding), /taken/);
+    assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /told/, JSON.stringify(projects));
+  }
+  // The request itself can be all that the list has. What it says of that stays.
+  await listed(row({ requestId, name: "told", state: "setting_up" }));
+  assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
 });
 
 const listing = (rows: readonly object[]) => ({
@@ -355,6 +438,22 @@ test("only a project that the factory lists is stopped, and as itself", async (t
   assert.ok(sent.length > 0 && sent.every((path) => path.includes(DOCS)));
 });
 
+// Why: the page throws everything away only if it hears of the refusal as one.
+for (const refusing of ["/v1/capabilities", "/v1/instance/new-version"])
+  test(`a login refused at ${refusing} is told as one, to a read of the list and to a press`, async (t) => {
+    t.mock.method(console, "error", () => {});
+    const { login } = await factory(t, (path) => {
+      if (path.startsWith(refusing)) return REFUSED_LOGIN;
+      return path.startsWith("/v1/capabilities")
+        ? { versions, authorizedChoices: [SHOP], operations: ["ListInstanceProjects", "GetNewVersion"] }
+        : listing([]);
+    });
+    const { act, list } = boardProjects(login, 0);
+    const stop = { commandId: "press-1", action: { kind: "stop_project", projectId: DOCS, revision: "1" } } as const;
+    assert.deepEqual(await act(stop, SHOP), { state: "refused", code: "unauthenticated" });
+    await assert.rejects(list(), { problem: "login_refused" });
+  });
+
 test("a press whose project can't be looked up was never sent", async (t) => {
   t.mock.method(console, "error", () => {});
   const { login, asked } = await factory(t, () => undefined);
@@ -399,7 +498,6 @@ async function managed(t: TestContext) {
   const sent: Press[] = [];
   const heard: string[] = [];
   const asked: string[] = [];
-  const about: ReadQuery[] = [];
   const held: { receipts: boolean; list?: Promise<undefined> } = { receipts: false };
   const next: { answer: Promise<Outcome> } = { answer: Promise.resolve({ state: "done" }) };
   const source = scenarioSource({
@@ -416,14 +514,10 @@ async function managed(t: TestContext) {
       return held.receipts ? new Promise<never>(() => {}) : undefined;
     },
   });
-  const store = createProjectsStore(source, {
-    setProjects: () => {},
-    refresh: () => heard.push("refresh"),
-    refusedElsewhere: (problem, query) => {
-      heard.push(problem);
-      about.push(query);
-    },
-  });
+  const store = createProjectsStore(
+    source,
+    beside({ refresh: () => heard.push("refresh"), refused: (problem) => heard.push(problem) }),
+  );
   t.after(() => store.run("off"));
   const later = async (ms: number) => {
     source.advance(ms);
@@ -445,7 +539,6 @@ async function managed(t: TestContext) {
     rows,
     sent,
     heard,
-    about,
     held,
     asked,
     next,
@@ -628,7 +721,7 @@ test("a refusal about one project holds up no other, and is gone after the owner
 
 // Why: the receipt was read only after a good list, so a list that failed kept a press open that was long over.
 test("a lost press is settled by its receipt while no list arrives, with one question at a time", async (t) => {
-  const { source, store, heard, about, asked, next, later, control } = await managed(t);
+  const { source, store, heard, asked, next, later, control } = await managed(t);
   next.answer = Promise.resolve({ state: "unknown" });
   store.ask(stopOf(DOCS), "docs");
   store.answer(true);
@@ -650,9 +743,7 @@ test("a lost press is settled by its receipt while no list arrives, with one que
   assert.ok(again.state === "unknown");
   source.update({ receipts: { [again.press.commandId]: { ok: false, problem: "login_refused" } } });
   await later(5_000);
-  assert.deepEqual([control().state, heard.at(-1)], ["none", "login_refused"]);
-  // The board has to ask this very question again before it comes back.
-  assert.deepEqual(about.at(-1), { kind: "receipt", commandId: again.press.commandId, projectId: DOCS });
+  assert.deepEqual([control().state, heard], ["none", ["refresh", "login_refused"]]);
 });
 
 test("whoever stops waiting for one receipt doesn't wait for it with the next press", async (t) => {
@@ -777,4 +868,313 @@ test("Retry through the server skips a failed board and then a missing policy", 
   assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { items: [] });
   assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { admission: { draining: true } });
   assert.equal(reads, 3);
+});
+
+// Why: the page clears itself after a refusal. An answer the server kept from before would bring the old names back.
+test("nothing that was read before a refusal is given out after it", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let name = "secret";
+  const { login, asked } = await factory(t, (path) =>
+    path.startsWith("/v1/capabilities")
+      ? { versions, authorizedChoices: [SHOP], operations: ["ListInstanceProjects"] }
+      : path.startsWith("/v1/projects/")
+        ? undefined
+        : listing([named(name, SHOP)]),
+  );
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "board-refusal-")));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const known = sessions(folder);
+  const entry = known.enter(known.newCode());
+  assert.ok(entry.ok);
+  const port = Number(await freePort());
+  const projects = boardProjects(login, 60_000);
+  const open: typeof projects.open = async (id) => {
+    const project = await projects.open(id);
+    const usage = () => Promise.reject(new ReadFailed("login_refused"));
+    return project && { ...project, reads: { ...project.reads, usage } };
+  };
+  t.after(await serveBoard({ port, files: new Map(), sessions: known, projects: { ...projects, open } }));
+  const ask = (path: string, projectId = SHOP, body?: object) =>
+    new Promise<string>((resolve, reject) => {
+      const headers = {
+        Host: `factory.localhost:${port}`,
+        Origin: `http://factory.localhost:${port}`,
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/json",
+        Cookie: `board-${port}=${entry.session}`,
+        "X-Board-Key": entry.key,
+        "X-Board-Project": projectId,
+      };
+      request({ host: "127.0.0.1", port, path, headers, method: body ? "POST" : "GET" }, (response) =>
+        resolve(text(response)),
+      )
+        .on("error", reject)
+        .end(body && JSON.stringify(body));
+    });
+  const boards = async () => {
+    await ask("/data/board");
+    return asked.filter((path) => path.startsWith(`/v1/projects/${SHOP}`)).length;
+  };
+  const stop = { commandId: "press-1", kind: "stop_project", projectId: DOCS, revision: "1" };
+  for (const refusal of [
+    () => ask("/data/usage/item-1"),
+    () => ask("/data/board", DOCS),
+    () => ask("/data/actions", SHOP, stop),
+  ]) {
+    name = "secret";
+    assert.match(await refusal(), /login_refused|no_project/);
+    assert.match(await ask("/data/projects"), /secret/);
+    const before = await boards();
+    assert.equal(await boards(), before, "an answer is shared for a while");
+    name = "shop";
+    assert.match(await ask("/data/projects"), /secret/);
+    assert.match(await refusal(), /login_refused|no_project/);
+    assert.match(await ask("/data/projects"), /"shop"/);
+    assert.ok((await boards()) > before);
+  }
+});
+
+// Why: a refusal elsewhere drops the list that is on its way. Whoever waits for it still gets its answer.
+test("a project is opened by the list that was asked for it, also if a refusal came meanwhile", async (t) => {
+  const started = Promise.withResolvers<void>();
+  const list = Promise.withResolvers<object>();
+  const { login } = await factory(t, (path) => {
+    if (path.startsWith("/v1/capabilities"))
+      return { versions, authorizedChoices: [SHOP], operations: ["ListInstanceProjects"] };
+    started.resolve();
+    return list.promise;
+  });
+  const board = boardProjects(login, 60_000);
+  const opening = board.open(DOCS);
+  await started.promise;
+  board.refused();
+  list.resolve(listing([named("docs", DOCS)]));
+  assert.ok(await opening);
+});
+
+const newer = {
+  state: "available",
+  running: "a".repeat(40),
+  available: "b".repeat(40),
+  changes: ["Starts are faster"],
+  waitingFor: [],
+  staysOpen: [],
+  sentence: "A newer version is available.",
+};
+
+// Why: who may not choose still has to see the state, and an update that can't be read must not take the projects away.
+test("the list says what the factory tells of its update, and who may choose", async (t) => {
+  let operations = ["ListInstanceProjects", "GetNewVersion", "ChooseNewVersion"];
+  let version: object | undefined = newer;
+  const { login, asked } = await factory(t, (path) =>
+    path.startsWith("/v1/capabilities")
+      ? { versions, authorizedChoices: [SHOP], operations }
+      : path === "/v1/instance/new-version"
+        ? version
+        : { acceptsProjects: true, projects: [] },
+  );
+  const board = boardProjects(login, 0);
+  const { staysOpen: _, ...told } = newer;
+  assert.deepEqual((await board.list()).version, { ...told, mayChoose: true });
+  operations = ["GetNewVersion"];
+  assert.deepEqual((await board.list()).version, { ...told, mayChoose: false });
+  version = undefined;
+  operations = ["ListInstanceProjects", "GetNewVersion"];
+  assert.deepEqual(await board.list(), { state: "listed", rows: [], version: null });
+  asked.length = 0;
+  operations = ["ListInstanceProjects"];
+  assert.deepEqual(await board.list(), { state: "listed", rows: [] });
+  assert.ok(!asked.includes("/v1/instance/new-version"));
+});
+
+test("a choice about the update holds one known word", () => {
+  const press = { commandId: REQUEST, kind: "choose_version", choice: "once-idle" };
+  assert.deepEqual(pressIn(press), { commandId: REQUEST, action: { kind: "choose_version", choice: "once-idle" } });
+  assert.equal(pressIn({ ...press, choice: "later" }), undefined);
+  assert.equal(pressIn({ ...press, version: newer.available }), undefined);
+});
+
+/** A page whose factory tells `version`, and what it does with a choice. */
+function updates(act: (press: Press) => Promise<Outcome>) {
+  const told = { ...newer, mayChoose: true } as unknown as Version;
+  const listing = (version: Version | null) => ({ state: "listed", rows: [], version }) as const;
+  const source = scenarioSource({
+    initial: { board: { ok: false, problem: "no_answer" }, projects: listing(told) },
+    now: Date.now(),
+    act,
+  });
+  const restart: { now?: Restart | undefined } = {};
+  const store = createProjectsStore(
+    source,
+    beside({
+      setRestart(now) {
+        restart.now = now;
+      },
+    }),
+  );
+  const read = async (
+    projects?:
+      | Version
+      | null
+      | { ok: false; problem: "no_answer" | "login_refused" }
+      | { state: "unread"; version: Version },
+  ) => {
+    if (projects !== undefined)
+      source.update(
+        { projects: projects && ("ok" in projects || "version" in projects) ? projects : listing(projects) },
+        false,
+      );
+    void store.retry();
+    await setImmediate();
+    return store.getSnapshot();
+  };
+  store.run("page");
+  return { store, read, told, restart };
+}
+const silent = { ok: false, problem: "no_answer" } as const;
+
+// Why: a press without an answer must never look like an update that has begun, and pressed again it must count once.
+test("a lost choice leaves the update as the factory last told it, until the factory says something else", async (t) => {
+  const presses: Press[] = [];
+  const { store, read, told } = updates(async (press) => {
+    presses.push(press);
+    return { state: "unknown" };
+  });
+  t.after(() => store.run("off"));
+  await read();
+  await store.choose("now");
+  let now = await read();
+  assert.deepEqual([now.choosing.state, now.version?.state, now.updating], ["unknown", "available", undefined]);
+  await store.choose("now");
+  await store.choose("once-idle");
+  const [first, second, other] = presses.map(({ commandId }) => commandId);
+  assert.equal(second, first);
+  assert.notEqual(other, first);
+  now = await read({ ...told, state: "waiting" });
+  assert.deepEqual([now.choosing.state, now.version?.state], ["none", "waiting"]);
+  // Nothing can be chosen from an answer that isn't renewed, and not by somebody who may not.
+  await read(silent);
+  await store.choose("cancel");
+  await read({ ...told, mayChoose: false });
+  await store.choose("now");
+  assert.equal(presses.length, 3);
+});
+
+// Why: the restart follows the answer at once, so nothing else may tell the page that the silence is planned.
+test("only the factory's own word makes a silence a planned update, and what runs afterwards is named", async (t) => {
+  const { store, read, told, restart } = updates(async () => ({
+    state: "done",
+    version: { ...told, state: "updating" },
+  }));
+  t.after(() => store.run("off"));
+  await read();
+  assert.equal((await read(silent)).updating, undefined);
+  assert.equal(restart.now, undefined);
+  await read(told);
+  await store.choose("now");
+  assert.ok(store.getSnapshot().updating);
+  assert.ok((await read(silent)).updating);
+  // The new factory can refuse the old login for a moment. The projects go, and its word about the update stays.
+  const refused = await read({ ok: false, problem: "login_refused" });
+  assert.deepEqual([refused.list, refused.version?.state], [undefined, "updating"]);
+  assert.deepEqual(restart.now, { toldAt: refused.updating, begun: true });
+  store.run("page");
+  const after = { ...told, state: "current", running: newer.available } as const;
+  for (let i = 0; i < 2; i++) {
+    const back = await read(after);
+    assert.deepEqual(
+      [back.version?.state, back.version?.running, back.updating],
+      ["updated", newer.available, undefined],
+    );
+  }
+});
+
+// Why: the last agent can finish between two reads, so the factory is gone before it says that the update is due.
+test("a scheduled update is a planned one as soon as the factory is silent", async (t) => {
+  const { store, read, told, restart } = updates(async () => ({ state: "unknown" }));
+  t.after(() => store.run("off"));
+  const after = { ...told, state: "current", running: newer.available } as const;
+  // The first thing the page hears of the restart can also be a refused login.
+  for (const first of [silent, { ok: false, problem: "login_refused" } as const]) {
+    await read({ ...told, state: "waiting" });
+    assert.equal(restart.now?.begun, false, "it still answers");
+    const gone = await read(first);
+    assert.deepEqual([gone.version?.state, restart.now?.begun], ["waiting", true]);
+    store.run("page");
+    const back = await read(after);
+    assert.deepEqual(
+      [back.version?.state, back.version?.running, restart.now],
+      ["updated", newer.available, undefined],
+    );
+  }
+  // The page's own board can be refused first. Whether that is the restart only the next answer about the update tells.
+  for (const [answer, begun] of [
+    [{ ...told, state: "waiting" }, false],
+    [silent, true],
+  ] as const) {
+    await read({ ...told, state: "waiting" });
+    store.run("refused");
+    assert.deepEqual([store.getSnapshot().list, store.getSnapshot().versionUnread], [undefined, true]);
+    await read(answer);
+    assert.equal(restart.now?.begun, begun);
+    store.run("page");
+    await read(after);
+  }
+  // Given up, the same version goes on, and nothing was updated.
+  await read({ ...told, state: "waiting" });
+  assert.equal((await read({ ...told, state: "current" })).version?.state, "current");
+});
+
+// Why: a page that comes back into sight must not offer a choice about a version that is no longer the newest.
+test("nothing is chosen from a version that was read before the page was out of sight or a minute ago", async (t) => {
+  const presses: Press[] = [];
+  const { store, read, told } = updates(async (press) => {
+    presses.push(press);
+    return { state: "unknown" };
+  });
+  t.after(() => store.run("off"));
+  const now = await read(told);
+  assert.equal(isVersionOld(now, Date.now()), false);
+  assert.equal(isVersionOld(now, Date.now() + 61_000), true);
+  store.setVisible(false);
+  store.setVisible(true);
+  assert.equal(isVersionOld(store.getSnapshot(), Date.now()), true);
+  await store.choose("now");
+  assert.equal(presses.length, 0);
+  await setImmediate();
+  assert.equal(isVersionOld(store.getSnapshot(), Date.now()), false);
+});
+
+// Why: the factory can tell of its update while its list of projects fails. The owner still has to see and choose it.
+test("an update is told and can be chosen while the list of projects can't be read", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let told: object | undefined = newer;
+  const { login } = await factory(t, (path) =>
+    path.startsWith("/v1/capabilities")
+      ? {
+          versions,
+          authorizedChoices: [SHOP],
+          operations: ["ListInstanceProjects", "GetNewVersion", "ChooseNewVersion"],
+        }
+      : path === "/v1/instance/new-version"
+        ? told
+        : undefined,
+  );
+  const board = boardProjects(login, 60_000);
+  const { staysOpen: _, ...version } = newer;
+  assert.deepEqual(await board.list(), { state: "unread", version: { ...version, mayChoose: true } });
+  await assert.rejects(board.open(DOCS), { problem: "no_answer" });
+  told = undefined;
+  await assert.rejects(board.list(), { problem: "no_answer" });
+
+  const presses: Press[] = [];
+  const page = updates(async (press) => {
+    presses.push(press);
+    return { state: "unknown" };
+  });
+  t.after(() => page.store.run("off"));
+  const now = await page.read({ state: "unread", version: page.told });
+  assert.deepEqual([now.version?.state, now.list, now.problem], ["available", undefined, "no_answer"]);
+  await page.store.choose("now");
+  assert.equal(presses.length, 1);
 });

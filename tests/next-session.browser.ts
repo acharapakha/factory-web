@@ -67,7 +67,14 @@ test("a refused queue or item read leaves only the login notice and sign-out", a
     await signIn();
     await page.locator("a.need").first().waitFor();
     const route = `**/data/${path}`;
-    await page.route(route, (r) => r.fulfill({ status: 502, json: { problem: "login_refused" } }));
+    const refusal = { status: 502, json: { problem: "login_refused" } };
+    // The list belongs to no project. Its refusal empties the page, and only then the page's own board tells of the login.
+    if (path === "projects")
+      await page.route("**/data/board", async (r) => {
+        await page.locator("aside .badge").waitFor({ state: "detached" });
+        await r.fulfill(refusal);
+      });
+    await page.route(route, (r) => r.fulfill(refusal));
     if (path === "queue/now") {
       await page.goto(`${address}#board`);
       await page.getByRole("button", { name: "Sync Linear" }).click();
@@ -240,7 +247,7 @@ test("only the button asks for a new answer, and a page out of sight asks nothin
 });
 
 // Why: the tracker can still offer ready tickets after the owner stops the project elsewhere.
-test("a stopped project starts no ticket, and a refused list ends the board", async (t) => {
+test("a stopped project starts no ticket, and after a refused list only the list stays away", async (t) => {
   const { board, page, address, signIn } = await opened(t, "projects");
   await board.answers("all-ended");
   await page.goto(`${address}#board`);
@@ -251,8 +258,10 @@ test("a stopped project starts no ticket, and a refused list ends the board", as
   await page.getByText(/The owner has stopped the project/).waitFor();
   assert.equal(await starts.count(), 0);
   await page.route("**/data/projects", (r) => r.fulfill({ status: 502, json: { problem: "login_refused" } }));
-  await page.getByText(/no longer accepts/).waitFor();
-  await cleared(page);
+  await page.locator("aside .projects a").first().waitFor({ state: "detached" });
+  // The page's own board is read afresh. Only that one tells whether the login is refused.
+  assert.equal(await page.getByText(/no longer accepts/).count(), 0);
+  await page.locator(".entryRow").first().waitFor();
 });
 
 // Why: a new project can have an item of the same ID. Only a new document can discard all the old reads.

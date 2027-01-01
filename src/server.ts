@@ -44,6 +44,8 @@ export interface BoardServer {
     readonly open: (projectId?: string) => Promise<ServedProject | undefined>;
     /** The second value is the project that the page shows. The answer is as for `open`. */
     readonly act: (press: Press, projectId?: string) => Promise<Outcome | undefined>;
+    /** Something was refused. Every answer that is kept goes before the page hears of it. */
+    readonly refused: () => void;
   };
 }
 
@@ -150,6 +152,10 @@ function answer({ port, files, sessions, projects }: BoardServer) {
       response.writeHead(status, { ...HEADERS, "Content-Type": "application/json", ...headers });
       response.end(written(body));
     };
+    const refuse = (status: number, problem: string) => {
+      projects.refused();
+      say(status, { problem });
+    };
     const { method, url: path, headers } = request;
     // Another site can point a name of its own at this machine. Its pages then have another Host.
     if (headers.host !== `${HOST}:${port}`) return say(421, { problem: "other_host" });
@@ -171,7 +177,9 @@ function answer({ port, files, sessions, projects }: BoardServer) {
         const press = pressIn(body);
         if (!press) return say(400, { problem: "bad_request" }, { Connection: "close" });
         const outcome = await projects.act(press, project);
-        return outcome ? say(200, outcome) : say(404, { problem: "no_project" });
+        if (!outcome) return refuse(404, "no_project");
+        if (outcome.state === "refused" && outcome.code === "unauthenticated") projects.refused();
+        return say(200, outcome);
       }
       if (path === "/logout") {
         if (!body || Object.keys(body).length) return say(400, { problem: "bad_request" }, { Connection: "close" });
@@ -199,10 +207,10 @@ function answer({ port, files, sessions, projects }: BoardServer) {
       try {
         if (!read) return say(200, await projects.list());
         const shown = await projects.open(project);
-        return shown ? say(200, await read(shown.reads)) : say(404, { problem: "no_project" });
+        return shown ? say(200, await read(shown.reads)) : refuse(404, "no_project");
       } catch (error) {
-        if (error instanceof ReadFailed) return say(502, { problem: error.problem });
-        throw error;
+        if (!(error instanceof ReadFailed)) throw error;
+        return error.problem === "login_refused" ? refuse(502, error.problem) : say(502, { problem: error.problem });
       }
     }
     const page = pagePath(path ?? "");

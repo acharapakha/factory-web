@@ -11,8 +11,7 @@ import {
 import { liveOf } from "../../live.ts";
 
 /** Prefer work still under way over earlier calls. Private turn output belongs on the ticket. */
-export function activityText(live: Live | undefined, fresh: boolean) {
-  if (!fresh) return "Activity out of date";
+export function activityText(live: Live | undefined) {
   if (live?.state === "unreadable") return "Activity unavailable · Retrying";
   if (live?.state !== "read") return undefined;
   if (live.old) return "Activity out of date · No fresh answer";
@@ -35,14 +34,22 @@ interface Watch {
   expires?: TimerHandle | undefined;
 }
 
-/** Returning runs join the back of the queue. A slow answer occupies only its own place. */
+/** What was read last, as it was. The board has no newer answer either, and the page says from when it is. */
+export const asRead = (live: ReadonlyMap<string, Live>): ReadonlyMap<string, Live> =>
+  new Map([...live].flatMap(([id, each]) => (each.state === "read" ? [[id, { ...each, old: false }]] : [])));
+
+/**
+ * Returning runs join the back of the queue. A slow answer occupies only its own place. `lost` hears when answers stop.
+ */
 export function activityList(
   read: BoardController["readActivity"],
   publish: (answers: ReadonlyMap<string, Live>) => void,
   clock: Clock = realClock,
+  lost: () => void = () => {},
+  /** What was read before. Whoever keeps it finds it again after another page. */
+  answers = new Map<string, Live>(),
 ) {
   const watches = new Map<string, Watch>();
-  const answers = new Map<string, Live>();
   const ready = new Set<string>();
   let pending = 0;
 
@@ -70,6 +77,7 @@ export function activityList(
               publish(new Map(answers));
             }, left);
         } else {
+          if (previous?.state === "read" && !previous.old) lost();
           answers.set(id, previous?.state === "read" ? { ...previous, old: true } : { state: "unreadable" });
         }
         if (!activity || !RUN_OVER.includes(activity.phase)) {
