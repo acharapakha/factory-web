@@ -114,11 +114,10 @@ function drawCard(ctx: CanvasRenderingContext2D, card: PlacedCard, colors: Color
     ctx.fillText(presentation.word, left + room - labelWidth, y + 18);
   }
 
-  // The card of a ticket that isn't loaded has no room for one.
-  if (height >= TITLED) {
+  if (height >= TITLED && card.title) {
     ctx.font = `600 13px ${FONT}`;
     ctx.fillStyle = colors.ink;
-    linesOf(ctx, card.title || "Title unknown", room).forEach((line, index) => {
+    linesOf(ctx, card.title, room).forEach((line, index) => {
       ctx.fillText(line, left, y + 42 + index * 19);
     });
   }

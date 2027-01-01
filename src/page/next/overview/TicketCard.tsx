@@ -96,7 +96,7 @@ export function TicketCard({
       </span>
     </>
   );
-  const name = <strong className="grow">{title || card?.title || "Title unknown"}</strong>;
+  const name = <strong className="grow">{title || card?.title || ticket || card?.ticket}</strong>;
   const pill = presentation && (
     <span className={`pill ${presentation.tone}`}>
       <i />

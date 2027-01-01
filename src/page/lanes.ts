@@ -10,7 +10,7 @@ export type Lane = "queue" | "progress" | "attention" | "delivered" | "taken_ove
 const GROUPS = {
   attention: ["approval", "needs_you", "stuck"],
   queue: ["failed", "ready", "was_ready", "blocked", "cancelled", "unknown", "past_failure"],
-  progress: ["waiting", "started_problem", "working"],
+  progress: ["stuck", "waiting", "started_problem", "working"],
   delivered: ["delivered"],
   taken_over: ["taken_over"],
 } as const satisfies Record<Lane, readonly string[]>;
@@ -57,13 +57,14 @@ export interface Lanes {
 const RECENT = 3;
 export const laneOrder = Object.keys(GROUPS) as Lane[];
 
-function placeOf({ state, agentWork }: Card, asked: boolean): Pick<LaneRow, "lane" | "group"> {
+function placeOf({ state, agentWork, retryBackoff }: Card, asked: boolean): Pick<LaneRow, "lane" | "group"> {
   if (state === "taken_over") return { lane: state, group: state };
   if (asked) return { lane: "attention", group: "approval" };
   switch (state) {
     case "needs_you":
-    case "stuck":
       return { lane: "attention", group: state };
+    case "stuck":
+      return { lane: retryBackoff ? "progress" : "attention", group: state };
     case "working":
       return { lane: "progress", group: agentWork?.state === "idle" ? "waiting" : state };
     case "waiting":
