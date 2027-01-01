@@ -67,7 +67,14 @@ test("a refused queue or item read leaves only the login notice and sign-out", a
     await signIn();
     await page.locator("a.need").first().waitFor();
     const route = `**/data/${path}`;
-    await page.route(route, (r) => r.fulfill({ status: 502, json: { problem: "login_refused" } }));
+    const refusal = { status: 502, json: { problem: "login_refused" } };
+    // The list belongs to no project. Its refusal empties the page, and only then the page's own board tells of the login.
+    if (path === "projects")
+      await page.route("**/data/board", async (r) => {
+        await page.locator("aside .badge").waitFor({ state: "detached" });
+        await r.fulfill(refusal);
+      });
+    await page.route(route, (r) => r.fulfill(refusal));
     if (path === "queue/now") {
       await page.goto(`${address}#board`);
       await page.getByRole("button", { name: "Sync Linear" }).click();
