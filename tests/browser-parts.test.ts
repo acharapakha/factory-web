@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { globSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { affected, choice, PARTS } from "../scripts/browser-tests.ts";
@@ -13,6 +15,24 @@ test("changed files select the browser suites that use them", () => {
   assert.deepEqual(affected(["tests/engine.ts"], files), ["next-session.browser.ts", "server.engine.ts"]);
   assert.deepEqual(affected(["tests/scenario-page.ts"], files), ["next-ticket.browser.ts", "next-board.browser.ts"]);
   assert.deepEqual(affected(["src/page/next/boot.js"], files), files);
+});
+
+// Why: a failed setup must say which suites never ran.
+test("unstarted engine suites are named when the board has not been built", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "board-check-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const environment = new URL("../scripts/browser-environment.ts", import.meta.url).href;
+  const script = join(root, "check.mjs");
+  writeFileSync(
+    script,
+    `import { runBrowserTests } from ${JSON.stringify(environment)};
+await runBrowserTests(${JSON.stringify(root)}, ["server.engine.ts", "next-session.browser.ts"], true);`,
+  );
+  const result = spawnSync(process.execPath, [script], { encoding: "utf8", timeout: 5000 });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unfinished suite: server\.engine\.ts/);
+  assert.match(result.stderr, /Unfinished suite: next-session\.browser\.ts/);
+  assert.match(result.stderr, /pnpm run build/);
 });
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8");

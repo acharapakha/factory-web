@@ -1,4 +1,4 @@
-// The installed board and the browser suites run in parts, each on a machine of its own.
+// CI runs these parts on separate machines. The changed check schedules the selected files together.
 import { spawnSync } from "node:child_process";
 import { globSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +66,22 @@ if (import.meta.main) {
     const folder = join(root, "tests");
     const files = globSync(["*.browser.ts", "*.engine.ts"], { cwd: folder });
     const part = process.argv[2];
-    const tests = part === "--changed" ? affected(changed(root), files) : choice(part, files);
+    // Start the longer suites before the short ones so they don't leave an idle tail.
+    const first = [
+      "next-settings.browser.ts",
+      "next-session.browser.ts",
+      "next-live.browser.ts",
+      "next-board.browser.ts",
+      "next-ticket.browser.ts",
+      "next-keys.browser.ts",
+    ];
+    const tests =
+      part === "--changed"
+        ? affected(changed(root), [
+            ...first.filter((file) => files.includes(file)),
+            ...files.filter((file) => !first.includes(file)),
+          ])
+        : choice(part, files);
     if (!tests.length && part === "--changed") console.log("No browser or engine suites affected.");
     else {
       if (!tests.length) throw new Error("No tests in this part.");
@@ -76,6 +91,7 @@ if (import.meta.main) {
         root,
         tests.map((file) => join(folder, file)),
         tests.some((file) => file.endsWith(".engine.ts") || GROUPS.engine?.includes(file)),
+        part === "--changed",
       );
     }
   } catch (error) {
