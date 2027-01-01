@@ -21,15 +21,13 @@ function pathFor(query: ReadQuery) {
     case "step":
       return isId(query.id) ? `/data/steps/${query.id}` : undefined;
     case "usage":
-      return isId(query.itemId) ? `/data/usage/${query.itemId}` : undefined;
     case "talk":
-      return isId(query.itemId) ? `/data/talk/${query.itemId}` : undefined;
+    case "checkpoints":
+      return isId(query.itemId) ? `/data/${query.kind}/${query.itemId}` : undefined;
     case "receipt":
       return isId(query.commandId) ? `/data/receipts/${query.commandId}` : undefined;
     case "review":
       return isId(query.itemId) ? `/data/reviews/${query.itemId}` : undefined;
-    case "checkpoints":
-      return isId(query.itemId) ? `/data/checkpoints/${query.itemId}` : undefined;
     case "activity":
       return isId(query.runId) ? `/data/activity/${query.runId}` : undefined;
     case "projects":
