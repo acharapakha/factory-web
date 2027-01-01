@@ -319,13 +319,45 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   /** Presses on their way. The same press sent again meanwhile waits for the same answer. */
   const underWay = new Map<string, Promise<Outcome>>();
   // Keep owner-only handoff data in this project's server process for page reloads.
-  const handoffs = new Map<string, Handoff>();
+  const handoffs = new Map<string, Handoff | { commandId: Receipt["commandId"] }>();
   const takingOver = new Set<string>();
+
+  function keepHandoff(itemId: string, handoff: Handoff | { commandId: Receipt["commandId"] }) {
+    handoffs.set(itemId, handoff);
+    if (handoffs.size > 100) {
+      const oldest = handoffs.keys().next().value;
+      if (oldest !== undefined) handoffs.delete(oldest);
+    }
+  }
 
   async function takeover(itemId: string): Promise<Handoff> {
     if (takingOver.has(itemId)) return { waiting: true };
-    const saved = handoffs.get(itemId);
+    let saved = handoffs.get(itemId);
     if (!saved) return {};
+    if ("commandId" in saved) {
+      const { commandId } = saved;
+      takingOver.add(itemId);
+      try {
+        const receipt = await earlier(commandId).catch(() => null);
+        if (receipt === null) return { waiting: true };
+        if (
+          receipt?.commandId !== commandId ||
+          receipt.projectId !== login.projectId ||
+          receipt.operationName !== OPERATIONS.take_over
+        ) {
+          handoffs.delete(itemId);
+          return {};
+        }
+        if (receipt.disposition === "accepted") return { waiting: true };
+        handoffs.delete(itemId);
+        if (receipt.disposition !== "applied") return {};
+        await askTakeover(commandId, itemId).catch(() => undefined);
+        saved = handoffs.get(itemId);
+        if (!saved || "commandId" in saved) return {};
+      } finally {
+        takingOver.delete(itemId);
+      }
+    }
     const folders = (saved.details?.folders ?? saved.folders ?? []).filter(
       ({ until }) => Date.parse(until) > Date.now(),
     );
@@ -575,63 +607,69 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     }
   }
 
+  async function askTakeover(commandId: Receipt["commandId"], itemId: string, timeoutMs = WITHIN_MS) {
+    let details: Handoff["details"];
+    const folders: KeptFolder[] = [];
+    function folder(path: string, until: string, resumeCommand?: string): KeptFolder {
+      return {
+        path,
+        until,
+        ...(writeUnseen(path) !== path && { copyPath: false as const }),
+        ...(resumeCommand &&
+          writeUnseen(path) === path &&
+          writeUnseen(resumeCommand) === resumeCommand && { resumeCommand }),
+      };
+    }
+    const options: CallOptions = {
+      timeoutMs,
+      onTakeoverDetails: ({ actor, at, branch, pullRequest, folders }) => {
+        details = {
+          actor,
+          at,
+          branch,
+          pullRequest,
+          folders: folders.map(({ path, until, resumeCommand }) => folder(path, until, resumeCommand)),
+        };
+      },
+      onKeptFolder: (path, until, conversation) => {
+        folders.push(
+          folder(path, until, conversation && resumeTakenOverConversation(path, conversation.program, conversation.id)),
+        );
+      },
+    };
+    const receipt = await client.takeOverWork(
+      itemId,
+      { commandId, schemaId: "urn:factory:work:TakeOverWork:1", payload: {} },
+      options,
+    );
+    if (
+      receipt.operationName === OPERATIONS.take_over &&
+      receipt.disposition === "applied" &&
+      (details || folders.length)
+    ) {
+      keepHandoff(itemId, details ? { details } : { folders });
+    }
+    return receipt;
+  }
+
   async function takeOver(commandId: Receipt["commandId"], itemId: string): Promise<Outcome> {
     if (takingOver.has(itemId)) return { state: "refused", code: "busy", reason: "takeover_under_way" };
     takingOver.add(itemId);
     try {
       await requireOperations(OPERATIONS.take_over);
       if (!canTakeOver(client)) throw new Refused("unsupported");
-      let details: Handoff["details"];
-      const folders: KeptFolder[] = [];
-      function folder(path: string, until: string, resumeCommand?: string): KeptFolder {
-        return {
-          path,
-          until,
-          ...(writeUnseen(path) !== path && { copyPath: false as const }),
-          ...(resumeCommand &&
-            writeUnseen(path) === path &&
-            writeUnseen(resumeCommand) === resumeCommand && { resumeCommand }),
-        };
-      }
-      const options: CallOptions = {
-        ...call,
-        onTakeoverDetails: ({ actor, at, branch, pullRequest, folders }) => {
-          details = {
-            actor,
-            at,
-            branch,
-            pullRequest,
-            folders: folders.map(({ path, until, resumeCommand }) => folder(path, until, resumeCommand)),
-          };
-        },
-        onKeptFolder: (path, until, conversation) => {
-          folders.push(
-            folder(
-              path,
-              until,
-              conversation && resumeTakenOverConversation(path, conversation.program, conversation.id),
-            ),
-          );
-        },
-      };
-      const ask = () =>
-        client.takeOverWork(itemId, { commandId, schemaId: "urn:factory:work:TakeOverWork:1", payload: {} }, options);
-      let receipt = await ask();
+      let receipt = await askTakeover(commandId, itemId, 180_000);
       if (receipt.operationName !== OPERATIONS.take_over) return { state: "refused", code: "IDEMPOTENCY_CONFLICT" };
       if (receipt.disposition === "accepted") {
-        const settled = await client.awaitDisposition(commandId, { timeoutMs: 140_000 }).catch(() => undefined);
-        if (!settled || !("projectId" in settled)) return { state: "accepted" };
+        const settled = await client.awaitDisposition(commandId, { timeoutMs: SETTLE_MS }).catch(() => undefined);
+        if (!settled || !("projectId" in settled) || settled.disposition === "accepted") {
+          keepHandoff(itemId, { commandId });
+          return { state: "accepted" };
+        }
         receipt = settled;
         if (receipt.operationName !== OPERATIONS.take_over) return { state: "refused", code: "IDEMPOTENCY_CONFLICT" };
         // The receipt confirms the stop and takeover. Send the same command only to recover its handoff.
-        if (receipt.disposition === "applied") await ask().catch(() => undefined);
-      }
-      if (receipt.disposition === "applied" && (details || folders.length)) {
-        handoffs.set(itemId, details ? { details } : { folders });
-        if (handoffs.size > 100) {
-          const oldest = handoffs.keys().next().value;
-          if (oldest !== undefined) handoffs.delete(oldest);
-        }
+        if (receipt.disposition === "applied") await askTakeover(commandId, itemId).catch(() => undefined);
       }
       return outcomeOf(receipt);
     } catch (error) {

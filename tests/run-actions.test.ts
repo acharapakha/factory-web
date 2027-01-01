@@ -97,6 +97,40 @@ test("a takeover names every kept folder and until when, or says that there is n
   assert.deepEqual(await boardActions({ ...login, projectId: "proj-2" }).takeover("item-1"), {});
 });
 
+// Why: a ticket opened after the initial wait can still recover the folder of a late takeover.
+test("a takeover that settles later delivers its handoff on a ticket read", async () => {
+  const receipt = { operationName: "TakeOverWork", projectId: login.projectId, commandId, disposition: "accepted" };
+  const id = "item-1";
+  const until = "2099-01-08T10:00:00.000Z";
+  const sent: unknown[] = [];
+  client.getProjectCapabilities = async () => ({ projectId: login.projectId, operations: ["TakeOverWork"] });
+  client.awaitDisposition = async () => {
+    throw new Error("Wait expired");
+  };
+  client.getCommand = async (id: string) => {
+    assert.equal(id, commandId);
+    return receipt;
+  };
+  client.takeOverWork = async (
+    id: string,
+    body: unknown,
+    call: { onKeptFolder: (path: string, until: string) => void },
+  ) => {
+    sent.push({ id, body });
+    if (receipt.disposition === "applied") call.onKeptFolder("/work/late", until);
+    return receipt;
+  };
+  const act = boardActions(login);
+  assert.deepEqual(await act({ commandId, action: { kind: "take_over", itemId: id } }), { state: "accepted" });
+  assert.deepEqual(await act.takeover(id), { waiting: true });
+  assert.equal(sent.length, 1);
+  receipt.disposition = "applied";
+  assert.deepEqual(await act.takeover(id), { folders: [{ path: "/work/late", until }] });
+  assert.deepEqual(await act.takeover(id), { folders: [{ path: "/work/late", until }] });
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], sent[1]);
+});
+
 // Why: the owner gets the saved conversation only after the factory stops running work and applies the takeover.
 test("an accepted takeover replays the original command only after it applies", async () => {
   const calls: unknown[] = [];

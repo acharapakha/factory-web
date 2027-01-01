@@ -12,7 +12,7 @@ export function CopyCommand({
   name,
   describedBy,
 }: {
-  command: string;
+  command: string | undefined;
   name: string;
   describedBy?: string | undefined;
 }) {
@@ -23,7 +23,7 @@ export function CopyCommand({
     return () => clearTimeout(timer);
   }, [state]);
   async function copy() {
-    if (state === "copying" || describedBy) return;
+    if (state === "copying" || !command || describedBy) return;
     set("copying");
     try {
       await navigator.clipboard.writeText(command);
@@ -39,12 +39,14 @@ export function CopyCommand({
         className="copyCommand"
         onClick={copy}
         aria-live="polite"
-        disabled={!!describedBy}
+        disabled={!command || !!describedBy}
         aria-describedby={describedBy}
       >
         {state === "copied" ? "Copied" : `Copy ${name}`}
       </button>
-      {state === "manual" && <input ref={selectCommand} aria-label={name} readOnly value={command} />}
+      {state === "manual" && command && !describedBy && (
+        <input ref={selectCommand} aria-label={name} readOnly value={command} />
+      )}
     </>
   );
 }
@@ -56,15 +58,12 @@ interface Props {
   runId: string;
   asOf: string;
   reason?: string | undefined;
+  betweenTurns: boolean;
 }
 
-export function RunTools({ label, controller, itemId, runId, asOf, reason }: Props) {
+export function RunTools({ label, controller, itemId, runId, asOf, reason, betweenTurns }: Props) {
   const id = useId();
-  const read = useDetail(controller, "run-actions", runId, asOf);
-  // A read between turns can omit controls that the active run offered.
-  const [last, remember] = useState(read);
-  if (!reason && read !== last) remember(read);
-  const actions = reason ? (last ?? read) : read;
+  const actions = useDetail(controller, "run-actions", runId, asOf);
   const describedBy = reason ? id : undefined;
   const [opening, setOpening] = useState(false);
   const [message, show] = useState<string>();
@@ -81,14 +80,17 @@ export function RunTools({ label, controller, itemId, runId, asOf, reason }: Pro
     } else show("Couldn’t confirm whether the folder opened.");
   }
   const command = actions?.attachCommand?.trim() ? actions.attachCommand : undefined;
-  if (!command && !actions?.attachHidden && !actions?.canOpen && !message && !opening) return <strong>{label}</strong>;
+  if (!betweenTurns && !command && !actions?.attachHidden && !actions?.canOpen && !message && !opening)
+    return <strong>{label}</strong>;
   return (
     // biome-ignore lint/a11y/useSemanticElements: the agent line accepts phrasing content only, so no fieldset
     <span role="group" aria-label={label} className="runTools">
       <span className="row wrap">
         <strong>{label}</strong>
-        {command && <CopyCommand key={command} command={command} name="attach command" describedBy={describedBy} />}
-        {actions?.canOpen && (
+        {(command || betweenTurns) && (
+          <CopyCommand key={command} command={command} name="attach command" describedBy={describedBy} />
+        )}
+        {(actions?.canOpen || betweenTurns) && (
           <button
             type="button"
             aria-disabled={opening}

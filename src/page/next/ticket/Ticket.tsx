@@ -76,6 +76,7 @@ export default function Ticket(props: Props) {
         runId={runId}
         asOf={board.asOf}
         reason={reason}
+        betweenTurns={runPhase === "idle"}
       />
     );
   }
