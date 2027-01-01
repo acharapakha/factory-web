@@ -165,9 +165,7 @@ export function Options({
   const changeStatus = refused
     ? settingsRefusalText(refused)
     : saved
-      ? request.environmentChange
-        ? `${request.environmentChange === "with_project_settings" ? "Project and environment" : "Environment"} settings saved. Build check deferred until ticket start.`
-        : "Project settings saved."
+      ? (request.savedLabel ?? "Project settings saved.")
       : matching || (outcome?.state === "accepted" && request?.kind === "change_project")
         ? "The factory is checking the project settings."
         : undefined;
@@ -180,7 +178,7 @@ export function Options({
     }
   }, [savedCommand]);
 
-  function save(action: SettingsAction) {
+  function save(action: SettingsAction, savedLabel?: string) {
     if (busy || changing) return;
     setAdmissionError("");
     setProjectError("");
@@ -195,7 +193,7 @@ export function Options({
       if (previous?.state !== "ready" || previous.revision !== action.revision)
         return setProjectError(refusal("stale_revision"));
     }
-    void projects.saveSettings(action, previous);
+    void projects.saveSettings(action, previous, savedLabel);
   }
 
   function saveAdmission(event: FormEvent<HTMLFormElement>) {
@@ -278,16 +276,22 @@ export function Options({
     }
     saveButton.current?.focus({ preventScroll: true });
     setSubmittedAgentFields((["model", "effort"] as const).filter((field) => ids[field]));
-    save({
-      kind: "change_project",
-      projectId,
-      revision,
-      ...(teams && { linearTeams }),
-      ...(model && { model }),
-      ...(effort && { effort }),
-      ...(workType && { workType }),
-      ...(replacement && { environment: replacement }),
-    });
+    const savedLabel = replacement
+      ? `${teams || model || effort || workType ? "Project and environment" : "Environment"} settings saved. Build check deferred until ticket start.`
+      : undefined;
+    save(
+      {
+        kind: "change_project",
+        projectId,
+        revision,
+        ...(teams && { linearTeams }),
+        ...(model && { model }),
+        ...(effort && { effort }),
+        ...(workType && { workType }),
+        ...(replacement && { environment: replacement }),
+      },
+      savedLabel,
+    );
   }
 
   const admissionDisabled = !fresh || busy || changing;
