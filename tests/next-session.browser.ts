@@ -283,9 +283,13 @@ test("the board shows one project with its name, and another one only as a page 
   await page.goto(`${address}#settings/projects`);
   const added = page.locator(".projectEntry").filter({ hasText: "notes" });
   await added.waitFor();
-  assert.equal(await added.getByRole("link", { name: "Open notes" }).count(), 0);
+  assert.equal(await added.getByRole("link").count(), 0);
   await board.answers({ project: { name: "notes", state: "ready" } });
-  await added.getByRole("link", { name: "Open notes" }).waitFor();
+  await added.getByRole("link", { name: "notes project settings", exact: true }).waitFor();
+  await added.click({ position: { x: 5, y: 5 } });
+  await page.waitForURL(/\?project=[^#]+#settings\/project$/);
+  await page.locator("main").getByRole("heading", { name: "notes", exact: true }).waitFor();
+  await page.getByRole("link", { name: "All projects" }).click();
   const docs = page.locator("aside").getByRole("link", { name: "docs", exact: true });
   const navigation = page.waitForRequest(
     (r) => r.isNavigationRequest() && new URL(r.url()).search === `?project=${DOCS}`,

@@ -243,7 +243,11 @@ function List(props: Props) {
                       </span>
                       <strong>
                         {open ? (
-                          <a className="projectName" href={`${active ? "" : address(id)}#settings/project`}>
+                          <a
+                            className="projectName"
+                            href={`${active ? "" : address(id)}#settings/project`}
+                            aria-label={`${name} project settings`}
+                          >
                             {name}
                           </a>
                         ) : (

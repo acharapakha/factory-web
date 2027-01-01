@@ -158,7 +158,7 @@ test("a failed page or ticket load keeps navigation and never repeats a press", 
     if (ticket) await page.locator(".ticket .paper h1").waitFor();
     else {
       await page.getByText("New starts open").waitFor();
-      await page.locator("main").getByRole("link", { name: "Shop", exact: true }).click();
+      await page.locator("main").getByRole("link", { name: "Shop project settings", exact: true }).click();
       await button("Stop project Shop").click();
       await button("Stop").click();
       await detached();
@@ -413,7 +413,7 @@ test("settings load on demand and the tracker follows the named project, includi
   await page.keyboard.press("Escape");
   await detached();
   const main = page.locator("main");
-  await main.getByRole("link", { name: "Shop", exact: true }).click();
+  await main.getByRole("link", { name: "Shop project settings", exact: true }).click();
   const tracker = main.locator("dd").filter({ hasText: /Linear .*No answer/ });
   const noSync = "The factory didn't report a successful sync.";
   await tracker.getByTitle(noSync).hover();
@@ -437,7 +437,7 @@ test("settings load on demand and the tracker follows the named project, includi
   await unknown.getByTitle(reason).hover();
   assert.ok((await unknown.ariaSnapshot()).includes(`Waiting count unknown. ${reason}`));
   assert.ok(!loaded.some((url) => url.endsWith("/data/queue")));
-  await main.getByRole("link", { name: "Docs", exact: true }).click();
+  await main.getByRole("link", { name: "Docs project settings", exact: true }).click();
   await page.waitForURL(`${base}?project=docs#settings/project`);
   await page.getByText(/New starts closed · Draining/).waitFor();
   await fits();
@@ -453,7 +453,7 @@ test("settings load on demand and the tracker follows the named project, includi
   data.failed = false;
   data.list = { state: "listed", rows: [shop] };
   await page.reload();
-  await page.getByRole("link", { name: "Shop", exact: true }).waitFor();
+  await page.locator("aside").getByRole("link", { name: "Shop", exact: true }).waitFor();
   const missingState = "The factory didn't report this project's state.";
   await explained(main, "State unavailable", missingState);
   await explained(main.locator("#starts"), "Starts couldn't be read", missingState);
@@ -462,13 +462,13 @@ test("settings load on demand and the tracker follows the named project, includi
   await page.goto(`${base}#/projects`);
   await page.getByText(/factory is older/).waitFor();
   await main.getByText(/Automatic · New starts open/).waitFor();
-  await main.getByRole("link", { name: "shop", exact: true }).click();
+  await main.getByRole("link", { name: "shop project settings", exact: true }).click();
   await main.getByText("New starts open", { exact: true }).waitFor();
   await main.getByRole("link", { name: "All projects" }).click();
   assert.equal(await button("Add project").count(), 0);
   assert.equal(await button("Stop project Shop").count(), 0);
   assert.equal(
-    await main.getByRole("link", { name: "docs", exact: true }).getAttribute("href"),
+    await main.getByRole("link", { name: "docs project settings", exact: true }).getAttribute("href"),
     "/?project=docs#settings/project",
   );
   await fits();
@@ -510,7 +510,9 @@ test("Settings keeps engine order and retries one project from an old System lin
     assert.equal(await main.getByRole("button", { name: /Stop project/ }).count(), 0);
     assert.deepEqual(await main.getByRole("link").allInnerTexts(), ["Shop", "Docs"]);
     assert.equal(
-      await main.getByRole("link", { name: id === "shop" ? "Shop" : "Docs", exact: true }).getAttribute("href"),
+      await main
+        .getByRole("link", { name: id === "shop" ? "Shop project settings" : "Docs project settings", exact: true })
+        .getAttribute("href"),
       "#settings/project",
     );
     await fits();
@@ -551,6 +553,7 @@ test("the project page keeps the last starts with their time and keeps focus aft
   await fits();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
+  await page.getByRole("link", { name: "Shop project settings", exact: true }).and(page.locator(":focus")).waitFor();
   await page.keyboard.press("Enter");
   await page.waitForURL(`${base}#settings/project`);
   await page.locator("main h2:focus").filter({ hasText: "Shop" }).waitFor();
