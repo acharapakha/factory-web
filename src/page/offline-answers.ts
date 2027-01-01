@@ -61,7 +61,11 @@ function name(query: ReadQuery, project: string) {
     case "queue":
       return JSON.stringify([project, query.kind]);
     case "usage":
+    case "checkpoints":
+    case "review":
       return JSON.stringify([project, query.kind, query.itemId]);
+    case "research":
+      return JSON.stringify([project, query.kind, query.id]);
   }
 }
 
@@ -73,8 +77,29 @@ function keptAnswer<Q extends ReadQuery>(
   const id = name(query, project);
   if (!scope || !id) return;
   try {
-    const entry = entries(scope)[id];
-    if (entry) return { ok: true, at: entry.at, value: entry.value as ReadValues[Q["kind"]] };
+    const saved = entries(scope);
+    const entry = saved[id];
+    if (!entry) return;
+    let value = entry.value;
+    if (query.kind === "numbers") {
+      const board = (saved[JSON.stringify([project, "board"])] ?? saved[JSON.stringify(["", "board"])])?.value as
+        | Board
+        | undefined;
+      if (board?.projectId === project) {
+        const titles = new Map<string, string | undefined>(
+          board.items.map(({ status, ticket }) => [status.itemId, ticket.title]),
+        );
+        const numbers = value as ReadValues["numbers"];
+        value = {
+          ...numbers,
+          attempts: numbers.attempts.map((attempt) => {
+            const title = titles.get(attempt.itemId);
+            return title ? { ...attempt, title } : attempt;
+          }),
+        };
+      }
+    }
+    return { ok: true, at: entry.at, value: value as ReadValues[Q["kind"]] };
   } catch {
     // Discard unreadable storage and use the normal first read.
   }
@@ -90,14 +115,17 @@ function keepAnswer(
   const id = name(query, project);
   if (!scope || !id) return;
   if (query.kind === "board") {
-    const { checkpoints, agentSignals, questions, partialQuestions, ...summary } = value as Board;
-    // Keep ticket summaries. Agent output and conversations, approval patches and receipts are live reads only.
+    const { checkpoints, agentSignals, ...summary } = value as Board;
     if (!Array.isArray(summary.items) || !Array.isArray(summary.approvals)) return;
-    const sensitive = new Set(
+    const sensitive = new Set<string>(
       summary.items.filter(({ ticket }) => ticket?.labels?.sensitive).map(({ status }) => status.itemId),
     );
+    const questions = (rows: Board["questions"]) =>
+      rows?.map((row) => (sensitive.has(row.itemId) ? { ...row, text: "Question from the agent", options: [] } : row));
     value = {
       ...summary,
+      questions: questions(summary.questions),
+      partialQuestions: questions(summary.partialQuestions),
       items: summary.items.map((row) =>
         sensitive.has(row.status.itemId)
           ? {
@@ -110,6 +138,8 @@ function keepAnswer(
         approval.itemId && sensitive.has(approval.itemId) ? { ...approval, title: "Approval" } : approval,
       ),
     };
+  } else if (query.kind === "research" && (value as ReadValues["research"]).variant === "unavailable") {
+    return;
   } else if (query.kind === "numbers") {
     const numbers = value as ReadValues["numbers"];
     if (!Array.isArray(numbers.attempts)) return;
@@ -121,7 +151,18 @@ function keepAnswer(
     value = list;
   } else if (query.kind === "queue" && !(value as ReadValues["queue"]).answer) return;
   try {
-    const next = Object.entries(entries(scope))
+    const saved = entries(scope);
+    if (query.kind === "board") {
+      const board = value as Board;
+      for (const row of board.items) {
+        if (!row.ticket.labels?.sensitive) continue;
+        const item = row.status.itemId;
+        for (const kind of ["usage", "checkpoints", "review", "research"]) {
+          delete saved[JSON.stringify([board.projectId, kind, item])];
+        }
+      }
+    }
+    const next = Object.entries(saved)
       .filter(([key]) => key !== id)
       .sort(([, a], [, b]) => b.at.localeCompare(a.at));
     next.unshift([id, { at, value }]);
@@ -143,6 +184,7 @@ export function offlineSession(named: string | null, sessionKey: () => string, a
   let scope = "";
   let owner = "";
   let generation = 0;
+  let cacheableItems = new Set<string>();
   return {
     changed: (key: string) => owner !== "" && key !== owner,
     async enable(key: string) {
@@ -171,11 +213,26 @@ export function offlineSession(named: string | null, sessionKey: () => string, a
       const project = "projectId" in query ? query.projectId : undefined;
       const target = project ?? (query.kind === "board" ? named : shown) ?? "";
       return (value: ReadValues[ReadQuery["kind"]], at: string) => {
-        if (before === generation && owner === sessionKey()) keepAnswer(scope, query, target, value, at);
+        if (before !== generation || owner !== sessionKey()) return;
+        if (query.kind === "board" && query.projectId === undefined) {
+          cacheableItems = new Set(
+            (value as Board).items
+              ?.filter(({ ticket }) => !ticket.labels?.sensitive)
+              .map(({ status }) => status.itemId),
+          );
+        }
+        const item =
+          query.kind === "checkpoints" || query.kind === "review" || query.kind === "usage"
+            ? query.itemId
+            : query.kind === "research"
+              ? query.id
+              : undefined;
+        if (item === undefined || cacheableItems.has(item)) keepAnswer(scope, query, target, value, at);
       };
     },
     forget() {
       generation++;
+      cacheableItems.clear();
       if (!owner || owner === sessionKey()) forgetAnswers();
     },
     disown() {

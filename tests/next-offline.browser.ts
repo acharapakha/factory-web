@@ -5,9 +5,9 @@ import { type TestContext, test } from "node:test";
 import { pageFiles } from "../src/page-files.ts";
 import { pageHeaders, pagePath } from "../src/server.ts";
 import { openBrowser } from "./browser.ts";
-import { sampleBoard } from "./examples.ts";
+import { sampleBoard, visit } from "./examples.ts";
 
-async function open(t: TestContext, width: number) {
+async function open(t: TestContext, width: number, research = false) {
   let version = "first";
   const build = () =>
     pageFiles([
@@ -18,6 +18,8 @@ async function open(t: TestContext, width: number) {
     ]);
   let files = await build();
   let label = "Last ticket";
+  let rejectInstall = false;
+  let sensitive = false;
   let release: (() => void) | undefined;
   let delay: Promise<void> | undefined;
   const server = createServer(async (req, res) => {
@@ -42,14 +44,39 @@ async function open(t: TestContext, width: number) {
       const board = sampleBoard({ approvals: [], asOf: new Date().toISOString() });
       return json({
         ...board,
-        items: board.items.slice(0, 1).map((row) => ({ ...row, ticket: { ...row.ticket, title: label } })),
+        questions: [],
+        operations: ["ChangeProject", ...(research ? ["GetResearchResult"] : [])],
+        items: board.items.slice(0, 1).map((row) => ({
+          ...row,
+          ticket: { ...row.ticket, title: label, ...(sensitive && { labels: { sensitive: true } }) },
+          status: research ? { ...row.status, workTypeId: "research" } : row.status,
+        })),
       });
     }
+    if (path === "/data/checkpoints/item-1")
+      return json([visit("first", "implement", "run-item-1", [[2, "Reading the export"]])]);
+    if (path === "/data/research/item-1")
+      return json({
+        variant: "report",
+        findings: ["Kept findings"],
+        recommendations: [],
+        unverified: [],
+        followUps: [],
+        references: [],
+      });
     if (path === "/data/usage/item-1") return json({ quantitiesByUnit: [{ unit: "tokens", quantity: 120 }] });
     if (path === "/data/projects")
-      return json({ state: "listed", rows: [{ projectId: "proj-1", name: "Shop", state: "ready" }] });
+      return json({
+        state: "listed",
+        rows: [{ projectId: "proj-1", name: "Shop", state: "ready", revision: "project-revision" }],
+      });
     const file = files.get(path);
-    if (file) return res.writeHead(200, pageHeaders(path, file.type)).end(file.bytes);
+    if (file) {
+      res.writeHead(200, pageHeaders(path, file.type));
+      if (rejectInstall && path === "/board-worker.js")
+        res.write('Cache.prototype.addAll = async () => { throw new DOMException("Full", "QuotaExceededError"); };\n');
+      return res.end(file.bytes);
+    }
     return json({ problem: "no_answer" }, 404);
   });
   const start = async (port: number) => {
@@ -71,6 +98,7 @@ async function open(t: TestContext, width: number) {
   page.setDefaultTimeout(10000);
   const address = `http://factory.localhost:${binding.port}/`;
   await page.goto(address);
+  assert.equal(await page.evaluate(() => isSecureContext && "serviceWorker" in navigator), true);
   return {
     address,
     page,
@@ -87,7 +115,12 @@ async function open(t: TestContext, width: number) {
     label(next: string) {
       label = next;
     },
-    async upgrade() {
+    markSensitive() {
+      sensitive = true;
+      label = "Restricted ticket";
+    },
+    async upgrade(fail = false) {
+      rejectInstall = fail;
       version = "second";
       files = await build();
     },
@@ -116,11 +149,50 @@ test("a cold first read uses skeletons and the heading stays put", async (t) => 
   }
 });
 
+test("reloading Overview during downtime preserves its counts and layout", async (t) => {
+  const board = await open(t, 400);
+  const { page } = board;
+  await board.signIn();
+  await page.getByText("Last ticket").first().waitFor();
+  const progress = page.getByRole("heading", { name: "In progress" });
+  await page.getByText("All caught up").waitFor();
+  const top = (await progress.boundingBox())?.y;
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
+  await board.stop();
+  await page.reload();
+  await page.getByText(/^Nothing needed you at /).waitFor();
+  assert.equal((await progress.boundingBox())?.y, top);
+  await board.start();
+  await page.getByText("All caught up").waitFor();
+  assert.equal((await progress.boundingBox())?.y, top);
+});
+
 test("reloading a ticket during downtime shows its last answer and renews it when the server returns", async (t) => {
   const board = await open(t, 400);
   const { page } = board;
   await board.signIn();
   await page.getByText("Last ticket").first().waitFor();
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
+  await page.evaluate(() => {
+    location.hash = "#ticket/item-1";
+  });
+  const step = page.getByText("Reading the export", { exact: false }).last();
+  await step.waitFor();
+  await board.stop();
+  await page.reload();
+  await step.waitFor();
+  const visitTime = page.getByText(/^Visits read at /);
+  await visitTime.waitFor();
+  const stepTop = (await step.boundingBox())?.y;
+  await board.start();
+  await page.locator(".paper.old").waitFor({ state: "hidden" });
+  await page.waitForFunction(() => {
+    const time = [...document.querySelectorAll(".stream p")].find((line) =>
+      line.textContent.startsWith("Visits read at "),
+    );
+    return time && !time.classList.contains("orange");
+  });
+  assert.equal((await step.boundingBox())?.y, stepTop);
   await page.evaluate(() => {
     location.hash = "#ticket/item-1/3";
   });
@@ -140,6 +212,69 @@ test("reloading a ticket during downtime shows its last answer and renews it whe
   await board.start();
   await page.getByRole("heading", { name: "Current ticket" }).waitFor();
   await page.locator(".paper.old").waitFor({ state: "hidden" });
+});
+
+test("an opened research report stays readable during a restart", async (t) => {
+  const board = await open(t, 400, true);
+  const { page } = board;
+  await board.signIn();
+  await page.getByText("Last ticket").first().waitFor();
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
+  await page.goto(`${board.address}#ticket/item-1`);
+  const findings = page.getByText("Kept findings");
+  await findings.waitFor();
+  await board.stop();
+  await page.reload();
+  await findings.waitFor();
+  await board.start();
+  await page.locator(".paper.old").waitFor({ state: "hidden" });
+  await findings.waitFor();
+  board.markSensitive();
+  await page.getByRole("heading", { name: "Restricted ticket" }).waitFor();
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes("Kept findings")), false);
+});
+
+test("an installed update waits while project settings contain an unsaved edit", async (t) => {
+  const board = await open(t, 1280);
+  const { page } = board;
+  await board.signIn();
+  await page.getByText("Last ticket").first().waitFor();
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
+  await page.goto(`${board.address}#settings/project`);
+  const model = page.getByRole("textbox", { name: "Model", exact: true });
+  await model.fill("new-model");
+  await board.upgrade();
+  await page.evaluate(async () => {
+    const changed = new Promise((resolve) =>
+      navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }),
+    );
+    await (await navigator.serviceWorker.getRegistration())?.update();
+    await changed;
+  });
+  await page.waitForTimeout(1400);
+  assert.equal(await model.inputValue(), "new-model");
+  const next = await page.context().newPage();
+  await next.goto(board.address);
+  assert.equal(await next.locator('meta[name="test-version"]').getAttribute("content"), "second");
+  await page.goto(board.address);
+  await page.locator('meta[name="test-version"][content="second"]').waitFor({ state: "attached" });
+});
+
+test("a fresh page stays usable when a newer worker cannot be stored", async (t) => {
+  const board = await open(t, 1280);
+  const { page } = board;
+  await board.signIn();
+  await page.getByText("Last ticket").first().waitFor();
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
+  await board.upgrade(true);
+  await page.reload();
+  await page.locator('meta[name="test-version"][content="second"]').waitFor({ state: "attached" });
+  const marker = await page.evaluate(() => {
+    document.title = "Original document";
+    return document.title;
+  });
+  await page.waitForTimeout(1400);
+  assert.equal(await page.title(), marker);
 });
 
 test("a new installation opens the new shell and sign-out discards the saved program and answers", async (t) => {

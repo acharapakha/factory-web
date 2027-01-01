@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { checkpointsOf, type Visit } from "../../checkpoints.ts";
 import type { BoardSnapshot } from "../../controller.ts";
 import { withReview } from "../../path.ts";
@@ -7,6 +8,8 @@ import { visitText } from "../overview/visits.ts";
 
 /** The stages of a ticket, each with its visits and what the agents told in them. */
 export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot; item: ItemView }) {
+  const [openedFromSnapshot] = useState(state.connection.state === "shown" && state.connection.restored);
+  const visitsAt = state.checkpoints.state === "read" && state.checkpoints.at;
   const path = segmentsOf(card?.path && withReview(card.path, state.review), state.checkpoints);
   const told = checkpointsOf(state.checkpoints, card?.path?.fresh && card.state === "working" ? run : undefined);
   const visits = told?.last ? [...told.earlier, told.last] : [];
@@ -47,7 +50,12 @@ export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot;
     <section className="stream surface pad">
       <h2>Run timeline</h2>
       {path?.again && <p>Sent back for another pass.</p>}
-      {told?.old && visits.length > 0 && <p className="orange">Visits are out of date.</p>}
+      {visits.length > 0 &&
+        (openedFromSnapshot && visitsAt ? (
+          <p className={told?.old ? "orange" : undefined}>Visits read at {clock(visitsAt)}.</p>
+        ) : (
+          told?.old && <p className="orange">Visits are out of date.</p>
+        ))}
       {parts?.map(({ part: { name, state: status, when, quote }, says, word, visits: own }) => (
         <div className="visit" key={name} data-state={status}>
           <div className="row wrap">

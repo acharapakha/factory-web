@@ -329,6 +329,9 @@
   }
 }
 
+.ticket .waitingForLive {
+  visibility: hidden;
+}
 .ticket .crumb .live {
   white-space: nowrap;
 }

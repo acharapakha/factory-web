@@ -17,8 +17,15 @@ export function offlineProgram(activity: () => OfflineActivity) {
 
   const edited = new Set<HTMLFormElement>();
   document.addEventListener("input", (event) => {
-    const form = event.target instanceof Element && event.target.closest("form");
+    const field = event.target;
+    const form =
+      field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement
+        ? field.form
+        : field instanceof Element && field.closest("form");
     if (form) edited.add(form);
+  });
+  document.addEventListener("reset", (event) => {
+    if (event.target instanceof HTMLFormElement) edited.delete(event.target);
   });
   function canReload() {
     for (const form of edited) if (!form.isConnected) edited.delete(form);
@@ -37,6 +44,7 @@ export function offlineProgram(activity: () => OfflineActivity) {
   }
 
   function check() {
+    clearTimeout(reload);
     const worker = workers?.controller;
     if (!worker || !registration || !build) return;
     const channel = new MessageChannel();
@@ -45,9 +53,20 @@ export function offlineProgram(activity: () => OfflineActivity) {
       clearTimeout(timeout);
       channel.port1.close();
       if (typeof data !== "string" || data === build || worker !== workers.controller || !registration) return;
-      clearTimeout(reload);
-      function whenQuiet() {
-        if (!registration) return;
+      async function whenQuiet() {
+        if (!registration || worker !== workers.controller) return;
+        if (!canReload()) {
+          reload = setTimeout(whenQuiet, 1000);
+          return;
+        }
+        // A network navigation can already be ahead of its worker if installation failed.
+        try {
+          const response = await fetch("/", { cache: "no-store", signal: AbortSignal.timeout(3000) });
+          if (!response.ok || !(await response.text()).includes(`data-build="${data}"`)) return;
+        } catch {
+          return; // Check again when the update poll can reach the server.
+        }
+        if (!registration || worker !== workers.controller) return;
         if (canReload()) location.reload();
         else reload = setTimeout(whenQuiet, 1000);
       }
@@ -66,7 +85,11 @@ export function offlineProgram(activity: () => OfflineActivity) {
         registration = undefined;
       });
       update = setInterval(() => {
-        if (!document.hidden) void registration?.then((worker) => worker.update()).catch(() => undefined);
+        if (!document.hidden)
+          void registration
+            ?.then((worker) => worker.update())
+            .then(check)
+            .catch(() => undefined);
       }, 15_000);
     },
     async clear() {
@@ -74,7 +97,9 @@ export function offlineProgram(activity: () => OfflineActivity) {
       clearTimeout(reload);
       workers?.removeEventListener("controllerchange", check);
       try {
-        await registration?.catch(() => undefined);
+        const pending = registration;
+        registration = undefined;
+        await pending?.catch(() => undefined);
         const installed = await workers?.getRegistration("/");
         await installed?.unregister();
         // Wait for installation to settle before clearing the files it might still be writing.

@@ -158,9 +158,12 @@ export default function Ticket(props: Props) {
     <div className={["stuck", "failed"].includes(card.state) ? "surface pad reason" : ""}>
       {card.says}
       {/* An old answer must not say that nobody is needed. What a resume loses stays. */}
-      {card.next && (fresh || card.way === "resume") && !card.direction && card.way !== "workflow_missing" && (
-        <p>Next · {card.next}</p>
-      )}
+      {card.next &&
+        (fresh || card.way === "resume" || openedFromSnapshot) &&
+        !card.direction &&
+        card.way !== "workflow_missing" && (
+          <p className={!fresh && card.way !== "resume" ? "waitingForLive" : undefined}>Next · {card.next}</p>
+        )}
       {card.note && <p>{card.note}</p>}
     </div>
   );
@@ -193,8 +196,8 @@ export default function Ticket(props: Props) {
               }}
               onBoard={onBoard}
             />
-            {full && fresh && (
-              <span className="live">
+            {full && (fresh || openedFromSnapshot) && (
+              <span className={fresh ? "live" : "live waitingForLive"}>
                 <i className="health" />
                 Live
               </span>

@@ -32,6 +32,7 @@ import {
   type Problem,
   type ReadQuery,
   type ReadResult,
+  type ReadValues,
   type Refusal,
   refusalIn,
   type SignInResult,
@@ -149,6 +150,7 @@ export interface BoardController {
     query: { kind: K; id: string },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
+  keptResearch?(itemId: string): ReadValues["research"] | undefined;
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
@@ -231,11 +233,13 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let askedUsageStep: string | undefined;
   let cancelUsage: Cancel | undefined;
   let reviewState: Review | undefined;
+  let restoredTicket = false;
   let cancelReview: Cancel | undefined;
 
   const checkpoints = checkpointReads({
     clock,
     read: (itemId, receive) => read({ kind: "checkpoints", itemId }, receive),
+    kept: (itemId) => source.kept?.({ kind: "checkpoints", itemId }),
     changed: () => notify(),
   });
 
@@ -692,18 +696,24 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     }
 
     const step = itemView?.step;
-    const another = validItem !== usageItem || step !== usageStep;
-    if (another) {
+    const anotherItem = validItem !== usageItem;
+    const another = anotherItem || step !== usageStep;
+    const restored = connection.state === "shown" && connection.restored === true;
+    const recovered = restoredTicket && !restored;
+    restoredTicket = restored;
+    if (another || recovered) {
       // Each step can begin a new review, so what an earlier one said does not stay.
       cancelReview?.();
       cancelReview = undefined;
-      reviewState = undefined;
+      if (another)
+        reviewState =
+          anotherItem && validItem ? source.kept?.({ kind: "review", itemId: validItem })?.value : undefined;
       usageItem = validItem;
       usageStep = visible ? step : undefined;
       if (started && visible && validItem !== undefined && itemView?.reviewed)
         cancelReview = read({ kind: "review", itemId: validItem }, (result) => {
           cancelReview = undefined;
-          reviewState = result.ok ? result.value : undefined;
+          if (result.ok) reviewState = result.value;
           notify();
         });
     }
@@ -717,7 +727,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       pollLive();
     }
 
-    checkpoints.follow({ itemId: validItem, step, run: liveRun, over: liveOver });
+    checkpoints.follow({ itemId: validItem, step, run: liveRun, over: liveOver, restored });
 
     const open = itemView?.open ?? [];
     const wanted = new Set(open.map(({ approvalId, scopeDigest }) => approvalKey(approvalId, scopeDigest)));
@@ -1017,6 +1027,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       notify();
     },
     readDetail: read,
+    keptResearch: (id) => source.kept?.({ kind: "research", id })?.value,
     readActivity(runId, receive) {
       return listRead({ kind: "activity", runId }, receive);
     },

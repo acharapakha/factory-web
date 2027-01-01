@@ -6,7 +6,13 @@ import type { ReadResult } from "./source.ts";
 /** The last answer stays when no new one comes, and is then `old`. Without any, the page says nothing. */
 export type CheckpointsRead =
   | { readonly state: "none" }
-  | { readonly state: "read"; readonly visits: Visits; readonly old: boolean; readonly over?: true };
+  | {
+      readonly state: "read";
+      readonly visits: Visits;
+      readonly old: boolean;
+      readonly at?: string;
+      readonly over?: true;
+    };
 
 const EVERY_MS = 5_000;
 /** An older factory never answers. */
@@ -15,14 +21,16 @@ const AFTER_FAILURE_MS = 60_000;
 interface Around {
   readonly clock: Clock;
   readonly read: (itemId: string, receive: (answer: ReadResult<"checkpoints">) => void) => () => void;
+  readonly kept: (itemId: string) => Extract<ReadResult<"checkpoints">, { ok: true }> | undefined;
   readonly changed: () => void;
 }
-export function checkpointReads({ clock, read, changed }: Around) {
+export function checkpointReads({ clock, read, kept, changed }: Around) {
   let state: CheckpointsRead = { state: "none" };
   let itemId: string | undefined;
   let step: string | undefined;
   let run: string | undefined;
   let over = false;
+  let restored = false;
   let visible = true;
   let cancel: (() => void) | undefined;
   let timer: TimerHandle | undefined;
@@ -38,7 +46,7 @@ export function checkpointReads({ clock, read, changed }: Around) {
     if (!visible || itemId === undefined) return;
     cancel = read(itemId, (answer) => {
       cancel = undefined;
-      if (answer.ok) state = { state: "read", visits: answer.value, old: false };
+      if (answer.ok) state = { state: "read", visits: answer.value, at: answer.at, old: false };
       else if (state.state === "read") state = { ...state, old: true };
       if (!over && (!answer.ok || run !== undefined))
         timer = clock.setTimeout(ask, answer.ok ? EVERY_MS : AFTER_FAILURE_MS);
@@ -53,10 +61,21 @@ export function checkpointReads({ clock, read, changed }: Around) {
       readonly step?: string | undefined;
       readonly run: string | undefined;
       readonly over: boolean;
+      readonly restored: boolean;
     }) {
-      if (next.itemId === itemId && next.step === step && next.run === run && next.over === over) return;
-      if (next.itemId !== itemId) state = { state: "none" };
-      ({ itemId, step, run, over } = next);
+      if (
+        next.itemId === itemId &&
+        next.step === step &&
+        next.run === run &&
+        next.over === over &&
+        next.restored === restored
+      )
+        return;
+      if (next.itemId !== itemId) {
+        const saved = next.itemId === undefined ? undefined : kept(next.itemId);
+        state = saved ? { state: "read", visits: saved.value, at: saved.at, old: true } : { state: "none" };
+      }
+      ({ itemId, step, run, over, restored } = next);
       ask();
     },
     setVisible(now: boolean) {
