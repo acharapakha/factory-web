@@ -84,17 +84,19 @@ if(mode==="retries"){
 }
 window.presses=[];
 if(mode==="chat")board.operations=["AskTicket","GetTicketChat"];
-const rounds=[1,2,3].map(tryNumber=>({
- tryNumber,
+const rounds=[1,2,3].map(round=>({
+ round,
  runs:["wrote","reviewed"].map(part=>({
-  runId:part+"-"+tryNumber,tryNumber,part,purpose:part==="wrote"?"Implement change":"Review change",
+  runId:part+"-"+round,tryNumber:1,part,purpose:part==="wrote"?"Implement change":"Review change",
   result:part==="wrote"?"Change ready":"Objection raised",program:"codex",
-  model:part==="wrote"?"writer-model":"review-model",startedAt:new Date(now-60000).toISOString(),endedAt:at,
-  pricedUsd:tryNumber===2&&part==="reviewed"?null:"0.25",countsComplete:tryNumber!==2||part!=="reviewed",
+  model:part==="wrote"?"writer-model":"review-model",
+  startedAt:new Date(now-(8-2*round-(part==="reviewed"?1:0))*60000).toISOString(),
+  endedAt:new Date(now-(7-2*round-(part==="reviewed"?1:0))*60000).toISOString(),
+  pricedUsd:round===2&&part==="reviewed"?null:"0.25",countsComplete:round!==2||part!=="reviewed",
   atMost:false,unpriced:false
  })),
- review:{variant:"answered",answer:"ask_owner",runId:"reviewed-"+tryNumber,summary:"Needs attention.",
-  reasons:[{text:"Objection "+tryNumber+" <script>"}]}
+ review:{variant:"answered",answer:"ask_owner",runId:"reviewed-"+round,summary:"Needs attention.",
+  reasons:[{text:"Objection "+round+" <script>"}]}
 }));
 const turns=[];
 function publish(state){
@@ -104,7 +106,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  approvals:{"appr-2":detail,second:sampleApprovalDetail({approvalId:"second",scopeDigest:DIGEST_B})},usage:{"item-1":sampleUsage},
  chat:{"item-1":{state:"idle",turns:[]}},
  reviews:{"item-2":review},
- runHistory:mode==="rounds"?{"item-1":{runs:rounds.flatMap(round=>round.runs),reviews:rounds.map(round=>round.review)}}:{},
+ runHistory:mode==="rounds"?{"item-1":{runs:rounds.flatMap(round=>round.runs),reviews:[rounds[2].review]}}:{},
  checkpoints:{"item-1":[...(mode==="repeats"?[visit("zero","implement","earlier",[[30,"Writing the export"]],20,now),visit("ship","ship","shipper",[[15,"Preparing the change"]],10,now)]:[]),visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
  activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
@@ -537,8 +539,8 @@ test("a first failed try can be retried without showing stuck", async (t) => {
   assert.equal(await ticket.getByText("The factory tried several times.", { exact: false }).count(), 0);
 });
 
-// Why: each try keeps its own turns, review objection and cost.
-test("ticket history shows three ordered rounds with their own review objections", async (t) => {
+// Why: a review can return the work to writing without starting the ticket again.
+test("ticket history shows three ordered rounds within one start", async (t) => {
   const { page, open } = await setup(t);
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 840 });
@@ -560,7 +562,11 @@ test("ticket history shows three ordered rounds with their own review objections
       const review = await turns.nth(1).innerText();
       assert.match(review, /Reviewer · Review change · codex \/ review-model · Objection raised · 1m/);
       assert.ok(review.includes(round === 2 ? "Cost unknown" : "$0.25"));
-      assert.deepEqual(await turns.nth(1).locator("blockquote").allTextContents(), [`“Objection ${round} <script>”`]);
+      assert.deepEqual(
+        await turns.nth(1).locator("blockquote").allTextContents(),
+        round === 3 ? ["“Objection 3 <script>”"] : [],
+      );
+      assert.equal(review.includes("Review details unavailable."), round !== 3);
     }
     assert.ok(await history.evaluate((element) => element.scrollWidth <= element.clientWidth));
   }

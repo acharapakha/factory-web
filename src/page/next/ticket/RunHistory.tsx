@@ -5,17 +5,30 @@ import { attemptCost } from "../../numbers.ts";
 const roles = { wrote: "Writer", reviewed: "Reviewer", planned: "Planner", helped: "Helper" };
 
 export function RunHistory({ runs, reviews }: History) {
-  // The released report orders runs by time and numbers starts, with no number for unlinked work.
-  const rounds = Map.groupBy(runs, ({ tryNumber }) => tryNumber);
+  // Runs are in time order. Within a start, writing after review begins another round.
+  const starts = Map.groupBy(runs, ({ tryNumber }) => tryNumber);
+  const rounds: History["runs"][number][][] = [];
+  for (const [, runsOfStart] of [...starts].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))) {
+    let round: History["runs"][number][] | undefined;
+    let reviewed = false;
+    for (const run of runsOfStart) {
+      if (!round || (reviewed && run.part === "wrote")) {
+        round = [];
+        rounds.push(round);
+        reviewed = false;
+      }
+      round.push(run);
+      if (run.part === "reviewed") reviewed = true;
+    }
+  }
   const reviewByRun = new Map(reviews.map((review) => [review.runId, review]));
-  const ordered = [...rounds].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity));
   return (
     <>
       <p className="small">Costs are estimates at list prices.</p>
-      {ordered.map(([number, turns]) => {
-        const heading = number === null ? "Round unknown" : `Round ${number}`;
+      {rounds.map((turns, index) => {
+        const heading = `Round ${index + 1}`;
         return (
-          <div className="visit runRound" key={heading}>
+          <div className="visit runRound" key={turns[0]?.runId}>
             <h3>{heading}</h3>
             <ol aria-label={heading}>
               {turns.map((run) => {
