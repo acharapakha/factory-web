@@ -261,9 +261,7 @@ export function Options({
     let replacement: string | undefined;
     if (Object.keys(environmentDraft).length) {
       if (current === undefined || environmentReadFailed) {
-        setProjectError(
-          "The current environment could not be read. Refresh the project or check it in the factory terminal.",
-        );
+        setProjectError("The current environment could not be read. Wait for a fresh project answer before saving.");
         saveButton.current?.focus({ preventScroll: true });
         return;
       }
