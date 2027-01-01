@@ -18,7 +18,7 @@ import { hashOf } from "../routes.ts";
 import { isLate } from "../silence.ts";
 import { age, clock, isFresh } from "../view.ts";
 import { LoadingPage, LoadingTab, ticketTabs } from "./Loading.tsx";
-import { boardRoute, closeTicket, useNavigation } from "./navigation.ts";
+import { boardRoute, closeTicket, current, useNavigation } from "./navigation.ts";
 import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { entries } from "./shell/entries.ts";
@@ -31,15 +31,45 @@ import { Failed, PageBoundary } from "./ui/Boundary.tsx";
 import { Count, countReason } from "./ui/Count.tsx";
 import { Dialog, IconButton, Notice } from "./ui/controls.tsx";
 import { Icon } from "./ui/Icon.tsx";
+import { lazyView } from "./ui/lazy-view.ts";
 import { LoadingStatus, Skeleton } from "./ui/Skeleton.tsx";
 
-const AllProjects = lazy(() => import("./all/AllProjects.tsx"));
-const Analytics = lazy(() => import("./analytics/Analytics.tsx"));
-const Agents = lazy(() => import("./agents/Agents.tsx"));
-const BoardPage = lazy(() => import("./board/Board.tsx"));
-const Factory = lazy(() => import("./settings/Factory.tsx"));
+const views = {
+  agents: lazyView(() => import("./agents/Agents.tsx")),
+  all: lazyView(() => import("./all/AllProjects.tsx")),
+  analytics: lazyView(() => import("./analytics/Analytics.tsx")),
+  board: lazyView(async () => {
+    const board = await import("./board/Board.tsx");
+    if (current().page.choices.list === "2") await board.prepareGraph();
+    return board;
+  }),
+  inbox: undefined,
+  overview: undefined,
+  settings: lazyView(() => import("./settings/Factory.tsx")),
+};
 const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
 const Update = lazy(() => import("./shell/Update.tsx"));
+
+function wantsQueue({ page, target, missing }: ReturnType<typeof current>, connection: BoardSnapshot["connection"]) {
+  return (
+    page.page === "board" ||
+    page.section === "project" ||
+    !!target ||
+    (page.page === "overview" &&
+      page.choices.all !== "1" &&
+      !missing &&
+      ((connection.state === "loading" && new URLSearchParams(location.search).has("project")) ||
+        (connection.state === "shown" && !!connection.board.items.length)))
+  );
+}
+
+export async function prepareView(controller: BoardController) {
+  const route = current();
+  const { connection } = controller.getSnapshot();
+  controller.setQueueOpen(wantsQueue(route, connection));
+  const { page } = route;
+  if (connection.state === "shown") await views[page.choices.all === "1" ? "all" : page.page]?.prepare();
+}
 
 /**
  * What the pages show while no answer comes. The last answers stand as they were, and what was never read is on its way.
@@ -107,20 +137,16 @@ export function App({ controller, projects }: { controller: BoardController; pro
     (connection.state === "failed" && !late && ["offline", "no_answer"].includes(connection.problem));
   const allowed =
     connection.state === "shown" || (connection.state === "failed" && connection.problem !== "login_refused");
-  const { page, full, target, missing, setWish, pending } = useNavigation(controller);
+  const route = useNavigation(controller);
+  const { page, full, target, missing, setWish, pending } = route;
   const onBoard = page.page === "board";
   const agents = page.page === "agents";
   const inbox = page.page === "inbox";
   const [collapsed, collapse] = useState(false);
   const [mobile, open] = useState(false);
   const settings = page.page === "settings";
-  const overview = page.page === "overview" && page.choices.all !== "1" && !missing;
-  const wantQueue =
-    onBoard ||
-    page.section === "project" ||
-    !!target ||
-    (overview && connection.state === "shown" && !!connection.board.items.length);
-  useEffect(() => controller.setQueueOpen(wantQueue), [controller, wantQueue]);
+  const wantQueue = wantsQueue(route, connection);
+  useLayoutEffect(() => controller.setQueueOpen(wantQueue), [controller, wantQueue]);
   const previous = page.section === "project" ? snapshot.settings?.previous : undefined;
   const choices = options(list, page.page, previous);
   // Without a first project each read of the board is refused, which takes the list away until it is read again. The
@@ -137,10 +163,12 @@ export function App({ controller, projects }: { controller: BoardController; pro
   useEffect(() => (allowed ? listen() : undefined), [allowed]);
   const main = useRef<HTMLElement>(null);
   const title = missing ? "Page unavailable" : page.page.charAt(0).toUpperCase() + page.page.slice(1);
-  useEffect(() => {
-    // After a refusal the board is read afresh, and the list and the update beside it.
-    if (connection.state !== "loading")
-      projects.run(allowed ? "page" : connection.state === "failed" ? "refused" : "off");
+  useLayoutEffect(() => {
+    // The factory list can be read while the project's first board is on its way.
+    projects.run(
+      allowed || connection.state === "loading" ? "page" : connection.state === "failed" ? "refused" : "off",
+      connection.state === "loading",
+    );
     if (!allowed) open(false);
   }, [projects, allowed, connection.state]);
   // Each view asks only while it is open. What it read stays for the next visit, and goes with the login.
@@ -183,7 +211,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
     board?.projectId ??
     new URLSearchParams(location.search).get("project") ??
     previous?.projectId ??
-    (settings && list?.state === "listed" ? list.defaultProjectId : undefined) ??
+    (list?.state === "listed" ? list.defaultProjectId : undefined) ??
     "";
   const known = choices.find((p) => p.id === current)?.name ?? project?.name;
   // The ID stands for the name only once the list can't give one.
@@ -432,7 +460,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             {!inTicket && notice}
             {(begun || connection.state !== "loading") && global && (
               <Suspense fallback={outline}>
-                <Factory
+                <views.settings.Component
                   {...{ projects, snapshot, state, first, controller, choices, current, kept }}
                   section={page.section}
                 />
@@ -456,13 +484,15 @@ export function App({ controller, projects }: { controller: BoardController; pro
               !(begun && global) && outline
             ) : all ? (
               <Suspense fallback={outline}>
-                <AllProjects {...{ controller, state, current, choices, snapshot, page, kept }} />
+                <views.all.Component {...{ controller, state, current, choices, snapshot, page, kept }} />
               </Suspense>
             ) : page.page === "analytics" && !global && board ? (
-              <Suspense fallback={outline}>{!full && <Analytics {...{ page, controller, state, fresh }} />}</Suspense>
+              <Suspense fallback={outline}>
+                {!full && <views.analytics.Component {...{ page, controller, state, fresh }} />}
+              </Suspense>
             ) : agents && !global && board && data ? (
               <Suspense fallback={outline}>
-                <Agents
+                <views.agents.Component
                   key={board.projectId}
                   {...{ board, data, state, controller, name, snapshot, activity }}
                   covered={!!target}
@@ -470,7 +500,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               </Suspense>
             ) : onBoard && !global && board && data ? (
               <Suspense fallback={outline}>
-                <BoardPage
+                <views.board.Component
                   key={board.projectId}
                   {...{ board, data, controller, state }}
                   paused={version?.state === "waiting" || version?.state === "due"}

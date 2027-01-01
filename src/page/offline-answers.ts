@@ -229,7 +229,9 @@ export function offlineSession(named: string | null, sessionKey: () => string, a
             : query.kind === "research"
               ? query.id
               : undefined;
-        if (item === undefined || cacheableItems.has(item)) keepAnswer(scope, query, target, value, at);
+        // A queue can answer before the board identifies the default project.
+        const project = query.kind === "queue" && !target ? (value as ReadValues["queue"]).projectId : target;
+        if (item === undefined || cacheableItems.has(item)) keepAnswer(scope, query, project, value, at);
       };
     },
     forget() {

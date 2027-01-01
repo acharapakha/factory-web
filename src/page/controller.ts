@@ -429,7 +429,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       stopReceipts();
       connection = { state: "loading" };
     }
-    syncEffects();
+    syncEffects(false);
     throwAwayRest(problem);
     notify();
     if (connection.state === "loading") pollBoard();
@@ -484,7 +484,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     refusedOthers.clear();
     stopReceipts();
     presses = withoutRead(presses);
-    syncEffects();
+    syncEffects(false);
   }
 
   function reset(state: "loading" | "signed_out") {
@@ -610,7 +610,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
           };
       if (result.ok) left = { ...left, queue: queueState };
       // The queue alone can fail. When the whole factory is away, the page has to know it at once.
-      if (!result.ok && silentSince === undefined) pollBoardSoon();
+      if (!result.ok && connection.state === "shown" && silentSince === undefined) pollBoardSoon();
       if (queuePending && visible) {
         queuePending = false;
         pollQueue(false);
@@ -644,7 +644,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   }
 
   /** Reconciles item usage, open approval reads, and queue polling with the current screen and board. */
-  function syncEffects() {
+  function syncEffects(queueWhileLoading = true) {
     const board = connection.state === "shown" ? connection.board : undefined;
 
     if (!canList()) for (const cancel of listReads) cancel();
@@ -664,7 +664,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       pollNumbers();
     }
 
-    const wantQueue = board !== undefined && queueOpen;
+    const wantQueue =
+      started &&
+      queueOpen &&
+      (board !== undefined || (queueWhileLoading && connection.state === "loading" && source.hasSession?.() !== false));
     if (wantQueue && !queueActive) {
       queueActive = true;
       const saved = left.queue === undefined ? source.kept?.({ kind: "queue", askNow: false }) : undefined;
@@ -674,7 +677,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
           queue: { queue: saved.value, readAt: Date.parse(saved.at), failed: true, refreshing: false },
         };
       queueState = left.queue ? { ...left.queue, failed: failed || left.queue.failed } : EMPTY_QUEUE;
-      if (started && visible) pollQueue(false);
+      pollQueue(false);
     } else if (!wantQueue && queueActive) {
       queueActive = false;
       clearQueuePoll();
@@ -941,11 +944,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (saved && connection.state === "loading") {
         connection = { state: "shown", board: saved.value, problem: "offline", restored: true };
         silentSince = now;
-        syncEffects();
       }
       scheduleTick();
-      notify();
       pollBoard();
+      syncEffects();
+      notify();
     },
     stop() {
       if (!started) return;
@@ -968,6 +971,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (result.ok) {
         reset("loading");
         pollBoard();
+        syncEffects();
+        notify();
       }
       return result;
     },

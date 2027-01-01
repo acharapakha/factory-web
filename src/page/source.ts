@@ -82,6 +82,8 @@ export type ChangeHint = "board" | "queue" | "all" | "signed_out";
 
 export interface FactorySource {
   read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>>;
+  /** Whether there is a credential to try before the board answers. */
+  hasSession?(): boolean;
   /** A saved display answer, always older than a live read. */
   kept?<Q extends ReadQuery>(query: Q): Extract<ReadResult<Q["kind"]>, { ok: true }> | undefined;
   prepareOffline?(activity: () => OfflineActivity): Promise<void>;

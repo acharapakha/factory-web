@@ -148,6 +148,7 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
       if (hint !== false) emit(hint);
     },
     emit,
+    hasSession: () => signedIn,
     async endSession() {
       signedIn = false;
       return true;

@@ -10,7 +10,7 @@ export const boardRoute: ListRoute = { ...overview, page: "board" };
 export const inboxRoute: ListRoute = { ...overview, page: "inbox" };
 export const pageOf = (ticket: Target) => hashOf({ kind: "ticket", ticket });
 
-function current() {
+export function current() {
   const route = routeOf(location.hash);
   const list = route.kind === "page" ? route : routeOf(history.state?.list ?? "");
   const page = list.kind === "page" ? list : overview;
