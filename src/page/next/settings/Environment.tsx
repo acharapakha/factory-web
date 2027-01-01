@@ -1,4 +1,5 @@
 import type { EnvironmentSettings, ReportedEnvironment } from "../../../environment.ts";
+import { writeUnseen } from "../../visible-text.ts";
 
 export const SOURCES = ["image", "dockerfile", "devcontainer"] as const;
 export const STEPS = ["install", "build", "test"] as const;
@@ -108,6 +109,13 @@ export function Environment({
       </div>
     );
   }
+  // A literal escape must stay distinguishable from a character written out by the preview.
+  const proposal = current?.proposedInstructions;
+  const preview = proposal
+    ?.replace(/\\(?=u\{[0-9a-f]+\})/g, "\\u{5c}")
+    .split("\n")
+    .map(writeUnseen)
+    .join("\n");
   return (
     <section>
       <div className="section">
@@ -132,7 +140,7 @@ export function Environment({
           <section className="setting stack" aria-labelledby="setup-proposal">
             <h3 id="setup-proposal">Proposed setup</h3>
             <p>Tickets wait until you approve the proposed setup.</p>
-            <pre className="setupProposal">{current.proposedInstructions}</pre>
+            <pre className="setupProposal">{preview}</pre>
             {canChange ? (
               <div>
                 <button type="button" disabled={disabled} onClick={approveSetup}>

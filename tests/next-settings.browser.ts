@@ -1246,7 +1246,7 @@ for (const width of [1280, 400]) {
     const rows: ProjectRow[] = [shop];
     const { page, base, data, button, fits } = await setup(t, width, rows);
     data.operations = ["ChangeProject"];
-    const first = `RUN printf 'setup ✓'\nRUN echo ${"package".repeat(90)}\n`;
+    const first = `RUN printf 'setup ✓' # \u202eabc\u202c \\u{200b}\nRUN echo \u200b${"package".repeat(90)}\n`;
     const next = "RUN echo replacement\n";
     let proposal: string | undefined = first;
     const approvals: string[] = [];
@@ -1254,7 +1254,9 @@ for (const width of [1280, 400]) {
       route.fulfill({
         json: {
           revision: rows[0]?.revision,
-          environment: JSON.stringify({ run: "container", tools: "A CLI", proposedInstructions: proposal }),
+          environment: environmentText(
+            JSON.stringify({ run: "container", tools: "A CLI", proposedInstructions: proposal }),
+          ),
         },
       }),
     );
@@ -1275,7 +1277,10 @@ for (const width of [1280, 400]) {
     const waiting = page.getByText("Tickets wait until you approve the proposed setup.", { exact: true });
     const text = page.locator("pre");
     await waiting.waitFor();
-    assert.equal(await text.textContent(), first);
+    assert.equal(
+      await text.textContent(),
+      `RUN printf 'setup ✓' # \\u{202e}abc\\u{202c} \\u{5c}u{200b}\nRUN echo \\u{200b}${"package".repeat(90)}\n`,
+    );
     assert.deepEqual(approvals, []);
     await fits();
     await button("Approve setup").click();
