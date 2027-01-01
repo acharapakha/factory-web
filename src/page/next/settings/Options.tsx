@@ -36,7 +36,10 @@ interface Props {
 }
 
 export function Options({ projectId, board, rows, row, projects, request, fresh, blocked }: Props) {
-  const [error, setError] = useState("");
+  const [admissionError, setAdmissionError] = useState("");
+  const [projectError, setProjectError] = useState("");
+  const [teamsError, setTeamsError] = useState("");
+  const [agentDraft, setAgentDraft] = useState<{ model?: string; effort?: string }>({});
   const projectForm = useRef<HTMLFormElement>(null);
   const admission = board?.admission;
   const revision = row?.revision;
@@ -56,6 +59,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
   const editable = canChange && row?.state === "ready" && !!revision;
   const lead = board?.leadAgent;
   const agentOrigin = lead?.origin ? lead.origin.replaceAll("_", " ") : "recorded project setup";
+  const teamProblem = teamsError || (refused?.problem?.code === "team_not_found" ? projectText(refused) : "");
   const history = rows.filter((entry) => entry.changeOf === projectId && entry.state === "refused");
   const changeStatus = refused
     ? projectText(refused)
@@ -66,12 +70,17 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
         : undefined;
 
   useEffect(() => {
-    if (saved) projectForm.current?.reset();
+    if (saved) {
+      projectForm.current?.reset();
+      setAgentDraft({});
+    }
   }, [saved]);
 
   function save(action: SettingsAction) {
     if (busy || changeInProgress) return;
-    setError("");
+    setAdmissionError("");
+    setProjectError("");
+    setTeamsError("");
     void projects.saveSettings(action);
   }
 
@@ -82,7 +91,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
     const mode = fields.get("mode") === "auto" ? "auto" : "manual";
     const maxOpen = Number(fields.get("maxOpen"));
     if (!Number.isInteger(maxOpen) || maxOpen < 1 || maxOpen > 2_147_483_647) {
-      setError("Enter a whole number from 1 to 2,147,483,647 for concurrent tickets.");
+      setAdmissionError("Enter a whole number from 1 to 2,147,483,647.");
       return;
     }
     save({ kind: "set_admission", projectId, mode, maxOpen });
@@ -95,18 +104,20 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
     const value = (name: string) => String(fields.get(name) ?? "").trim();
     const teams = value("linearTeams");
     const linearTeams = teams.split(",").map((team) => team.trim());
-    const model = value("model");
-    const effort = value("effort");
+    const model = value("model") === lead?.model ? "" : value("model");
+    const effort = value("effort") === lead?.effort ? "" : value("effort");
     const workType = value("workType");
     if (!teams && !model && !effort && !workType) {
-      setError("Enter at least one setting to change.");
+      setTeamsError("");
+      setProjectError("Change at least one setting.");
       return;
     }
     if (
       teams &&
       (linearTeams.length > 20 || linearTeams.some((team) => !team) || new Set(linearTeams).size !== linearTeams.length)
     ) {
-      setError("Enter up to 20 distinct team names or keys, separated by commas.");
+      setProjectError("");
+      setTeamsError("Enter up to 20 distinct team names or keys, separated by commas.");
       return;
     }
     save({
@@ -121,6 +132,18 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
   }
 
   const disableChange = !fresh || blocked || busy || changeInProgress;
+  const result =
+    outcome?.state === "refused"
+      ? (outcome.reason ?? refusal(outcome.code))
+      : unknown
+        ? "The factory has not confirmed the result. Reload and check the factory before sending another change."
+        : request && !outcome
+          ? "Sending settings…"
+          : request?.kind === "set_admission" && outcome?.state === "done"
+            ? "Start policy saved."
+            : changeStatus;
+  const admissionResult = request?.kind === "set_admission" ? result : undefined;
+  const projectResult = projectError || (request?.kind === "change_project" ? result : undefined);
   return (
     <>
       <form id="project-options" ref={projectForm} onSubmit={saveProject} />
@@ -129,7 +152,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
           <h2>Work</h2>
         </div>
         <div className="surface rows">
-          <div className="row wrap">
+          <div className="row wrap setting">
             <div className="grow">
               <strong>Start policy</strong>
               <p className="small">
@@ -143,55 +166,70 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
               )}
             </div>
             {canSet && (
-              <form
-                className="row wrap"
-                key={`${admission.mode}/${admission.maxOpen}`}
-                onSubmit={saveAdmission}
-                noValidate
-              >
-                <label className="stack">
+              <form className="row wrap" onSubmit={saveAdmission} noValidate>
+                <label className="stack" key={admission.mode}>
                   Automatic start
                   <select name="mode" defaultValue={admission.mode} disabled={!fresh || busy}>
                     <option value="auto">Automatic</option>
                     <option value="manual">Manual</option>
                   </select>
                 </label>
-                <label className="stack">
+                <label className="stack" key={admission.maxOpen}>
                   Concurrent tickets
-                  <input name="maxOpen" type="number" defaultValue={admission.maxOpen} disabled={!fresh || busy} />
+                  <input
+                    name="maxOpen"
+                    type="number"
+                    defaultValue={admission.maxOpen}
+                    disabled={!fresh || busy}
+                    aria-invalid={!!admissionError}
+                    aria-describedby={admissionError ? "places-error" : undefined}
+                    onChange={() => setAdmissionError("")}
+                  />
+                  {admissionError && (
+                    <span id="places-error" className="small red" role="alert">
+                      {admissionError}
+                    </span>
+                  )}
                 </label>
-                <button type="submit" disabled={!fresh || busy}>
-                  Save start policy
-                </button>
+                <div className="row wrap">
+                  <button type="submit" disabled={!fresh || busy || changeInProgress}>
+                    Save start policy
+                  </button>
+                  {admissionResult && <Notice>{admissionResult}</Notice>}
+                </div>
               </form>
             )}
           </div>
-          <div className="row wrap">
+          <div className="row wrap setting">
             <div className="grow">
               <strong>Tracker teams</strong>
               <p className="small">Choose which teams supply new tickets after the project restarts.</p>
-              <p className="small">
-                {row?.linearTeam ? `At addition: ${row.linearTeam}. ` : ""}Current teams are in the project file.
-              </p>
+              <p className="small">Current teams are in the project file.</p>
             </div>
             {editable && (
-              <input
-                form="project-options"
-                aria-label="Tracker teams"
-                name="linearTeams"
-                placeholder="Team names or keys, comma-separated"
-                disabled={disableChange}
-              />
+              <div className="stack">
+                <input
+                  form="project-options"
+                  aria-label="Tracker teams"
+                  name="linearTeams"
+                  placeholder="Team names or keys, comma-separated"
+                  disabled={disableChange}
+                  aria-invalid={!!teamProblem}
+                  aria-describedby={teamProblem ? "teams-error" : undefined}
+                />
+                {teamProblem && (
+                  <span className="small red" id="teams-error" role="alert">
+                    {teamProblem}
+                  </span>
+                )}
+              </div>
             )}
           </div>
-          <div className="row wrap">
+          <div className="row wrap setting">
             <div className="grow">
               <strong>Work type</strong>
               <p className="small">Choose the workflow for new tickets after the project restarts.</p>
-              <p className="small">
-                {row?.setup?.workType ? `At addition: ${row.setup.workType}. ` : ""}Current work type is in the project
-                file.
-              </p>
+              <p className="small">Current work type is in the project file.</p>
             </div>
             {editable && (
               <input
@@ -210,66 +248,52 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
           <h2>Agents</h2>
         </div>
         <div className="surface rows">
-          <div className="row wrap">
-            <div className="grow">
-              <strong>Model</strong>
-              <p className="small">Choose the lead agent’s model for new tickets after the project restarts.</p>
-              <p className="small">
-                {lead ? (
-                  <>
-                    <strong>{lead.model}</strong> · {agentOrigin}
-                  </>
-                ) : (
-                  "Lead model unavailable in the factory response."
+          {(["model", "effort"] as const).map((field) => {
+            const label = field === "model" ? "Model" : "Effort";
+            return (
+              <div className="row wrap setting" key={field}>
+                <div className="grow">
+                  <strong>{label}</strong>
+                  <p className="small">
+                    {field === "model"
+                      ? "Choose the lead agent’s model for new tickets after the project restarts."
+                      : "Choose the lead agent’s reasoning effort for new tickets after the project restarts."}
+                  </p>
+                  <p id={`${field}-help`} className="small">
+                    {editable && `Type the ${field} ID. The factory doesn’t provide a list of choices. `}
+                    {lead
+                      ? editable
+                        ? `Source: ${agentOrigin}.`
+                        : `${lead[field]} · ${agentOrigin}`
+                      : "The factory didn’t report the current value."}
+                  </p>
+                </div>
+                {editable && (
+                  <input
+                    form="project-options"
+                    aria-label={label}
+                    aria-describedby={`${field}-help`}
+                    name={field}
+                    value={agentDraft[field] ?? lead?.[field] ?? ""}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      setAgentDraft((draft) => ({ ...draft, [field]: value }));
+                    }}
+                    disabled={disableChange}
+                  />
                 )}
-              </p>
-            </div>
-            {editable && (
-              <input
-                form="project-options"
-                aria-label="Model"
-                name="model"
-                placeholder="Model ID"
-                disabled={disableChange}
-              />
-            )}
-          </div>
-          <div className="row wrap">
-            <div className="grow">
-              <strong>Effort</strong>
-              <p className="small">
-                Choose the lead agent’s reasoning effort for new tickets after the project restarts.
-              </p>
-              <p className="small">
-                {lead ? (
-                  <>
-                    <strong>{lead.effort}</strong> · {agentOrigin}
-                  </>
-                ) : (
-                  "Lead effort unavailable in the factory response."
-                )}
-              </p>
-            </div>
-            {editable && (
-              <input
-                form="project-options"
-                aria-label="Effort"
-                name="effort"
-                placeholder="Effort ID"
-                disabled={disableChange}
-              />
-            )}
-          </div>
+              </div>
+            );
+          })}
         </div>
       </section>
       {editable ? (
         <div className="row wrap">
-          <p className="small grow">
-            Fill only the project settings you want to change. Replacing teams requires the full list.
-          </p>
+          <p className="small grow">Replacing teams requires the full list.</p>
           <button type="submit" className="primary" form="project-options" disabled={disableChange}>
             Save project settings
           </button>
+          {(teamProblem || projectResult) && <Notice>{teamProblem ? "Check Tracker teams." : projectResult}</Notice>}
         </div>
       ) : (
         <p className="small">
@@ -282,17 +306,8 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
           )}
         </p>
       )}
-      <div role="status">
-        {error ||
-          (outcome?.state === "refused"
-            ? (changeStatus ?? refusal(outcome.code))
-            : unknown
-              ? "The factory has not confirmed the result. Reload and check the factory before sending another change."
-              : request && !outcome
-                ? "Sending settings…"
-                : (changeStatus ??
-                  (outcome?.state === "done" && request?.kind === "set_admission" ? "Start policy saved." : "")))}
-      </div>
+      {!editable && projectResult && <Notice>{projectResult}</Notice>}
+      {!canSet && admissionResult && <Notice>{admissionResult}</Notice>}
       {history
         .filter((entry) => entry !== refused)
         .map((entry) => (

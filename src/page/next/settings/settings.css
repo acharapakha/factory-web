@@ -21,7 +21,8 @@
   width: 100%;
   margin: 7px 0;
 }
-.addition [aria-invalid="true"] {
+.addition [aria-invalid="true"],
+.projectSettings [aria-invalid="true"] {
   border-color: currentColor;
   color: light-dark(#b8293e, #ff97a6);
 }
@@ -62,7 +63,6 @@
 .projectEntry:has(.projectName:hover) {
   background: var(--soft);
 }
-.projectEntry span[title],
 .projectEntry button {
   position: relative;
 }
@@ -110,6 +110,16 @@
   .projectSettings dl {
     grid-template-columns: 1fr;
     gap: 4px;
+  }
+  .projectSettings .setting,
+  .projectSettings .setting form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .projectSettings .setting input,
+  .projectSettings .setting select {
+    width: 100%;
+    min-width: 0;
   }
   .projectSettings dd + dt {
     margin-top: 8px;

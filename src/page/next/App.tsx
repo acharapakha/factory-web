@@ -178,19 +178,20 @@ export function App({ controller, projects }: { controller: BoardController; pro
   if (opened !== historical) keep(historical);
   const ticket =
     target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? "Ticket");
-  useEffect(() => {
-    document.title = allowed || loading ? `${ticket ?? title} · Factory` : "Factory";
-  }, [allowed, loading, title, ticket]);
-  if (connection.state === "signed_out") {
-    if (mobile) open(false);
-    return <SignIn controller={controller} ended={!!connection.ended} />;
-  }
-  const data = board && summary(board, now, fresh, page.choices.oldest === "1");
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
   const known = choices.find((p) => p.id === current)?.name ?? project?.name;
   // The ID stands for the name only once the list can't give one.
   const naming = !known && !list && !problem;
   const name = known ?? (naming ? "Project" : current || "Choose project");
+  const pageTitle = settings && page.section === "project" ? name : title;
+  useEffect(() => {
+    document.title = allowed || loading ? `${ticket ?? pageTitle} · Factory` : "Factory";
+  }, [allowed, loading, pageTitle, ticket]);
+  if (connection.state === "signed_out") {
+    if (mobile) open(false);
+    return <SignIn controller={controller} ended={!!connection.ended} />;
+  }
+  const data = board && summary(board, now, fresh, page.choices.oldest === "1");
 
   const first = !missing && !settings && (settingUp === page || (firstRun && (!!list || !board)));
   const global = settings || first;
@@ -377,7 +378,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
           <header>
             <div className="row heading">
               {menu}
-              <h1 tabIndex={-1}>{title}</h1>
+              <h1 tabIndex={-1}>{pageTitle}</h1>
               {!global &&
                 (!all && (naming || (loading && !current)) ? (
                   <span className="muted single">
