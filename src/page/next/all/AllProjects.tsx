@@ -141,7 +141,7 @@ export default function AllProjects(props: Props) {
                 <span className="key">{row.ticket}</span>
                 {run && <span className="muted small">{run}</span>}
               </span>
-              <strong>{row.title || "Title unknown"}</strong>
+              {row.title && <strong>{row.title}</strong>}
               {step && (
                 <span className="sub">
                   Agent · <bdi>“{step}”</bdi>

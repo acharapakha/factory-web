@@ -60,7 +60,7 @@ interface CardFacts {
   readonly says: string;
   readonly next?: string;
   readonly note?: string;
-  /** The factory is backing off after consecutive rounds without progress. */
+  /** The factory is backing off. Stage visits carry times and checkpoints but no failure outcomes. */
   readonly retryBackoff?: true;
   readonly way?: Way;
   /** Whether its agent asks something that can be read on the item's page. */

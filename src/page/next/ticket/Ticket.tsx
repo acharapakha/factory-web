@@ -156,7 +156,11 @@ export default function Ticket(props: Props) {
   });
   const status = card && (
     <div className={["stuck", "failed"].includes(card.state) ? "surface pad reason" : ""}>
-      {card.retryBackoff ? <p>At least 2 tries without progress · Latest reason: {card.says}</p> : card.says}
+      {card.retryBackoff ? (
+        <p>Latest reason · {card.says} · Check the factory logs for the first failure and total tries.</p>
+      ) : (
+        card.says
+      )}
       {/* An old answer must not say that nobody is needed. What a resume loses stays. */}
       {card.next &&
         (fresh || card.way === "resume" || openedFromSnapshot) &&
