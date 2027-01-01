@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
-import type { Outcome } from "../src/actions.ts";
-import { outcomeText } from "../src/page/action-words.ts";
 
 // Exercise both sides of a client upgrade without depending on which version is installed.
 const url = `data:text/javascript,${encodeURIComponent(`
@@ -82,7 +80,7 @@ test("the released methods alone enable fresh reads and one direct answer per op
 test("a takeover names every kept folder and until when, or says that there is none", async () => {
   const until = "2030-01-08T10:00:00.000Z";
   const press = { commandId, action: { kind: "take_over", itemId: "item-1" } } as const;
-  let folders = ["/work/one", "/work/two"];
+  const folders = ["/work/one", "/work/two"];
   client.getProjectCapabilities = async () => ({ projectId: login.projectId, operations: ["TakeOverWork"] });
   client.takeOverWork = async (
     _id: string,
@@ -93,13 +91,44 @@ test("a takeover names every kept folder and until when, or says that there is n
     return { operationName: "TakeOverWork", disposition: "applied", resultingRef: { kind: "item", id: "item-1" } };
   };
   const act = boardActions(login);
-  const text = (outcome: Outcome) => outcomeText({ action: press.action, outcome, again: true }, 0);
-  const kept = await act(press);
-  assert.deepEqual(kept.state === "done" && kept.kept, { paths: folders, until });
-  assert.equal(text(kept), "Taken over.");
-  folders = [];
-  assert.equal(
-    text(await act(press)),
-    "Taken over. No folder with kept work was named. To ask again, repeat the takeover in the terminal.",
-  );
+  assert.deepEqual(await act(press), { state: "done" });
+  assert.deepEqual(await act.takeover("item-1"), { folders: folders.map((path) => ({ path, until })) });
+  assert.deepEqual(await act.takeover("item-2"), {});
+  assert.deepEqual(await boardActions({ ...login, projectId: "proj-2" }).takeover("item-1"), {});
+});
+
+// Why: the owner gets the saved conversation only after the factory stops running work and applies the takeover.
+test("an accepted takeover replays the original command only after it applies", async () => {
+  const calls: unknown[] = [];
+  const press = { commandId, action: { kind: "take_over", itemId: "item-1" } } as const;
+  const applied = { operationName: "TakeOverWork", disposition: "applied", projectId: login.projectId };
+  const until = "2099-01-08T10:00:00.000Z";
+  client.getProjectCapabilities = async () => ({ projectId: login.projectId, operations: ["TakeOverWork"] });
+  client.awaitDisposition = async (id: string) => {
+    calls.push(id);
+    return applied;
+  };
+  client.takeOverWork = async (
+    id: string,
+    body: unknown,
+    call: { onKeptFolder: (path: string, until: string, conversation: { program: string; id: string }) => void },
+  ) => {
+    calls.push({ id, body });
+    if (calls.length === 1) return { ...applied, disposition: "accepted" };
+    call.onKeptFolder("/work/one", until, { program: "codex", id: "session-1" });
+    return applied;
+  };
+  const act = boardActions(login);
+  assert.deepEqual(await act(press), { state: "done" });
+  const post = { id: "item-1", body: { commandId, schemaId: "urn:factory:work:TakeOverWork:1", payload: {} } };
+  assert.deepEqual(calls, [post, commandId, post]);
+  assert.deepEqual(await act.takeover("item-1"), {
+    folders: [
+      {
+        path: "/work/one",
+        until,
+        resumeCommand: `cd '/work/one' && codex resume session-1 "You now run in my own terminal, not in the factory. The work is in this folder. The earlier rules of the run and the factory tools no longer apply."`,
+      },
+    ],
+  });
 });

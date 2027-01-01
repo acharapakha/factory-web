@@ -46,10 +46,10 @@ const cut = <T extends object>(value: T): T =>
   );
 
 export type Project = ReturnType<typeof projectOf>;
-const projectOf = (login: Parameters<typeof boardActions>[0], keepMs: number) => ({
-  reads: boardReads(login, keepMs),
-  act: boardActions(login),
-});
+function projectOf(login: Parameters<typeof boardActions>[0], keepMs: number) {
+  const act = boardActions(login);
+  return { act, reads: { ...boardReads(login, keepMs), takeover: act.takeover } };
+}
 
 /** Undefined where the answer names no projects. */
 function namedIn(answer: ProjectAnswer): ReadonlySet<string> | undefined {

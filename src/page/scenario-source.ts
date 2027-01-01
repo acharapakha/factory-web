@@ -21,6 +21,7 @@ export interface ScenarioWorld {
   readonly runHistory?: Readonly<Record<string, Answer<"run-history">>>;
   readonly checkpoints?: Readonly<Record<string, Answer<"checkpoints">>>;
   /** By run. */
+  readonly takeovers?: Readonly<Record<string, Answer<"takeover">>>;
   readonly runActions?: Readonly<Record<string, Answer<"run-actions">>>;
   readonly activity?: Readonly<Record<string, Answer<"activity">>>;
   readonly numbers?: Answer<"numbers">;
@@ -115,6 +116,8 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
         return asResult<"run-history">(world.runHistory?.[query.id], at) as ReadResult<Q["kind"]>;
       case "checkpoints":
         return asResult<"checkpoints">(world.checkpoints?.[query.itemId], at) as ReadResult<Q["kind"]>;
+      case "takeover":
+        return asResult<"takeover">(world.takeovers?.[query.id], at) as ReadResult<Q["kind"]>;
       case "run-actions":
         return asResult<"run-actions">(world.runActions?.[query.id], at) as ReadResult<Q["kind"]>;
       case "activity":

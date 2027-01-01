@@ -50,6 +50,7 @@ const vocabulary = {
   start: ["start restart retry", "again"],
   pull: ["pull pr github", "open request"],
   cancel: ["cancel", "run"],
+  take_over: ["take takeover", "over ticket"],
   open: ["open", "ticket"],
 } as const;
 
@@ -86,11 +87,11 @@ export function resolve<C extends TicketCommand, P extends { label: string; grou
       .flatMap((t): (C | Destination)[] =>
         command === "open"
           ? [{ ...t, label: `Open ${t.label}` }]
-          : commands(t, true).filter((c) => c.action.kind === command && !c.disabled),
+          : commands(t, true).filter((c) => c.action.kind === command && (!c.disabled || command === "take_over")),
       );
     return {
       rows,
-      first: rows.length === 1 ? 0 : -1,
+      first: rows.length === 1 && rows[0] && !("disabled" in rows[0] && rows[0].disabled) ? 0 : -1,
       message: rows.length ? undefined : "No tickets match this command right now.",
     };
   }
@@ -124,7 +125,7 @@ export function resolve<C extends TicketCommand, P extends { label: string; grou
     if (!ticket) return { rows: defaults, first: defaults.length ? 0 : -1 };
     const rows = offered.filter((c) => c.action.kind !== "cancel");
     if (link) return { ticket, rows: [link, ...rows], first: 0 };
-    const first = rows.findIndex((c) => !c.disabled && c.action.kind !== "stop");
+    const first = rows.findIndex((c) => !c.disabled && c.action.kind !== "stop" && c.action.kind !== "take_over");
     return { ticket, rows, first, message: rows.length ? undefined : "No commands here, so try a ticket or page." };
   }
   const actions = offered.filter((c) => fits(c.action.kind));

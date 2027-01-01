@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useReducer, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useReducer, useState } from "react";
 import { HEARD, RISK, TEXT_LIMIT } from "../../action-words.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { DraftTarget } from "../../drafts.ts";
 import { busyFor } from "../../presses.ts";
 import { askedOn, type Card } from "../../view.ts";
-import { type Pending, type RunAction, runDisabled, writerFor } from "../shell/ticket-commands.ts";
+import { type Pending, type RunAction, runDisabled, takeoverButton, writerFor } from "../shell/ticket-commands.ts";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { stopped } from "../words.ts";
@@ -24,24 +24,43 @@ export type Controls = {
 export function TakeOver({ ticket, status, ...props }: Controls & { ticket: string; status: string }) {
   const { controller, state, fresh, itemId } = props;
   const [asked, ask] = useState(false);
-  if (
-    state.connection.state !== "shown" ||
-    !state.connection.board.operations?.includes("TakeOverWork") ||
-    (status !== "failed" && status !== "cancelled")
-  )
-    return null;
-  const action = { kind: "take_over", itemId } as const;
-  const disabled = !fresh || busyFor(state.sent, itemId)(action);
+  const reasonId = useId();
+  const { pending } = props;
+  useLayoutEffect(() => {
+    if (pending?.action.kind === "take_over" && pending.action.itemId === itemId) {
+      pending.take();
+      ask(true);
+    }
+  }, [pending, itemId]);
+  const button = takeoverButton(state, fresh, itemId, status);
+  if (!button) return null;
+  const { action, reason } = button;
+  const disabled = !!reason;
   return (
     <>
-      <button type="button" disabled={disabled} onClick={() => ask(true)}>
-        Take over
-      </button>
+      <div className="row wrap">
+        <button
+          type="button"
+          disabled={disabled}
+          aria-describedby={reason ? reasonId : undefined}
+          onClick={() => ask(true)}
+        >
+          Take over
+        </button>
+        {reason && (
+          <span className="small" id={reasonId}>
+            {reason}
+          </span>
+        )}
+      </div>
       {asked && (
         <Dialog title={`Take over · ${ticket}?`} close={() => ask(false)}>
           <div className="stack">
-            <p>Once you take over, the factory won’t start this ticket again.</p>
-            {!fresh && <Notice>Out of date. Wait for a fresh board.</Notice>}
+            <p>
+              The factory stops the agent if it is running, hands the work over to you, and frees the slot. The factory
+              won’t continue this ticket on its own.
+            </p>
+            {reason && <Notice>{reason}</Notice>}
             <div className="row">
               <button
                 type="button"

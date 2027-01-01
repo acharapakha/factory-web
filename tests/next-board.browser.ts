@@ -135,6 +135,7 @@ test("taken-over tickets have their own group on Overview and Board", async (t) 
     assert.equal(await progress.getByText("With the owner").count(), 0);
     await ticket.click();
     const details = page.getByRole("dialog");
+    await details.getByRole("region", { name: "Takeover handoff" }).waitFor();
     await details.getByText("Taken over", { exact: true }).waitFor();
     await details.getByText("The tracker’s state is unknown for taken-over tickets.").waitFor();
   }

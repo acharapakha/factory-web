@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { BoardController } from "../../controller.ts";
 import { useDetail } from "../ui/detail.ts";
 
@@ -7,7 +7,15 @@ function selectCommand(field: HTMLInputElement | null) {
   field?.select();
 }
 
-export function CopyCommand({ command, name }: { command: string; name: string }) {
+export function CopyCommand({
+  command,
+  name,
+  describedBy,
+}: {
+  command: string;
+  name: string;
+  describedBy?: string | undefined;
+}) {
   const [state, set] = useState<"ready" | "copying" | "copied" | "manual">("ready");
   useEffect(() => {
     if (state !== "copied") return;
@@ -15,7 +23,7 @@ export function CopyCommand({ command, name }: { command: string; name: string }
     return () => clearTimeout(timer);
   }, [state]);
   async function copy() {
-    if (state === "copying") return;
+    if (state === "copying" || describedBy) return;
     set("copying");
     try {
       await navigator.clipboard.writeText(command);
@@ -26,7 +34,14 @@ export function CopyCommand({ command, name }: { command: string; name: string }
   }
   return (
     <>
-      <button type="button" className="copyCommand" onClick={copy} aria-live="polite">
+      <button
+        type="button"
+        className="copyCommand"
+        onClick={copy}
+        aria-live="polite"
+        disabled={!!describedBy}
+        aria-describedby={describedBy}
+      >
         {state === "copied" ? "Copied" : `Copy ${name}`}
       </button>
       {state === "manual" && <input ref={selectCommand} aria-label={name} readOnly value={command} />}
@@ -40,14 +55,21 @@ interface Props {
   itemId: string;
   runId: string;
   asOf: string;
+  reason?: string | undefined;
 }
 
-export function RunTools({ label, controller, itemId, runId, asOf }: Props) {
-  const actions = useDetail(controller, "run-actions", runId, asOf);
+export function RunTools({ label, controller, itemId, runId, asOf, reason }: Props) {
+  const id = useId();
+  const read = useDetail(controller, "run-actions", runId, asOf);
+  // A read between turns can omit controls that the active run offered.
+  const [last, remember] = useState(read);
+  if (!reason && read !== last) remember(read);
+  const actions = reason ? (last ?? read) : read;
+  const describedBy = reason ? id : undefined;
   const [opening, setOpening] = useState(false);
   const [message, show] = useState<string>();
   async function open() {
-    if (!actions?.canOpen || opening) return;
+    if (!actions?.canOpen || opening || reason) return;
     setOpening(true);
     show(undefined);
     const answer = await controller.actImmediate({ kind: "open_folder", itemId, runId });
@@ -65,13 +87,20 @@ export function RunTools({ label, controller, itemId, runId, asOf }: Props) {
     <span role="group" aria-label={label} className="runTools">
       <span className="row wrap">
         <strong>{label}</strong>
-        {command && <CopyCommand key={command} command={command} name="attach command" />}
+        {command && <CopyCommand key={command} command={command} name="attach command" describedBy={describedBy} />}
         {actions?.canOpen && (
-          <button type="button" aria-disabled={opening} onClick={open}>
+          <button
+            type="button"
+            aria-disabled={opening}
+            disabled={!!reason}
+            aria-describedby={describedBy}
+            onClick={open}
+          >
             Open run folder
           </button>
         )}
       </span>
+      {reason && <span id={id}>{reason}</span>}
       {actions?.attachHidden && <span>The board can’t show the attach command without changing it.</span>}
       <span role="status">{message}</span>
     </span>

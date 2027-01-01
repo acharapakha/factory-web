@@ -10,7 +10,7 @@ import type { ReadValues } from "../../source.ts";
  * old board then holds back each press. A panel showing a saved answer can also wait through failures until its first
  * successful read. A slow read ends before the next one begins.
  */
-export function useDetail<K extends "step" | "manual" | "research" | "run-actions" | "chat">(
+export function useDetail<K extends "step" | "manual" | "research" | "run-actions" | "chat" | "takeover">(
   controller: BoardController,
   kind: K,
   id: string,

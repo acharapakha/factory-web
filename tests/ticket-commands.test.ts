@@ -74,6 +74,7 @@ test("the palette resolves a ticket, then its actions, then places", () => {
   const readyLabel = `${tracker.key} · Ready`;
   const seven = shared.map((t) => t.ticket.key);
   const stop = "Stop agent…";
+  const takeover = "Take over…";
   const tell = "Tell the agent…";
   const review = "Review the change…";
   const pull = "Open pull request";
@@ -81,8 +82,9 @@ test("the palette resolves a ticket, then its actions, then places", () => {
   const none = undefined;
   // Why: keys, titles, run names and projects can all contain the very words that name actions.
   const cases: [string, string | undefined, string[], string | undefined][] = [
-    ["12", none, [open, stop], open],
-    ["ticket-12", none, [open, stop], open],
+    ["12", none, [open, takeover, stop], open],
+    ["take over 12", none, [takeover], none],
+    ["ticket-12", none, [open, takeover, stop], open],
     ["ticket 12", none, [open, old, title, "ticket-12"], open],
     ["12 stop", none, [stop], stop],
     ["12 sto", none, [stop], stop],
@@ -133,7 +135,7 @@ test("the palette resolves a ticket, then its actions, then places", () => {
     ["cancel run", "work", ["Cancel run…", "Cancel run…"], none],
     ["start ready", none, ["Start…"], "Start…"],
     ["open pull request build", none, [pull], pull],
-    ["", "build", [...runs, pull], pull],
+    ["", "build", [takeover, ...runs, pull], pull],
     ["", "done", [], none],
   ];
   for (const [query, itemId, labels, picked] of cases) {
@@ -196,8 +198,11 @@ test("only the open ticket can restart a cancelled or settled attempt absent fro
   for (const status of ["cancelled", "failed"] as const) {
     const state = { ...snapshot({ items: [itemRow("work", "TICKET-12", "Fix the export", status)] }), queue };
     for (const onBoard of [true, false]) {
-      assert.deepEqual(ticketCommands(state, work, onBoard), []);
-      assert.equal(ticketCommands({ ...state, itemId: "work" }, work, onBoard)[0]?.action.kind, "start");
+      assert.ok(!ticketCommands(state, work, onBoard).some(({ action }) => action.kind === "start"));
+      assert.equal(
+        ticketCommands({ ...state, itemId: "work" }, work, onBoard).some(({ action }) => action.kind === "start"),
+        true,
+      );
     }
   }
 });
@@ -238,11 +243,11 @@ test("commands follow the request, writer, project operations and pending stop",
   const rows = ticketCommands({ ...state, itemId: "work", told }, work, false);
   assert.deepEqual(
     rows.map((r) => r.label),
-    ["Review the change…", "Tell the agent…", "Stop agent…"],
+    ["Review the change…", "Take over…", "Tell the agent…", "Stop agent…"],
   );
   assert.deepEqual(
     ticketCommands({ ...snapshot({ operations: [] }), told }, work, false).map((r) => r.label),
-    ["Cancel run…"],
+    ["Take over…", "Cancel run…"],
   );
   const action = rows.at(-1)?.action;
   assert.ok(action?.kind === "stop");

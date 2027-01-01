@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import type { BoardController } from "../controller.ts";
 import { hashOf, type Route, routeOf } from "../routes.ts";
-import { offered, ticketCommands, type Wish } from "./shell/ticket-commands.ts";
+import type { Wish } from "./shell/ticket-commands.ts";
 
 export type ListRoute = Extract<Route, { kind: "page" }>;
 export type Target = Extract<Route, { kind: "ticket" }>["ticket"];
@@ -71,7 +71,7 @@ export function useNavigation(controller: BoardController) {
     state &&
     state.itemId === wish.ticket.itemId &&
     (wish.ticket.itemId || (onBoard && route.page.choices.q === wish.ticket.key)) &&
-    offered(ticketCommands(state, wish.ticket, onBoard), wish.action);
+    wish.offered(state, onBoard);
   if (wish && !valid) setWish(undefined);
   useLayoutEffect(() => {
     history.scrollRestoration = "manual";

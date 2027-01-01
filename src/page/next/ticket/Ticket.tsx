@@ -4,6 +4,7 @@ import type { Decisions } from "../../decisions.ts";
 import { endWord } from "../../numbers.ts";
 import { PROBLEMS, PullRequest, TrackerLink } from "../../parts.tsx";
 import { recordedEnd } from "../../periods.ts";
+import { actionKey } from "../../presses.ts";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf, type Tab } from "../../routes.ts";
 import { WORKING } from "../../run-state.ts";
@@ -26,6 +27,7 @@ import { Question } from "./Question.tsx";
 import { RunTools } from "./RunTools.tsx";
 import "./ticket.css";
 
+const Handoff = lazy(() => import("./Handoff.tsx"));
 const Live = lazy(() => import("./Live.tsx"));
 const TicketSteps = lazy(async () => ({ default: (await import("../overview/Manual.tsx")).TicketSteps }));
 const Research = lazy(() => import("./Research.tsx"));
@@ -53,10 +55,18 @@ export default function Ticket(props: Props) {
   const { board, state, page, target, full, name, toggle, controller, fresh, itemId, inbox } = props;
   const item = itemOf(board, itemId, inbox.now);
   const { card, open } = item;
-  function agentControls(runId: string, name: string) {
+  function agentControls(runId: string, name: string, phase: string) {
     const { live } = state;
     const current = live.state === "read" && live.activity.runId === runId ? live.activity : undefined;
-    if (!board.runTools || (current && !WORKING.includes(current.phase))) return;
+    if (!board.runTools) return;
+    const runPhase = phase === "idle" ? phase : (current?.phase ?? phase);
+    const reason = !fresh
+      ? "Wait for a fresh board."
+      : runPhase === "idle"
+        ? "The agent is between turns."
+        : !WORKING.includes(runPhase)
+          ? "The agent is unavailable in this run phase."
+          : undefined;
     const role = live.state === "read" && !live.old && current?.role;
     return (
       <RunTools
@@ -65,6 +75,7 @@ export default function Ticket(props: Props) {
         itemId={itemId}
         runId={runId}
         asOf={board.asOf}
+        reason={reason}
       />
     );
   }
@@ -78,6 +89,11 @@ export default function Ticket(props: Props) {
   const { historical } = props;
   const url = trackerUrl(trackerOf(board, state.queue), card?.ticket ?? historical?.ticket);
   const record = historical && recordedEnd(historical);
+  const takeover = state.sent[actionKey({ kind: "take_over", itemId })]?.outcome;
+  const taken =
+    statusOfItem?.status === "taken_over" ||
+    record?.end === "taken_over" ||
+    (takeover !== "sending" && takeover?.state === "done");
   const onBoard = page.page === "board";
   const allowStart = !card || canRestart(state, card, onBoard, fresh);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -261,6 +277,14 @@ export default function Ticket(props: Props) {
             </Notice>
           )}
           {status}
+          {taken && (
+            <Suspense fallback={<Notice>Waiting for handoff details…</Notice>}>
+              <Handoff
+                {...props}
+                at={statusOfItem?.status === "taken_over" ? statusOfItem.lastTransitionAt : undefined}
+              />
+            </Suspense>
+          )}
           {card?.agentWork && <AgentWorkStatus work={card.agentWork} told={card} controls={agentControls} />}
           <Results
             {...props}
@@ -365,18 +389,18 @@ export default function Ticket(props: Props) {
             </div>
             {full && tab !== 0 && timeline}
           </div>
+          {(statusOfItem || historical) && (
+            <TakeOver
+              {...props}
+              key={itemId}
+              ticket={card?.ticket ?? historical?.ticket ?? itemId}
+              status={statusOfItem?.status ?? historical?.status ?? "unknown"}
+            />
+          )}
         </div>
       </div>
       <footer ref={attach} className="dock stack">
         {card && <WorkDock {...props} chat={tab === 4} allowStart={allowStart} card={card} />}
-        {(statusOfItem || historical) && (
-          <TakeOver
-            {...props}
-            key={item.step ?? historical?.status}
-            ticket={card?.ticket ?? historical?.ticket ?? itemId}
-            status={statusOfItem?.status ?? historical?.status ?? "unknown"}
-          />
-        )}
       </footer>
     </>
   );

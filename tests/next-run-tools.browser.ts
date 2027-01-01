@@ -33,6 +33,10 @@ Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
  if(window.copied)throw new Error("Copy denied");
  window.copied=text;
 }}});
+window.between=()=>{
+ item.status.tasks.items[0].run.phase="idle";
+ source.update({board:{...board,asOf:new Date(now+1).toISOString()},activity:{"run-item-1":{...sampleActivity([],{runId:"run-item-1",asOf}),phase:"idle"}}});
+};
 window.finish=()=>source.update({board:{...board,items:[itemRow("item-1","TICKET-12","Check the export","closed")]}});
 export const liveSource=()=>source;
 `;
@@ -91,6 +95,10 @@ test("ticket tools follow each working agent and leave the exact command selecte
     await third.getByRole("button", { name: "Open run folder" }).click();
     await third.getByText("Opened in Code. Keep the editor in restricted mode.", { exact: true }).waitFor();
     assert.ok(await ticket.locator(".reading").evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await page.evaluate("between()");
+    await first.getByText("The agent is between turns.", { exact: true }).waitFor();
+    assert.equal(await first.getByRole("button", { name: "Copy attach command" }).isDisabled(), true);
+    assert.equal(await first.getByRole("button", { name: "Open run folder" }).isDisabled(), true);
     await page.evaluate("finish()");
     await copy.or(open).first().waitFor({ state: "detached" });
     assert.equal(await field.count(), 0);
