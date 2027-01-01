@@ -489,6 +489,46 @@ test("settings load on demand and the tracker follows the named project, includi
   assert.deepEqual(await main.locator("a, button, section").allInnerTexts(), ["All projects"]);
 });
 
+// Settings names the running factory version, including when an older factory cannot report it.
+for (const width of [1280, 400]) {
+  test(`Settings shows both versions and explains an unavailable factory version at ${width}px`, async (t) => {
+    const { page, base, data, fits } = await setup(t, width, [shop]);
+    const running = "a".repeat(40);
+    const version = {
+      state: "available",
+      running,
+      available: "b".repeat(40),
+      waitingFor: [],
+      sentence: "A newer version is available.",
+      mayChoose: false,
+    } as const;
+    const list = data.list;
+    data.list = { ...list, version: { ...version, waitingFor: [] } };
+
+    await page.goto(`${base}#settings`);
+    const main = page.locator("main");
+    const board = main.getByText(`Board ${manifest.version}`, { exact: false });
+    const factory = main.getByText(`Factory ${running}`, { exact: true });
+    const unavailable = main.getByText("The factory didn’t report its version.", { exact: true });
+    await board.waitFor();
+    await factory.waitFor({ timeout: 3000 });
+    await fits();
+
+    data.list = { ...list, version: { ...version, state: "current", running: "unknown", waitingFor: [] } };
+    await page.clock.runFor(6000);
+    await unavailable.waitFor();
+    await factory.waitFor({ state: "detached" });
+    await board.waitFor();
+    await fits();
+
+    data.list = list;
+    await page.reload();
+    await main.getByRole("link", { name: /^Shop\b/ }).waitFor();
+    await unavailable.waitFor();
+    await board.waitFor();
+  });
+}
+
 // Why: selecting a project must neither move it nor lend its numbers or a failed read to another row.
 test("Settings keeps engine order and retries one project from an old System link", async (t) => {
   const { page, base, button, data, fits, late } = await setup(t, 1280, [shop, docs]);
