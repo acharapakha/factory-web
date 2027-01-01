@@ -196,18 +196,18 @@ test("an open approval cannot extend a rerun window", () => {
   }
 });
 
-test("a scheduled retry shows its time and waits for the factory", () => {
+test("backoff shows a stuck ticket in progress and gives the next retry time", () => {
   const board = sampleBoard({ approvals: [] });
   const row = board.items[1];
   assert.ok(row);
   row.reason.endReason = `round_retry:${Date.parse(LATER)}:sent_back`;
   const item = itemOf(board, row.status.itemId, NOW).card;
-  assert.equal(item?.state, "waiting");
+  assert.equal(item?.state, "stuck");
   assert.match(item.next ?? "", /^The factory retries at 1 Jan 2030, 12:00\.$/);
   assert.equal(item.resume, undefined);
   const view = viewOf(board, NOW);
   assert.equal(view.look.length, 0);
-  assert.equal(view.underWay.find((card) => card.itemId === row.status.itemId)?.resume, undefined);
+  assert.equal(view.underWay.find((card) => card.itemId === row.status.itemId)?.state, "stuck");
 });
 
 // The tab slept past both the start grace period and the deadline for a check.

@@ -7,6 +7,7 @@ import {
   statusSentence as clientSentence,
   isMerged,
   lateStart,
+  readRoundRetry,
   reasonText,
   stoppedNext,
 } from "@acharapakha/factory-client/words";
@@ -59,6 +60,8 @@ interface CardFacts {
   readonly says: string;
   readonly next?: string;
   readonly note?: string;
+  /** The factory is backing off after consecutive rounds without progress. */
+  readonly retryBackoff?: true;
   readonly way?: Way;
   /** Whether its agent asks something that can be read on the item's page. */
   readonly asks?: true;
@@ -178,18 +181,18 @@ function agentWorkOf(row: Row, says: string, board: Board, now: number, fresh: b
 }
 
 function retryOf(row: Row) {
-  if (row.status.status !== "running" || !row.reason.endReason) return;
-  const retry = /^round_retry:(\d{1,15}):(.+)$/.exec(row.reason.endReason);
-  const timestamp = Number(retry?.[1]);
-  if (retry?.[2] && Number.isFinite(timestamp)) {
-    const reason =
-      retry[2] === "review_objected"
-        ? "The review sent the change back."
-        : retry[2] === "sent_back"
-          ? "The change was sent back."
-          : reasonText(retry[2]);
-    return { state: "idle" as const, reason, retryAt: new Date(timestamp).toISOString() };
-  }
+  if (row.status.status !== "running") return;
+  const retry = readRoundRetry(row.reason);
+  if (!retry) return;
+  const reason =
+    retry.reason === "review_objected" || retry.reason === "review_objection"
+      ? "The review sent the change back."
+      : retry.reason === "sent_back"
+        ? "The change was sent back."
+        : retry.reason === "base_clash" || retry.reason === "returned:round:base_clash"
+          ? "The target branch changed the same places as this work."
+          : reasonText(retry.reason);
+  return { state: "idle" as const, reason, retryAt: retry.at };
 }
 export interface ApprovalCard extends OpenApproval {
   /** Absent for an item that is not in the list. */
@@ -278,13 +281,13 @@ function stateOf(row: Row, now: number, openApprovals: number | null, asked: boo
       return "unknown";
   }
   if (askingWork(row) || planNeedsPerson(row) || lostItsWait(row)) return "needs_you";
-  if (wait && wait !== "resume") return wait === "approval" ? "needs_you" : "waiting";
-  if (isMerged(progress)) return "working";
   const task = agentTask(status);
   const phase = task?.run?.phase ?? "";
+  if ((!wait || wait === "run_slot") && phase !== "stopped" && !isMerged(progress) && retryOf(row)) return "stuck";
+  if (wait && wait !== "resume") return wait === "approval" ? "needs_you" : "waiting";
+  if (isMerged(progress)) return "working";
   if (wait === "resume" || phase === "stopped") return "waiting";
   if (over) return "stuck";
-  if (retryOf(row)) return "waiting";
   if (status.stage?.stageId === "ship") return openApprovals === null ? "unknown" : "working";
   if (WORKING.includes(phase) || phase === "finishing") return "working";
   if (!status.stage) return knownTasks(status) && (!task || phase === "completed") ? "working" : "unknown";
@@ -354,7 +357,7 @@ function cardOf(
   const state = stateOf(row, now, openApprovals, asked || step);
   const at = status.lastTransitionAt ?? (state === "failed" ? row.startedAt : undefined);
   const { kind: wait, reason: why } = currentWait(row) ?? {};
-  const retry = state === "waiting" && !wait ? retryOf(row) : undefined;
+  const retry = state === "stuck" && (!wait || wait === "run_slot") ? retryOf(row) : undefined;
   // A real request takes precedence over a wait left on the change.
   const asking = state === "needs_you" && askingWork(row);
   const showWait = wait === "workflow_missing" || (wait && !openApprovals && (wait === "resume" || !asking));
@@ -380,7 +383,11 @@ function cardOf(
   // The released client doesn't know yet that a run can be finishing.
   const unread = () => agentTask(status)?.run?.phase === "finishing" && next === "Unknown.";
   const betweenSteps = state === "working" && !isMerged(progress) && (!status.stage || unread());
-  if (betweenSteps) {
+  if (retry) {
+    says = retry.reason;
+    next = retryText(retry.retryAt);
+    way = undefined;
+  } else if (betweenSteps) {
     says = "The factory is preparing the next step.";
   } else if (
     waitingRun &&
@@ -395,10 +402,7 @@ function cardOf(
   } else if (waitingRun) {
     // A failed check still has an "end" action in the released words. Only the wait describes what happens now.
     way = undefined;
-    if (retry) {
-      says = retry.reason;
-      next = retryText(retry.retryAt);
-    } else if (wait === "main_repair" && reasonText(wait) === wait) {
+    if (wait === "main_repair" && reasonText(wait) === wait) {
       // The released client reads this wait before it has words for it.
       says = "A check failed on the target branch after the merge.";
       next = "The factory waits for the repair to merge and pass its checks.";
@@ -450,6 +454,7 @@ function cardOf(
     ...(ticket.title !== undefined && { title: ticket.title }),
     state,
     says,
+    ...(retry && { retryBackoff: true as const }),
     ...(showNext && !betweenSteps && next && { next }),
     ...(note && { note }),
     ...(way && { way }),
@@ -664,9 +669,11 @@ export function viewOf(board: Board, clock: number, fresh = true, toDo?: ToDo): 
     now,
     currentAttempts: last,
     approvals: open,
-    look: of("stuck", "needs_you"),
+    look: of("stuck", "needs_you").filter((card) => !card.retryBackoff),
     failed: rest.filter(failedToday),
-    underWay: of("working", "waiting", "taken_over"),
+    underWay: of("working", "waiting", "taken_over", "stuck").filter(
+      (card) => card.state !== "stuck" || card.retryBackoff,
+    ),
     unknown: of("unknown"),
     // The one that ended last comes first. One without a time is last.
     ended: of("delivered", "failed", "cancelled")

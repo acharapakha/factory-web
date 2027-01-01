@@ -27,7 +27,15 @@ if(mode==="stopped"){
 }
 if(mode==="silent")board.agentSignals=[{runId:"run-item-1",silent:true,lastActiveAt:new Date(now-180000).toISOString()}];
 if(mode==="retry")row.reason.endReason="round_retry:"+(now+600000)+":sent_back";
-if(mode==="retry")row.status.tasks.items=[];
+if(["retry","repeat-failure","first-failure"].includes(mode))row.status.tasks.items=[];
+if(["repeat-failure","first-failure"].includes(mode)){
+ board.items=[row];
+ board.approvals=[];
+ board.questions=[];
+ board.steps=[];
+ delete row.ticket.title;
+ row.reason.endReason=mode==="repeat-failure"?"round_retry:"+(now+600000)+":ci_failed":"returned:unnamed_check";
+}
 if(mode==="ended"){
  const ended=itemRow("ended","TICKET-12","Ended work","failed",{stageId:"ship",traversalSeq:3,endReason:"merge_conflict"});
  ended.status.workTypeId="ticket_with_review";
@@ -43,7 +51,7 @@ if(mode==="question"||mode==="answerable"){
  board.approvals=["a","b","c"].map(approvalId=>openApproval({approvalId}));
  if(mode==="answerable")board.operations=["AnswerAsk"];
 }
-board.admission={maxOpen:6,activeItemIds:["item-1","item-2","paused"]};
+board.admission={maxOpen:6,activeItemIds:["repeat-failure","first-failure"].includes(mode)?["item-1"]:["item-1","item-2","paused"]};
 const detail=sampleApprovalDetail();
 if(mode==="returned")detail.returns={state:"possible",used:3};
 if(mode==="returns-used-up")detail.returns={state:"used_up",used:2};
@@ -119,6 +127,11 @@ window.update=kind=>{
   if(kind==="run")item.status.tasks.items[0].run.runId="other";
   if(kind==="risk")item.progress.waitsFor={kind:"workflow_missing"};
   if(kind==="title")next.items[1].ticket.title="Updated title";
+  source.update({board:next});
+ }
+ if(kind==="retry-started"){
+  const next=structuredClone(board);
+  next.items[0]=itemRow("item-1","TICKET-12",undefined,"running",{stageId:"implement",phase:"in_turn",revision:"2"});
   source.update({board:next});
  }
  if(kind==="receipt")source.update({receipts:{[window.presses[0].commandId]:{state:"done"}},board:{...board,approvals:[]}});
@@ -470,6 +483,41 @@ test("a stopped, a silent and a running ticket say no sentence twice", async (t)
         if (says) assert.ok(text.indexOf(says) >= 0 && text.indexOf(says) < text.indexOf("Activity"), text);
       }
   }
+});
+
+// Why: a factory retry backoff marks repeated failures without adding an owner decision.
+test("repeated failures show one retry summary across the board and ticket", async (t) => {
+  const { page, open, address } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto(`${address}/?case=repeat-failure#overview`);
+    await page.getByText("Stuck", { exact: true }).waitFor();
+    await page.getByText("All caught up", { exact: false }).waitFor();
+    assert.equal(await page.getByText("Title unknown", { exact: true }).count(), 0);
+    await page.goto(`${address}/?case=repeat-failure#board?list=1`);
+    await page.getByText("Stuck", { exact: true }).waitFor();
+    await open("repeat-failure", "#ticket/item-1/0");
+    const ticket = page.locator(".ticket");
+    await ticket.locator(".pill").getByText("Stuck", { exact: true }).waitFor();
+    const folded = ticket.getByText("At least 2 tries without progress", { exact: false });
+    await folded.waitFor();
+    assert.equal(await folded.count(), 1);
+    await ticket.getByText(/CI failed/).waitFor();
+    await ticket.getByText(/The factory retries at/).waitFor();
+    assert.equal(await ticket.getByRole("button", { name: "Resume", exact: true }).count(), 0);
+  }
+});
+
+// Why: the ordinary return after a first failure does not show a stuck status.
+test("a first failed try can be retried without showing stuck", async (t) => {
+  const { page, open } = await setup(t);
+  await open("first-failure", "#ticket/item-1/0");
+  const ticket = page.locator(".ticket");
+  await ticket.getByText("Waiting", { exact: true }).waitFor();
+  assert.equal(await ticket.getByText("Stuck", { exact: true }).count(), 0);
+  await update(page, "retry-started");
+  await ticket.locator(".pill").getByText("Working", { exact: true }).waitFor();
+  assert.equal(await ticket.getByText(/tries without progress/).count(), 0);
 });
 
 // Why: each repeat belongs to its stage, and a visit that no single part can claim must not get lost.
