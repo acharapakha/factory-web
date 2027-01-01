@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { chatClient } from "./chat.ts";
+import { isEnvironmentChange } from "./environment.ts";
 import { type Version, versionIn } from "./new-version.ts";
 import { type Opened, runClient } from "./run-actions.ts";
 
@@ -72,6 +73,7 @@ export type ChangeProject = {
   readonly model?: string;
   readonly effort?: string;
   readonly workType?: string;
+  readonly environment?: string;
 };
 export type SetAdmission = {
   readonly kind: "set_admission";
@@ -185,6 +187,7 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
     model: maybe(id),
     effort: maybe(id),
     workType: maybe(id),
+    environment: maybe(isEnvironmentChange),
   },
   set_admission: {
     projectId: id,

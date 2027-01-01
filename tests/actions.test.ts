@@ -231,6 +231,7 @@ test("only the board's own signed-in page can send a press", async (t) => {
     sessions: known,
     projects: {
       list: nothing,
+      environment: nothing,
       refused: () => {},
       act: async (press, projectId) => {
         if (projectId === "gone") return undefined;

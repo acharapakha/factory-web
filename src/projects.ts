@@ -1,6 +1,7 @@
 // The projects of the factory: the list of them, and one set of reads and presses for each.
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { boardActions, NOT_SENT, type Outcome, type Press } from "./actions.ts";
+import { environmentText, type ProjectEnvironmentRead } from "./environment.ts";
 import { type Version, versionIn } from "./new-version.ts";
 import { boardReads, ReadFailed } from "./reads.ts";
 
@@ -101,6 +102,8 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     }
   }
 
+  const environments = new WeakMap<readonly ProjectRow[], ReadonlyMap<string, ProjectEnvironmentRead>>();
+
   async function listed(operations: readonly string[], authorizedChoices: readonly string[]): Promise<Projects> {
     const call = { timeoutMs: WITHIN_MS };
     try {
@@ -109,10 +112,10 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
       }
       const { projects, closedBecause, acceptsProjects } = await client.listInstanceProjects(call);
       const closed = closedBecause ?? (acceptsProjects ? undefined : "unknown");
-      return cut({
-        state: "listed",
+      const list = cut({
+        state: "listed" as const,
         rows: projects.map(
-          // What a project keeps for its environment can be private, and no page shows it.
+          // Keep private environment text out of the installation-wide list.
           ({ found, environment: _, proposedDevcontainer: __, ...row }) => {
             if (!found) return row;
             const { model, effort, workType, baseBranch } = found;
@@ -121,6 +124,16 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
         ),
         ...(closed !== undefined && { closedBecause: closed }),
       });
+      const settings = new Map<string, ProjectEnvironmentRead>();
+      for (const { projectId, revision, environment } of projects) {
+        if (!projectId || !revision) continue;
+        settings.set(projectId, {
+          revision,
+          environment: environmentText(environment),
+        });
+      }
+      environments.set(list.rows, settings);
+      return list;
     } catch (error) {
       // Whoever may not list the projects can still learn of the update.
       if (error instanceof ApiError && error.problem.code === "access_denied") return { state: "not_for_login" };
@@ -194,5 +207,11 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     return outcome;
   }
 
-  return { list, open, act, refused };
+  async function environment(projectId = login.projectId): Promise<ProjectEnvironmentRead> {
+    const answer = await list();
+    if (answer.state === "unread") throw new ReadFailed("no_answer");
+    return (answer.state === "listed" && environments.get(answer.rows)?.get(projectId)) || {};
+  }
+
+  return { list, environment, open, act, refused };
 }

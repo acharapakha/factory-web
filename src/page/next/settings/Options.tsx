@@ -9,11 +9,14 @@ import {
   useState,
 } from "react";
 import type { SettingsAction } from "../../../actions.ts";
+import type { EnvironmentSettings, ProjectEnvironmentRead } from "../../../environment.ts";
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
+import type { BoardController } from "../../controller.ts";
 import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { Environment, type EnvironmentDraft, environmentValues, STEPS } from "./Environment.tsx";
 
 const FIELD_LABELS = { linearTeams: "Tracker teams", workType: "Work type", model: "Model", effort: "Effort" };
 type ProjectField = keyof typeof FIELD_LABELS;
@@ -54,7 +57,7 @@ function refusal(code: string, recovery?: string) {
     case "stale_revision":
       return "The project changed while you were editing. Check its current settings and try again.";
     case "invalid_request":
-      return "The factory refused these values. Check the team names and setting IDs and try again.";
+      return "The factory refused these settings. Check the fields and try again.";
     case "list_closed":
     case "list_old":
       return "Project changes need a fresh project list that accepts requests.";
@@ -84,6 +87,7 @@ function SaveStatus({ text, tone }: { text: string; tone: "saved" | "error" | "p
 interface Props {
   projectId: string;
   board: Board | undefined;
+  controller: BoardController;
   rows: readonly ProjectRow[];
   row: ProjectRow | undefined;
   projects: ProjectsStore;
@@ -93,12 +97,26 @@ interface Props {
   changing: boolean;
 }
 
-export function Options({ projectId, board, rows, row, projects, request, fresh, blocked, changing }: Props) {
+export function Options({
+  projectId,
+  board,
+  controller,
+  rows,
+  row,
+  projects,
+  request,
+  fresh,
+  blocked,
+  changing,
+}: Props) {
   const [admissionError, setAdmissionError] = useState("");
   const [projectError, setProjectError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<ProjectField, string>>>({});
   const [submittedAgentFields, setSubmittedAgentFields] = useState<readonly ("model" | "effort")[]>([]);
   const [draft, setDraft] = useState<Partial<Record<ProjectField, string>>>({});
+  const [environment, setEnvironment] = useState<ProjectEnvironmentRead>();
+  const [environmentDraft, setEnvironmentDraft] = useState<EnvironmentDraft>({});
+  const [submittedEnvironment, setSubmittedEnvironment] = useState(false);
   const projectForm = useRef<HTMLFormElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const [last, remember] = useState<{
@@ -114,6 +132,16 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
   const shown = board ?? (request?.previous ? last : undefined);
   const admission = shown?.admission;
   const revision = row?.revision;
+  useEffect(() => {
+    setEnvironment(undefined);
+    if (!revision) return;
+    return controller.readDetail({ kind: "environment" }, (answer) => setEnvironment(answer.ok ? answer.value : {}));
+  }, [controller, revision]);
+  const reported = environment?.revision === revision ? environment : undefined;
+  const current: EnvironmentSettings | null | undefined = reported?.environment
+    ? JSON.parse(reported.environment)
+    : undefined;
+  const values = environmentValues(current, environmentDraft);
   const canSet = !!admission && shown?.operations?.includes("SetAdmission");
   const canChange = shown?.operations?.includes("ChangeProject");
   const matching = request?.kind === "change_project" && rows.find((row) => row.requestId === request.commandId);
@@ -133,16 +161,20 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
   const changeStatus = refused
     ? projectText(refused)
     : saved
-      ? "Project settings saved."
+      ? submittedEnvironment
+        ? "Environment settings saved. Build check deferred until ticket start."
+        : "Project settings saved."
       : matching || (outcome?.state === "accepted" && request?.kind === "change_project")
         ? "The factory is checking the project settings."
         : undefined;
 
+  const savedCommand = saved ? request?.commandId : undefined;
   useEffect(() => {
-    if (saved) {
+    if (savedCommand) {
       setDraft({});
+      setEnvironmentDraft({});
     }
-  }, [saved]);
+  }, [savedCommand]);
 
   function save(action: SettingsAction) {
     if (busy || changing) return;
@@ -159,6 +191,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
       if (previous?.state !== "ready" || previous.revision !== action.revision)
         return setProjectError(refusal("stale_revision"));
     }
+    setSubmittedEnvironment(action.kind === "change_project" && action.environment !== undefined);
     void projects.saveSettings(action, previous);
   }
 
@@ -201,7 +234,37 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
     ) {
       errors.linearTeams = "Enter up to 20 distinct team names or keys, separated by commas.";
     }
-    if (Object.keys(errors).length || (!teams && !model && !effort && !workType)) {
+    let replacement: string | undefined;
+    if (Object.keys(environmentDraft).length) {
+      if (current === undefined) {
+        setProjectError("The current environment could not be read. Wait for a fresh project answer before saving.");
+        saveButton.current?.focus({ preventScroll: true });
+        return;
+      }
+      const { source, tools, instructions } = values;
+      if (source && !values[source].trim()) {
+        setProjectError("Enter a value for the selected environment source.");
+        const field = event.currentTarget.elements.namedItem(source);
+        if (field instanceof HTMLElement) field.focus();
+        return;
+      }
+      const commands = Object.fromEntries(STEPS.flatMap((step) => (values[step].trim() ? [[step, values[step]]] : [])));
+      // An explicit commands map prevents the engine’s tools-only merge when the form replaces the environment.
+      const includeCommands = Object.keys(commands).length > 0 || (!source && !instructions.trim() && tools.trim());
+      replacement = JSON.stringify({
+        run: "container",
+        ...(source && { [source]: values[source] }),
+        ...(tools.trim() && { tools }),
+        ...(instructions.trim() && { instructions }),
+        ...(includeCommands && { commands }),
+      });
+      if (new TextEncoder().encode(JSON.stringify(replacement)).length > 112 * 1024) {
+        setProjectError("The environment is too large to send from the board. Shorten it or edit the project file.");
+        saveButton.current?.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (Object.keys(errors).length || (!teams && !model && !effort && !workType && !replacement)) {
       setFieldErrors(errors);
       const first = Object.keys(errors)[0];
       setProjectError(first ? "" : "Empty fields keep their current settings. Enter a new value to save.");
@@ -220,6 +283,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
       ...(model && { model }),
       ...(effort && { effort }),
       ...(workType && { workType }),
+      ...(replacement && { environment: replacement }),
     });
   }
 
@@ -417,10 +481,17 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
           })}
         </div>
       </section>
+      <Environment
+        current={current}
+        values={values}
+        disabled={!editable || disableChange}
+        canChange={!!canChange}
+        change={(field, value) => setEnvironmentDraft((draft) => ({ ...draft, [field]: value }))}
+      />
       {editable ? (
         <div className="row wrap">
           <p className="small grow">
-            Empty fields keep their current settings. Replacing teams requires the full list.
+            Empty Work and Agents fields keep their current settings. Replacing teams requires the full list.
           </p>
           <button
             type="submit"

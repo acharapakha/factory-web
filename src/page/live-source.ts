@@ -32,9 +32,9 @@ function pathFor(query: ReadQuery) {
     case "activity":
       return isId(query.runId) ? `/data/activity/${query.runId}` : undefined;
     case "projects":
-      return "/data/projects";
+    case "environment":
     case "numbers":
-      return "/data/numbers";
+      return `/data/${query.kind}`;
     case "queue":
       return query.askNow ? "/data/queue/now" : "/data/queue";
   }

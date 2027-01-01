@@ -1,6 +1,7 @@
 // The one boundary between the web controller and where data comes from.
 
 import type { Outcome, Press } from "../actions.ts";
+import type { ProjectEnvironmentRead } from "../environment.ts";
 import type { ProjectAnswer } from "../projects.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type {
@@ -43,6 +44,7 @@ export type ReadQuery =
   /** Without a project it is about the one that the page shows. */
   | { readonly kind: "receipt"; readonly commandId: string; readonly projectId?: string }
   | { readonly kind: "projects" }
+  | { readonly kind: "environment" }
   | { readonly kind: "review"; readonly itemId: string }
   | { readonly kind: "checkpoints"; readonly itemId: string }
   | { readonly kind: "activity"; readonly runId: string }
@@ -61,6 +63,7 @@ export interface ReadValues {
   readonly talk: Talk;
   readonly receipt: Outcome;
   readonly projects: ProjectAnswer;
+  readonly environment: ProjectEnvironmentRead;
   readonly review: Review;
   readonly checkpoints: Visits;
   readonly activity: Activity;

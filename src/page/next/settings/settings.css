@@ -119,6 +119,17 @@
 .projectSettings input[name="linearTeams"] {
   width: 31ch;
 }
+.environmentSettings textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
+  min-width: 0;
+  width: 100%;
+  resize: vertical;
+}
 .projectSettings .lifecycle {
   margin-top: 16px;
 }

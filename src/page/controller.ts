@@ -150,6 +150,7 @@ export interface BoardController {
     query: { kind: K; id: string },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
+  readDetail(query: { kind: "environment" }, receive: (result: ReadResult<"environment", Problem>) => void): Cancel;
   keptResearch?(itemId: string): ReadValues["research"] | undefined;
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
