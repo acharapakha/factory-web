@@ -22,8 +22,14 @@ export function WeekNumbers({ state: { numbers, now } }: { state: BoardSnapshot 
         <span>{week.delivered} delivered</span>
         {week.median && <span>Median {week.median}</span>}
       </span>
-      <span>{week.cost}</span>
-      {numbersAreOld(numbers, now) && <span>Out of date · As of {clock(answer.asOf)}</span>}
+      <span>
+        {week.cost}
+        {numbersAreOld(numbers, now) && (
+          <time dateTime={answer.asOf} title={`As of ${clock(answer.asOf)}`}>
+            {" · Out of date"}
+          </time>
+        )}
+      </span>
     </>
   );
 }
