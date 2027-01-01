@@ -10,10 +10,9 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { SettingsAction } from "../../../actions.ts";
-import type { EnvironmentSettings, ProjectEnvironmentRead } from "../../../environment.ts";
+import type { ReportedEnvironment } from "../../../environment.ts";
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
-import type { BoardController } from "../../controller.ts";
 import { refusedChanges, rememberSettingsSave } from "../../project-settings-history.ts";
 import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
@@ -91,9 +90,10 @@ function SaveStatus({ text, tone }: { text: string; tone: "saved" | "error" | "p
 interface Props {
   projectId: string;
   board: Board | undefined;
-  controller: BoardController;
   rows: readonly ProjectRow[];
   row: ProjectRow | undefined;
+  currentEnvironment: ReportedEnvironment | null | undefined;
+  environmentReadFailed: boolean;
   projects: ProjectsStore;
   request: SettingsPress | undefined;
   fresh: boolean;
@@ -104,9 +104,10 @@ interface Props {
 export function Options({
   projectId,
   board,
-  controller,
   rows,
   row,
+  currentEnvironment: current,
+  environmentReadFailed,
   projects,
   request,
   fresh,
@@ -119,7 +120,6 @@ export function Options({
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<ProjectField, string>>>({});
   const [submittedAgentFields, setSubmittedAgentFields] = useState<readonly ("model" | "effort")[]>([]);
   const [draft, setDraft] = useState<Partial<Record<ProjectField, string>>>({});
-  const [environment, setEnvironment] = useState<ProjectEnvironmentRead>();
   const [environmentDraft, setEnvironmentDraft] = useState<EnvironmentDraft>({});
   const submitted = useRef<{ draft: typeof draft; environment?: EnvironmentDraft }>(undefined);
   const projectForm = useRef<HTMLFormElement>(null);
@@ -137,15 +137,6 @@ export function Options({
   const shown = board ?? (request?.previous ? last : undefined);
   const admission = shown?.admission;
   const revision = row?.revision;
-  useEffect(() => {
-    setEnvironment(undefined);
-    if (!revision) return;
-    return controller.readDetail({ kind: "environment" }, (answer) => setEnvironment(answer.ok ? answer.value : {}));
-  }, [controller, revision]);
-  const reported = environment?.revision === revision ? environment : undefined;
-  const current: EnvironmentSettings | null | undefined = reported?.environment
-    ? JSON.parse(reported.environment)
-    : undefined;
   const canSet = !!admission && shown?.operations?.includes("SetAdmission");
   const canChange = shown?.operations?.includes("ChangeProject");
   const matching =
@@ -180,7 +171,7 @@ export function Options({
   const savedCommand = saved ? request?.commandId : undefined;
   const savedAdmission = request?.kind === "set_admission" && outcome?.state === "done" ? request.commandId : undefined;
   useLayoutEffect(() => {
-    if (savedCommand) {
+    if (savedCommand && submitted.current) {
       submitted.current = undefined;
       setDraft({});
       setEnvironmentDraft({});
@@ -267,7 +258,7 @@ export function Options({
     }
     let replacement: string | undefined;
     if (Object.keys(environmentDraft).length) {
-      if (current === undefined) {
+      if (current === undefined || environmentReadFailed) {
         setProjectError("The current environment could not be read. Wait for a fresh project answer before saving.");
         saveButton.current?.focus({ preventScroll: true });
         return;
@@ -292,7 +283,7 @@ export function Options({
       // An explicit commands map prevents the engine’s tools-only merge when the form replaces the environment.
       const includeCommands = Object.keys(commands).length > 0 || (!source && !instructions.trim() && tools.trim());
       replacement = JSON.stringify({
-        run: "container",
+        run: current?.run ?? "container",
         ...(source && { [source]: values[source] }),
         ...(tools.trim() && { tools }),
         ...(instructions.trim() && { instructions }),
@@ -333,6 +324,19 @@ export function Options({
     if (sending) {
       submitted.current = { draft, ...(replacement && { environment: environmentDraft }) };
       setSubmittedAgentFields((["model", "effort"] as const).filter((field) => ids[field]));
+    }
+  }
+
+  function approveSetup() {
+    const proposal = current?.proposedInstructions;
+    if (!proposal || !revision || !editable || disableChange || environmentReadFailed) return;
+    const environment = JSON.stringify({ approveSetup: proposal });
+    if (new TextEncoder().encode(JSON.stringify(environment)).length > 112 * 1024) {
+      setProjectError("The proposed setup is too large to approve from the board. Approve it in the factory terminal.");
+      return;
+    }
+    if (save({ kind: "change_project", projectId, revision, environment }, "Setup approved.")) {
+      submitted.current = undefined;
     }
   }
 
@@ -543,9 +547,11 @@ export function Options({
       <Environment
         current={current}
         values={values}
-        disabled={!editable || disableChange}
+        disabled={!editable || disableChange || environmentReadFailed}
         canChange={!!canChange}
+        readFailed={environmentReadFailed}
         invalidSource={environmentError}
+        approveSetup={approveSetup}
         change={(field, value) => {
           if (field === "source" || field === values.source) setEnvironmentError(false);
           setEnvironmentDraft((draft) => ({ ...draft, [field]: value }));

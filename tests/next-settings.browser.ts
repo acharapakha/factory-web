@@ -4,6 +4,7 @@ import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Locator } from "playwright-core";
 import manifest from "../package.json" with { type: "json" };
+import { environmentText } from "../src/environment.ts";
 import type { ProjectList, ProjectRow } from "../src/projects.ts";
 import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
@@ -1239,6 +1240,108 @@ for (const stop of [false, true]) {
     assert.equal(await command.inputValue(), "pnpm test");
   });
 }
+
+for (const width of [1280, 400]) {
+  test(`an owner approves only the displayed setup at ${width}px`, async (t) => {
+    const rows: ProjectRow[] = [shop];
+    const { page, base, data, button, fits } = await setup(t, width, rows);
+    data.operations = ["ChangeProject"];
+    const first = `RUN printf 'setup ✓'\nRUN echo ${"package".repeat(90)}\n`;
+    const next = "RUN echo replacement\n";
+    let proposal: string | undefined = first;
+    const approvals: string[] = [];
+    await page.route("**/data/environment", (route) =>
+      route.fulfill({
+        json: {
+          revision: rows[0]?.revision,
+          environment: JSON.stringify({ run: "container", tools: "A CLI", proposedInstructions: proposal }),
+        },
+      }),
+    );
+    await page.route("**/data/actions", (route) => {
+      const press = route.request().postDataJSON();
+      const { approveSetup } = JSON.parse(press.environment);
+      assert.equal(press.kind, "change_project");
+      assert.equal(press.projectId, shop.projectId);
+      assert.equal(press.revision, "one");
+      approvals.push(approveSetup);
+      if (width === 400 && approvals.length === 1) proposal = next;
+      if (approveSetup !== proposal) return route.fulfill({ json: { state: "refused", code: "stale_revision" } });
+      proposal = undefined;
+      rows[0] = { ...shop, revision: "two", requestId: press.commandId };
+      return route.fulfill({ json: { state: "accepted" } });
+    });
+    await page.goto(`${base}#settings/project`);
+    const waiting = page.getByText("Tickets wait until you approve the proposed setup.", { exact: true });
+    const text = page.locator("pre");
+    await waiting.waitFor();
+    assert.equal(await text.textContent(), first);
+    assert.deepEqual(approvals, []);
+    await fits();
+    await button("Approve setup").click();
+    if (width === 400) {
+      await text.filter({ hasText: "RUN echo replacement" }).waitFor();
+      assert.equal(await text.textContent(), next);
+      assert.deepEqual(approvals, [first]);
+      await button("Approve setup").click();
+    }
+    await page.getByText("Setup approved.", { exact: true }).waitFor();
+    await waiting.waitFor({ state: "detached" });
+    assert.deepEqual(approvals, width === 400 ? [first, next] : [first]);
+  });
+}
+
+test("removing tools saves only the owner's Dockerfile instructions", async (t) => {
+  const { page, base, data, presses, button } = await setup(t, 1280, [shop]);
+  data.operations = ["ChangeProject"];
+  await page.route("**/data/environment", (route) =>
+    route.fulfill({
+      json: {
+        revision: "one",
+        environment: environmentText(
+          JSON.stringify({
+            run: "container",
+            dockerfile: "Dockerfile",
+            tools: "A CLI",
+            instructions: `RUN echo owner\n# factory setup ${"a".repeat(64)} ${"b".repeat(64)}\nRUN echo generated`,
+          }),
+        ),
+      },
+    }),
+  );
+  await page.goto(`${base}#settings/project`);
+  assert.equal(await page.getByLabel("Dockerfile instructions").inputValue(), "RUN echo owner");
+  await page.getByLabel("Tools and packages").fill("");
+  await button("Save project settings").click();
+  await page.getByText(/has not confirmed/).waitFor();
+  assert.deepEqual(JSON.parse(presses[0]?.environment ?? "null"), {
+    run: "container",
+    dockerfile: "Dockerfile",
+    instructions: "RUN echo owner",
+  });
+});
+
+test("machine commands are editable and save in machine mode", async (t) => {
+  const { page, base, data, presses, button, fits } = await setup(t, 400, [shop]);
+  data.operations = ["ChangeProject"];
+  const commands = { install: "pnpm install", build: "pnpm build", test: "pnpm test" };
+  await page.route("**/data/environment", (route) =>
+    route.fulfill({ json: { revision: "one", environment: JSON.stringify({ run: "machine", commands }) } }),
+  );
+  await page.goto(`${base}#settings/project`);
+  await page.getByText("Agents run directly on this machine.", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Install command").inputValue(), commands.install);
+  assert.equal(await page.getByLabel("Build command").inputValue(), commands.build);
+  assert.equal(await page.getByLabel("Test command").inputValue(), commands.test);
+  await page.getByLabel("Test command").fill("pnpm test:browser");
+  await fits();
+  await button("Save project settings").click();
+  await page.getByText(/has not confirmed/).waitFor();
+  assert.deepEqual(JSON.parse(presses[0]?.environment ?? "null"), {
+    run: "machine",
+    commands: { ...commands, test: "pnpm test:browser" },
+  });
+});
 
 for (const { width, workType, message } of [
   {

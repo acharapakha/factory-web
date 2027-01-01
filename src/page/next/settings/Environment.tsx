@@ -1,4 +1,4 @@
-import type { EnvironmentSettings } from "../../../environment.ts";
+import type { EnvironmentSettings, ReportedEnvironment } from "../../../environment.ts";
 
 export const SOURCES = ["image", "dockerfile", "devcontainer"] as const;
 export const STEPS = ["install", "build", "test"] as const;
@@ -44,15 +44,26 @@ export function environmentValues(current: EnvironmentSettings | null | undefine
 }
 
 interface Props {
-  current: EnvironmentSettings | null | undefined;
+  current: ReportedEnvironment | null | undefined;
   values: ReturnType<typeof environmentValues>;
   disabled: boolean;
   canChange: boolean;
+  readFailed: boolean;
   invalidSource: boolean;
+  approveSetup: () => void;
   change: <K extends keyof EnvironmentDraft>(field: K, value: NonNullable<EnvironmentDraft[K]>) => void;
 }
 
-export function Environment({ current, values, disabled, canChange, invalidSource, change }: Props) {
+export function Environment({
+  current,
+  values,
+  disabled,
+  canChange,
+  readFailed,
+  invalidSource,
+  approveSetup,
+  change,
+}: Props) {
   function field(name: TextField, rows?: number) {
     const id = `environment-${name}`;
     const error = invalidSource && values.source === name ? sourceErrors[values.source] : undefined;
@@ -110,13 +121,33 @@ export function Environment({ current, values, disabled, canChange, invalidSourc
           </p>
           {current === undefined && <p>The factory didn’t report the current environment.</p>}
           {current === null && <p>No project environment is set.</p>}
+          {current !== undefined && readFailed && <p>Environment controls wait for a fresh answer from the factory.</p>}
           {(!canChange || current === undefined) && (
             <p>
               Check the project file or use <code>project change</code> in the factory terminal.
             </p>
           )}
         </div>
-        {current !== undefined && (
+        {current?.proposedInstructions && (
+          <section className="setting stack" aria-labelledby="setup-proposal">
+            <h3 id="setup-proposal">Proposed setup</h3>
+            <p>Tickets wait until you approve the proposed setup.</p>
+            <pre className="setupProposal">{current.proposedInstructions}</pre>
+            {canChange ? (
+              <div>
+                <button type="button" disabled={disabled} onClick={approveSetup}>
+                  Approve setup
+                </button>
+              </div>
+            ) : (
+              <p>
+                Approve this setup with <code>project change --approve-setup</code> in the factory terminal.
+              </p>
+            )}
+          </section>
+        )}
+        {current?.run === "machine" && <p className="setting">Agents run directly on this machine.</p>}
+        {current !== undefined && current?.run !== "machine" && (
           <>
             <div className="row wrap setting">
               <label className="grow" htmlFor="environment-source">
@@ -142,17 +173,10 @@ export function Environment({ current, values, disabled, canChange, invalidSourc
             {values.source && field(values.source)}
             {values.source === "dockerfile" && field("instructions", 3)}
             {field("tools", 3)}
-            <div className="setting small">
-              <p>Review and approve generated tool setup in the factory terminal.</p>
-              <ul className="environmentCommands">
-                <li>
-                  <code>project list</code>
-                </li>
-                <li>
-                  <code>project change --approve-setup</code>
-                </li>
-              </ul>
-            </div>
+          </>
+        )}
+        {current !== undefined && (
+          <>
             <p className="setting small">Leave a command blank to use the factory default.</p>
             {STEPS.map((step) => field(step, values[step].includes("\n") ? 3 : 1))}
           </>
