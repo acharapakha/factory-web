@@ -9,9 +9,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { availableParallelism, homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { run } from "node:test";
+import { spec } from "node:test/reporters";
 import { createBrotliDecompress } from "node:zlib";
 
 const CHROMIUM = "v158.0.1";
@@ -109,32 +111,68 @@ function engine(root: string, folder: string, env: NodeJS.ProcessEnv) {
   env.FACTORY_ENGINE = checkout;
 }
 
-export async function runBrowserTests(root: string, files: string[], needsEngine: boolean): Promise<number> {
+function workers() {
+  // Navigation and fixture waits leave CPUs idle. Allow two workers per CPU, with 640 MiB per worker.
+  return Math.max(1, Math.min(2 * availableParallelism(), Math.floor(process.availableMemory() / (640 * 2 ** 20))));
+}
+
+export async function runBrowserTests(
+  root: string,
+  files: string[],
+  needsEngine: boolean,
+  changed = false,
+): Promise<number> {
   const env = { ...process.env };
-  if (needsEngine && !existsSync(join(root, "dist/main.js")))
-    throw new Error("Build the installed board with pnpm run build before running the engine suites.");
-  const installBrowser =
-    files.some((file) => file.endsWith(".browser.ts")) &&
-    process.platform === "linux" &&
-    !env.BOARD_CHROMIUM &&
-    !existsSync("/opt/google/chrome/chrome");
-  const folder =
-    installBrowser || (needsEngine && !env.FACTORY_ENGINE)
-      ? mkdtempSync(join(homedir(), ".board-browser-"))
-      : undefined;
+  const pending = new Set(files.map((file) => resolve(root, file)));
+  const concurrency = changed ? Math.min(files.length, workers()) : 1;
+  const controller = new AbortController();
+  const interrupt = () => controller.abort(new Error("Browser checks were interrupted."));
+  if (changed) process.once("SIGTERM", interrupt);
+  let folder: string | undefined;
   try {
+    if (needsEngine && !existsSync(join(root, "dist/main.js")))
+      throw new Error("Build the installed board with pnpm run build before running the engine suites.");
+    const installBrowser =
+      files.some((file) => file.endsWith(".browser.ts")) &&
+      process.platform === "linux" &&
+      !env.BOARD_CHROMIUM &&
+      !existsSync("/opt/google/chrome/chrome");
+    if (installBrowser || (needsEngine && !env.FACTORY_ENGINE))
+      folder = mkdtempSync(join(homedir(), ".board-browser-"));
     if (folder && installBrowser) await chromium(folder, env);
     if (folder && needsEngine && !env.FACTORY_ENGINE) engine(root, folder, env);
-    if (needsEngine && (!env.FACTORY_ENGINE || !existsSync(resolve(root, env.FACTORY_ENGINE, STAND_IN))))
-      throw new Error("Set FACTORY_ENGINE to the pinned engine checkout with its API packages installed.");
-    const result = spawnSync(process.execPath, ["--test", "--test-concurrency=1", ...files], {
-      cwd: root,
+    if (needsEngine) {
+      if (!env.FACTORY_ENGINE || !existsSync(resolve(root, env.FACTORY_ENGINE, STAND_IN)))
+        throw new Error("Set FACTORY_ENGINE to the pinned engine checkout with its API packages installed.");
+      env.FACTORY_ENGINE = resolve(root, env.FACTORY_ENGINE);
+    }
+    controller.signal.throwIfAborted();
+    console.log(`Running ${files.length} suites with ${concurrency} workers.`);
+    // Only the setup process needs Node's environment proxy for the Chromium download.
+    const results = run({
+      files: [...pending],
+      concurrency,
       env,
-      stdio: "inherit",
+      execArgv: ["--no-use-env-proxy"],
+      signal: controller.signal,
     });
-    if (result.status === null) throw new Error("The browser test runner did not finish; rerun the selected suites.");
-    return result.status;
+    let failed = false;
+    results.on("test:fail", () => {
+      failed = true;
+    });
+    results.on("test:complete", ({ name, file, details }) => {
+      if (name !== file) return;
+      const error = details.error;
+      if (error && "failureType" in error && error.failureType === "testAborted") return;
+      if (pending.delete(file) && changed) console.log(`Finished suite: ${basename(file)}`);
+    });
+    const output = results.compose(spec());
+    for await (const chunk of output) process.stdout.write(chunk);
+    controller.signal.throwIfAborted();
+    return failed || pending.size ? 1 : 0;
   } finally {
+    if (changed) process.off("SIGTERM", interrupt);
+    for (const file of pending) console.error(`Unfinished suite: ${basename(file)}`);
     if (folder) rmSync(folder, { recursive: true, force: true });
   }
 }
