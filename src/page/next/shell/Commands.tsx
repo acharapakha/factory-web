@@ -93,9 +93,21 @@ function menu(place: Place) {
   for (const a of document.querySelectorAll<HTMLAnchorElement>("aside a.nav")) {
     const page = pageName(a);
     const id = `go-${page}` as Command;
-    if (a.closest(".projects"))
-      all.push({ group: "Projects", label: a.textContent.trim(), icon: "cube", href: a.href, run: () => a.click() });
-    else if (page && a.getAttribute("href")?.startsWith("#"))
+    if (a.closest(".projects")) {
+      const label = a.textContent.trim();
+      all.push({ group: "Projects", label, icon: "cube", href: a.href, run: () => a.click() });
+      const href = a.dataset.settings;
+      if (href)
+        all.push({
+          group: "Project settings",
+          label: `${label} settings`,
+          icon: "settings",
+          href,
+          run: () => {
+            location.href = href;
+          },
+        });
+    } else if (page && a.getAttribute("href")?.startsWith("#"))
       all.push({
         group: "Pages",
         label:

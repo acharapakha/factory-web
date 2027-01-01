@@ -44,7 +44,12 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   const old = isOld(snapshot, now);
   const listLate = isLate(snapshot.silentSince, now);
   const pending = awaitingList.includes(current);
-  const row = list?.state === "listed" ? list.rows.find((r) => r.projectId === current) : undefined;
+  const listed = list?.state === "listed" ? list.rows.find((r) => r.projectId === current) : undefined;
+  const changing =
+    listed?.changeOf === current ||
+    (request?.kind === "change_project" && request.outcome?.state !== "refused" && request.outcome?.state !== "done");
+  const previous = !list || listed?.changeOf === current ? request?.previous : undefined;
+  const row = previous ?? listed;
   const name = row?.name ?? ((list || listLate) && current ? current : "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
@@ -62,10 +67,8 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   const stops = control.state === "asking" && control.action.kind === "stop_project";
   const sending = control.state === "sending" && control.press.action.projectId === current;
   const closed = list?.state === "listed" ? list.closedBecause : undefined;
-  const changing =
-    row?.changeOf === current ||
-    (request?.kind === "change_project" && request.outcome?.state !== "refused" && request.outcome?.state !== "done");
-  const notFound = "problem" in connection && connection.problem === "no_project" && !changing;
+  const notFound =
+    "problem" in connection && connection.problem === "no_project" && !(row && (changing || request?.previous));
   const heading = useRef<HTMLHeadingElement>(null);
   const place = useKeptPlace("#openProject, #retryBoard, #setup, #tracker, .lifecycle", heading);
   const startsSection = useRef<HTMLElement>(null);
@@ -114,7 +117,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
         <h2 ref={heading} tabIndex={-1}>
           Project settings
         </h2>
-        {list && <Pill {...{ old, row, pending }} />}
+        {(list || previous) && <Pill old={old || !!previous} row={listed ?? row} pending={pending} />}
         <span className="grow" />
         {current && (!row || canOpen(row)) && (
           <a id="openProject" className="button" href={address(current)}>
@@ -134,7 +137,8 @@ export function Project({ projects, controller, snapshot, current: shown, state 
           projects={projects}
           request={request}
           fresh={fresh}
-          blocked={!!blocked || pending}
+          blocked={!!blocked || pending || !!previous}
+          changing={!!changing}
         />
       )}
       {fresh && board ? (
@@ -270,7 +274,9 @@ export function Project({ projects, controller, snapshot, current: shown, state 
             <button
               type="button"
               key={action.revision}
-              disabled={!!blocked || pending || !(canAsk(control) || control.state === "asking")}
+              disabled={
+                !!blocked || pending || !!previous || !!changing || !(canAsk(control) || control.state === "asking")
+              }
               aria-label={`${verb} ${name}`}
               onClick={() => projects.ask(action, name)}
             >

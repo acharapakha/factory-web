@@ -682,7 +682,8 @@ test("the project can retry an unreadable queue until the factory reports no tra
 
 // The factory confirms admission through the board, and confirms queued project edits through its project list.
 test("project settings save Work and Agents and reload the factory values", async (t) => {
-  const rows: ProjectRow[] = [shop];
+  const original = { ...shop, repository: "acme/shop", linearTeam: "Web" };
+  const rows: ProjectRow[] = [original];
   const { page, base, data, button, presses, fits, late } = await setup(t, 400, rows);
   data.operations = ["SetAdmission", "ChangeProject"];
   data.lead = { model: "example-current", effort: "medium" };
@@ -740,14 +741,27 @@ test("project settings save Work and Agents and reload the factory values", asyn
   const unavailable = page.waitForResponse(
     (response) => response.url().endsWith("/data/board") && response.status() === 404,
   );
-  await button("Save project settings").click();
+  await effort.press("Enter");
   await unavailable;
   await page
     .getByText(/applying a project change|checking the project settings/)
     .first()
     .waitFor();
+  await page.clock.runFor(6000);
+  for (const label of ["Tracker teams", "Work type", "Model", "Effort", "Automatic start", "Concurrent tickets"]) {
+    assert.equal(await page.getByLabel(label).isDisabled(), true, label);
+  }
+  await button("Save project settings").and(page.locator(":focus")).waitFor();
+  assert.equal(await effort.inputValue(), "high");
+  assert.equal(await page.getByRole("link", { name: "Open", exact: true }).isVisible(), true);
+  assert.equal(await button("Stop project Shop").isDisabled(), true);
+  assert.equal(
+    await page.locator("aside .projects").getByRole("link", { name: "Shop", exact: true, includeHidden: true }).count(),
+    1,
+  );
+  assert.equal(await page.getByRole("link", { name: "acme/shop" }).isVisible(), true);
   assert.ok(rows[0]?.requestId);
-  rows[0] = { ...shop, revision: "two", requestId: rows[0].requestId };
+  rows[0] = { ...original, revision: "two", requestId: rows[0].requestId };
   data.lead = { model: "example-next", effort: "high" };
   data.restarting = false;
   await late();
@@ -755,6 +769,7 @@ test("project settings save Work and Agents and reload the factory values", asyn
     .locator("..")
     .getByRole("status")
     .filter({ hasText: "Project settings saved." })
+    .and(page.locator(".green").filter({ has: page.locator("svg") }))
     .waitFor();
   assert.partialDeepStrictEqual(presses[1], {
     kind: "change_project",
@@ -773,28 +788,39 @@ test("project settings save Work and Agents and reload the factory values", asyn
 
 test("project settings show why the factory refused a team change", async (t) => {
   const rows: ProjectRow[] = [shop];
-  const { page, base, data, button } = await setup(t, 1280, rows);
+  const { page, base, data, button, presses } = await setup(t, 1280, rows);
   data.operations = ["ChangeProject"];
+  data.lead = { model: "example-current", effort: "medium" };
   await page.route("**/data/actions", (route) => {
-    const { commandId } = route.request().postDataJSON();
+    const press = route.request().postDataJSON();
+    presses.push(press);
+    const { commandId } = press;
     rows.push({
       name: "Shop",
       changeOf: shop.projectId,
       requestId: commandId,
       state: "refused",
       problem: { step: "checking", code: "team_not_found" },
+      linearTeam: "Missing",
     });
     return route.fulfill({ json: { state: "accepted" } });
   });
   await page.goto(`${base}#settings/project`);
-  await page.getByLabel("Tracker teams").fill("Missing");
+  await page.getByLabel("Tracker teams").fill("Writing, Missing");
   await button("Save project settings").click();
-  await page.getByText("No Linear team has the key or the full name that was asked for.").waitFor();
+  await page
+    .locator("#linearTeams-error")
+    .filter({ hasText: /"Missing"/ })
+    .waitFor();
   const teams = page.getByLabel("Tracker teams");
-  assert.equal(await teams.inputValue(), "Missing");
+  assert.equal(await teams.inputValue(), "Writing, Missing");
+  await teams.and(page.locator(":focus")).waitFor();
   await teams.fill("");
-  await button("Save project settings").click();
-  await page.getByText("Change at least one setting.").waitFor();
+  const model = page.getByRole("textbox", { name: "Model", exact: true });
+  await model.fill("");
+  await model.press("Enter");
+  assert.equal(presses.length, 1);
+  await page.getByRole("status").filter({ hasText: "Empty fields keep their current settings." }).waitFor();
   assert.equal(await teams.getAttribute("aria-invalid"), "false");
 });
 
@@ -821,8 +847,8 @@ test("project settings explain rejected model values at the model field", async 
   const marked = model.and(page.locator('[aria-invalid="true"]'));
   const save = button("Save project settings");
   await model.fill("Claude Opus");
-  await save.click();
-  await marked.waitFor({ timeout: 3000 });
+  await model.press("Enter");
+  await marked.and(page.locator(":focus")).waitFor({ timeout: 3000 });
   assert.match((await page.locator("#model-error").textContent()) ?? "", /letters.*digits/i);
   assert.equal(presses.length, 0);
 
@@ -838,10 +864,11 @@ test("project settings explain rejected model values at the model field", async 
 
 // Board age and missing counts must leave the entire project row linked.
 test("project row texts open settings with fresh and old answers", async (t) => {
-  const { page, base, data } = await setup(t, 1280, [shop]);
+  const { page, base, data } = await setup(t, 1280, [shop, docs]);
   data.partial = true;
   await page.goto(`${base}#settings`);
-  const row = page.getByRole("list", { name: "Projects" }).getByRole("listitem");
+  const row = page.getByRole("list", { name: "Projects" }).getByRole("listitem").filter({ hasText: "Shop" });
+  await row.locator("a .projectChevron").waitFor();
   for (const old of [false, true]) {
     for (const label of [
       "Shop",
@@ -864,4 +891,13 @@ test("project row texts open settings with fresh and old answers", async (t) => 
       await row.getByText("Waiting count unknown", { exact: true }).filter({ visible: true }).waitFor();
     }
   }
+  await page.getByRole("button", { name: /^Find or do/ }).click();
+  const palette = page.getByRole("dialog", { name: "Find or do" });
+  await palette.getByRole("combobox").fill("shop settings");
+  await palette.getByRole("option", { name: "Shop settings" }).click();
+  await page.waitForURL(`${base}#settings/project`);
+  await page.getByRole("button", { name: /^Find or do/ }).click();
+  await palette.getByRole("combobox").fill("docs settings");
+  await palette.getByRole("option", { name: "Docs settings" }).click();
+  await page.waitForURL(`${base}?project=docs#settings/project`);
 });
