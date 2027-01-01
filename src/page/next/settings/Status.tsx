@@ -16,6 +16,7 @@ import {
   missingState,
   oldList,
   refreshing,
+  settingsRefusalText,
   starts,
   unknownStarts,
   unreadableList,
@@ -28,6 +29,22 @@ const focus = (node: HTMLElement | null) => node?.focus();
 const unknownState = "The board doesn't recognize this project state.";
 const tone = (mark: string) =>
   mark === "ready" ? "green" : mark === "failed" ? "red" : mark === "working" ? "blue" : "orange";
+
+export function EarlierAttempt({ row }: { row: ProjectRow }) {
+  const at = row.since && Number.isFinite(Date.parse(row.since)) ? row.since : undefined;
+  return (
+    <p className="small">
+      Earlier attempt
+      {at && (
+        <>
+          {" "}
+          at <time dateTime={at}>{clock(at)}</time>
+        </>
+      )}
+      . {settingsRefusalText(row)}
+    </p>
+  );
+}
 
 export function unknownFact(text: string, reason: string) {
   return (

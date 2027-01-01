@@ -21,6 +21,8 @@ export async function pageFiles(plugins: Plugin[] = []): Promise<Map<string, Pag
     build: {
       write: false,
       assetsInlineLimit: 0,
+      // Browsers without native module preload still load the modules through their imports.
+      modulePreload: { polyfill: false },
       license: { fileName: "licenses.md" },
       assetsDir: "next",
     },

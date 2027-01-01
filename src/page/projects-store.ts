@@ -106,6 +106,7 @@ const restartOf = ({ version, updating, problem, versionUnread }: ProjectsSnapsh
     : { toldAt: updating, begun: version?.state === "updating" || (problem !== undefined && versionUnread === true) };
 
 export function createProjectsStore(source: Pick<FactorySource, "read" | "act" | "kept">, board: Hearer) {
+  let onSettingsSaved: (() => void) | undefined;
   let mode: Mode = "off";
   let visible = true;
   let now = EMPTY;
@@ -141,6 +142,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
     reading?.abort();
     leaveReceipt();
     kept.clear();
+    if (!settings) onSettingsSaved = undefined;
     const { version, versionAt, updating, problem, silentSince } = now;
     const stays = update && version && versionAt && updating !== undefined && !isLate(updating, Date.now());
     now = {
@@ -256,6 +258,10 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
             ((row.projectId === projectId && row.changeOf === undefined) ||
               (row.changeOf === projectId && row.state === "refused")),
         );
+      if (changed) {
+        if (changed.state !== "refused") onSettingsSaved?.();
+        onSettingsSaved = undefined;
+      }
       set({
         adding,
         ...(list.state === "listed" && { awaitingList: [] }),
@@ -401,10 +407,11 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
       void poll();
       void readReceipt();
     },
-    async saveSettings(action: SettingsAction, previous?: ProjectRow, savedLabel?: string) {
+    async saveSettings(action: SettingsAction, previous?: ProjectRow, savedLabel?: string, onSaved?: () => void) {
       if (mode !== "page" || (now.settings && !now.settings.outcome)) return;
       const { kind, projectId } = action;
       const commandId = newId();
+      onSettingsSaved = onSaved;
       set({ settings: { kind, projectId, commandId, previous, savedLabel } });
       const outcome = await send({ commandId, action });
       const current = now.settings;
@@ -415,6 +422,8 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
         current.outcome?.state === "refused"
       )
         return;
+      if (outcome.state === "done") onSettingsSaved?.();
+      if (outcome.state === "done" || outcome.state === "refused") onSettingsSaved = undefined;
       set({ settings: { ...current, outcome } });
       void poll();
       board.refresh();

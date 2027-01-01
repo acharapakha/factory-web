@@ -2,6 +2,7 @@ import { failureText, projectText } from "@acharapakha/factory-client/words";
 import type { ProjectList, ProjectRow } from "../../../projects.ts";
 import type { Admission } from "../../../reads.ts";
 import type { QueueState } from "../../controller.ts";
+import { beforeSettingsSave, refusedChanges } from "../../project-settings-history.ts";
 import { isAnswerOld, isQueueReadOld, trackerName } from "../../queue-rules.ts";
 import { age, clock } from "../../view.ts";
 
@@ -36,11 +37,7 @@ export const markOf = ({ state }: ProjectRow): string =>
 
 type Rows = Extract<ProjectList, { readonly state: "listed" }>;
 
-/** A refused change is a row of its own. It stands at the project that it was for. */
-const refusedChanges = (rows: readonly ProjectRow[], projectId: string | undefined) =>
-  rows.filter(
-    (row) => !row.projectId && row.state === "refused" && row.changeOf !== undefined && row.changeOf === projectId,
-  );
+/** A refused change stands at the project that it was for. */
 export const shownRows = (list: Rows): readonly ProjectRow[] => {
   const changes = new Set(list.rows.flatMap((row) => refusedChanges(list.rows, row.projectId)));
   return list.rows.filter((row) => !changes.has(row));
@@ -56,20 +53,35 @@ export function settingsRefusal(
   commandId?: string,
 ) {
   const refusals = refusedChanges(rows, projectId);
-  if (commandId) return refusals.find((row) => row.requestId === commandId);
   if (!project || !refusals.length) return undefined;
 
-  // After a reload, refusals have their own rows. Compare their times with the applied project row.
+  const stopped = project.state === "paused" || project.state === "archived";
   const appliedAt = Date.parse(project.since ?? "");
-  if (!Number.isFinite(appliedAt) && project.requestId) return "undated" as const;
-  const dated = refusals.map((row) => ({ row, at: Date.parse(row.since ?? "") }));
-  if (dated.some(({ at }) => !Number.isFinite(at))) {
-    return dated.length === 1 && !Number.isFinite(appliedAt) ? refusals[0] : ("undated" as const);
+  const attempts = refusals
+    .map((row) => {
+      const at = Date.parse(row.since ?? "");
+      return { row, at: Number.isFinite(at) ? at : -Infinity };
+    })
+    .sort((a, b) => b.at - a.at);
+  const isEarlier = ({ row, at }: (typeof attempts)[number]) =>
+    stopped || beforeSettingsSave(projectId, row.requestId) || (Number.isFinite(at) && at <= appliedAt);
+
+  const matching = commandId && attempts.find(({ row }) => row.requestId === commandId);
+  if (matching && !stopped) return { row: matching.row, earlier: false };
+  const current = attempts.filter((attempt) => !isEarlier(attempt));
+  const latest = current[0];
+  if (!latest || commandId) {
+    const earlier = attempts.find(isEarlier);
+    return earlier && { row: earlier.row, earlier: true };
   }
-  dated.sort((a, b) => b.at - a.at);
-  const latest = dated[0];
-  if (!latest || latest.at <= appliedAt) return undefined;
-  return dated[1]?.at === latest.at ? ("undated" as const) : latest.row;
+  // With no matching press, a missing time or a tie can leave the order unknown.
+  if (!Number.isFinite(appliedAt) && project.requestId) return "undated" as const;
+  if (current.some(({ at }) => !Number.isFinite(at))) {
+    return current.length === 1 && !Number.isFinite(appliedAt)
+      ? { row: latest.row, earlier: false }
+      : ("undated" as const);
+  }
+  return current[1]?.at === latest.at ? ("undated" as const) : { row: latest.row, earlier: false };
 }
 
 export function settingsRefusalText(row: ProjectRow) {

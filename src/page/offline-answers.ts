@@ -1,5 +1,6 @@
 import type { Board } from "../reads.ts";
 import { type OfflineActivity, offlineProgram } from "./offline-program.ts";
+import { forgetSettingsSaves } from "./project-settings-history.ts";
 import type { ReadQuery, ReadResult, ReadValues } from "./source.ts";
 
 const STORAGE = "board-answers-v1";
@@ -190,6 +191,7 @@ export function offlineSession(named: string | null, sessionKey: () => string, a
     async enable(key: string) {
       const next = await answerScope(key);
       if (key !== sessionKey()) return;
+      if (owner && owner !== key) forgetSettingsSaves();
       owner = key;
       scope = next;
       if (next) expireAnswers(next);
@@ -236,10 +238,12 @@ export function offlineSession(named: string | null, sessionKey: () => string, a
       if (!owner || owner === sessionKey()) forgetAnswers();
     },
     disown() {
+      forgetSettingsSaves();
       generation++;
       scope = "";
     },
     end() {
+      forgetSettingsSaves();
       try {
         localStorage.removeItem("next-theme");
         localStorage.removeItem("board-update-away");
