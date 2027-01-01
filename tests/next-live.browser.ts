@@ -44,6 +44,7 @@ const COMMAND_SOURCE = SOURCE.replace(
   "export const liveSource=()=>source;",
   `
 let snapshot = null;
+let commandTurn = 1;
 let supported = true;
 let fails = false;
 let reads = 0;
@@ -53,24 +54,29 @@ source.read = (query, signal) => {
   reads++;
   return Promise.resolve(fails
     ? {ok:false,problem:"no_answer"}
-    : {ok:true,at,value:supported ? {turn:1,snapshot} : {unsupported:true}});
+    : {ok:true,at,value:supported ? {turn:commandTurn,snapshot} : {unsupported:true}});
 };
 window.commandReads = () => reads;
 window.commandState = (state) => {
   fails = state === "failed";
   supported = state !== "older";
+  if (state === "next-turn") {
+    commandTurn = 2;
+    window.change("new");
+  }
+  const next = state === "next" || state === "next-turn";
   snapshot = state === "none" ? null : {
-    startedAt:at,
+    startedAt:next ? new Date(now + commandTurn * 1000).toISOString() : at,
     idleMs: state === "cut" ? 75000 : 0,
     view: state === "withheld" || state === "unavailable" ? {variant:state} : {
       variant:"visible",
-      command:"pnpm test --filter sample",
-      lines:state === "empty" ? [] : state === "first" ? ["<b>First suite</b>"]
+      command:next ? "pnpm lint" : "pnpm test --filter sample",
+      lines:next ? ["Lint started"] : state === "empty" || state === "empty-ended" ? [] : state === "first" ? ["<b>First suite</b>"]
         : state === "growing" ? ["<b>First suite</b>", "More tests running"] : ["Second suite passed"],
       cut:state === "cut",
       partial:state === "cut"
     },
-    end:state === "ended" ? {reason:"exited",exitCode:1,durationMs:65000} : null
+    end:state === "ended" || state === "empty-ended" ? {reason:"exited",exitCode:1,durationMs:65000} : null
   };
 };
 export const liveSource=()=>source;
@@ -96,6 +102,8 @@ test("Live shows the latest command and explains missing output", async (t) => {
     await command.getByText("No output yet.").waitFor();
     await command.getByText("pnpm test --filter sample").waitFor();
     await command.getByText("Running", { exact: true }).waitFor();
+    await change("empty-ended");
+    await command.getByText("The command printed no output.").waitFor();
     await change("first");
     await command.getByText("<b>First suite</b>", { exact: true }).waitFor();
     await change("growing");
@@ -109,25 +117,49 @@ test("Live shows the latest command and explains missing output", async (t) => {
       range.setEnd(node, "<b>First suite</b>".length);
       getSelection()?.addRange(range);
     });
+    await command.getByText("Command display paused while text is selected.").waitFor();
     await change("cut");
-    await command.getByText("Idle for 1m 15s").waitFor();
     assert.equal(await page.evaluate(() => getSelection()?.toString()), "<b>First suite</b>");
     assert.equal(await command.locator("b,a").count(), 0);
     await page.evaluate(() => getSelection()?.removeAllRanges());
     await command.getByText("Second suite passed").waitFor();
+    await command.getByText("Idle for 1m 15s").waitFor();
     await command.getByText("Earlier output was cut.").waitFor();
     await command.getByText("Last line is incomplete.").waitFor();
     await change("failed");
     await command.getByText(/Last read .* ago/).waitFor();
     assert.equal(await command.getByText("Second suite passed").count(), 1);
     assert.equal(await page.getByRole("region", { name: "Agent output" }).count(), 1);
+    await change("ended");
+    await command.getByText("Exited with code 1 · 1m 5s").waitFor();
+    await line.selectText();
+    for (const state of ["next", "next-turn"]) {
+      const reads = await page.evaluate<number>("commandReads()");
+      await change(state);
+      await page.waitForFunction(
+        (before) => ((window as Window & { commandReads?: () => number }).commandReads?.() ?? 0) > before + 1,
+        reads,
+      );
+      if (state === "next-turn")
+        await page
+          .getByRole("region", { name: "Agent output" })
+          .getByText(/New turn/)
+          .waitFor();
+      assert.equal(await page.evaluate(() => getSelection()?.toString()), "Second suite passed");
+      assert.equal(await command.getByText("pnpm test --filter sample").count(), 1);
+      assert.equal(await command.getByText("Exited with code 1 · 1m 5s").count(), 1);
+    }
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    await command.getByText("pnpm lint").waitFor();
+    await command.getByText("Lint started").waitFor();
+    await line.selectText();
     for (const [state, words] of [
-      ["ended", "Exited with code 1 · 1m 5s"],
       ["withheld", "Command and output are withheld."],
       ["unavailable", "Command and output couldn't be checked."],
     ] as const) {
       await change(state);
       await command.getByText(words, { exact: true }).waitFor();
+      assert.equal(await line.count(), 0);
     }
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { configurable: true, value: true });

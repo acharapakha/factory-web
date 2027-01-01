@@ -22,7 +22,7 @@ export default function Live({ live, controller }: { live: LiveState; controller
   return (
     <>
       <LatestCommand
-        key={JSON.stringify([runId, generation, turn])}
+        key={JSON.stringify([runId, generation])}
         controller={controller}
         runId={runId}
         turn={turn}

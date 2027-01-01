@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { BoardController } from "../../controller.ts";
 import { lasted } from "../../live.ts";
 import type { ReadResult } from "../../source.ts";
@@ -30,6 +30,8 @@ export function LatestCommand({
 }) {
   const [last, keep] = useState<Answer>();
   const [failed, fail] = useState(false);
+  const [held, hold] = useState<{ snapshot: Snapshot; old: boolean }>();
+  const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!active) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -64,16 +66,51 @@ export function LatestCommand({
   }, [active, controller, runId]);
 
   const answer = last?.value;
-  if (answer && "unsupported" in answer) return null;
-  if (!answer && !failed) return null;
-  const snapshot = answer?.turn === turn ? answer.snapshot : undefined;
+  const unsupported = answer && "unsupported" in answer;
+  const received = unsupported ? undefined : answer;
+  const view = received?.snapshot?.view;
+  // A newer restriction takes effect even when the reader is copying an older snapshot.
+  const restricted = unsupported || (view && view.variant !== "visible");
+  if (restricted && held) hold(undefined);
+
+  const snapshot = received?.turn === turn ? received.snapshot : undefined;
   const age = last ? Date.now() - Date.parse(last.at) : 0;
   const old = !!last && (failed || !active || age > 60_000);
+  const selected = restricted ? undefined : held;
+  const shown = selected?.snapshot ?? snapshot;
+  const canSelect = shown?.view.variant === "visible";
+  const updateSelection = useEffectEvent((keep: boolean) => {
+    if (!keep) hold(undefined);
+    else if (shown?.view.variant === "visible") hold((before) => before ?? { snapshot: shown, old });
+  });
+  useLayoutEffect(() => {
+    const box = panel.current;
+    if (!box || !canSelect) return;
+    let down = false;
+    function update(event: Event) {
+      if (event.type === "mousedown") down = true;
+      if (event.type === "mouseup") down = false;
+      const selection = window.getSelection();
+      const inside = !!box && !!selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(box);
+      updateSelection(down || inside);
+    }
+    box.addEventListener("mousedown", update);
+    document.addEventListener("mouseup", update);
+    document.addEventListener("selectionchange", update);
+    return () => {
+      box.removeEventListener("mousedown", update);
+      document.removeEventListener("mouseup", update);
+      document.removeEventListener("selectionchange", update);
+    };
+  }, [canSelect]);
+
+  if (unsupported || (!answer && !failed)) return null;
   return (
-    <section className="console commandOutput" aria-label="Latest command">
-      {snapshot ? <Command key={snapshot.startedAt} snapshot={snapshot} old={old} /> : null}
-      {snapshot === null && <p>No command observed yet.</p>}
-      {snapshot === undefined && answer && <p>Waiting for the latest command in this turn.</p>}
+    <section ref={panel} className="console commandOutput" aria-label="Latest command">
+      {shown && <Command key={shown.startedAt} snapshot={shown} old={selected?.old ?? old} />}
+      {selected && <p>Command display paused while text is selected.</p>}
+      {shown === null && <p>No command observed yet.</p>}
+      {shown === undefined && answer && <p>Waiting for the latest command in this turn.</p>}
       {failed && !last && <p>The latest command couldn’t be read. The page will try again.</p>}
       {old && <p>Last read {lasted(age)} ago.</p>}
     </section>
@@ -100,7 +137,9 @@ function Command({ snapshot: { view, end, idleMs }, old }: { snapshot: Snapshot;
         <>
           {view.cut && <p>Earlier output was cut.</p>}
           <Lines text={view.lines.join("\n")} />
-          {!view.lines.length && !view.cut && !view.partial && <p>No output yet.</p>}
+          {!view.lines.length && !view.cut && !view.partial && (
+            <p>{end ? "The command printed no output." : "No output yet."}</p>
+          )}
           {view.partial && <p>Last line is incomplete.</p>}
         </>
       )}
@@ -110,32 +149,20 @@ function Command({ snapshot: { view, end, idleMs }, old }: { snapshot: Snapshot;
 
 function Lines({ text }: { text: string }) {
   const ref = useRef<HTMLPreElement>(null);
-  const [held, hold] = useState<string>();
-  const shown = held ?? text;
-  useLayoutEffect(() => {
-    const box = ref.current;
-    if (!box) return;
-    let down = false;
-    function update(event: Event) {
-      if (event.type === "mousedown") down = true;
-      if (event.type === "mouseup") down = false;
-      const selection = window.getSelection();
-      const inside = box && selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(box);
-      hold(down || inside ? (box?.textContent ?? "") : undefined);
-    }
-    box.addEventListener("mousedown", update);
-    document.addEventListener("mouseup", update);
-    document.addEventListener("selectionchange", update);
-    return () => {
-      box.removeEventListener("mousedown", update);
-      document.removeEventListener("mouseup", update);
-      document.removeEventListener("selectionchange", update);
-    };
-  }, []);
+  const follows = useRef(true);
   // biome-ignore lint/correctness/useExhaustiveDependencies: follow the tail when the displayed text changes
   useLayoutEffect(() => {
     const box = ref.current;
-    if (box) box.scrollTop = box.scrollHeight;
-  }, [shown]);
-  return <pre ref={ref}>{shown}</pre>;
+    if (box && follows.current) box.scrollTop = box.scrollHeight;
+  }, [text]);
+  return (
+    <pre
+      ref={ref}
+      onScroll={({ currentTarget: box }) => {
+        follows.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+      }}
+    >
+      {text}
+    </pre>
+  );
 }
