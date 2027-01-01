@@ -118,6 +118,7 @@ export function Environment({
       </div>
     );
   }
+  const buildOutput = build?.outputLines?.join("\n");
   // A literal escape must stay distinguishable from a character written out by the preview.
   const proposal = current?.proposedInstructions;
   const preview = proposal
@@ -138,7 +139,7 @@ export function Environment({
             {!build && " For build failures, check that ticket in the factory terminal or check the runner log."}
           </p>
           {build && <p role="status">{buildLabels[build.state]}</p>}
-          {build?.untrustedOutput && <pre className="environmentOutput">{build.untrustedOutput}</pre>}
+          {buildOutput && <pre className="environmentOutput">{buildOutput}</pre>}
           {current === undefined && <p>The factory didn’t report the current environment.</p>}
           {current === null && <p>No project environment is set.</p>}
           {current !== undefined && readFailed && <p>Environment controls wait for a fresh answer from the factory.</p>}

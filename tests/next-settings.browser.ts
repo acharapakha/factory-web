@@ -1,15 +1,21 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { json } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Locator } from "playwright-core";
 import manifest from "../package.json" with { type: "json" };
 import { environmentText } from "../src/environment.ts";
 import { boardProjects, type ProjectList, type ProjectRow } from "../src/projects.ts";
+import { HOST, serveBoard } from "../src/server.ts";
+import { sessions } from "../src/sessions.ts";
 import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
+import { freePort } from "./start-board.ts";
 
 const shop = {
   projectId: "shop" as NonNullable<ProjectRow["projectId"]>,
@@ -1193,7 +1199,10 @@ test("an accepted Dockerfile change shows the saved revision's build failure", a
   const { page, base, data, button, fits } = await setup(t, 400, rows);
   data.operations = ["ChangeProject"];
   let environment = "null";
-  const reason = "RUN exit 1 failed with exit code 1. <b>Build stopped.</b>";
+  const reason = "Step 2/3: RUN exit 1\n\tERROR: exit code 1. <b>Build stopped.</b>";
+  const visibleReason = "Step 2/3: RUN exit 1\n  ERROR: exit code 1. <b>Build stopped.</b>";
+  const failedBuild = { state: "failed", since: "2027-01-01T10:00:00Z", untrustedOutput: reason };
+  let build = failedBuild;
   const engine = createServer((request, response) => {
     const current = rows[0];
     const answer = request.url?.startsWith("/v1/capabilities")
@@ -1209,7 +1218,7 @@ test("an accepted Dockerfile change shows the saved revision's build failure", a
               ...current,
               environment,
               ...(current?.revision === "two" && {
-                environmentBuild: { state: "failed", since: "2027-01-01T10:00:00.000Z", untrustedOutput: reason },
+                environmentBuild: build,
               }),
             },
           ],
@@ -1224,8 +1233,30 @@ test("an accepted Dockerfile change shows the saved revision's build failure", a
   const address = engine.address();
   assert.ok(address && typeof address === "object");
   const projects = boardProjects({ baseUrl: `http://127.0.0.1:${address.port}`, token: "test", projectId }, 0);
-  await page.route("**/data/projects", async (route) => route.fulfill({ json: await projects.list() }));
-  await page.route("**/data/environment", async (route) => route.fulfill({ json: await projects.environment() }));
+  const folder = mkdtempSync(join(realpathSync(tmpdir()), "board-environment-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const known = sessions(folder);
+  const entry = known.enter(known.newCode());
+  assert.ok(entry.ok);
+  const port = Number(await freePort());
+  t.after(await serveBoard({ port, files: new Map(), sessions: known, projects }));
+  const readBoard = (path: string) =>
+    new Promise<unknown>((resolve, reject) => {
+      const headers = {
+        Host: `${HOST}:${port}`,
+        "Sec-Fetch-Site": "same-origin",
+        Cookie: `board-${port}=${entry.session}`,
+        "X-Board-Key": entry.key,
+        "X-Board-Project": projectId,
+      };
+      request({ host: "127.0.0.1", port, path, headers }, (response) => resolve(json(response)))
+        .on("error", reject)
+        .end();
+    });
+  await page.route("**/data/projects", async (route) => route.fulfill({ json: await readBoard("/data/projects") }));
+  await page.route("**/data/environment", async (route) =>
+    route.fulfill({ json: await readBoard("/data/environment") }),
+  );
   await page.route("**/data/actions", (route) => {
     const press = route.request().postDataJSON();
     assert.equal(press.revision, "one");
@@ -1246,13 +1277,21 @@ test("an accepted Dockerfile change shows the saved revision's build failure", a
   await button("Save project settings").click();
   await page.getByText("Environment settings saved.", { exact: true }).waitFor();
   await page.getByText("Environment build failed.", { exact: true }).waitFor();
-  await page.getByText(reason, { exact: true }).waitFor();
-  assert.ok(!JSON.stringify(await projects.list()).includes("environmentBuild"));
+  const output = page.locator("pre").filter({ hasText: "<b>Build stopped.</b>" });
+  assert.equal(await output.textContent(), visibleReason);
+  assert.ok(!JSON.stringify(await readBoard("/data/projects")).includes("environmentBuild"));
   await fits();
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.reload();
-  await page.getByText(reason, { exact: true }).waitFor();
+  assert.equal(await output.textContent(), visibleReason);
   await fits();
+
+  for (const invalid of [{ state: "unknown" }, { since: "yesterday" }, { untrustedOutput: "x".repeat(16_001) }]) {
+    build = { ...failedBuild, ...invalid };
+    const reported = await readBoard("/data/environment");
+    assert.partialDeepStrictEqual(reported, { revision: "two", environment });
+    assert.ok(reported && typeof reported === "object" && !Object.hasOwn(reported, "environmentBuild"));
+  }
 });
 
 for (const stop of [false, true]) {

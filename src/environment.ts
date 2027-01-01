@@ -17,7 +17,7 @@ export type ReportedEnvironment = EnvironmentSettings & {
 export interface EnvironmentBuild {
   readonly state: "not_built" | "building" | "built" | "failed";
   readonly since: string;
-  readonly untrustedOutput?: string;
+  readonly outputLines?: readonly string[];
 }
 
 export interface ProjectEnvironmentRead {
@@ -55,13 +55,16 @@ export function readEnvironmentBuild(value: unknown): EnvironmentBuild | undefin
   if (!mapping(value)) return;
   const { state, since, untrustedOutput } = value;
   if (state !== "not_built" && state !== "building" && state !== "built" && state !== "failed") return;
-  if (typeof since !== "string" || new Date(since).toJSON() !== since) return;
+  if (typeof since !== "string" || !/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(since) || !Number.isFinite(Date.parse(since)))
+    return;
   if (
     untrustedOutput !== undefined &&
     (typeof untrustedOutput !== "string" || untrustedOutput.length > 16_000 || !untrustedOutput.isWellFormed())
   )
     return;
-  return { state, since, ...(untrustedOutput !== undefined && { untrustedOutput }) };
+  // Keep line breaks structural so the response can still escape hidden characters in each line.
+  const outputLines = untrustedOutput?.replaceAll("\t", "  ").split(/\r\n|\n|\r/);
+  return { state, since, ...(outputLines && { outputLines }) };
 }
 
 export function isEnvironmentChange(value: unknown): boolean {
