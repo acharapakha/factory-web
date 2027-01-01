@@ -23,7 +23,7 @@ import { Addition, address, Progress } from "./Addition.tsx";
 import { Appearance } from "./Appearance.tsx";
 import { policy, settingsRefusal, settingsRefusalText, shownRows, undatedChange, unreported, when } from "./facts.ts";
 import { Project } from "./Project.tsx";
-import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
+import { ControlResult, EarlierAttempt, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
 import "./settings.css";
 
 export interface ProjectProps {
@@ -250,7 +250,12 @@ function List(props: Props) {
               const open = id && (!row || canOpen(row) || checking);
               const refusal =
                 id && list?.state === "listed" && !checking
-                  ? settingsRefusal(list.rows, id, row, settings?.projectId === id ? settings.commandId : undefined)
+                  ? settingsRefusal(
+                      list.rows,
+                      id,
+                      row,
+                      settings?.projectId === id && settings.kind === "change_project" ? settings.commandId : undefined,
+                    )
                   : undefined;
               const active = id && id === current;
               const pending = !!id && awaitingList.includes(id);
@@ -278,8 +283,10 @@ function List(props: Props) {
                   {row && isComing(row) && <p className="small">{HOSTS}</p>}
                   {refusal === "undated" ? (
                     <p className="small">{undatedChange}</p>
+                  ) : refusal?.earlier ? (
+                    <EarlierAttempt row={refusal.row} />
                   ) : (
-                    refusal && <p className="red">Change refused. {settingsRefusalText(refusal)}</p>
+                    refusal && <p className="red">Change refused. {settingsRefusalText(refusal.row)}</p>
                   )}
                 </>
               );

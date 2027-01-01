@@ -813,15 +813,22 @@ test("project settings save Work and Agents and reload the factory values", asyn
   await fits();
 });
 
+// A later setup save and stop leave only the earlier refusal, with or without a reload.
 test("project settings show why the factory refused a team change", async (t) => {
   const rows: ProjectRow[] = [shop];
-  const { page, base, data, button, presses } = await setup(t, 1440, rows);
+  const { page, base, data, button, presses, fits } = await setup(t, 1280, rows);
   data.operations = ["ChangeProject"];
   data.lead = { model: "example-current", effort: "medium" };
   await page.route("**/data/actions", (route) => {
     const press = route.request().postDataJSON();
     presses.push(press);
     const { commandId } = press;
+    if (press.kind === "stop_project") {
+      const requestId = rows[0]?.requestId;
+      assert.ok(requestId);
+      rows[0] = { ...shop, revision: "three", requestId, state: "paused" };
+      return route.fulfill({ json: { state: "done" } });
+    }
     if (press.workType) {
       rows[0] = { ...shop, revision: "two", requestId: commandId, since: "2026-12-30T12:00:00Z" };
       return route.fulfill({ json: { state: "accepted" } });
@@ -882,14 +889,77 @@ test("project settings show why the factory refused a team change", async (t) =>
   await page.getByLabel("Work type").fill("code");
   await button("Save project settings").click();
   await page.getByRole("status").filter({ hasText: "Project settings saved." }).waitFor();
-  const refusal = page.getByText(/Couldn’t save|Change refused/);
-  assert.equal(await refusal.count(), 0);
-  await page.reload();
-  await teams.waitFor();
-  assert.equal(await refusal.count(), 0);
-  await page.getByRole("link", { name: "All projects" }).click();
-  await page.locator(".projectEntry").getByText("Shop", { exact: true }).waitFor();
-  assert.equal(await refusal.count(), 0);
+  await button("Stop project Shop").click();
+  await button("Stop").click();
+  const earlier = page.getByText(/Earlier attempt.*"Missing"/);
+  const warning = page.getByText(/didn’t report when the settings changed/);
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await button("Start project Shop").waitFor();
+    assert.equal(await warning.count(), 0);
+    await earlier.waitFor();
+    await fits();
+    await page.getByRole("link", { name: "All projects" }).click();
+    const entry = page.locator(".projectEntry").filter({ hasText: "Shop" });
+    await entry.getByText("Stopped", { exact: true }).waitFor();
+    assert.equal(await warning.count(), 0);
+    await earlier.waitFor();
+    if (!reload) await entry.getByRole("link").click();
+    else {
+      await page.reload();
+      await entry.getByText("Stopped", { exact: true }).waitFor();
+      await earlier.waitFor();
+      assert.equal(await warning.count(), 0);
+    }
+  }
+});
+
+// Saving start policy retires a refused team draft and keeps the dated refusal as history after reload.
+test("a team refusal stays an earlier attempt after saving start policy and reloading", async (t) => {
+  const rows: ProjectRow[] = [shop];
+  const { page, base, data, button, fits } = await setup(t, 400, rows);
+  data.operations = ["ChangeProject", "SetAdmission"];
+  const refusedAt = "2026-12-30T11:00:00Z";
+  await page.route("**/data/actions", (route) => {
+    const press = route.request().postDataJSON();
+    if (press.kind === "set_admission") {
+      data.admission = { mode: press.mode, maxOpen: press.maxOpen };
+      return route.fulfill({ json: { state: "done" } });
+    }
+    assert.equal(press.kind, "change_project");
+    rows.push({
+      name: "Shop",
+      changeOf: shop.projectId,
+      requestId: press.commandId,
+      state: "refused",
+      since: refusedAt,
+      problem: { step: "checking", code: "team_not_found", subject: "Missing" },
+    });
+    return route.fulfill({ json: { state: "accepted" } });
+  });
+
+  await page.goto(`${base}#settings/project`);
+  const teams = page.getByLabel("Tracker teams");
+  await teams.fill("Writing, Missing");
+  await button("Save project settings").click();
+  await teams.and(page.locator(":focus")).waitFor();
+  assert.equal(await teams.getAttribute("aria-invalid"), "true");
+  await page.getByLabel("Automatic start").selectOption("manual");
+  await button("Save start policy").click();
+  await page.getByText("Start policy saved.", { exact: true }).waitFor();
+  const earlier = page.getByText(/Earlier attempt.*"Missing"/);
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await earlier.waitFor({ timeout: 3000 });
+    const time = earlier.locator(`time[datetime="${refusedAt}"]`);
+    assert.ok(await time.innerText());
+    assert.equal(await teams.inputValue(), "");
+    assert.equal(await teams.getAttribute("aria-invalid"), "false");
+    assert.equal(await teams.and(page.locator(":focus")).count(), 0);
+    assert.equal(await page.getByText("Couldn’t save.", { exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("Automatic start").inputValue(), "manual");
+    await fits();
+  }
 });
 
 // Reloading during a change still lets the later refusal replace the checking state.

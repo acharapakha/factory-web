@@ -19,6 +19,7 @@ import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Environment, type EnvironmentDraft, environmentValues, STEPS } from "./Environment.tsx";
 import { settingsRefusal, settingsRefusalText, undatedChange } from "./facts.ts";
+import { EarlierAttempt } from "./Status.tsx";
 
 const FIELD_LABELS = { linearTeams: "Tracker teams", workType: "Work type", model: "Model", effort: "Effort" };
 type ProjectField = keyof typeof FIELD_LABELS;
@@ -119,6 +120,7 @@ export function Options({
   const [draft, setDraft] = useState<Partial<Record<ProjectField, string>>>({});
   const [environment, setEnvironment] = useState<ProjectEnvironmentRead>();
   const [environmentDraft, setEnvironmentDraft] = useState<EnvironmentDraft>({});
+  const submitted = useRef<{ draft: typeof draft; environment?: EnvironmentDraft }>(undefined);
   const projectForm = useRef<HTMLFormElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const [last, remember] = useState<{
@@ -146,17 +148,19 @@ export function Options({
   const values = environmentValues(current, environmentDraft);
   const canSet = !!admission && shown?.operations?.includes("SetAdmission");
   const canChange = shown?.operations?.includes("ChangeProject");
-  const matching = request?.kind === "change_project" && rows.find((row) => row.requestId === request.commandId);
+  const matching =
+    request?.kind === "change_project" ? rows.find((row) => row.requestId === request.commandId) : undefined;
   const latest =
     changing && request?.kind !== "change_project"
       ? undefined
-      : settingsRefusal(rows, projectId, row, request?.commandId);
-  const refused = latest === "undated" ? undefined : latest;
+      : settingsRefusal(rows, projectId, row, request?.kind === "change_project" ? request.commandId : undefined);
+  const attempt = latest === "undated" ? undefined : latest;
+  const refused = attempt?.earlier ? undefined : attempt?.row;
   const saved =
     request?.kind === "change_project" &&
     (request.outcome?.state === "done" || (matching && matching.projectId === projectId && !matching.changeOf));
   const outcome = request?.outcome;
-  const pending = request && (!outcome || (outcome.state === "accepted" && !saved && !refused));
+  const pending = request && (!outcome || (outcome.state === "accepted" && !saved && matching?.state !== "refused"));
   const unknown =
     (outcome?.state === "unknown" && !matching) || (outcome?.state === "accepted" && request?.kind === "set_admission");
   const busy = pending || unknown;
@@ -173,12 +177,25 @@ export function Options({
         : undefined;
 
   const savedCommand = saved ? request?.commandId : undefined;
-  useEffect(() => {
+  const savedAdmission = request?.kind === "set_admission" && outcome?.state === "done" ? request.commandId : undefined;
+  useLayoutEffect(() => {
     if (savedCommand) {
+      submitted.current = undefined;
       setDraft({});
       setEnvironmentDraft({});
+    } else if (savedAdmission && submitted.current) {
+      const previous = submitted.current;
+      submitted.current = undefined;
+      setDraft((current) =>
+        Object.fromEntries(
+          (Object.keys(current) as ProjectField[])
+            .filter((field) => current[field] !== previous.draft[field])
+            .map((field) => [field, current[field]]),
+        ),
+      );
+      setEnvironmentDraft((current) => (current === previous.environment ? {} : current));
     }
-  }, [savedCommand]);
+  }, [savedCommand, savedAdmission]);
 
   function save(action: SettingsAction, savedLabel?: string) {
     if (busy || changing) return;
@@ -197,6 +214,7 @@ export function Options({
         return setProjectError(refusal("stale_revision"));
     }
     void projects.saveSettings(action, previous, savedLabel);
+    return true;
   }
 
   function saveAdmission(event: FormEvent<HTMLFormElement>) {
@@ -287,11 +305,10 @@ export function Options({
       return;
     }
     saveButton.current?.focus({ preventScroll: true });
-    setSubmittedAgentFields((["model", "effort"] as const).filter((field) => ids[field]));
     const savedLabel = replacement
       ? `${teams || model || effort || workType ? "Project and environment" : "Environment"} settings saved. Build check deferred until ticket start.`
       : undefined;
-    save(
+    const sending = save(
       {
         kind: "change_project",
         projectId,
@@ -304,13 +321,18 @@ export function Options({
       },
       savedLabel,
     );
+    if (sending) {
+      submitted.current = { draft, ...(replacement && { environment: environmentDraft }) };
+      setSubmittedAgentFields((["model", "effort"] as const).filter((field) => ids[field]));
+    }
   }
 
   const admissionDisabled = !fresh || busy || changing;
   const disableChange = admissionDisabled || blocked;
+  const projectRequest = request?.kind === "change_project";
   const result =
     outcome?.state === "refused"
-      ? (changeStatus ?? refusal(outcome.code, outcome.reason))
+      ? ((projectRequest ? changeStatus : undefined) ?? refusal(outcome.code, outcome.reason))
       : unknown
         ? "The factory has not confirmed the result. Reload and check the factory before sending another change."
         : request && !outcome
@@ -363,15 +385,19 @@ export function Options({
       ? undefined
       : editable && problemLabels.length
         ? `Check ${problemLabels.join(", ")}.`
-        : request?.kind === "change_project" || refused
-          ? result
-          : latest === "undated"
-            ? undatedChange
-            : undefined);
+        : projectRequest
+          ? attempt?.earlier && attempt.row.requestId === request.commandId
+            ? undefined
+            : result
+          : refused
+            ? changeStatus
+            : latest === "undated"
+              ? undatedChange
+              : undefined);
   const admissionTone =
     admissionError || outcome?.state === "refused" ? "error" : outcome?.state === "done" ? "saved" : "pending";
   const projectTone =
-    projectError || problemLabels.length || refused || outcome?.state === "refused"
+    projectError || problemLabels.length || refused || (projectRequest && outcome?.state === "refused")
       ? "error"
       : saved
         ? "saved"
@@ -544,6 +570,7 @@ export function Options({
         </p>
       )}
       {!editable && projectResult && <SaveStatus text={projectResult} tone={projectTone} />}
+      {attempt?.earlier && <EarlierAttempt row={attempt.row} />}
       {!canSet && !changing && admissionResult && <SaveStatus text={admissionResult} tone={admissionTone} />}
     </>
   );
