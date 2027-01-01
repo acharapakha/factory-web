@@ -7,11 +7,13 @@ import { HOSTS } from "../../project-notices.ts";
 import { canAdd } from "../../project-presses.ts";
 import {
   canOpen,
+  checkingSettings,
   fieldsOf,
   isComing,
   isOld,
   NO_FIELDS,
-  refusedChanges,
+  settingsRefusal,
+  settingsRefusalText,
   shownRows,
   unready,
 } from "../../project-words.ts";
@@ -74,6 +76,7 @@ function ProjectLink({
 }) {
   const waiting = !board && !isLate(since, now);
   const fresh = !!board && isFresh({ board, problem: since }, now);
+  const showBoard = !pending && !(row && checkingSettings(row));
   const unavailable = board ? undefined : "The board couldn't be read.";
   const admission = board?.admission;
   const { total, incomplete } = board ? summary(board, now, fresh) : { total: "?", incomplete: "" };
@@ -86,7 +89,7 @@ function ProjectLink({
     <>
       <a className="projectName grow" href={href}>
         {children}
-        {!pending &&
+        {showBoard &&
           (waiting ? (
             <Skeleton shape="bars" />
           ) : (
@@ -114,7 +117,7 @@ function ProjectLink({
             </div>
           ))}
       </a>
-      {!pending && !waiting && (!admission || total === "?") && (
+      {showBoard && !waiting && (!admission || total === "?") && (
         <button type="button" aria-label={`Retry ${name}`} onClick={retry}>
           Retry
         </button>
@@ -133,7 +136,7 @@ function List(props: Props) {
     section,
   } = props;
   const { answers, retry } = useBoards(props);
-  const { list, adding, awaitingList } = snapshot;
+  const { list, adding, awaitingList, settings } = snapshot;
   const old = isOld(snapshot, now);
   const closed = list?.state === "listed" ? list.closedBecause : undefined;
   const unavailable =
@@ -254,7 +257,12 @@ function List(props: Props) {
         {entries.length > 0 && (
           <ul className="surface rows" aria-label="Projects">
             {entries.map(({ id, name, row }, index) => {
-              const open = id && (!row || canOpen(row));
+              const checking = !!row && checkingSettings(row);
+              const open = id && (!row || canOpen(row) || checking);
+              const refusal =
+                id && list?.state === "listed" && !checking
+                  ? settingsRefusal(list.rows, id, settings?.projectId === id ? settings.commandId : row?.requestId)
+                  : undefined;
               const active = id && id === current;
               const pending = !!id && awaitingList.includes(id);
               const key = row?.requestId ?? id ?? index;
@@ -279,13 +287,7 @@ function List(props: Props) {
                     </p>
                   )}
                   {row && isComing(row) && <p className="small">{HOSTS}</p>}
-                  {row &&
-                    list?.state === "listed" &&
-                    refusedChanges(list, row).map((change) => (
-                      <p className="red" key={change.requestId ?? change.since}>
-                        Change refused. {words.projectText(change, closed)}
-                      </p>
-                    ))}
+                  {refusal && <p className="red">Change refused. {settingsRefusalText(refusal)}</p>}
                 </>
               );
               return (

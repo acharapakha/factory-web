@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from "react";
 import { useKeptPlace } from "../../kept-place.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import { canAsk } from "../../project-presses.ts";
-import { canOpen, controlOf, hasNoControl, isOld, NO_CONTROL, unready } from "../../project-words.ts";
+import { canOpen, checkingSettings, controlOf, hasNoControl, isOld, NO_CONTROL, unready } from "../../project-words.ts";
 import { syncTiming } from "../../queue-rules.ts";
 import { isLate } from "../../silence.ts";
 import { capacity, clock, isFresh } from "../../view.ts";
@@ -45,10 +45,11 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   const listLate = isLate(snapshot.silentSince, now);
   const pending = awaitingList.includes(current);
   const listed = list?.state === "listed" ? list.rows.find((r) => r.projectId === current) : undefined;
+  const checking = !!listed && checkingSettings(listed);
   const changing =
-    listed?.changeOf === current ||
+    checking ||
     (request?.kind === "change_project" && request.outcome?.state !== "refused" && request.outcome?.state !== "done");
-  const previous = !list || listed?.changeOf === current ? request?.previous : undefined;
+  const previous = !list || checking ? request?.previous : undefined;
   const row = previous ?? listed;
   const name = row?.name ?? ((list || listLate) && current ? current : "Project");
   const { repository, linearTeam, setup } = row ?? {};
@@ -68,7 +69,10 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   const sending = control.state === "sending" && control.press.action.projectId === current;
   const closed = list?.state === "listed" ? list.closedBecause : undefined;
   const notFound =
-    "problem" in connection && connection.problem === "no_project" && !(row && (changing || request?.previous));
+    "problem" in connection &&
+    connection.problem === "no_project" &&
+    !!(list || listLate) &&
+    !(row && (changing || request?.previous));
   const heading = useRef<HTMLHeadingElement>(null);
   const place = useKeptPlace("#openProject, #retryBoard, #setup, #tracker, .lifecycle", heading);
   const startsSection = useRef<HTMLElement>(null);
@@ -87,7 +91,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   ) : pending ? (
     unknownFact("Refreshing…", refreshing)
   ) : (
-    startStatus(row, admission, unavailable)
+    startStatus(listed ?? row, admission, unavailable)
   );
   const sync = board ? tracker(current, queue, now) : "Tracker couldn't be read";
   const syncReason = board ? trackerReason(current, queue, now) : reason;
@@ -117,7 +121,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
         <h2 ref={heading} tabIndex={-1}>
           Project settings
         </h2>
-        {(list || previous) && <Pill old={old || !!previous} row={listed ?? row} pending={pending} />}
+        {(list || previous) && <Pill old={old || !list} row={listed ?? row} pending={pending} />}
         <span className="grow" />
         {current && (!row || canOpen(row)) && (
           <a id="openProject" className="button" href={address(current)}>
@@ -185,12 +189,6 @@ export function Project({ projects, controller, snapshot, current: shown, state 
             </dd>
             <dt>{linearTeam ? "Linear team at addition" : "Linear team"}</dt>
             <dd>{linearTeam ?? missing}</dd>
-            {!setup && (
-              <>
-                <dt>Agents</dt>
-                <dd>{missing}</dd>
-              </>
-            )}
           </dl>
           {setup && (
             <>
@@ -252,7 +250,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
               </>
             )}
             <dt>Status</dt>
-            <dd>{board ? status : unknown}</dd>
+            <dd>{board || checking ? status : unknown}</dd>
           </dl>
         </section>
       </div>

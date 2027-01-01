@@ -25,6 +25,10 @@ export const namesProject = (list: ProjectList | undefined): boolean =>
 export const canOpen = ({ projectId, state }: ProjectRow): boolean =>
   projectId !== undefined && ["ready", "down", "paused", "archived"].includes(state);
 
+/** A project can have settings to show while its board is unavailable. */
+export const checkingSettings = ({ projectId, changeOf, state }: ProjectRow): boolean =>
+  projectId !== undefined && changeOf === projectId && ["checking", "setting_up"].includes(state);
+
 /** What can be done with it now. A list without its revision comes from a factory that can't do it. */
 export function controlOf({ projectId, revision, state }: ProjectRow): ControlProject | undefined {
   if (projectId === undefined || revision === undefined) return undefined;
@@ -38,6 +42,20 @@ export const hasNoControl = ({ rows }: Rows): boolean =>
 /** A refused change is a row of its own. It stands at the project that it was for. */
 export const refusedChanges = ({ rows }: Rows, { projectId }: ProjectRow): readonly ProjectRow[] =>
   rows.filter((row) => row.projectId === undefined && row.changeOf !== undefined && row.changeOf === projectId);
+export function settingsRefusal(rows: readonly ProjectRow[], projectId: string, commandId: string | undefined) {
+  return commandId
+    ? rows.find((row) => row.changeOf === projectId && row.requestId === commandId && row.state === "refused")
+    : undefined;
+}
+
+export function settingsRefusalText(row: ProjectRow) {
+  const { problem } = row;
+  // For team_in_use, subject is the other project, not the team.
+  if (problem?.code === "team_not_found" && problem.subject && !row.linearTeam)
+    return projectText({ ...row, linearTeam: problem.subject });
+  return projectText(row);
+}
+
 export const shownRows = (list: Rows): readonly ProjectRow[] => {
   const changes = new Set(list.rows.flatMap((row) => refusedChanges(list, row)));
   return list.rows.filter((row) => !changes.has(row));

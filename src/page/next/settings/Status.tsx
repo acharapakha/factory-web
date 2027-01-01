@@ -4,7 +4,7 @@ import type { ProjectRow } from "../../../projects.ts";
 import type { Admission } from "../../../reads.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import { controlNotice } from "../../project-notices.ts";
-import { isOld, markOf } from "../../project-words.ts";
+import { checkingSettings, isOld, markOf } from "../../project-words.ts";
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
 import { isLate } from "../../silence.ts";
 import { clock } from "../../view.ts";
@@ -39,7 +39,7 @@ export function unknownFact(text: string, reason: string) {
 export function Pill({ row, old, pending }: { row: ProjectRow | undefined; old: boolean; pending: boolean }) {
   const label = pending ? "Refreshing…" : row ? words.projectLook(row.state) : "State unavailable";
   const missing = !row ? missingState : label === "Unknown" ? unknownState : undefined;
-  const reason = pending ? refreshing : old ? oldList : missing;
+  const reason = pending ? refreshing : old ? oldList : row && checkingSettings(row) ? words.projectText(row) : missing;
   return (
     <span className={`pill ${row && !old && !pending ? tone(markOf(row)) : "orange"}`} role="status">
       <i />
