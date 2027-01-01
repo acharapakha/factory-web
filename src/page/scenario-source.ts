@@ -111,7 +111,7 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
       case "review":
         return asResult<"review">(world.reviews?.[query.itemId], at) as ReadResult<Q["kind"]>;
       case "run-history":
-        return asResult<"run-history">(world.runHistory?.[query.itemId], at) as ReadResult<Q["kind"]>;
+        return asResult<"run-history">(world.runHistory?.[query.id], at) as ReadResult<Q["kind"]>;
       case "checkpoints":
         return asResult<"checkpoints">(world.checkpoints?.[query.itemId], at) as ReadResult<Q["kind"]>;
       case "run-actions":

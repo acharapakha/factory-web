@@ -39,7 +39,7 @@ export const refusalIn = (outcome: Outcome): Refusal | undefined => {
 export type ReadQuery =
   | { readonly kind: "board"; readonly projectId?: string; readonly retry?: boolean }
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
-  | { readonly kind: "step" | "manual" | "research" | "run-actions" | "chat"; readonly id: string }
+  | { readonly kind: "step" | "manual" | "research" | "run-actions" | "chat" | "run-history"; readonly id: string }
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
   /** Without a project it is about the one that the page shows. */
@@ -47,7 +47,6 @@ export type ReadQuery =
   | { readonly kind: "projects" }
   | { readonly kind: "environment" }
   | { readonly kind: "review"; readonly itemId: string }
-  | { readonly kind: "run-history"; readonly itemId: string }
   | { readonly kind: "checkpoints"; readonly itemId: string }
   | { readonly kind: "activity"; readonly runId: string }
   | { readonly kind: "numbers" }

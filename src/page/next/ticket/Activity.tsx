@@ -117,8 +117,12 @@ export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot;
       <h2 id="run-timeline-heading">Run timeline</h2>
       {hasRuns ? (
         <>
-          {(state.runHistoryOld || (state.connection.state === "shown" && state.connection.problem)) &&
-            state.runHistory?.ok && <p className="orange">Runs last read at {clock(state.runHistory.at)}.</p>}
+          {state.runHistory?.ok &&
+            (state.runHistory.old ||
+              state.now - Date.parse(state.runHistory.at) >= 60_000 ||
+              (state.connection.state === "shown" && state.connection.problem)) && (
+              <p className="orange">Runs last read at {clock(state.runHistory.at)}.</p>
+            )}
           <RunHistory {...history} />
           {(path || visits.length > 0 || card?.saying) && (
             <details>

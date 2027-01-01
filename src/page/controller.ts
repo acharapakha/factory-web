@@ -108,8 +108,7 @@ export interface BoardSnapshot {
   readonly review: Review | undefined;
   /** The steps that the agents of the open item told. */
   readonly checkpoints: CheckpointsRead;
-  readonly runHistory: ReadResult<"run-history"> | undefined;
-  readonly runHistoryOld: boolean;
+  readonly runHistory: RunHistoryRead | undefined;
   readonly live: Live;
   /** `closed` while another page is open. */
   readonly numbers: Counted;
@@ -204,6 +203,7 @@ interface ApprovalTask {
 }
 
 type Cancel = () => void;
+type RunHistoryRead = ReadResult<"run-history"> & { readonly old?: true };
 const OFFLINE = { ok: false, problem: "offline" } as const;
 const EMPTY_QUEUE: QueueState = { failed: false, refreshing: false };
 
@@ -238,10 +238,9 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let reviewState: Review | undefined;
   let restoredTicket = false;
   let cancelReview: Cancel | undefined;
-  let runHistory: ReadResult<"run-history"> | undefined;
+  let runHistory: RunHistoryRead | undefined;
   let cancelRunHistory: Cancel | undefined;
   let retryRunHistory = 0;
-  let runHistoryOld = false;
 
   const checkpoints = checkpointReads({
     clock,
@@ -296,7 +295,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     review: reviewState,
     checkpoints: checkpoints.state(),
     runHistory,
-    runHistoryOld,
     live: liveState,
     numbers: countedState,
     queue: queueState,
@@ -335,7 +333,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       review: reviewState,
       checkpoints: checkpoints.state(),
       runHistory,
-      runHistoryOld,
       live: liveState,
       numbers: countedState,
       queue: queueState,
@@ -443,6 +440,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     throwAwayRest(problem);
     notify();
     if (connection.state === "loading") pollBoard();
+  }
+
+  function stopRunHistory() {
+    cancelRunHistory?.();
+    cancelRunHistory = undefined;
+    retryRunHistory = 0;
   }
 
   function clearBoardPoll() {
@@ -716,6 +719,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const recovered = restoredTicket && !restored;
     restoredTicket = restored;
     if (another || recovered) {
+      if (anotherItem) runHistory = undefined;
+      stopRunHistory();
       // Each step can begin a new review, so what an earlier one said does not stay.
       cancelReview?.();
       cancelReview = undefined;
@@ -731,16 +736,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
           notify();
         });
     }
-    if (anotherItem) {
-      runHistory = undefined;
-      runHistoryOld = false;
-    }
-    if (another || recovered) {
-      cancelRunHistory?.();
-      cancelRunHistory = undefined;
-      retryRunHistory = 0;
-      runHistoryOld = runHistory?.ok === true;
-    }
     if (
       started &&
       visible &&
@@ -750,11 +745,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       !cancelRunHistory &&
       now >= retryRunHistory
     ) {
-      cancelRunHistory = read({ kind: "run-history", itemId: validItem }, (result) => {
+      cancelRunHistory = read({ kind: "run-history", id: validItem }, (result) => {
         cancelRunHistory = undefined;
         retryRunHistory = clock.now() + 60_000;
-        runHistoryOld = !result.ok && runHistory?.ok === true;
-        if (result.ok || !runHistory?.ok) runHistory = result;
+        runHistory = !result.ok && runHistory?.ok ? { ...runHistory, old: true } : result;
         notify();
       });
     }
@@ -1113,10 +1107,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       silentSince = undefined;
       checkpoints.setVisible(visible);
       if (!visible) {
-        cancelRunHistory?.();
-        cancelRunHistory = undefined;
-        retryRunHistory = 0;
-        runHistoryOld = runHistory?.ok === true;
+        stopRunHistory();
         for (const cancel of listReads) cancel();
         stopLive();
         stopNumbers();
