@@ -5,7 +5,7 @@ import { type TestContext, test } from "node:test";
 import { pageFiles } from "../src/page-files.ts";
 import { pageHeaders, pagePath } from "../src/server.ts";
 import { openBrowser } from "./browser.ts";
-import { sampleBoard, visit } from "./examples.ts";
+import { sampleBoard, sampleQueue, visit } from "./examples.ts";
 
 async function open(t: TestContext, width: number, research = false) {
   let version = "first";
@@ -20,9 +20,10 @@ async function open(t: TestContext, width: number, research = false) {
   let label = "Last ticket";
   let rejectInstall = false;
   let sensitive = false;
+  let boardRefused = false;
   let release: (() => void) | undefined;
   let delay: Promise<void> | undefined;
-  let heldPath: string | undefined;
+  let heldPaths: string[] = [];
   let findings = "Kept findings";
   const server = createServer(async (req, res) => {
     const path = pagePath(req.url ?? "");
@@ -41,11 +42,15 @@ async function open(t: TestContext, width: number, research = false) {
       (!req.headers["x-board-key"] || !req.headers.cookie?.includes("test-session=valid"))
     )
       return json({}, 401);
-    if (path === heldPath) await delay;
+    if (heldPaths.includes(path)) await delay;
+    const projectId = req.headers["x-board-project"] === "proj-2" ? "proj-2" : "proj-1";
+    if (path === "/data/queue" && projectId === "proj-2") return json({ ...sampleQueue(), projectId });
     if (path === "/data/board") {
+      if (boardRefused) return json({ problem: "login_refused" }, 403);
       const board = sampleBoard({ approvals: [], asOf: new Date().toISOString() });
       return json({
         ...board,
+        projectId,
         questions: [],
         operations: ["ChangeProject", ...(research ? ["GetResearchResult"] : [])],
         items: board.items.slice(0, 1).map((row) => ({
@@ -70,7 +75,11 @@ async function open(t: TestContext, width: number, research = false) {
     if (path === "/data/projects")
       return json({
         state: "listed",
-        rows: [{ projectId: "proj-1", name: "Shop", state: "ready", revision: "project-revision" }],
+        defaultProjectId: "proj-1",
+        rows: [
+          { projectId: "proj-1", name: "Shop", state: "ready", revision: "project-revision" },
+          { projectId: "proj-2", name: "Studio", state: "ready", revision: "project-revision" },
+        ],
       });
     const file = files.get(path);
     if (file) {
@@ -106,13 +115,17 @@ async function open(t: TestContext, width: number, research = false) {
     page,
     stop,
     start: () => start(binding.port),
-    hold(path = "/data/board") {
-      heldPath = path;
+    hold(...paths: string[]) {
+      heldPaths = paths.length ? paths : ["/data/board"];
       delay = new Promise((resolve) => {
         release = resolve;
       });
     },
     answer() {
+      release?.();
+    },
+    refuseBoard() {
+      boardRefused = true;
       release?.();
     },
     label(next: string) {
@@ -152,6 +165,47 @@ test("a cold first read uses skeletons and the heading stays put", async (t) => 
     await page.getByText("Last ticket").first().waitFor();
     await skeleton.waitFor({ state: "hidden" });
     assert.equal((await heading.boundingBox())?.y, top);
+  }
+});
+
+test("a switch shows stored project names and reads the queue and list before the board answers", async (t) => {
+  for (const width of [1280, 400]) {
+    const board = await open(t, width);
+    const { page } = board;
+    await board.signIn();
+    await page.getByText("Last ticket").first().waitFor();
+    await page.waitForFunction(() => localStorage.getItem("board-answers-v1")?.includes('"projects"'));
+    board.hold("/data/board", "/data/projects");
+    const address = `${board.address}?project=proj-2#board`;
+    await Promise.all([
+      page.waitForRequest((request) => new URL(request.url()).pathname === "/data/projects"),
+      page.waitForResponse((response) => new URL(response.url()).pathname === "/data/queue" && response.ok()),
+      page.goto(address),
+      page.getByRole("button", { name: "Project · Studio" }).waitFor(),
+    ]);
+    if (width === 400) await page.getByRole("button", { name: "Open navigation" }).first().click();
+    await page.getByRole("link", { name: "Shop", exact: true }).filter({ visible: true }).waitFor();
+    assert.ok(await page.locator("main .skeleton").count());
+    board.answer();
+    await page.getByText("Last ticket").first().waitFor();
+    await page.waitForFunction(() => {
+      const saved = JSON.parse(localStorage.getItem("board-answers-v1") ?? "{}");
+      return saved.entries?.['["proj-2","queue"]'];
+    });
+    board.hold("/data/board", "/data/projects", "/data/queue");
+    await page.reload();
+    await page.getByText("Last ticket").first().waitFor();
+    await page
+      .locator("header")
+      .getByText(/^As of /)
+      .waitFor();
+    assert.equal(await page.locator("main .skeleton").count(), 0);
+    assert.equal(await page.locator(".admission").getByRole("button").isDisabled(), true);
+    board.refuseBoard();
+    await page.locator("main.alone").waitFor();
+    assert.equal(await page.getByText("Last ticket").count(), 0);
+    assert.equal(await page.getByRole("link", { name: "Shop", exact: true }).count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem("board-answers-v1")), null);
   }
 });
 

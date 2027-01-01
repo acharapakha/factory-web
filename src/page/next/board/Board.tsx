@@ -18,6 +18,7 @@ import type { Pending } from "../shell/ticket-commands.ts";
 import { PageBoundary } from "../ui/Boundary.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { lazyView } from "../ui/lazy-view.ts";
 import { Skeleton } from "../ui/Skeleton.tsx";
 import {
   batchLanes,
@@ -39,7 +40,8 @@ import {
 } from "./model.ts";
 import { Blockers, Queue } from "./Queue.tsx";
 
-const Graph = lazy(() => import("../graph/Graph.tsx"));
+const graphView = lazyView(() => import("../graph/Graph.tsx"));
+export const prepareGraph = graphView.prepare;
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
 interface Props {
   board: Board;
@@ -366,7 +368,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
         <>
           <PageBoundary address="graph">
             <Suspense fallback={<LoadingBoard choices={choices} />}>
-              <Graph
+              <graphView.Component
                 rows={all.rows.filter((row) => !row.folded)}
                 shown={filtered ? matches.filter((row) => !row.folded) : undefined}
                 sought={JSON.stringify([query, status, priority])}
