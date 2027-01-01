@@ -15,7 +15,6 @@ import {
   canAsk,
   controlAnswered,
 } from "./project-presses.ts";
-import { forgetAdmissionSaves, refusedChanges, rememberAdmissionSave } from "./project-settings-history.ts";
 import { oldAt, outdated, unready, unsent } from "./project-words.ts";
 import { askAgainMs, isLate, type Restart } from "./silence.ts";
 import {
@@ -162,7 +161,6 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
     set({});
   }
   board.onRefusal((problem) => {
-    if (problem === "login_refused" || problem === "signed_out") forgetAdmissionSaves();
     // While the login is refused nothing is kept here, and the question about the update goes on.
     if (mode === "refused" && problem !== "signed_out") return;
     // A request is the owner's own. That a project is missing says nothing about it, but a refused login ends it.
@@ -403,13 +401,9 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
       void poll();
       void readReceipt();
     },
-    async saveSettings(action: SettingsAction, previous?: ProjectRow, savedLabel?: string) {
+    async saveSettings(action: SettingsAction, previous?: ProjectRow, savedLabel?: string, onSaved?: () => void) {
       if (mode !== "page" || (now.settings && !now.settings.outcome)) return;
       const { kind, projectId } = action;
-      const earlier =
-        kind === "set_admission" && now.list?.state === "listed"
-          ? refusedChanges(now.list.rows, projectId).flatMap(({ requestId }) => requestId ?? [])
-          : [];
       const commandId = newId();
       set({ settings: { kind, projectId, commandId, previous, savedLabel } });
       const outcome = await send({ commandId, action });
@@ -421,7 +415,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
         current.outcome?.state === "refused"
       )
         return;
-      if (kind === "set_admission" && outcome.state === "done") rememberAdmissionSave(projectId, earlier);
+      if (outcome.state === "done") onSaved?.();
       set({ settings: { ...current, outcome } });
       void poll();
       board.refresh();

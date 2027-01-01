@@ -14,6 +14,7 @@ import type { EnvironmentSettings, ProjectEnvironmentRead } from "../../../envir
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
 import type { BoardController } from "../../controller.ts";
+import { rememberAdmissionSave } from "../../project-settings-history.ts";
 import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -213,7 +214,8 @@ export function Options({
       if (previous?.state !== "ready" || previous.revision !== action.revision)
         return setProjectError(refusal("stale_revision"));
     }
-    void projects.saveSettings(action, previous, savedLabel);
+    const onSaved = action.kind === "set_admission" ? () => rememberAdmissionSave(projectId, rows) : undefined;
+    void projects.saveSettings(action, previous, savedLabel, onSaved);
     return true;
   }
 

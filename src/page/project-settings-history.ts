@@ -21,7 +21,8 @@ function remembered() {
 }
 
 // Start policy saves do not change the project row. Remember only the refusal IDs seen before the confirmed save.
-export function rememberAdmissionSave(projectId: string, requestIds: readonly string[]) {
+export function rememberAdmissionSave(projectId: string, rows: readonly ProjectRow[]) {
+  const requestIds = refusedChanges(rows, projectId).flatMap(({ requestId }) => requestId ?? []);
   if (!requestIds.length) return;
   history = { ...remembered(), [projectId]: requestIds };
   try {

@@ -1,7 +1,6 @@
 // The browser's live transport: talks only to the board's own server, using the session cookie and origin key.
 import type { Outcome, Press } from "../actions.ts";
 import { isId } from "./ids.ts";
-import { forgetAdmissionSaves } from "./project-settings-history.ts";
 import type { ChangeHint, FactorySource, ReadQuery, ReadResult, SignInResult } from "./source.ts";
 
 /** Kept for this origin alone, so no other port gets it. The cookie opens nothing without it. */
@@ -129,7 +128,6 @@ export function liveSource(): FactorySource {
       if (response.ok) {
         signal.throwIfAborted();
         offline?.forget();
-        forgetAdmissionSaves();
         lastKey = key;
         try {
           localStorage.setItem(KEY, key);
