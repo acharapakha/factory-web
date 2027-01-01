@@ -4,7 +4,7 @@ import type { ProjectRow } from "../../../projects.ts";
 import type { Admission } from "../../../reads.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import { controlNotice } from "../../project-notices.ts";
-import { checkingSettings, isOld, markOf } from "../../project-words.ts";
+import { checkingSettings, isOld } from "../../project-words.ts";
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
 import { isLate } from "../../silence.ts";
 import { clock } from "../../view.ts";
@@ -12,6 +12,7 @@ import { Count } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
 import {
+  markOf,
   missingState,
   oldList,
   refreshing,

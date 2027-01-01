@@ -13,10 +13,11 @@ import type { EnvironmentSettings, ProjectEnvironmentRead } from "../../../envir
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
 import type { BoardController } from "../../controller.ts";
-import { settingsRefusal, settingsRefusalText, unready } from "../../project-words.ts";
+import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Environment, type EnvironmentDraft, environmentValues, STEPS } from "./Environment.tsx";
+import { settingsRefusal, settingsRefusalText } from "./facts.ts";
 
 const FIELD_LABELS = { linearTeams: "Tracker teams", workType: "Work type", model: "Model", effort: "Effort" };
 type ProjectField = keyof typeof FIELD_LABELS;

@@ -1,5 +1,5 @@
-import { failureText } from "@acharapakha/factory-client/words";
-import type { ProjectRow } from "../../../projects.ts";
+import { failureText, projectText } from "@acharapakha/factory-client/words";
+import type { ProjectList, ProjectRow } from "../../../projects.ts";
 import type { Admission } from "../../../reads.ts";
 import type { QueueState } from "../../controller.ts";
 import { isAnswerOld, isQueueReadOld, trackerName } from "../../queue-rules.ts";
@@ -21,6 +21,41 @@ export function starts(state: ProjectRow["state"] | undefined, admission?: Admis
       ? "Nothing starts until the project is ready"
       : unknownStarts;
   return admission.draining ? "New starts closed · Draining" : "New starts open";
+}
+
+/** How a project or a request looks, by the colours of the board's states. */
+export const markOf = ({ state }: ProjectRow): string =>
+  ({
+    ready: "ready",
+    down: "failed",
+    refused: "failed",
+    checking: "working",
+    setting_up: "working",
+    starting: "working",
+  })[state as string] ?? "quiet";
+
+type Rows = Extract<ProjectList, { readonly state: "listed" }>;
+
+/** A refused change is a row of its own. It stands at the project that it was for. */
+const refusedChanges = ({ rows }: Rows, { projectId }: ProjectRow): readonly ProjectRow[] =>
+  rows.filter((row) => row.projectId === undefined && row.changeOf !== undefined && row.changeOf === projectId);
+export const shownRows = (list: Rows): readonly ProjectRow[] => {
+  const changes = new Set(list.rows.flatMap((row) => refusedChanges(list, row)));
+  return list.rows.filter((row) => !changes.has(row));
+};
+
+export function settingsRefusal(rows: readonly ProjectRow[], projectId: string, commandId: string | undefined) {
+  return commandId
+    ? rows.find((row) => row.changeOf === projectId && row.requestId === commandId && row.state === "refused")
+    : undefined;
+}
+
+export function settingsRefusalText(row: ProjectRow) {
+  const { problem } = row;
+  // For team_in_use, subject is the other project, not the team.
+  if (problem?.code === "team_not_found" && problem.subject && !row.linearTeam)
+    return projectText({ ...row, linearTeam: problem.subject });
+  return projectText(row);
 }
 
 export const policy = ({ mode }: Admission) => (mode === "auto" ? "Automatic" : "Manual");

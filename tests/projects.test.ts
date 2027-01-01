@@ -10,6 +10,7 @@ import { setImmediate } from "node:timers/promises";
 import draining from "@acharapakha/factory-client/examples/intake/Admission/draining.json" with { type: "json" };
 import { type AddProject, type ControlProject, type Outcome, type Press, pressIn } from "../src/actions.ts";
 import type { Version } from "../src/new-version.ts";
+import { markOf, shownRows } from "../src/page/next/settings/facts.ts";
 import { addingNotice, controlNotice } from "../src/page/project-notices.ts";
 import { addingAnswered, addingListed, controlAnswered } from "../src/page/project-presses.ts";
 import {
@@ -19,10 +20,8 @@ import {
   fieldsOf,
   heldFields,
   isComing,
-  markOf,
   outdated,
   refusedFields,
-  shownRows,
 } from "../src/page/project-words.ts";
 import { createProjectsStore, type Hearer, isVersionOld } from "../src/page/projects-store.ts";
 import { scenarioSource } from "../src/page/scenario-source.ts";

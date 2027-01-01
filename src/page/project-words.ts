@@ -6,17 +6,6 @@ import type { Adding, Outdated } from "./project-presses.ts";
 
 type Rows = Extract<ProjectList, { readonly state: "listed" }>;
 
-/** How a project or a request looks, by the colours of the board's states. */
-export const markOf = ({ state }: ProjectRow): string =>
-  ({
-    ready: "ready",
-    down: "failed",
-    refused: "failed",
-    checking: "working",
-    setting_up: "working",
-    starting: "working",
-  })[state as string] ?? "quiet";
-
 /** A request for a project that isn't there yet names none. */
 export const namesProject = (list: ProjectList | undefined): boolean =>
   list?.state === "listed" && list.rows.some(({ projectId }) => projectId);
@@ -38,28 +27,6 @@ export function controlOf({ projectId, revision, state }: ProjectRow): ControlPr
 export const hasNoControl = ({ rows }: Rows): boolean =>
   rows.some(({ state }) => ["ready", "down", "paused"].includes(state)) &&
   rows.every(({ revision }) => revision === undefined);
-
-/** A refused change is a row of its own. It stands at the project that it was for. */
-export const refusedChanges = ({ rows }: Rows, { projectId }: ProjectRow): readonly ProjectRow[] =>
-  rows.filter((row) => row.projectId === undefined && row.changeOf !== undefined && row.changeOf === projectId);
-export function settingsRefusal(rows: readonly ProjectRow[], projectId: string, commandId: string | undefined) {
-  return commandId
-    ? rows.find((row) => row.changeOf === projectId && row.requestId === commandId && row.state === "refused")
-    : undefined;
-}
-
-export function settingsRefusalText(row: ProjectRow) {
-  const { problem } = row;
-  // For team_in_use, subject is the other project, not the team.
-  if (problem?.code === "team_not_found" && problem.subject && !row.linearTeam)
-    return projectText({ ...row, linearTeam: problem.subject });
-  return projectText(row);
-}
-
-export const shownRows = (list: Rows): readonly ProjectRow[] => {
-  const changes = new Set(list.rows.flatMap((row) => refusedChanges(list, row)));
-  return list.rows.filter((row) => !changes.has(row));
-};
 
 export interface Fields {
   readonly repository: string;

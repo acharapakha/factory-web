@@ -5,18 +5,7 @@ import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { HOSTS } from "../../project-notices.ts";
 import { canAdd } from "../../project-presses.ts";
-import {
-  canOpen,
-  checkingSettings,
-  fieldsOf,
-  isComing,
-  isOld,
-  NO_FIELDS,
-  settingsRefusal,
-  settingsRefusalText,
-  shownRows,
-  unready,
-} from "../../project-words.ts";
+import { canOpen, checkingSettings, fieldsOf, isComing, isOld, NO_FIELDS, unready } from "../../project-words.ts";
 import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
 import { openElsewhere } from "../../queue-view.ts";
 import { isLate } from "../../silence.ts";
@@ -32,7 +21,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
 import { Addition, address, Progress } from "./Addition.tsx";
 import { Appearance } from "./Appearance.tsx";
-import { policy, unreported, when } from "./facts.ts";
+import { policy, settingsRefusal, settingsRefusalText, shownRows, unreported, when } from "./facts.ts";
 import { Project } from "./Project.tsx";
 import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
 import "./settings.css";
