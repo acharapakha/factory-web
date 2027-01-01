@@ -266,6 +266,11 @@ function List(props: Props) {
                     </span>
                     <strong>{name}</strong>
                     <Pill {...{ row, old, pending }} />
+                    {open && (
+                      <span className="projectChevron">
+                        <Icon name="right" />
+                      </span>
+                    )}
                   </div>
                   {row && !pending && (row.state !== "ready" || row.problem) && (
                     <p>

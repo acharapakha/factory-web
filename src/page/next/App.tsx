@@ -121,7 +121,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
     !!target ||
     (overview && connection.state === "shown" && !!connection.board.items.length);
   useEffect(() => controller.setQueueOpen(wantQueue), [controller, wantQueue]);
-  const choices = options(list, page.page);
+  const previous = page.section === "project" ? snapshot.settings?.previous : undefined;
+  const choices = options(list, page.page, previous);
   // Without a first project each read of the board is refused, which takes the list away until it is read again. The
   // form for the project stays meanwhile, with what is typed in it.
   const [firstRun, keepFirstRun] = useState(false);
@@ -178,7 +179,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   if (opened !== historical) keep(historical);
   const ticket =
     target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? "Ticket");
-  const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? "";
+  const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? previous?.projectId ?? "";
   const known = choices.find((p) => p.id === current)?.name ?? project?.name;
   // The ID stands for the name only once the list can't give one.
   const naming = !known && !list && !problem;

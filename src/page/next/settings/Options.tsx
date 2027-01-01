@@ -1,10 +1,19 @@
 import { projectText, reasonText } from "@acharapakha/factory-client/words";
-import { type ComponentProps, type FormEvent, useEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type ComponentProps,
+  type FormEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { SettingsAction } from "../../../actions.ts";
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
+import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
-import { Notice } from "../ui/controls.tsx";
+import { Icon } from "../ui/Icon.tsx";
 
 const FIELD_LABELS = { linearTeams: "Tracker teams", workType: "Work type", model: "Model", effort: "Effort" };
 type ProjectField = keyof typeof FIELD_LABELS;
@@ -60,6 +69,18 @@ function refusal(code: string, recovery?: string) {
   }
 }
 
+function SaveStatus({ text, tone }: { text: string; tone: "saved" | "error" | "pending" }) {
+  return (
+    <div className={`saveStatus row ${tone === "saved" ? "green" : tone === "error" ? "red" : "muted"}`} role="status">
+      {tone === "saved" && <Icon name="check" />}
+      <span>
+        {tone === "error" && <strong>Couldn’t save. </strong>}
+        {text}
+      </span>
+    </div>
+  );
+}
+
 interface Props {
   projectId: string;
   board: Board | undefined;
@@ -69,20 +90,32 @@ interface Props {
   request: SettingsPress | undefined;
   fresh: boolean;
   blocked: boolean;
+  changing: boolean;
 }
 
-export function Options({ projectId, board, rows, row, projects, request, fresh, blocked }: Props) {
+export function Options({ projectId, board, rows, row, projects, request, fresh, blocked, changing }: Props) {
   const [admissionError, setAdmissionError] = useState("");
   const [projectError, setProjectError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<ProjectField, string>>>({});
   const [submittedAgentFields, setSubmittedAgentFields] = useState<readonly ("model" | "effort")[]>([]);
-  const [agentDraft, setAgentDraft] = useState<{ model?: string; effort?: string }>({});
+  const [draft, setDraft] = useState<Partial<Record<ProjectField, string>>>({});
   const projectForm = useRef<HTMLFormElement>(null);
-  const admission = board?.admission;
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const [last, remember] = useState<{
+    admission: Board["admission"];
+    operations: Board["operations"];
+    leadAgent: Board["leadAgent"];
+  }>();
+  useLayoutEffect(() => {
+    if (!board) return;
+    const { admission, operations, leadAgent } = board;
+    remember({ admission, operations, leadAgent });
+  }, [board]);
+  const shown = board ?? (request?.previous ? last : undefined);
+  const admission = shown?.admission;
   const revision = row?.revision;
-  const canSet = !!admission && board?.operations?.includes("SetAdmission");
-  const canChange = board?.operations?.includes("ChangeProject");
-  const changeInProgress = row?.changeOf === projectId;
+  const canSet = !!admission && shown?.operations?.includes("SetAdmission");
+  const canChange = shown?.operations?.includes("ChangeProject");
   const matching = request?.kind === "change_project" && rows.find((row) => row.requestId === request.commandId);
   const refused = matching && matching.state === "refused" ? matching : undefined;
   const saved =
@@ -94,7 +127,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
     (outcome?.state === "unknown" && !matching) || (outcome?.state === "accepted" && request?.kind === "set_admission");
   const busy = pending || unknown;
   const editable = canChange && row?.state === "ready" && !!revision;
-  const lead = board?.leadAgent;
+  const lead = shown?.leadAgent;
   const agentOrigin = lead?.origin ? lead.origin.replaceAll("_", " ") : "recorded project setup";
   const history = rows.filter((entry) => entry.changeOf === projectId && entry.state === "refused");
   const changeStatus = refused
@@ -107,35 +140,46 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
 
   useEffect(() => {
     if (saved) {
-      projectForm.current?.reset();
-      setAgentDraft({});
+      setDraft({});
     }
   }, [saved]);
 
   function save(action: SettingsAction) {
-    if (busy || changeInProgress) return;
+    if (busy || changing) return;
     setAdmissionError("");
     setProjectError("");
     setFieldErrors({});
-    void projects.saveSettings(action);
+    let previous: ProjectRow | undefined;
+    if (action.kind === "change_project") {
+      const snapshot = projects.getSnapshot();
+      const why = unready(snapshot, Date.now());
+      if (why) return setProjectError(refusal(`list_${why}`));
+      const { list } = snapshot;
+      previous = list?.state === "listed" ? list.rows.find((row) => row.projectId === action.projectId) : undefined;
+      if (previous?.state !== "ready" || previous.revision !== action.revision)
+        return setProjectError(refusal("stale_revision"));
+    }
+    void projects.saveSettings(action, previous);
   }
 
   function saveAdmission(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!fresh || !canSet) return;
+    if (!canSet || admissionDisabled) return;
     const fields = new FormData(event.currentTarget);
     const mode = fields.get("mode") === "auto" ? "auto" : "manual";
     const maxOpen = Number(fields.get("maxOpen"));
     if (!Number.isInteger(maxOpen) || maxOpen < 1 || maxOpen > 2_147_483_647) {
       setAdmissionError("Enter a whole number from 1 to 2,147,483,647.");
+      event.currentTarget.querySelector<HTMLElement>("[name=maxOpen]")?.focus();
       return;
     }
+    event.currentTarget.querySelector<HTMLElement>("button[type=submit]")?.focus({ preventScroll: true });
     save({ kind: "set_admission", projectId, mode, maxOpen });
   }
 
   function saveProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!fresh || blocked || !editable || !revision) return;
+    if (disableChange || !editable || !revision) return;
     const fields = new FormData(event.currentTarget);
     const value = (name: string) => String(fields.get(name) ?? "").trim();
     const teams = value("linearTeams");
@@ -159,9 +203,14 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
     }
     if (Object.keys(errors).length || (!teams && !model && !effort && !workType)) {
       setFieldErrors(errors);
-      setProjectError(Object.keys(errors).length ? "" : "Change at least one setting.");
+      const first = Object.keys(errors)[0];
+      setProjectError(first ? "" : "Empty fields keep their current settings. Enter a new value to save.");
+      const field = first && event.currentTarget.elements.namedItem(first);
+      if (field instanceof HTMLElement) field.focus();
+      else saveButton.current?.focus({ preventScroll: true });
       return;
     }
+    saveButton.current?.focus({ preventScroll: true });
     setSubmittedAgentFields((["model", "effort"] as const).filter((field) => ids[field]));
     save({
       kind: "change_project",
@@ -174,14 +223,17 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
     });
   }
 
-  const disableChange = !fresh || blocked || busy || changeInProgress;
+  const admissionDisabled = !fresh || busy || changing;
+  const disableChange = admissionDisabled || blocked;
   const result =
     outcome?.state === "refused"
       ? (changeStatus ?? refusal(outcome.code, outcome.reason))
       : unknown
         ? "The factory has not confirmed the result. Reload and check the factory before sending another change."
         : request && !outcome
-          ? "Sending settings…"
+          ? request.kind === "set_admission"
+            ? "Saving start policy…"
+            : "Sending project settings…"
           : request?.kind === "set_admission" && outcome?.state === "done"
             ? "Start policy saved."
             : changeStatus;
@@ -204,6 +256,23 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
         break;
     }
   }
+  const firstRefusedField = refused && Object.keys(problems)[0];
+  useEffect(() => {
+    if (!firstRefusedField || disableChange) return;
+    const field = projectForm.current?.elements.namedItem(firstRefusedField);
+    if (field instanceof HTMLElement) field.focus();
+  }, [disableChange, firstRefusedField]);
+
+  function draftInput(field: ProjectField, initial = "") {
+    return {
+      value: draft[field] ?? initial,
+      onChange: (event: ChangeEvent<HTMLInputElement>) => {
+        const { value } = event.currentTarget;
+        setDraft((draft) => ({ ...draft, [field]: value }));
+      },
+    };
+  }
+
   const problemLabels = (Object.keys(problems) as ProjectField[]).map((field) => FIELD_LABELS[field]);
   const projectResult =
     projectError ||
@@ -212,6 +281,14 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
       : request?.kind === "change_project"
         ? result
         : undefined);
+  const admissionTone =
+    admissionError || outcome?.state === "refused" ? "error" : outcome?.state === "done" ? "saved" : "pending";
+  const projectTone =
+    projectError || problemLabels.length || refused || outcome?.state === "refused"
+      ? "error"
+      : saved
+        ? "saved"
+        : "pending";
   return (
     <>
       <form id="project-options" ref={projectForm} onSubmit={saveProject} />
@@ -237,7 +314,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
               <form className="row wrap" onSubmit={saveAdmission} noValidate>
                 <label className="stack" key={admission.mode}>
                   Automatic start
-                  <select name="mode" defaultValue={admission.mode} disabled={!fresh || busy}>
+                  <select name="mode" defaultValue={admission.mode} disabled={admissionDisabled}>
                     <option value="auto">Automatic</option>
                     <option value="manual">Manual</option>
                   </select>
@@ -248,7 +325,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
                     name="maxOpen"
                     type="number"
                     defaultValue={admission.maxOpen}
-                    disabled={!fresh || busy}
+                    disabled={admissionDisabled}
                     aria-invalid={!!admissionError}
                     aria-describedby={admissionError ? "places-error" : undefined}
                   />
@@ -259,10 +336,10 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
                   )}
                 </label>
                 <div className="row wrap">
-                  <button type="submit" disabled={!fresh || busy || changeInProgress}>
+                  <button type="submit" aria-disabled={admissionDisabled}>
                     Save start policy
                   </button>
-                  {admissionResult && <Notice>{admissionResult}</Notice>}
+                  {admissionResult && <SaveStatus text={admissionResult} tone={admissionTone} />}
                 </div>
               </form>
             )}
@@ -276,6 +353,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
             {editable && (
               <SettingInput
                 field="linearTeams"
+                {...draftInput("linearTeams")}
                 placeholder="Team names or keys, comma-separated"
                 disabled={disableChange}
                 problem={problems.linearTeams}
@@ -291,6 +369,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
             {editable && (
               <SettingInput
                 field="workType"
+                {...draftInput("workType")}
                 problem={problems.workType}
                 placeholder="Work type ID"
                 disabled={disableChange}
@@ -329,11 +408,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
                     field={field}
                     problem={problems[field]}
                     aria-describedby={`${field}-help`}
-                    value={agentDraft[field] ?? lead?.[field] ?? ""}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value;
-                      setAgentDraft((draft) => ({ ...draft, [field]: value }));
-                    }}
+                    {...draftInput(field, lead?.[field])}
                     disabled={disableChange}
                   />
                 )}
@@ -344,15 +419,23 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
       </section>
       {editable ? (
         <div className="row wrap">
-          <p className="small grow">Replacing teams requires the full list.</p>
-          <button type="submit" className="primary" form="project-options" disabled={disableChange}>
+          <p className="small grow">
+            Empty fields keep their current settings. Replacing teams requires the full list.
+          </p>
+          <button
+            type="submit"
+            className="primary"
+            form="project-options"
+            aria-disabled={disableChange}
+            ref={saveButton}
+          >
             Save project settings
           </button>
-          {projectResult && <Notice>{projectResult}</Notice>}
+          {projectResult && <SaveStatus text={projectResult} tone={projectTone} />}
         </div>
       ) : (
         <p className="small">
-          {changeInProgress ? (
+          {changing ? (
             "The factory is applying a project change."
           ) : (
             <>
@@ -361,12 +444,12 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
           )}
         </p>
       )}
-      {!editable && projectResult && <Notice>{projectResult}</Notice>}
-      {!canSet && admissionResult && <Notice>{admissionResult}</Notice>}
+      {!editable && projectResult && <SaveStatus text={projectResult} tone={projectTone} />}
+      {!canSet && admissionResult && <SaveStatus text={admissionResult} tone={admissionTone} />}
       {history
         .filter((entry) => entry !== refused)
         .map((entry) => (
-          <Notice key={entry.requestId ?? entry.since}>Change refused. {projectText(entry)}</Notice>
+          <SaveStatus key={entry.requestId ?? entry.since} tone="error" text={projectText(entry)} />
         ))}
     </>
   );

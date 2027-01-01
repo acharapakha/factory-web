@@ -48,6 +48,20 @@
 .projectEntry {
   position: relative;
 }
+.projectChevron {
+  display: flex;
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.projectName:hover strong,
+.projectName:focus-visible strong {
+  text-decoration: underline;
+}
+.saveStatus {
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--light, var(--soft));
+}
 .projectName::after {
   content: "";
   position: absolute;
