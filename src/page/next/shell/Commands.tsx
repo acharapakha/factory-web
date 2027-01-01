@@ -96,17 +96,15 @@ function menu(place: Place) {
     if (a.closest(".projects")) {
       const label = a.textContent.trim();
       all.push({ group: "Projects", label, icon: "cube", href: a.href, run: () => a.click() });
-      const href = a.dataset.settings;
-      if (href)
-        all.push({
-          group: "Project settings",
-          label: `${label} settings`,
-          icon: "settings",
-          href,
-          run: () => {
-            location.href = href;
-          },
-        });
+      const href = new URL(a.href);
+      href.hash = "#settings/project";
+      all.push({
+        group: "Project settings",
+        label: `${label} settings`,
+        icon: "settings",
+        href: href.href,
+        run: () => location.assign(href),
+      });
     } else if (page && a.getAttribute("href")?.startsWith("#"))
       all.push({
         group: "Pages",

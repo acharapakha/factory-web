@@ -55,7 +55,7 @@ export interface SettingsPress {
   readonly projectId: string;
   readonly outcome?: Outcome;
   /** Display only while the project’s settings are being checked or its board is returning. */
-  readonly previous?: ProjectRow;
+  readonly previous?: ProjectRow | undefined;
 }
 type Choice = Press<ChooseVersion>;
 /** A choice about the update. That it has begun only an answer of the factory says. */
@@ -239,37 +239,35 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
       }
       // An answer without a list names no project either.
       const adding = addingListed(now.adding, list.state === "listed" ? list.rows : []);
-      if (
-        now.settings?.previous &&
-        list.state === "listed" &&
-        !list.rows.some(({ projectId }) => projectId === now.settings?.projectId)
-      ) {
-        const { previous: _, ...settings } = now.settings;
-        now = { ...now, settings };
-      }
-      const settings = now.settings;
+      let settings = now.settings;
+      const projectId = settings?.projectId;
+      if (settings?.previous && list.state === "listed" && !list.rows.some((row) => row.projectId === projectId))
+        settings = { ...settings, previous: undefined };
+      const commandId = settings?.commandId;
       // A project label can outlive the request. Settle only from a row that carries this command ID.
       const changed =
         settings?.kind === "change_project" &&
         (settings.outcome?.state === "accepted" || settings.outcome?.state === "unknown") &&
         list.state === "listed" &&
         list.rows.find(
-          ({ requestId, projectId, changeOf, state }) =>
-            requestId === settings.commandId &&
-            ((projectId === settings.projectId && changeOf === undefined) ||
-              (changeOf === settings.projectId && state === "refused")),
+          (row) =>
+            row.requestId === commandId &&
+            ((row.projectId === projectId && row.changeOf === undefined) ||
+              (row.changeOf === projectId && row.state === "refused")),
         );
       set({
         adding,
         ...(list.state === "listed" && { awaitingList: [] }),
-        ...(changed && {
-          settings: {
-            ...settings,
-            outcome:
-              changed.state === "refused"
-                ? { state: "refused", code: changed.problem?.code ?? "project_refused" }
-                : { state: "done" },
-          },
+        ...(settings && {
+          settings: changed
+            ? {
+                ...settings,
+                outcome:
+                  changed.state === "refused"
+                    ? { state: "refused", code: changed.problem?.code ?? "project_refused" }
+                    : { state: "done" },
+              }
+            : settings,
         }),
       });
       board.setProjects(now.list);
@@ -402,26 +400,16 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
       void poll();
       void readReceipt();
     },
-    async saveSettings(action: SettingsAction) {
+    async saveSettings(action: SettingsAction, previous?: ProjectRow) {
       if (mode !== "page" || (now.settings && !now.settings.outcome)) return;
       const { kind, projectId } = action;
-      const settings = { kind, projectId, commandId: newId() };
-      const refused = (code: string) => set({ settings: { ...settings, outcome: { state: "refused", code } } });
-      let previous: ProjectRow | undefined;
-      if (action.kind === "change_project") {
-        const why = unready(now, Date.now());
-        if (why) return refused(`list_${why}`);
-        const row = now.list?.state === "listed" ? now.list.rows.find((row) => row.projectId === projectId) : undefined;
-        if (row?.state !== "ready" || row.revision !== action.revision) return refused("stale_revision");
-        previous = row;
-      }
-      const press = { ...settings, ...(previous && { previous }) };
-      set({ settings: press });
-      const outcome = await send({ commandId: settings.commandId, action });
+      const commandId = newId();
+      set({ settings: { kind, projectId, commandId, previous } });
+      const outcome = await send({ commandId, action });
       const current = now.settings;
       if (
         !outcome ||
-        current?.commandId !== settings.commandId ||
+        current?.commandId !== commandId ||
         current.outcome?.state === "done" ||
         current.outcome?.state === "refused"
       )

@@ -121,17 +121,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
     !!target ||
     (overview && connection.state === "shown" && !!connection.board.items.length);
   useEffect(() => controller.setQueueOpen(wantQueue), [controller, wantQueue]);
-  const choices = options(list, page.page);
   const previous = page.section === "project" ? snapshot.settings?.previous : undefined;
-  const changingRow =
-    previous &&
-    (!list ||
-      (list.state === "listed" &&
-        list.rows.some(({ projectId, changeOf }) => projectId === previous.projectId && changeOf === projectId)));
-  const railChoices =
-    changingRow && !choices.some(({ id }) => id === previous.projectId)
-      ? [...choices, ...options({ state: "listed", rows: [previous] }, page.page)]
-      : choices;
+  const choices = options(list, page.page, previous);
   // Without a first project each read of the board is refused, which takes the list away until it is read again. The
   // form for the project stays meanwhile, with what is typed in it.
   const [firstRun, keepFirstRun] = useState(false);
@@ -189,7 +180,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const ticket =
     target && (board?.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? historical?.ticket ?? "Ticket");
   const current = board?.projectId ?? new URLSearchParams(location.search).get("project") ?? previous?.projectId ?? "";
-  const known = railChoices.find((p) => p.id === current)?.name ?? project?.name;
+  const known = choices.find((p) => p.id === current)?.name ?? project?.name;
   // The ID stands for the name only once the list can't give one.
   const naming = !known && !list && !problem;
   const name = known ?? (naming ? "Project" : current || "Choose project");
@@ -281,14 +272,11 @@ export function App({ controller, projects }: { controller: BoardController; pro
       {board && !fresh && <p className="small asOf">As of {clock(board.asOf)}</p>}
       <div className="group">Projects</div>
       <div className="projects">
-        {railChoices.map((p) => (
+        {choices.map((p) => (
           <a
             key={p.id}
             onClick={() => open(false)}
             href={current === p.id ? hashOf(boardRoute) : p.board}
-            data-settings={
-              current === p.id ? "#settings/project" : `/?project=${encodeURIComponent(p.id)}#settings/project`
-            }
             className="nav"
           >
             <span className="pi">

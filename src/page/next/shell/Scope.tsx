@@ -1,29 +1,32 @@
 import { projectLook } from "@acharapakha/factory-client/words";
 import { useId, useState } from "react";
-import type { ProjectList } from "../../../projects.ts";
+import type { ProjectList, ProjectRow } from "../../../projects.ts";
 import { canOpen } from "../../project-words.ts";
 import { hashOf, type Page } from "../../routes.ts";
 import { boardRoute } from "../navigation.ts";
 import { Icon } from "../ui/Icon.tsx";
 
-export function options(list: ProjectList | undefined, page: Page) {
+export function options(list: ProjectList | undefined, page: Page, previous?: ProjectRow) {
   const hash = ["inbox", "agents", "board", "analytics"].includes(page) ? `#${page}` : "";
+  const listed = list?.state === "listed" ? list.rows : !list && previous ? [previous] : [];
   const rows =
-    list?.state === "listed"
-      ? list.rows.flatMap((row) =>
-          row.projectId && canOpen(row)
+    list?.state === "older"
+      ? list.projectIds.map((id) => ({ id, name: id }))
+      : listed.flatMap((entry) => {
+          const row = previous && entry.projectId === previous.projectId && entry.changeOf ? previous : entry;
+          return row.projectId && canOpen(row)
             ? [{ id: row.projectId, name: row.name + (row.state === "ready" ? "" : ` · ${projectLook(row.state)}`) }]
-            : [],
-        )
-      : list?.state === "older"
-        ? list.projectIds.map((id) => ({ id, name: id }))
-        : [];
-  return rows.map(({ id, name }) => ({
-    id,
-    name,
-    board: `/?project=${encodeURIComponent(id)}${hashOf(boardRoute)}`,
-    href: `/?project=${encodeURIComponent(id)}${hash}`,
-  }));
+            : [];
+        });
+  return rows.map(({ id, name }) => {
+    const path = `/?project=${encodeURIComponent(id)}`;
+    return {
+      id,
+      name,
+      board: `${path}${hashOf(boardRoute)}`,
+      href: `${path}${hash}`,
+    };
+  });
 }
 export type Options = ReturnType<typeof options>;
 

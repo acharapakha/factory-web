@@ -11,6 +11,7 @@ import {
 import type { SettingsAction } from "../../../actions.ts";
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
+import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { Icon } from "../ui/Icon.tsx";
 
@@ -148,7 +149,17 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
     setAdmissionError("");
     setProjectError("");
     setFieldErrors({});
-    void projects.saveSettings(action);
+    let previous: ProjectRow | undefined;
+    if (action.kind === "change_project") {
+      const snapshot = projects.getSnapshot();
+      const why = unready(snapshot, Date.now());
+      if (why) return setProjectError(refusal(`list_${why}`));
+      const { list } = snapshot;
+      previous = list?.state === "listed" ? list.rows.find((row) => row.projectId === action.projectId) : undefined;
+      if (previous?.state !== "ready" || previous.revision !== action.revision)
+        return setProjectError(refusal("stale_revision"));
+    }
+    void projects.saveSettings(action, previous);
   }
 
   function saveAdmission(event: FormEvent<HTMLFormElement>) {
