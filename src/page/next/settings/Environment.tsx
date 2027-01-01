@@ -17,6 +17,18 @@ const labels: Record<TextField, string> = {
   test: "Test command",
 };
 
+const examples = {
+  image: "node:24",
+  dockerfile: "docker/Dockerfile",
+  devcontainer: ".devcontainer/devcontainer.json",
+};
+
+const sourceErrors = {
+  image: "Enter a container image.",
+  dockerfile: "Enter a Dockerfile path.",
+  devcontainer: "Enter a dev container path.",
+};
+
 export function environmentValues(current: EnvironmentSettings | null | undefined, draft: EnvironmentDraft) {
   return {
     source: draft.source ?? SOURCES.find((name) => current?.[name]) ?? "",
@@ -36,22 +48,53 @@ interface Props {
   values: ReturnType<typeof environmentValues>;
   disabled: boolean;
   canChange: boolean;
+  invalidSource: boolean;
   change: <K extends keyof EnvironmentDraft>(field: K, value: NonNullable<EnvironmentDraft[K]>) => void;
 }
 
-export function Environment({ current, values, disabled, canChange, change }: Props) {
-  function field(name: TextField, multiline = false) {
+export function Environment({ current, values, disabled, canChange, invalidSource, change }: Props) {
+  function field(name: TextField, rows?: number) {
     const id = `environment-${name}`;
-    const props = { id, name, value: values[name], disabled, form: "project-options" };
+    const error = invalidSource && values.source === name ? sourceErrors[values.source] : undefined;
+    const help = name === "tools" ? `${id}-help` : undefined;
+    const props = {
+      id,
+      name,
+      value: values[name],
+      disabled,
+      form: "project-options",
+      "aria-invalid": !!error,
+      "aria-describedby": error ? `${id}-error` : help,
+    };
     return (
-      <label className="setting stack" htmlFor={id} key={name}>
-        {labels[name]}
-        {multiline ? (
-          <textarea {...props} rows={3} onChange={(event) => change(name, event.currentTarget.value)} />
-        ) : (
-          <input {...props} onChange={(event) => change(name, event.currentTarget.value)} />
-        )}
-      </label>
+      <div className="row wrap setting" key={name}>
+        <div className="grow">
+          <label htmlFor={id}>
+            <strong>{labels[name]}</strong>
+          </label>
+          {help && (
+            <p className="small" id={help}>
+              Describe the tools you need in plain words.
+            </p>
+          )}
+        </div>
+        <div className="environmentControl">
+          {rows ? (
+            <textarea {...props} rows={rows} onChange={(event) => change(name, event.currentTarget.value)} />
+          ) : (
+            <input
+              {...props}
+              placeholder={values.source === name ? examples[values.source] : undefined}
+              onChange={(event) => change(name, event.currentTarget.value)}
+            />
+          )}
+          {error && (
+            <span className="small red" id={`${id}-error`} role="alert">
+              {error}
+            </span>
+          )}
+        </div>
+      </div>
     );
   }
   return (
@@ -75,9 +118,13 @@ export function Environment({ current, values, disabled, canChange, change }: Pr
         </div>
         {current !== undefined && (
           <>
-            <label className="setting stack">
-              Environment source
+            <div className="row wrap setting">
+              <label className="grow" htmlFor="environment-source">
+                <strong>Environment source</strong>
+              </label>
               <select
+                id="environment-source"
+                className="environmentControl"
                 value={values.source}
                 disabled={disabled}
                 onChange={(event) => {
@@ -91,16 +138,23 @@ export function Environment({ current, values, disabled, canChange, change }: Pr
                 <option value="dockerfile">Dockerfile</option>
                 <option value="devcontainer">Dev container</option>
               </select>
-            </label>
+            </div>
             {values.source && field(values.source)}
-            {field("instructions", true)}
-            {field("tools", true)}
-            <p className="setting small">
-              Review and approve generated tool setup in the factory terminal with <code>project list</code> and{" "}
-              <code>project change --approve-setup</code>.
-            </p>
+            {values.source === "dockerfile" && field("instructions", 3)}
+            {field("tools", 3)}
+            <div className="setting small">
+              <p>Review and approve generated tool setup in the factory terminal.</p>
+              <ul className="environmentCommands">
+                <li>
+                  <code>project list</code>
+                </li>
+                <li>
+                  <code>project change --approve-setup</code>
+                </li>
+              </ul>
+            </div>
             <p className="setting small">Leave a command blank to use the factory default.</p>
-            {STEPS.map((step) => field(step, true))}
+            {STEPS.map((step) => field(step, values[step].includes("\n") ? 3 : 1))}
           </>
         )}
       </div>

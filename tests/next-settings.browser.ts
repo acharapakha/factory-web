@@ -999,6 +999,62 @@ test("project row texts open settings with fresh and old answers", async (t) => 
   await page.waitForURL(`${base}?project=docs#settings/project`);
 });
 
+for (const width of [1440, 400]) {
+  // A missing source value must be explained beside the focused control without sending the draft.
+  test(`missing environment source values are explained in view at ${width}px`, async (t) => {
+    const { page, base, data, button, presses, fits } = await setup(t, width, [shop]);
+    data.operations = ["ChangeProject"];
+    await page.route("**/data/environment", (route) =>
+      route.fulfill({ json: { revision: "one", environment: "null" } }),
+    );
+    await page.goto(`${base}#settings/project`);
+
+    const source = page.getByLabel("Environment source");
+    const environment = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Environment", exact: true }) });
+    await environment.getByText("Describe the tools you need in plain words.").waitFor();
+    const command = environment.getByRole("textbox", { name: "Test command" });
+    const labelBox = await environment.getByText("Test command", { exact: true }).boundingBox();
+    const sourceBox = await source.boundingBox();
+    const commandBox = await command.boundingBox();
+    assert.ok(labelBox && sourceBox && commandBox);
+    assert.equal(commandBox.height, sourceBox.height);
+    if (width === 400) assert.ok(labelBox.y < commandBox.y);
+    else assert.ok(labelBox.x + labelBox.width < commandBox.x);
+    const instructions = page.getByLabel("Dockerfile instructions");
+    const save = button("Save project settings");
+    for (const [option, label, example, message] of [
+      ["image", "Container image", "node:24", "Enter a container image."],
+      ["dockerfile", "Dockerfile path", "docker/Dockerfile", "Enter a Dockerfile path."],
+      ["devcontainer", "Dev container path", ".devcontainer/devcontainer.json", "Enter a dev container path."],
+    ] as const) {
+      await source.selectOption(option);
+      const field = page.getByRole("textbox", { name: label, exact: true });
+      await save.click();
+      await field.and(page.locator(":focus")).waitFor();
+      assert.equal(await field.getAttribute("aria-invalid"), "true", label);
+      const error = page.getByRole("alert").filter({ hasText: message });
+      const fieldBox = await field.boundingBox();
+      const errorBox = await error.boundingBox();
+      assert.ok(fieldBox && errorBox);
+      assert.ok(fieldBox.y >= 0 && errorBox.y + errorBox.height <= 840);
+      assert.ok(errorBox.y >= fieldBox.y + fieldBox.height && errorBox.y - fieldBox.y - fieldBox.height <= 12);
+      assert.ok(
+        (await field.getAttribute("aria-describedby"))?.split(" ").includes((await error.getAttribute("id")) ?? ""),
+      );
+      assert.equal(await field.getAttribute("placeholder"), example);
+      assert.equal(await instructions.count(), option === "dockerfile" ? 1 : 0);
+      await field.fill(example);
+      await error.waitFor({ state: "detached" });
+    }
+    await source.selectOption("");
+    assert.equal(await instructions.count(), 0);
+    assert.deepEqual(presses, []);
+    await fits();
+  });
+}
+
 test("a refused Dockerfile environment change keeps the owner's draft and shows why", async (t) => {
   const rows: ProjectRow[] = [shop];
   const { page, base, data, button, fits } = await setup(t, 400, rows);
@@ -1057,7 +1113,7 @@ for (const { width, workType, message } of [
       dockerfile: "Dockerfile",
       instructions: "RUN node --version",
       tools: "A CLI for querying JSON",
-      commands: { test: "pnpm test", install: "pnpm install", build: "pnpm build" },
+      commands: { test: "pnpm test", install: "corepack enable\npnpm install", build: "pnpm build" },
     };
     let environment = JSON.stringify(original);
     await page.route("**/data/environment", (route) =>
