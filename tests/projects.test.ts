@@ -330,11 +330,14 @@ test("a missing project takes every list away, but not the owner's own request f
   await listed(row({ requestId, name: "told", state: "setting_up" }));
   assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
   forgets();
-  // The request ended well, and its project is gone from the next list.
   await listed(row({ requestId, projectId: DOCS, name: "told" }));
-  await listed();
   assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
   forgets();
+  // A list without any project takes the name of the added one away, too.
+  await listed(row({ requestId, projectId: DOCS, name: "told" }));
+  await listed();
+  assert.match(JSON.stringify(store.getSnapshot().adding), /taken/);
+  assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /told/);
 });
 
 const listing = (rows: readonly object[]) => ({

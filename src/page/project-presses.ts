@@ -70,6 +70,8 @@ export function addingAnswered(adding: Adding, commandId: string, outcome: Outco
 export function addingListed(adding: Adding, rows: readonly ProjectRow[]): Adding {
   if (adding.state === "none") return adding;
   const { press } = adding;
+  // Without any project in the list, the name of an added one goes, too.
+  if (!rows.length && adding.state === "taken") return { state: "taken", press };
   const row = rows.find(({ requestId }) => requestId === press.commandId);
   if (row?.state === "refused") return { state: "refused", press, why: row };
   return row && (adding.state === "unknown" || adding.state === "taken") ? { state: "taken", press, row } : adding;
