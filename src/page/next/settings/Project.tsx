@@ -23,11 +23,15 @@ import {
   unreported,
   when,
 } from "./facts.ts";
+import { Options } from "./Options.tsx";
 import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
 
 const focus = (node: HTMLElement | null) => node?.focus();
 
-export function Project({ projects, controller, snapshot, current, state }: ProjectProps) {
+export function Project({ projects, controller, snapshot, current: shown, state }: ProjectProps) {
+  const { settings } = snapshot;
+  const current = shown || settings?.projectId || "";
+  const request = settings?.projectId === current ? settings : undefined;
   const { connection, now, queue, silentSince } = state;
   const { control, list, awaitingList } = snapshot;
   const board = connection.state === "shown" ? connection.board : undefined;
@@ -57,7 +61,10 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
   const stops = control.state === "asking" && control.action.kind === "stop_project";
   const sending = control.state === "sending" && control.press.action.projectId === current;
   const closed = list?.state === "listed" ? list.closedBecause : undefined;
-  const notFound = "problem" in connection && connection.problem === "no_project";
+  const changing =
+    row?.changeOf === current ||
+    (request?.kind === "change_project" && request.outcome?.state !== "refused" && request.outcome?.state !== "done");
+  const notFound = "problem" in connection && connection.problem === "no_project" && !changing;
   const heading = useRef<HTMLHeadingElement>(null);
   const place = useKeptPlace("#openProject, #retryBoard, #setup, #tracker, .lifecycle", heading);
   const startsSection = useRef<HTMLElement>(null);
@@ -143,83 +150,104 @@ export function Project({ projects, controller, snapshot, current, state }: Proj
         </Notice>
       )}
       <ControlResult {...{ projects, snapshot, heading }} />
-      <section className="surface pad stack" id="setup" tabIndex={-1}>
-        <h2>Setup</h2>
-        <dl>
-          <dt>Repository</dt>
-          <dd>
-            {url ? (
-              <a className="purple" href={url}>
-                {repository}
-              </a>
-            ) : (
-              (repository ?? missing)
+      <div className="surface rows projectSummary">
+        <section className="stack" id="setup" tabIndex={-1}>
+          <h2>Setup</h2>
+          <dl>
+            <dt>Repository</dt>
+            <dd>
+              {url ? (
+                <a className="purple" href={url}>
+                  {repository}
+                </a>
+              ) : (
+                (repository ?? missing)
+              )}
+            </dd>
+            <dt>Linear team</dt>
+            <dd>{linearTeam ?? missing}</dd>
+            {!setup && (
+              <>
+                <dt>Agents</dt>
+                <dd>{missing}</dd>
+              </>
             )}
-          </dd>
-          <dt>Linear team</dt>
-          <dd>{linearTeam ?? missing}</dd>
-          {!setup && (
+          </dl>
+          {setup && (
             <>
-              <dt>Agents</dt>
-              <dd>{missing}</dd>
+              <h3>When it was added</h3>
+              <dl>
+                <dt>Model</dt>
+                <dd>{setup.model}</dd>
+                <dt>Effort</dt>
+                <dd>{setup.effort}</dd>
+                <dt>Kind of work</dt>
+                <dd>{setup.workType}</dd>
+                <dt>Base branch</dt>
+                <dd>{setup.baseBranch}</dd>
+              </dl>
+              <p className="muted" title="The project list doesn't include agent order.">
+                The factory doesn't tell the board the order of its agents.
+              </p>
             </>
           )}
-        </dl>
-        {setup && (
-          <>
-            <h3>When it was added</h3>
-            <dl>
-              <dt>Model</dt>
-              <dd>{setup.model}</dd>
-              <dt>Effort</dt>
-              <dd>{setup.effort}</dd>
-              <dt>Kind of work</dt>
-              <dd>{setup.workType}</dd>
-              <dt>Base branch</dt>
-              <dd>{setup.baseBranch}</dd>
-            </dl>
-            <p className="muted" title="The project list doesn't include agent order.">
-              The factory doesn't tell the board the order of its agents.
-            </p>
-          </>
-        )}
-      </section>
-      <section className="surface pad stack" id="tracker" tabIndex={-1}>
-        <h2>Tracker</h2>
-        <dl>
-          <dt>Status</dt>
-          <dd>
-            {!late && !queue.queue && !queue.failed ? <Skeleton /> : syncReason ? unknownFact(sync, syncReason) : sync}
-          </dd>
-          {(source || queue.failed) && (
-            <>
-              <dt>Tickets</dt>
-              <dd className="row wrap">
-                <button
-                  type="button"
-                  aria-disabled={syncDisabled}
-                  onClick={syncDisabled ? undefined : controller.refreshQueue}
-                >
-                  {busy ? "Syncing…" : queue.failed ? "Retry" : "Sync now"}
-                </button>
-                {later && !busy && <span>Try again at {clock(later)}</span>}
-              </dd>
-            </>
-          )}
-        </dl>
-      </section>
-      <section className="surface pad stack" id="starts" ref={startsSection} tabIndex={-1}>
-        <h2>Starts</h2>
-        {fresh && !admission && <p id="missingStarts">{unreported}</p>}
-        <dl>
-          <dt>Tickets</dt>
-          <dd>{admission ? capacity(admission) : unknown}</dd>
-          <dt>Mode</dt>
-          <dd>{admission ? policy(admission) : unknown}</dd>
-          <dt>Status</dt>
-          <dd>{board ? status : unknown}</dd>
-        </dl>
-      </section>
+        </section>
+        <section className="stack" id="tracker" tabIndex={-1}>
+          <h2>Tracker</h2>
+          <dl>
+            <dt>Status</dt>
+            <dd>
+              {!late && !queue.queue && !queue.failed ? (
+                <Skeleton />
+              ) : syncReason ? (
+                unknownFact(sync, syncReason)
+              ) : (
+                sync
+              )}
+            </dd>
+            {(source || queue.failed) && (
+              <>
+                <dt>Tickets</dt>
+                <dd className="row wrap">
+                  <button
+                    type="button"
+                    aria-disabled={syncDisabled}
+                    onClick={syncDisabled ? undefined : controller.refreshQueue}
+                  >
+                    {busy ? "Syncing…" : queue.failed ? "Retry" : "Sync now"}
+                  </button>
+                  {later && !busy && <span>Try again at {clock(later)}</span>}
+                </dd>
+              </>
+            )}
+          </dl>
+        </section>
+        <section className="stack" id="starts" ref={startsSection} tabIndex={-1}>
+          <h2>Starts</h2>
+          {fresh && !admission && <p id="missingStarts">{unreported}</p>}
+          <dl>
+            <dt>Tickets</dt>
+            <dd>{admission ? capacity(admission) : unknown}</dd>
+            <dt>Mode</dt>
+            <dd>{admission ? policy(admission) : unknown}</dd>
+            <dt>Status</dt>
+            <dd>{board ? status : unknown}</dd>
+          </dl>
+        </section>
+      </div>
+      {current && (
+        <Options
+          key={current}
+          projectId={current}
+          board={board}
+          rows={list?.state === "listed" ? list.rows : []}
+          row={row}
+          projects={projects}
+          request={request}
+          fresh={fresh}
+          blocked={!!blocked || pending}
+        />
+      )}
       {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}
       {action && (
         <section

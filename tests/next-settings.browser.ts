@@ -51,6 +51,10 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     unavailable: "",
     missing: false,
     docsWork: false,
+    restarting: false,
+    operations: [] as string[],
+    admission: undefined as { mode: string; maxOpen: number } | undefined,
+    lead: undefined as { model: string; effort: string } | undefined,
     /** How far the clock of the page is ahead. */
     ahead: 0,
   };
@@ -79,13 +83,15 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
       });
     if (path !== "/data/board") return route.abort();
     if (data.unavailable === projectId) return route.abort();
-    if (!rows.some((row) => row.projectId === projectId))
+    if (data.restarting || !rows.some((row) => row.projectId === projectId))
       return route.fulfill({ status: 404, json: { problem: "no_project" } });
     const work = projectId === "docs" && data.docsWork;
     return route.fulfill({
       json: {
         projectId,
         asOf: new Date(Date.now() + data.ahead).toISOString(),
+        operations: data.operations,
+        leadAgent: data.lead,
         items: [],
         older: false,
         approvals: [],
@@ -99,6 +105,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
               activeItemIds: work ? ["one", "two"] : [],
               mode: projectId === "shop" ? "auto" : "manual",
               draining: projectId === "docs",
+              ...data.admission,
             },
       },
     });
@@ -460,7 +467,10 @@ test("settings load on demand and the tracker follows the named project, includi
   await main.getByRole("link", { name: "All projects" }).click();
   assert.equal(await button("Add project").count(), 0);
   assert.equal(await button("Stop project Shop").count(), 0);
-  assert.equal(await page.getByRole("link", { name: "Open Docs" }).getAttribute("href"), "/?project=docs");
+  assert.equal(
+    await main.getByRole("link", { name: "docs", exact: true }).getAttribute("href"),
+    "/?project=docs#settings/project",
+  );
   await fits();
   await page.goto(`${base}?project=missing#settings/project`);
   await main.getByRole("heading", { name: "Project not found" }).waitFor();
@@ -491,14 +501,14 @@ test("Settings keeps engine order and retries one project from an old System lin
     await shopFacts.waitFor();
     await docsFacts.waitFor();
     assert.equal(await shopFacts.locator("[title]").count(), 0);
-    await main.getByText(`Board ${manifest.version}`, { exact: true }).waitFor();
+    await main.getByText(`Board ${manifest.version}`, { exact: false }).waitFor();
     const reason = "2 open tickets aren't loaded.";
     await docsFacts.getByTitle(reason).hover();
     assert.ok((await docsFacts.ariaSnapshot()).includes(`Waiting count unknown. ${reason}`));
     await button("Retry Docs").waitFor();
     assert.equal(await page.getByRole("link", { name: "System" }).count(), 0);
     assert.equal(await main.getByRole("button", { name: /Stop project/ }).count(), 0);
-    assert.deepEqual(await main.getByRole("link").allInnerTexts(), ["Shop", "Open", "Docs", "Open"]);
+    assert.deepEqual(await main.getByRole("link").allInnerTexts(), ["Shop", "Docs"]);
     assert.equal(
       await main.getByRole("link", { name: id === "shop" ? "Shop" : "Docs", exact: true }).getAttribute("href"),
       "#settings/project",
@@ -661,4 +671,84 @@ test("the project can retry an unreadable queue until the factory reports no tra
   await page.getByText("No readable tracker").waitFor();
   await page.locator("section:focus").filter({ hasText: "Tracker" }).waitFor();
   assert.equal(await page.getByRole("button", { name: /^(Retry|Sync now|Syncing…)$/ }).count(), 0);
+});
+
+// The factory confirms admission through the board, and confirms queued project edits through its project list.
+test("project settings save Work and Agents and reload the factory values", async (t) => {
+  const rows: ProjectRow[] = [shop];
+  const { page, base, data, button, presses, fits, late } = await setup(t, 400, rows);
+  data.operations = ["SetAdmission", "ChangeProject"];
+  await page.route("**/data/actions", (route) => {
+    const press = route.request().postDataJSON();
+    presses.push(press);
+    if (press.kind === "set_admission") {
+      data.admission = { mode: press.mode, maxOpen: press.maxOpen };
+      return route.fulfill({ json: { state: "done" } });
+    }
+    assert.equal(press.kind, "change_project");
+    assert.equal(press.revision, "one");
+    rows[0] = { ...shop, changeOf: shop.projectId, requestId: press.commandId, state: "setting_up" };
+    data.restarting = true;
+    return route.fulfill({ json: { state: "accepted" } });
+  });
+
+  await page.goto(`${base}#settings/project`);
+  await page.getByLabel("Automatic start").selectOption("manual");
+  await page.getByLabel("Concurrent tickets").fill("5");
+  await button("Save start policy").click();
+  await page.getByText("Start policy saved.").waitFor();
+  await page.getByLabel("Tracker teams").fill("Writing, Web");
+  await page.getByLabel("Work type").fill("ticket_with_review");
+  await page.getByLabel("Model").fill("example-next");
+  await page.getByLabel("Effort").fill("high");
+  const unavailable = page.waitForResponse(
+    (response) => response.url().endsWith("/data/board") && response.status() === 404,
+  );
+  await button("Save project settings").click();
+  await unavailable;
+  await page
+    .getByText(/applying a project change|checking the project settings/)
+    .first()
+    .waitFor();
+  assert.ok(rows[0]?.requestId);
+  rows[0] = { ...shop, revision: "two", requestId: rows[0].requestId };
+  data.lead = { model: "example-next", effort: "high" };
+  data.restarting = false;
+  await late();
+  await page.getByText("Project settings saved.").waitFor();
+  assert.partialDeepStrictEqual(presses[1], {
+    kind: "change_project",
+    linearTeams: ["Writing", "Web"],
+    workType: "ticket_with_review",
+    model: "example-next",
+    effort: "high",
+  });
+  await page.reload();
+  await page.getByText("example-next", { exact: true }).waitFor();
+  await page.getByText("high", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Automatic start").inputValue(), "manual");
+  assert.equal(await page.getByLabel("Concurrent tickets").inputValue(), "5");
+  await fits();
+});
+
+test("project settings show why the factory refused a team change", async (t) => {
+  const rows: ProjectRow[] = [shop];
+  const { page, base, data, button } = await setup(t, 1280, rows);
+  data.operations = ["ChangeProject"];
+  await page.route("**/data/actions", (route) => {
+    const { commandId } = route.request().postDataJSON();
+    rows.push({
+      name: "Shop",
+      changeOf: shop.projectId,
+      requestId: commandId,
+      state: "refused",
+      problem: { step: "checking", code: "team_not_found" },
+    });
+    return route.fulfill({ json: { state: "accepted" } });
+  });
+  await page.goto(`${base}#settings/project`);
+  await page.getByLabel("Tracker teams").fill("Missing");
+  await button("Save project settings").click();
+  await page.getByText("No Linear team has the key or the full name that was asked for.").waitFor();
+  assert.equal(await page.getByLabel("Tracker teams").inputValue(), "Missing");
 });

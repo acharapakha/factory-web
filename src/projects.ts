@@ -179,10 +179,10 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
   async function act(press: Press, shown?: string): Promise<Outcome | undefined> {
     const { action } = press;
     if (action.kind === "add_project" || action.kind === "choose_version") return addition(press).finally(forget);
-    const isControl = action.kind === "stop_project" || action.kind === "start_project";
+    const projectPress = "projectId" in action;
     let project: Project | undefined;
     try {
-      project = await open(isControl ? action.projectId : shown);
+      project = await open(projectPress ? action.projectId : shown);
     } catch (error) {
       if (!(error instanceof ReadFailed)) throw error;
       return error.problem === "login_refused" ? { state: "refused", code: "unauthenticated" } : NOT_SENT;
@@ -190,7 +190,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     if (!project) return undefined;
     const outcome = await project.act(press);
     project.reads.forget();
-    if (isControl) forget();
+    if (projectPress) forget();
     return outcome;
   }
 

@@ -171,9 +171,14 @@ function List(props: Props) {
       {!first && (
         <>
           <div className="section">
-            <h2>Appearance</h2>
+            <h2>System settings</h2>
           </div>
-          <Appearance />
+          <div className="surface rows">
+            <Appearance />
+            <div className="row wrap">
+              <span className="grow">Version</span>Board {import.meta.env.BOARD_VERSION}
+            </div>
+          </div>
         </>
       )}
       {!empty && (
@@ -222,70 +227,67 @@ function List(props: Props) {
           </div>
         )}
         <ControlResult {...{ projects, snapshot, heading }} />
-        {entries.map(({ id, name, row }, index) => {
-          const open = id && (!row || canOpen(row));
-          const active = id && id === current;
-          const pending = !!id && awaitingList.includes(id);
-          const key = row?.requestId ?? id ?? index;
-          return (
-            <div key={key} id={`entry-${key}`} tabIndex={-1} className="surface pad row wrap projectEntry">
-              <div className="grow">
-                <div className="row wrap">
-                  <span className="pi">
-                    <Icon name="cube" />
-                  </span>
-                  <strong>
-                    {open ? (
-                      <a className="projectName" href={`${active ? "" : address(id)}#settings/project`}>
-                        {name}
-                      </a>
-                    ) : (
-                      name
+        {entries.length > 0 && (
+          <ul className="surface rows" aria-label="Projects">
+            {entries.map(({ id, name, row }, index) => {
+              const open = id && (!row || canOpen(row));
+              const active = id && id === current;
+              const pending = !!id && awaitingList.includes(id);
+              const key = row?.requestId ?? id ?? index;
+              return (
+                <li key={key} id={`entry-${key}`} tabIndex={-1} className="row wrap projectEntry">
+                  <div className="grow">
+                    <div className="row wrap">
+                      <span className="pi">
+                        <Icon name="cube" />
+                      </span>
+                      <strong>
+                        {open ? (
+                          <a className="projectName" href={`${active ? "" : address(id)}#settings/project`}>
+                            {name}
+                          </a>
+                        ) : (
+                          name
+                        )}
+                      </strong>
+                      <Pill {...{ row, old, pending }} />
+                    </div>
+                    {row && !pending && (row.state !== "ready" || row.problem) && (
+                      <p>
+                        {words.projectText(row, closed)}
+                        {row.since && <span className="small"> Since {when(row.since, now)}</span>}
+                      </p>
                     )}
-                  </strong>
-                  <Pill {...{ row, old, pending }} />
-                </div>
-                {row && !pending && (row.state !== "ready" || row.problem) && (
-                  <p>
-                    {words.projectText(row, closed)}
-                    {row.since && <span className="small"> Since {when(row.since, now)}</span>}
-                  </p>
-                )}
-                {row && isComing(row) && <p className="small">{HOSTS}</p>}
-                {row &&
-                  list?.state === "listed" &&
-                  refusedChanges(list, row).map((change) => (
-                    <p className="red" key={change.requestId ?? change.since}>
-                      Change refused. {words.projectText(change, closed)}
-                    </p>
-                  ))}
-                {open && !pending && <Facts answer={answers.get(id)} {...{ row, now, name }} retry={() => retry(id)} />}
-              </div>
-              {row?.state === "refused" && !row.changeOf && row.repository && row.linearTeam && canAdd(adding) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    edit(fieldsOf(row, adding));
-                    projects.leaveAddition();
-                    show(true);
-                  }}
-                >
-                  Correct and ask again
-                </button>
-              )}
-              {open && (
-                <a className="button" aria-label={`Open ${name}`} href={address(id)}>
-                  Open
-                </a>
-              )}
-            </div>
-          );
-        })}
+                    {row && isComing(row) && <p className="small">{HOSTS}</p>}
+                    {row &&
+                      list?.state === "listed" &&
+                      refusedChanges(list, row).map((change) => (
+                        <p className="red" key={change.requestId ?? change.since}>
+                          Change refused. {words.projectText(change, closed)}
+                        </p>
+                      ))}
+                    {open && !pending && (
+                      <Facts answer={answers.get(id)} {...{ row, now, name }} retry={() => retry(id)} />
+                    )}
+                  </div>
+                  {row?.state === "refused" && !row.changeOf && row.repository && row.linearTeam && canAdd(adding) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        edit(fieldsOf(row, adding));
+                        projects.leaveAddition();
+                        show(true);
+                      }}
+                    >
+                      Correct and ask again
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
-      <div className="section">
-        <h2>Version</h2>
-      </div>
-      <div className="surface pad">Board {import.meta.env.BOARD_VERSION}</div>
       {dialog && <Addition {...{ adding, projects, draft, edit, blocked, old }} close={closeForm} />}
     </>
   );

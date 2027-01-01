@@ -1,10 +1,12 @@
+.factory ul.rows {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
 .projectEntry .grow {
   display: grid;
   gap: 6px;
   min-width: min(100%, 240px);
-}
-.projectEntry .button {
-  font-size: var(--text-body);
 }
 .factory .pill {
   max-width: 100%;
@@ -30,7 +32,6 @@
   .projectEntry .grow {
     flex-basis: 100%;
   }
-  .appearance,
   .projectSettings .pad,
   .factory .pad {
     padding: 14px;
@@ -50,19 +51,17 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: var(--radius-lg);
 }
 .projectName:focus-visible {
   outline: none;
 }
 .projectName:focus-visible::after {
   outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -3px;
 }
 .projectEntry:has(.projectName:hover) {
-  border-color: var(--purple);
+  background: var(--soft);
 }
-.projectEntry .button,
 .projectEntry span[title],
 .projectEntry button {
   position: relative;
@@ -92,6 +91,17 @@
 }
 .projectSettings dd {
   margin: 0;
+}
+.projectSummary > section {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.projectSettings input[type="number"] {
+  width: 10ch;
+}
+.projectSettings input[name="linearTeams"] {
+  width: 31ch;
 }
 .projectSettings .lifecycle {
   margin-top: 16px;
