@@ -1,7 +1,20 @@
-import type { Activity } from "../../../reads.ts";
+import type { Activity, LatestCommand } from "../../../reads.ts";
 import type { Live } from "../../controller.ts";
-import { type Action, liveOf } from "../../live.ts";
+import { type Action, lasted, liveOf } from "../../live.ts";
 import { type Message, saidOf } from "../../said.ts";
+
+export type CommandReply = Exclude<LatestCommand, { readonly unsupported: true }>;
+export type CommandSnapshot = NonNullable<CommandReply["snapshot"]>;
+
+export interface CommandSeen {
+  readonly turn: number | null;
+  readonly startedAt: string | undefined;
+  readonly watched?: boolean;
+  readonly linesAt?: string;
+  readonly lines?: readonly string[];
+  readonly cut?: boolean;
+  readonly partial?: boolean;
+}
 
 export interface Line extends Message {
   readonly state?: Action["state"];
@@ -71,4 +84,88 @@ export function advance(lines: readonly Line[], before?: Position): Position {
   }
   if (!before) next.count = 0;
   return next;
+}
+
+const ENDS = {
+  exited: "Exited",
+  memory_limit: "Reached the memory limit",
+  time_limit: "Reached the time limit",
+  idle: "Stopped while idle",
+  output_limit: "Reached the output limit",
+  cancelled: "Cancelled",
+  container_lost: "Lost its container",
+  unknown: "Ended for an unknown reason",
+} satisfies Record<NonNullable<CommandSnapshot["end"]>["reason"], string>;
+
+export function observeCommand(
+  before: CommandSeen | undefined,
+  { turn, snapshot }: CommandReply,
+  at: string,
+): CommandSeen {
+  if (!snapshot) return { turn, startedAt: undefined };
+  const { startedAt, view } = snapshot;
+  const same = before?.turn === turn && before.startedAt === startedAt;
+  const watched = same
+    ? Boolean(before.watched)
+    : before !== undefined || Date.parse(at) - Date.parse(startedAt) < 1_000;
+  if (view.variant !== "visible") return { turn, startedAt, watched };
+  if (!view.lines.length && !view.cut && !view.partial) return { turn, startedAt, watched: true };
+  if (same && before.lines !== undefined) {
+    const changed =
+      view.cut !== before.cut ||
+      view.partial !== before.partial ||
+      view.lines.length !== before.lines.length ||
+      view.lines.some((line, index) => line !== before.lines?.[index]);
+    return {
+      turn,
+      startedAt,
+      watched: watched || changed,
+      linesAt: changed ? at : (before.linesAt ?? at),
+      lines: view.lines,
+      cut: view.cut,
+      partial: view.partial,
+    };
+  }
+  return {
+    turn,
+    startedAt,
+    watched,
+    linesAt: at,
+    lines: view.lines,
+    cut: view.cut,
+    partial: view.partial,
+  };
+}
+
+export function commandTiming(
+  { startedAt, view, end, idleMs }: CommandSnapshot,
+  seen: CommandSeen | undefined,
+  at: string,
+  old: boolean,
+): { readonly status: string; readonly outputAge: string | undefined } {
+  if (end) {
+    return {
+      status: `${ENDS[end.reason]}${end.exitCode === null ? "" : ` with code ${end.exitCode}`} · ${lasted(end.durationMs)}`,
+      outputAge: undefined,
+    };
+  }
+  const elapsed = lasted(Date.parse(at) - Date.parse(startedAt));
+  const status = old ? `Running for ${elapsed} at last read` : `Running for ${elapsed}`;
+  if (view.variant !== "visible" || (!view.lines.length && !view.cut && !view.partial)) {
+    return { status, outputAge: undefined };
+  }
+  const sinceSeen = seen?.linesAt ? Math.max(0, Date.parse(at) - Date.parse(seen.linesAt)) : 0;
+  const quietMs = Math.max(sinceSeen, idleMs ?? 0);
+  const outputAge = seen?.watched
+    ? old
+      ? `Last output ${lasted(quietMs)} before last read.`
+      : `Last output ${lasted(quietMs)} ago.`
+    : quietMs < 1_000
+      ? old
+        ? "No new output at last read."
+        : "No new output since opening."
+      : old
+        ? `No new output for ${lasted(quietMs)} at last read.`
+        : `No new output for ${lasted(quietMs)}.`;
+  return { status, outputAge };
 }

@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findIn } from "../src/page/find.ts";
-import { advance, outputOf } from "../src/page/next/ticket/output.ts";
+import {
+  advance,
+  type CommandSnapshot,
+  commandTiming,
+  observeCommand,
+  outputOf,
+} from "../src/page/next/ticket/output.ts";
 import { BASE_NOW, sampleActivity } from "./examples.ts";
 
 const message = (sequence: number, ...lines: string[]) => ({
@@ -91,4 +97,74 @@ test("text stays through a failed read and is called old", () => {
   assert.deepEqual(outputOf(failed).lines, []);
   const withheld = { ...failed, activity: sampleActivity([], { said: { ...said, state: "withheld", messages: [] } }) };
   assert.deepEqual(outputOf(withheld, said).lines, []);
+});
+
+// Why: a silent command and an unreachable factory must not look like active work or pretend output just arrived.
+test("command timing counts up to the last answer, tracks seen lines and stops when stale", () => {
+  const iso = (seconds: number) => new Date(BASE_NOW + seconds * 1000).toISOString();
+  const visible = (
+    lines: string[],
+    extra?: { cut?: boolean; partial?: boolean; idleMs?: number },
+  ): { readonly turn: number; readonly snapshot: CommandSnapshot } => ({
+    turn: 1,
+    snapshot: {
+      startedAt: iso(0),
+      ...(extra?.idleMs !== undefined && { idleMs: extra.idleMs }),
+      view: {
+        variant: "visible",
+        command: "pnpm test",
+        lines,
+        cut: extra?.cut ?? false,
+        partial: extra?.partial ?? false,
+      },
+      end: null,
+    },
+  });
+
+  const empty = visible([]);
+  let seen = observeCommand(undefined, empty, iso(4));
+  assert.deepEqual(commandTiming(empty.snapshot, seen, iso(4), false), {
+    status: "Running for 4s",
+    outputAge: undefined,
+  });
+
+  const first = visible(["Suite 1"]);
+  seen = observeCommand(seen, first, iso(10));
+  assert.deepEqual(commandTiming(first.snapshot, seen, iso(10), false), {
+    status: "Running for 10s",
+    outputAge: "Last output 0s ago.",
+  });
+
+  seen = observeCommand(seen, first, iso(252));
+  assert.deepEqual(commandTiming(first.snapshot, seen, iso(252), false), {
+    status: "Running for 4m 12s",
+    outputAge: "Last output 4m 2s ago.",
+  });
+  assert.deepEqual(commandTiming(first.snapshot, seen, iso(252), true), {
+    status: "Running for 4m 12s at last read",
+    outputAge: "Last output 4m 2s before last read.",
+  });
+
+  const rolled = visible(["Suite 2"], { cut: true });
+  seen = observeCommand(seen, rolled, iso(260));
+  assert.deepEqual(commandTiming(rolled.snapshot, seen, iso(260), false), {
+    status: "Running for 4m 20s",
+    outputAge: "Last output 0s ago.",
+  });
+
+  // Opening mid-command with lines already present never claims those lines arrived just now.
+  const mid = observeCommand(undefined, first, iso(120));
+  assert.deepEqual(commandTiming(first.snapshot, mid, iso(120), false), {
+    status: "Running for 2m 0s",
+    outputAge: "No new output since opening.",
+  });
+  const midLater = observeCommand(mid, first, iso(125));
+  assert.deepEqual(commandTiming(first.snapshot, midLater, iso(125), false), {
+    status: "Running for 2m 5s",
+    outputAge: "No new output for 5s.",
+  });
+  assert.deepEqual(commandTiming(first.snapshot, midLater, iso(125), true), {
+    status: "Running for 2m 5s at last read",
+    outputAge: "No new output for 5s at last read.",
+  });
 });

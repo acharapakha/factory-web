@@ -2,20 +2,17 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import type { BoardController } from "../../controller.ts";
 import { lasted } from "../../live.ts";
 import type { ReadResult } from "../../source.ts";
+import { type CommandSeen, type CommandSnapshot, commandTiming, observeCommand } from "./output.ts";
 
 type Answer = Extract<ReadResult<"run-command">, { ok: true }>;
-type Snapshot = NonNullable<Extract<Answer["value"], { snapshot: unknown }>["snapshot"]>;
 
-const ENDS = {
-  exited: "Exited",
-  memory_limit: "Reached the memory limit",
-  time_limit: "Reached the time limit",
-  idle: "Stopped while idle",
-  output_limit: "Reached the output limit",
-  cancelled: "Cancelled",
-  container_lost: "Lost its container",
-  unknown: "Ended for an unknown reason",
-} satisfies Record<NonNullable<Snapshot["end"]>["reason"], string>;
+interface HeldCommand {
+  readonly snapshot: CommandSnapshot;
+  readonly seen: CommandSeen | undefined;
+  readonly at: string;
+  readonly old: boolean;
+  readonly inOutput: boolean;
+}
 
 export function LatestCommand({
   controller,
@@ -28,9 +25,10 @@ export function LatestCommand({
   turn: number | null;
   active: boolean;
 }) {
-  const [last, keep] = useState<Answer>();
+  const [current, keep] = useState<{ answer: Answer; seen: CommandSeen | undefined }>();
   const [failed, fail] = useState(false);
-  const [held, hold] = useState<{ snapshot: Snapshot; old: boolean }>();
+  const [now, setNow] = useState(() => Date.now());
+  const [held, hold] = useState<HeldCommand>();
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!active) return;
@@ -41,10 +39,16 @@ export function LatestCommand({
       if (document.hidden || !supported) return;
       cancel = controller.readDetail({ kind: "run-command", id: runId }, (answer) => {
         cancel = undefined;
+        setNow(Date.now());
         fail(!answer.ok);
         if (answer.ok) {
-          keep(answer);
-          supported = !("unsupported" in answer.value);
+          const unsupported = "unsupported" in answer.value;
+          supported = !unsupported;
+          const value = unsupported ? undefined : answer.value;
+          keep((before) => ({
+            answer,
+            seen: value ? observeCommand(before?.seen, value, answer.at) : before?.seen,
+          }));
         }
         if (supported) timer = setTimeout(ask, 1000);
       });
@@ -55,6 +59,7 @@ export function LatestCommand({
     }
     function visible() {
       stop();
+      if (!document.hidden) setNow(Date.now());
       ask();
     }
     ask();
@@ -65,6 +70,7 @@ export function LatestCommand({
     };
   }, [active, controller, runId]);
 
+  const last = current?.answer;
   const answer = last?.value;
   const unsupported = answer && "unsupported" in answer;
   const received = unsupported ? undefined : answer;
@@ -74,25 +80,71 @@ export function LatestCommand({
   if (restricted && held) hold(undefined);
 
   const snapshot = received?.turn === turn ? received.snapshot : undefined;
-  const age = last ? Date.now() - Date.parse(last.at) : 0;
+  const age = last ? Math.max(0, now - Date.parse(last.at)) : 0;
   const old = !!last && (failed || !active || age > 60_000);
+  useEffect(() => {
+    if (!last) return;
+    const readAt = Date.parse(last.at);
+    let timer: ReturnType<typeof setTimeout>;
+    function schedule() {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const delay = old || !active ? 1000 : Math.max(1000, 60_001 - (Date.now() - readAt));
+      timer = setTimeout(() => {
+        setNow(Date.now());
+        schedule();
+      }, delay);
+    }
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      document.removeEventListener("visibilitychange", schedule);
+      clearTimeout(timer);
+    };
+  }, [active, last, old]);
+
   const selected = restricted ? undefined : held;
+  if (
+    selected?.inOutput &&
+    last &&
+    snapshot?.startedAt === selected.snapshot.startedAt &&
+    snapshot.end === null &&
+    (selected.at !== last.at || selected.old !== old || selected.seen !== current?.seen)
+  ) {
+    hold({ ...selected, seen: current?.seen, at: last.at, old });
+  }
   const shown = selected?.snapshot ?? snapshot;
   const canSelect = shown?.view.variant === "visible";
-  const updateSelection = useEffectEvent((keep: boolean) => {
-    if (!keep) hold(undefined);
-    else if (shown?.view.variant === "visible") hold((before) => before ?? { snapshot: shown, old });
+  const updateSelection = useEffectEvent((keepSelection: boolean, inOutput: boolean) => {
+    if (!keepSelection) hold(undefined);
+    else if (shown?.view.variant === "visible" && last)
+      hold((before) =>
+        before
+          ? before.inOutput === inOutput
+            ? before
+            : { ...before, inOutput }
+          : { snapshot: shown, seen: current?.seen, at: last.at, old, inOutput },
+      );
   });
   useLayoutEffect(() => {
     const box = panel.current;
     if (!box || !canSelect) return;
     let down = false;
+    let downInOutput = false;
     function update(event: Event) {
-      if (event.type === "mousedown") down = true;
+      const pre = box?.querySelector("pre");
+      if (event.type === "mousedown") {
+        down = true;
+        downInOutput = event.target instanceof Node && Boolean(pre?.contains(event.target));
+      }
       if (event.type === "mouseup") down = false;
       const selection = window.getSelection();
-      const inside = !!box && !!selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(box);
-      updateSelection(down || inside);
+      const range = selection && !selection.isCollapsed && selection.rangeCount ? selection.getRangeAt(0) : undefined;
+      const inside = !!box && !!range && range.intersectsNode(box);
+      const inOutput = inside
+        ? Boolean(pre && range && pre.contains(range.startContainer) && pre.contains(range.endContainer))
+        : downInOutput;
+      updateSelection(down || inside, inOutput);
     }
     box.addEventListener("mousedown", update);
     document.addEventListener("mouseup", update);
@@ -107,7 +159,15 @@ export function LatestCommand({
   if (unsupported || (!answer && !failed)) return null;
   return (
     <section ref={panel} className="console commandOutput" aria-label="Latest command">
-      {shown && <Command key={shown.startedAt} snapshot={shown} old={selected?.old ?? old} />}
+      {shown && last && (
+        <Command
+          key={shown.startedAt}
+          snapshot={shown}
+          seen={selected ? selected.seen : current?.seen}
+          at={selected ? selected.at : last.at}
+          old={selected ? selected.old : old}
+        />
+      )}
       {selected && <p>Command display paused while text is selected.</p>}
       {shown === null && <p>No command observed yet.</p>}
       {shown === undefined && answer && <p>Waiting for the latest command in this turn.</p>}
@@ -117,13 +177,20 @@ export function LatestCommand({
   );
 }
 
-function Command({ snapshot: { view, end, idleMs }, old }: { snapshot: Snapshot; old: boolean }) {
+function Command({
+  snapshot,
+  seen,
+  at,
+  old,
+}: {
+  snapshot: CommandSnapshot;
+  seen: CommandSeen | undefined;
+  at: string;
+  old: boolean;
+}) {
+  const { view, end, idleMs } = snapshot;
   const command = view.variant === "visible" ? view.command : "Latest command";
-  const status = end
-    ? `${ENDS[end.reason]}${end.exitCode === null ? "" : ` with code ${end.exitCode}`} · ${lasted(end.durationMs)}`
-    : old
-      ? "Running at last read"
-      : "Running";
+  const { status, outputAge } = commandTiming(snapshot, seen, at, old);
   return (
     <>
       <div className="row">
@@ -140,6 +207,7 @@ function Command({ snapshot: { view, end, idleMs }, old }: { snapshot: Snapshot;
           {!view.lines.length && !view.cut && !view.partial && (
             <p>{end ? "The command printed no output." : "No output yet."}</p>
           )}
+          {outputAge && <p className="liveAt">{outputAge}</p>}
           {view.partial && <p>Last line is incomplete.</p>}
         </>
       )}

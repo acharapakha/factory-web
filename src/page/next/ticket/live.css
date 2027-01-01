@@ -104,8 +104,11 @@
   flex-wrap: wrap;
   gap: 4px 12px;
 }
+.commandOutput .row span {
+  flex: none;
+}
 .commandOutput bdi {
-  flex: 1 1 14rem;
+  flex: 1 1 7rem;
   min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;

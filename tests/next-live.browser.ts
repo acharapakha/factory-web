@@ -44,6 +44,7 @@ const COMMAND_SOURCE = SOURCE.replace(
   "export const liveSource=()=>source;",
   `
 let snapshot = null;
+let startedAt = at;
 let commandTurn = 1;
 let supported = true;
 let fails = false;
@@ -54,19 +55,22 @@ source.read = (query, signal) => {
   reads++;
   return Promise.resolve(fails
     ? {ok:false,problem:"no_answer"}
-    : {ok:true,at,value:supported ? {turn:commandTurn,snapshot} : {unsupported:true}});
+    : {ok:true,at:new Date().toISOString(),value:supported ? {turn:commandTurn,snapshot} : {unsupported:true}});
 };
 window.commandReads = () => reads;
 window.commandState = (state) => {
   fails = state === "failed";
   supported = state !== "older";
+  if (state === "failed" || state === "older") return;
   if (state === "next-turn") {
     commandTurn = 2;
     window.change("new");
   }
   const next = state === "next" || state === "next-turn";
+  if (state === "empty" || state === "first") startedAt = new Date(Date.now() - 58500).toISOString();
+  else if (next) startedAt = new Date(Date.now() + commandTurn * 1000).toISOString();
   snapshot = state === "none" ? null : {
-    startedAt:next ? new Date(now + commandTurn * 1000).toISOString() : at,
+    startedAt,
     idleMs: state === "cut" ? 75000 : 0,
     view: state === "withheld" || state === "unavailable" ? {variant:state} : {
       variant:"visible",
@@ -89,7 +93,8 @@ test("Live shows the latest command and explains missing output", async (t) => {
   const browser = await openBrowser();
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
-    const page = await browser.newPage({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
+    const context = await browser.newContext({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
+    const page = await context.newPage();
     page.setDefaultTimeout(6000);
     await page.goto(`${address}/#ticket/item-1/0`);
     await page.getByRole("tab", { name: /Live/ }).waitFor();
@@ -101,14 +106,43 @@ test("Live shows the latest command and explains missing output", async (t) => {
     await change("empty");
     await command.getByText("No output yet.").waitFor();
     await command.getByText("pnpm test --filter sample").waitFor();
-    await command.getByText("Running", { exact: true }).waitFor();
+    await command.getByText(/^Running for 5[89]s$/).waitFor();
     await change("empty-ended");
     await command.getByText("The command printed no output.").waitFor();
     await change("first");
     await command.getByText("<b>First suite</b>", { exact: true }).waitFor();
-    await change("growing");
+    const status = command.locator(".row span");
+    await command.getByText("Last output 0s ago.").waitFor();
+    const firstRunning = await status.innerText();
+    assert.match(firstRunning, /^Running for 5[89]s$/);
+    assert.equal(await command.locator("[aria-live], [role=log], [role=status], [role=timer], output").count(), 0);
     const line = command.locator("pre");
+    const agentOutput = page.getByRole("region", { name: "Agent output" });
+    const geometry = () =>
+      Promise.all([
+        line.evaluate((el) => {
+          const { top, left, width, height } = el.getBoundingClientRect();
+          return [top, left, width, height];
+        }),
+        agentOutput.evaluate((el) => {
+          const { top, left, width } = el.getBoundingClientRect();
+          return [top, left, width];
+        }),
+      ]);
+    await page.locator(".ticket h1").selectText();
+    const beforeTick = await geometry();
+    await command.getByText(/^Running for 1m \d+s$/).waitFor();
+    await command.getByText(/^Last output [1-9]\d*s ago\.$/).waitFor();
+    assert.deepEqual(await geometry(), beforeTick);
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), "Keep export fast");
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    assert.deepEqual(
+      (await new AxeBuilder({ page }).include(".ticket").analyze()).violations.map(({ id }) => id),
+      [],
+    );
+    await change("growing");
     await command.getByText(/More tests running/).waitFor();
+    await command.getByText("Last output 0s ago.").waitFor();
     await line.evaluate((el) => {
       const node = el.firstChild;
       if (!node) throw new Error("The command output has no text to select.");
@@ -118,6 +152,12 @@ test("Live shows the latest command and explains missing output", async (t) => {
       getSelection()?.addRange(range);
     });
     await command.getByText("Command display paused while text is selected.").waitFor();
+    const runningWhileSelected = await status.innerText();
+    await page.waitForFunction(
+      (previous) => document.querySelector(".commandOutput .row span")?.textContent !== previous,
+      runningWhileSelected,
+    );
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), "<b>First suite</b>");
     await change("cut");
     assert.equal(await page.evaluate(() => getSelection()?.toString()), "<b>First suite</b>");
     assert.equal(await command.locator("b,a").count(), 0);
@@ -127,7 +167,19 @@ test("Live shows the latest command and explains missing output", async (t) => {
     await command.getByText("Earlier output was cut.").waitFor();
     await command.getByText("Last line is incomplete.").waitFor();
     await change("failed");
-    await command.getByText(/Last read .* ago/).waitFor();
+    await command.getByText(/^Running for .* at last read$/).waitFor();
+    await command.getByText(/^Last output .* before last read\.$/).waitFor();
+    await command.getByText(/Last read .* ago\./).waitFor();
+    const stoppedStatus = await status.innerText();
+    const stoppedOutputAge = await command.locator(".liveAt").innerText();
+    const failedReads = await page.evaluate<number>("commandReads()");
+    await page.waitForFunction(
+      (before) => ((window as Window & { commandReads?: () => number }).commandReads?.() ?? 0) >= before + 2,
+      failedReads,
+    );
+    await command.getByText(/^Last read [2-9]\d*s ago\.$/).waitFor();
+    assert.equal(await status.innerText(), stoppedStatus);
+    assert.equal(await command.locator(".liveAt").innerText(), stoppedOutputAge);
     assert.equal(await command.getByText("Second suite passed").count(), 1);
     assert.equal(await page.getByRole("region", { name: "Agent output" }).count(), 1);
     await change("ended");
@@ -177,7 +229,7 @@ test("Live shows the latest command and explains missing output", async (t) => {
     await command.getByText("No output yet.").waitFor();
     await change("older");
     await command.waitFor({ state: "hidden" });
-    await page.close();
+    await context.close();
   }
 });
 
