@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "vite";
@@ -29,6 +30,20 @@ export async function pageFiles(plugins: Plugin[] = []): Promise<Map<string, Pag
   const folder = join(import.meta.dirname, "page/next");
   add("next-theme.js", readFileSync(join(folder, "boot.js")));
   add("inter-license.md", readFileSync(join(folder, "ui/Inter-LICENSE.txt")));
-  if (!files.has("/")) throw new Error("The build gave no page");
+  const entry = files.get("/");
+  if (!entry) throw new Error("The build gave no page");
+  const worker = readFileSync(join(folder, "offline-worker.js"), "utf8");
+  const program = [...files.keys()].filter((path) => !path.endsWith(".md")).sort();
+  const hash = createHash("sha256").update(worker);
+  for (const [path, file] of files) if (program.includes(path)) hash.update(path).update(file.bytes);
+  const buildId = hash.digest("base64url").slice(0, 22);
+  add(
+    "index.html",
+    Buffer.from(Buffer.from(entry.bytes).toString().replace("<html ", `<html data-build="${buildId}" `)),
+  );
+  add(
+    "board-worker.js",
+    Buffer.from(`const BUILD = ${JSON.stringify(buildId)};\nconst PROGRAM = ${JSON.stringify(program)};\n${worker}`),
+  );
   return files;
 }

@@ -7,7 +7,7 @@ import { createBoardController } from "../controller.ts";
 import { liveSource } from "../live-source.ts";
 import { createProjectsStore } from "../projects-store.ts";
 import { App } from "./App.tsx";
-import { followDrafts } from "./words.ts";
+import { followDrafts, words } from "./words.ts";
 
 const source = liveSource();
 const controller = createBoardController(source);
@@ -21,11 +21,20 @@ visibility();
 document.addEventListener("visibilitychange", visibility);
 window.addEventListener("pageshow", controller.refreshClock);
 followDrafts(controller);
-controller.start();
-const root = document.getElementById("root");
-if (root)
-  createRoot(root).render(
-    <StrictMode>
-      <App controller={controller} projects={projects} />
-    </StrictMode>,
-  );
+function start() {
+  controller.start();
+  const root = document.getElementById("root");
+  if (root)
+    createRoot(root).render(
+      <StrictMode>
+        <App controller={controller} projects={projects} />
+      </StrictMode>,
+    );
+}
+void Promise.resolve(
+  source.prepareOffline?.(() => ({
+    draft: words.hasText(),
+    sent: controller.getSnapshot().sent,
+    projects: projects.getSnapshot(),
+  })),
+).then(start);

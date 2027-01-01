@@ -225,9 +225,9 @@ export function Decisions({
       ) : total === COMING ? (
         <Skeleton shape="rows" />
       ) : total === "0" && !data.fresh ? (
-        <p>Nothing needed you at {clock(data.asOf)}.</p>
+        <p className="emptyDecisions">Nothing needed you at {clock(data.asOf)}.</p>
       ) : total === "0" ? (
-        <p className="green">✓ All caught up</p>
+        <p className="green emptyDecisions">✓ All caught up</p>
       ) : (
         missingTasks.length === 0 && <p>Whether you’re needed is unknown.</p>
       )}

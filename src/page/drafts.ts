@@ -21,6 +21,7 @@ export type DraftTarget =
     };
 
 export interface Drafts {
+  hasText(): boolean;
   get(target: DraftTarget): string | undefined;
   earlier(target: DraftTarget, eligible: (old: DraftTarget) => boolean): DraftTarget | undefined;
   /** Empty text discards the draft. */
@@ -53,6 +54,7 @@ export function createDrafts(): Drafts {
   const presses = new Map<string, number | undefined>();
   let versions = 0;
   return {
+    hasText: () => texts.size > 0,
     get: (target) => texts.get(draftKey(target))?.text,
     earlier(target, eligible) {
       const current = draftKey(target);

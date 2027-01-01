@@ -102,7 +102,11 @@ function Choose({ brief, revision, controller, itemId, fresh, state }: Controls 
 
 function ResultPanel(props: Props) {
   const { board, controller, itemId, status, state } = props;
-  const detail = useDetail(controller, "research", itemId, board.asOf);
+  const [kept] = useState(() => controller.keptResearch?.(itemId));
+  const sensitive = board.items.some((row) => row.status.itemId === itemId && row.ticket.labels?.sensitive);
+  const saved = sensitive ? undefined : kept;
+  const live = useDetail(controller, "research", itemId, board.asOf, saved !== undefined);
+  const detail = live === undefined ? saved : live;
   if (detail === undefined) return <Skeleton shape="panel" />;
   if (!detail || detail.variant === "unavailable")
     return <Notice>Research unavailable. Check the result in the terminal.</Notice>;
@@ -158,6 +162,7 @@ function ResultPanel(props: Props) {
       {ready && board.operations?.includes("SubmitDirection") ? (
         <Choose
           {...props}
+          fresh={props.fresh && live === detail}
           key={JSON.stringify([revision, resultDigest, traversalId])}
           {...{ brief: detail, revision }}
         />

@@ -82,6 +82,8 @@ export default function Ticket(props: Props) {
   const allowStart = !card || canRestart(state, card, onBoard, fresh);
   const heading = useRef<HTMLHeadingElement>(null);
   const [dock, attach] = useState<HTMLElement | null>(null);
+  // Keep the timestamp's space when an offline ticket receives its first live answer.
+  const [openedFromSnapshot] = useState(state.connection.state === "shown" && state.connection.restored);
 
   const tabs: Tab[] = [];
   if (card || (state.checkpoints.state === "read" && state.checkpoints.visits.length)) tabs.push(0);
@@ -156,9 +158,12 @@ export default function Ticket(props: Props) {
     <div className={["stuck", "failed"].includes(card.state) ? "surface pad reason" : ""}>
       {card.says}
       {/* An old answer must not say that nobody is needed. What a resume loses stays. */}
-      {card.next && (fresh || card.way === "resume") && !card.direction && card.way !== "workflow_missing" && (
-        <p>Next · {card.next}</p>
-      )}
+      {card.next &&
+        (fresh || card.way === "resume" || openedFromSnapshot) &&
+        !card.direction &&
+        card.way !== "workflow_missing" && (
+          <p className={!fresh && card.way !== "resume" ? "waitingForLive" : undefined}>Next · {card.next}</p>
+        )}
       {card.note && <p>{card.note}</p>}
     </div>
   );
@@ -191,8 +196,8 @@ export default function Ticket(props: Props) {
               }}
               onBoard={onBoard}
             />
-            {full && fresh && (
-              <span className="live">
+            {full && (fresh || openedFromSnapshot) && (
+              <span className={fresh ? "live" : "live waitingForLive"}>
                 <i className="health" />
                 Live
               </span>
@@ -211,7 +216,11 @@ export default function Ticket(props: Props) {
           <h1 id="ticketTitle" ref={heading} tabIndex={-1}>
             {card?.title || card?.ticket || historical?.title || historical?.ticket || itemId}
           </h1>
-          {!fresh && <p className="small">As of {clock(board.asOf)}. Actions wait for a new answer.</p>}
+          {(!fresh || openedFromSnapshot) && (
+            <p className="small">
+              As of {clock(board.asOf)}.{!fresh && " Actions wait for a new answer."}
+            </p>
+          )}
           {props.late && (
             <Notice>
               {problem && PROBLEMS[problem]}

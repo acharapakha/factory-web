@@ -229,6 +229,10 @@
     transform: translateX(8.083px);
   }
 }
+.emptyDecisions {
+  /* Keep the agent link and work heading in the same place as the first inbox row loads. */
+  min-height: 73px;
+}
 .pulse {
   margin: 8px 0 -7px;
   display: flex;
