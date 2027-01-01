@@ -999,7 +999,11 @@ test("project settings explain rejected model values at the model field", async 
   await page.route("**/data/actions", (route) => {
     const press = route.request().postDataJSON();
     presses.push(press);
-    if (press.model !== "missing-model") return route.fulfill({ status: 400, json: { problem: "bad_request" } });
+    if (press.workType) {
+      rows[0] = { ...shop, revision: "two", requestId: press.commandId, since: "2026-12-30T12:00:00Z" };
+      return route.fulfill({ json: { state: "accepted" } });
+    }
+    assert.equal(press.model, "missing-model");
     rows.push({
       name: "Shop",
       changeOf: shop.projectId,
@@ -1027,6 +1031,20 @@ test("project settings explain rejected model values at the model field", async 
   assert.equal(await page.locator("#model-error").textContent(), reason);
   assert.equal(await model.inputValue(), "missing-model");
   await save.locator("..").getByRole("status").filter({ hasText: "Check Model." }).waitFor();
+
+  await model.fill("");
+  await page.getByLabel("Work type").fill("code");
+  await save.click();
+  await page.getByText("Project settings saved.", { exact: true }).waitFor();
+  const earlier = page.getByText(`Earlier attempt. ${reason}`, { exact: true });
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await earlier.waitFor({ timeout: 3000 });
+    assert.equal(await marked.count(), 0);
+    assert.equal(await model.and(page.locator(":focus")).count(), 0);
+  }
+  await page.getByRole("link", { name: "All projects" }).click();
+  await earlier.waitFor();
 });
 
 // Board age and missing counts must leave the entire project row linked.
@@ -1164,6 +1182,63 @@ test("a refused Dockerfile environment change keeps the owner's draft and shows 
   await save.and(page.locator(":focus")).waitFor();
   await fits();
 });
+
+for (const stop of [false, true]) {
+  test(`a refused environment command shows the stored value after ${stop ? "stopping" : "saving start policy"}`, async (t) => {
+    const rows: ProjectRow[] = [shop];
+    const { page, base, data, button } = await setup(t, stop ? 1280 : 400, rows);
+    data.operations = ["ChangeProject", "SetAdmission"];
+    const environment = JSON.stringify({ run: "container", commands: { test: "pnpm test", build: "pnpm build" } });
+    await page.route("**/data/environment", (route) =>
+      route.fulfill({ json: { revision: rows[0]?.revision, environment } }),
+    );
+    await page.route("**/data/actions", (route) => {
+      const press = route.request().postDataJSON();
+      if (press.kind === "stop_project") {
+        rows[0] = { ...shop, revision: "two", state: "paused" };
+        return route.fulfill({ json: { state: "done" } });
+      }
+      if (press.kind === "set_admission") {
+        data.admission = { mode: press.mode, maxOpen: press.maxOpen };
+        return route.fulfill({ json: { state: "done" } });
+      }
+      assert.equal(JSON.parse(press.environment).commands.test, "pnpm bad");
+      rows.push({
+        name: "Shop",
+        changeOf: shop.projectId,
+        requestId: press.commandId,
+        state: "refused",
+        problem: { step: "checking", code: "project_files_invalid" },
+      });
+      return route.fulfill({ json: { state: "accepted" } });
+    });
+    await page.goto(`${base}#settings/project`);
+    const command = page.getByLabel("Test command");
+    await command.fill("pnpm bad");
+    await button("Save project settings").click();
+    await page.getByText("Couldn’t save.", { exact: true }).waitFor();
+    assert.equal(await command.inputValue(), "pnpm bad");
+    const build = page.getByLabel("Build command");
+    await build.fill("pnpm compile");
+
+    if (stop) {
+      await button("Stop project Shop").click();
+      await button("Stop").click();
+      await button("Start project Shop").waitFor();
+    } else {
+      await page.getByLabel("Automatic start").selectOption("manual");
+      await button("Save start policy").click();
+      await page.getByText("Start policy saved.", { exact: true }).waitFor();
+    }
+    const earlier = page.getByText(/Earlier attempt.*project file/i);
+    await earlier.waitFor();
+    assert.equal(await command.inputValue(), "pnpm test");
+    assert.equal(await build.inputValue(), stop ? "pnpm build" : "pnpm compile");
+    await page.reload();
+    await earlier.waitFor();
+    assert.equal(await command.inputValue(), "pnpm test");
+  });
+}
 
 for (const { width, workType, message } of [
   {

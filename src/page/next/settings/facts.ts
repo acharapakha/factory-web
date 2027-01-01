@@ -2,7 +2,7 @@ import { failureText, projectText } from "@acharapakha/factory-client/words";
 import type { ProjectList, ProjectRow } from "../../../projects.ts";
 import type { Admission } from "../../../reads.ts";
 import type { QueueState } from "../../controller.ts";
-import { beforeAdmissionSave, refusedChanges } from "../../project-settings-history.ts";
+import { beforeSettingsSave, refusedChanges } from "../../project-settings-history.ts";
 import { isAnswerOld, isQueueReadOld, trackerName } from "../../queue-rules.ts";
 import { age, clock } from "../../view.ts";
 
@@ -64,7 +64,7 @@ export function settingsRefusal(
     })
     .sort((a, b) => b.at - a.at);
   const isEarlier = ({ row, at }: (typeof attempts)[number]) =>
-    stopped || beforeAdmissionSave(projectId, row.requestId) || (Number.isFinite(at) && at <= appliedAt);
+    stopped || beforeSettingsSave(projectId, row.requestId) || (Number.isFinite(at) && at <= appliedAt);
 
   const matching = commandId && attempts.find(({ row }) => row.requestId === commandId);
   if (matching && !stopped) return { row: matching.row, earlier: false };

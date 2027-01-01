@@ -20,10 +20,8 @@ function remembered() {
   return history;
 }
 
-// Start policy saves do not change the project row. Remember only the refusal IDs seen before the confirmed save.
-export function rememberAdmissionSave(projectId: string, rows: readonly ProjectRow[]) {
-  const requestIds = refusedChanges(rows, projectId).flatMap(({ requestId }) => requestId ?? []);
-  if (!requestIds.length) return;
+// Remember which refusals were seen before this confirmed save even if the factory reports no times.
+export function rememberSettingsSave(projectId: string, requestIds: readonly string[]) {
   history = { ...remembered(), [projectId]: requestIds };
   try {
     sessionStorage.setItem(KEY, JSON.stringify(history));
@@ -32,12 +30,12 @@ export function rememberAdmissionSave(projectId: string, rows: readonly ProjectR
   }
 }
 
-export function beforeAdmissionSave(projectId: string, requestId: string | undefined) {
+export function beforeSettingsSave(projectId: string, requestId: string | undefined) {
   const ids = remembered()[projectId];
   return requestId !== undefined && Array.isArray(ids) && ids.includes(requestId);
 }
 
-export function forgetAdmissionSaves() {
+export function forgetSettingsSaves() {
   history = {};
   try {
     sessionStorage.removeItem(KEY);

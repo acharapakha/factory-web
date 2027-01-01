@@ -14,7 +14,7 @@ import type { EnvironmentSettings, ProjectEnvironmentRead } from "../../../envir
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
 import type { BoardController } from "../../controller.ts";
-import { rememberAdmissionSave } from "../../project-settings-history.ts";
+import { refusedChanges, rememberSettingsSave } from "../../project-settings-history.ts";
 import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -146,7 +146,6 @@ export function Options({
   const current: EnvironmentSettings | null | undefined = reported?.environment
     ? JSON.parse(reported.environment)
     : undefined;
-  const values = environmentValues(current, environmentDraft);
   const canSet = !!admission && shown?.operations?.includes("SetAdmission");
   const canChange = shown?.operations?.includes("ChangeProject");
   const matching =
@@ -167,6 +166,7 @@ export function Options({
   const busy = pending || unknown;
   const editable = canChange && row?.state === "ready" && !!revision;
   const showFields = editable || changing;
+  const values = environmentValues(current, showFields ? environmentDraft : {});
   const lead = shown?.leadAgent ?? (changing ? row?.setup : undefined);
   const agentOrigin = shown?.leadAgent?.origin?.replaceAll("_", " ") ?? "recorded project setup";
   const changeStatus = refused
@@ -194,7 +194,13 @@ export function Options({
             .map((field) => [field, current[field]]),
         ),
       );
-      setEnvironmentDraft((current) => (current === previous.environment ? {} : current));
+      setEnvironmentDraft((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(
+            ([field, value]) => value !== previous.environment?.[field as keyof EnvironmentDraft],
+          ),
+        ),
+      );
     }
   }, [savedCommand, savedAdmission]);
 
@@ -214,7 +220,8 @@ export function Options({
       if (previous?.state !== "ready" || previous.revision !== action.revision)
         return setProjectError(refusal("stale_revision"));
     }
-    const onSaved = action.kind === "set_admission" ? () => rememberAdmissionSave(projectId, rows) : undefined;
+    const earlier = refusedChanges(rows, projectId).flatMap(({ requestId }) => requestId ?? []);
+    const onSaved = earlier.length ? () => rememberSettingsSave(projectId, earlier) : undefined;
     void projects.saveSettings(action, previous, savedLabel, onSaved);
     return true;
   }
