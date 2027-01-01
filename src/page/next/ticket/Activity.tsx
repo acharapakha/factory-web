@@ -5,8 +5,9 @@ import { withReview } from "../../path.ts";
 import { segmentsOf } from "../../segments.ts";
 import { clock, type ItemView } from "../../view.ts";
 import { visitText } from "../overview/visits.ts";
+import { RunHistory } from "./RunHistory.tsx";
 
-/** The stages of a ticket, each with its visits and what the agents told in them. */
+/** The ticket’s runs and the steps the agents reported. */
 export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot; item: ItemView }) {
   const [showVisitTime] = useState(
     (state.connection.state === "shown" && state.connection.restored) ||
@@ -16,16 +17,20 @@ export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot;
   const path = segmentsOf(card?.path && withReview(card.path, state.review), state.checkpoints);
   const told = checkpointsOf(state.checkpoints, card?.path?.fresh && card.state === "working" ? run : undefined);
   const visits = told?.last ? [...told.earlier, told.last] : [];
-  if (!path && !visits.length && !card?.saying) return null;
+  const history = state.runHistory?.ok && state.runHistory.value;
+  const hasRuns = history && history.runs.length > 0;
+  if (!hasRuns && !path && !visits.length && !card?.saying && !state.runHistory) return null;
   const present = told?.now ? told.last?.steps.at(-1) : undefined;
   // The top of the page has the sentence about the state, and several parts can share one.
   const said = new Set([card?.says]);
-  const parts = path?.parts.map((segment) => {
-    const { says } = segment.part;
-    const repeated = said.has(says);
-    said.add(says);
-    return { ...segment, says: repeated ? undefined : says };
-  });
+  const parts = path?.parts
+    .filter(({ part, visits }) => (part.state !== "expected" && part.state !== "not_reached") || !!visits?.length)
+    .map((segment) => {
+      const { says } = segment.part;
+      const repeated = said.has(says);
+      said.add(says);
+      return { ...segment, says: repeated ? undefined : says };
+    });
   const shown = new Set(path?.parts.flatMap(({ visits }) => visits?.map(({ traversalId }) => traversalId) ?? []));
   function steps(v: Visit) {
     return v.steps.map((step) => (
@@ -49,9 +54,8 @@ export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot;
       {v.endedAt && ` – ${clock(v.endedAt)}`}
     </span>
   );
-  return (
-    <section className="stream surface pad">
-      <h2>Run timeline</h2>
+  const stages = (
+    <div className="stack">
       {path?.again && <p>Sent back for another pass.</p>}
       {visits.length > 0 &&
         (showVisitTime && visitsAt ? (
@@ -94,7 +98,7 @@ export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot;
         .map((v) => (
           <div key={v.key} className="visit">
             <div className="row wrap">
-              <strong className="grow">{v.name}</strong>
+              <strong className="grow">{v.name === "Ship" ? "Delivery activity" : v.name}</strong>
               {span(v)}
             </div>
             {steps(v)}
@@ -106,6 +110,33 @@ export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot;
         </p>
       )}
       {path?.partial && <p>Other stages are unknown for this kind of work.</p>}
+    </div>
+  );
+  return (
+    <section className="stream surface pad" aria-labelledby="run-timeline-heading">
+      <h2 id="run-timeline-heading">Run timeline</h2>
+      {hasRuns ? (
+        <>
+          {state.runHistory?.ok &&
+            (state.runHistory.old ||
+              state.now - Date.parse(state.runHistory.at) >= 60_000 ||
+              (state.connection.state === "shown" && state.connection.problem)) && (
+              <p className="orange">Runs last read at {clock(state.runHistory.at)}.</p>
+            )}
+          <RunHistory {...history} />
+          {(path || visits.length > 0 || card?.saying) && (
+            <details>
+              <summary>Stage details</summary>
+              {stages}
+            </details>
+          )}
+        </>
+      ) : (
+        <>
+          {stages}
+          {state.runHistory && <p className="small">{history ? "No runs recorded." : "Run history unavailable."}</p>}
+        </>
+      )}
     </section>
   );
 }

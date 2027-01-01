@@ -14,6 +14,7 @@ import type {
   ReadProblem,
   Research,
   Review,
+  RunHistory,
   Step,
   Talk,
   Visits,
@@ -38,7 +39,7 @@ export const refusalIn = (outcome: Outcome): Refusal | undefined => {
 export type ReadQuery =
   | { readonly kind: "board"; readonly projectId?: string; readonly retry?: boolean }
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
-  | { readonly kind: "step" | "manual" | "research" | "run-actions" | "chat"; readonly id: string }
+  | { readonly kind: "step" | "manual" | "research" | "run-actions" | "chat" | "run-history"; readonly id: string }
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
   /** Without a project it is about the one that the page shows. */
@@ -65,6 +66,7 @@ export interface ReadValues {
   readonly projects: ProjectAnswer;
   readonly environment: ProjectEnvironmentRead;
   readonly review: Review;
+  readonly "run-history": RunHistory;
   readonly checkpoints: Visits;
   readonly activity: Activity;
   readonly numbers: Numbers;

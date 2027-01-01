@@ -27,6 +27,7 @@ export interface ServedProject {
     readonly receipt: (commandId: string) => Promise<object>;
     readonly forget: () => void;
     readonly review: (itemId: string) => Promise<object>;
+    readonly runHistory: (itemId: string) => Promise<object>;
     readonly checkpoints: (itemId: string) => Promise<object>;
     readonly runActions: (runId: string) => Promise<object>;
     readonly activity: (runId: string) => Promise<object>;
@@ -81,7 +82,7 @@ const KEY_HEADER = "x-board-key";
 const PROJECT_HEADER = "x-board-project";
 /** The reads about one thing. The end has the shape of an ID in the factory's contracts. */
 const ONE =
-  /^\/data\/(approvals|whole|usage|chat|talk|receipts|reviews|checkpoints|activity|steps|manual|research|run-actions)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
+  /^\/data\/(approvals|whole|usage|chat|talk|receipts|reviews|run-history|checkpoints|activity|steps|manual|research|run-actions)\/([A-Za-z0-9][A-Za-z0-9._:~-]{0,127})$/;
 
 /**
  * Every text that the page gets, with each sign written out that a browser hides, that ends a line or that turns a text
@@ -117,6 +118,7 @@ const KINDS = {
   usage: "usage",
   receipts: "receipt",
   reviews: "review",
+  "run-history": "runHistory",
   checkpoints: "checkpoints",
   activity: "activity",
   "run-actions": "runActions",
