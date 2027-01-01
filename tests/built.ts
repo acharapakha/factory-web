@@ -44,7 +44,10 @@ test("the board has one entry and stays within the first load budget", (t) => {
   assert.match(html, /src="\/next-theme\.js"/);
   assert.match(html, /href="\/next\/[^"]+\.css"/);
   assert.match(html, /src="\/next\/[^"]+\.js"/);
-  assert.deepEqual(readdirSync(dir).sort(), ["index.html", "inter-license.md", "licenses.md", "next", boot].sort());
+  assert.deepEqual(
+    readdirSync(dir).sort(),
+    ["board-worker.js", "index.html", "inter-license.md", "licenses.md", "next", boot].sort(),
+  );
   const names = [
     "index.html",
     boot,
@@ -87,5 +90,6 @@ test("the board has one entry and stays within the first load budget", (t) => {
   assert.ok(raw <= 550000);
   // The shared sentences of the factory grow with what it can say, and the first page needs them.
   // They also need to keep and date an old answer before the notice about an update is loaded.
-  assert.ok(compressed <= 178000);
+  // Allow 250 compressed bytes for connecting the startup bundle to offline answer restoration.
+  assert.ok(compressed <= 178250);
 });

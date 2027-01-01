@@ -46,7 +46,8 @@ function pathFor(query: ReadQuery) {
  * when its settings change later.
  */
 export function liveSource(): FactorySource {
-  let shown = new URLSearchParams(location.search).get("project");
+  const named = new URLSearchParams(location.search).get("project");
+  let shown = named;
   /** For what isn't an ID the server has to say that there is no such project, too. */
   const about = (projectId = shown): Record<string, string> =>
     projectId === null ? {} : { "X-Board-Project": isId(projectId) ? projectId : "-" };
@@ -63,30 +64,51 @@ export function liveSource(): FactorySource {
     return lastKey;
   }
 
+  let offline: ReturnType<typeof import("./offline-answers.ts").offlineSession> | undefined;
+  const changed = (key: string) => !temporary && offline?.changed(key);
+
   async function read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>> {
     const path = pathFor(query);
     if (!path) return { ok: false, problem: "no_answer" };
-    const headers = { "X-Board-Key": sessionKey(), ...about("projectId" in query ? query.projectId : undefined) };
+    const key = sessionKey();
+    if (changed(key)) return { ok: false, problem: "signed_out" };
+    const remember = offline?.read(query, shown);
+    const headers: Record<string, string> = {
+      "X-Board-Key": key,
+      ...about("projectId" in query ? query.projectId : undefined),
+    };
     const response = await fetch(path, { headers, signal });
-    if (response.status === 401) return { ok: false, problem: "signed_out" };
+    if (response.status === 401) {
+      endLocalSession(key);
+      return { ok: false, problem: "signed_out" };
+    }
     if (response.ok) {
       const value = await response.json();
+      signal.throwIfAborted();
+      if (key !== sessionKey()) return { ok: false, problem: "signed_out" };
+      const at = new Date().toISOString();
+      remember?.(value, at);
       if (query.kind === "board" && query.projectId === undefined) shown ??= value.projectId;
-      return { ok: true, value, at: new Date().toISOString() };
+      return { ok: true, value, at };
     }
     const { problem } = await response.json();
     return { ok: false, problem: problem === "login_refused" || problem === "no_project" ? problem : "no_answer" };
   }
 
   async function act({ commandId, action }: Press, signal: AbortSignal): Promise<Outcome> {
+    const key = sessionKey();
+    if (changed(key)) return { state: "refused", code: "signed_out" };
     const response = await fetch("/data/actions", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Key": sessionKey(), ...about() },
+      headers: { "Content-Type": "application/json", "X-Board-Key": key, ...about() },
       body: JSON.stringify({ commandId, ...action }),
       signal,
     });
     if (response.ok) return response.json();
-    if (response.status === 401) return { state: "refused", code: "signed_out" };
+    if (response.status === 401) {
+      endLocalSession(key);
+      return { state: "refused", code: "signed_out" };
+    }
     // The board's server broke on the way, or refused it before it asked the factory.
     if (response.status >= 500) return { state: "unknown" };
     const { problem } = await response.json();
@@ -104,6 +126,7 @@ export function liveSource(): FactorySource {
       const { key, problem } = await response.json();
       if (response.ok) {
         signal.throwIfAborted();
+        offline?.forget();
         lastKey = key;
         try {
           localStorage.setItem(KEY, key);
@@ -112,6 +135,7 @@ export function liveSource(): FactorySource {
           // The code was already consumed. A previous key may still be readable.
           temporary = true;
         }
+        if (!temporary) await offline?.enable(key);
         return { ok: true };
       }
       return { ok: false, problem: typeof problem === "string" ? problem : "refused" };
@@ -120,8 +144,22 @@ export function liveSource(): FactorySource {
     }
   }
 
+  function endLocalSession(key: string) {
+    if (!key || key !== sessionKey()) return;
+    offline?.forget();
+    lastKey = "";
+    temporary = false;
+    try {
+      localStorage.removeItem(KEY);
+    } catch {
+      // The server no longer accepts the pair, even if storage is blocked.
+    }
+    return offline?.end();
+  }
+
   async function endSession(signal: AbortSignal) {
     const key = sessionKey();
+    if (changed(key)) return false;
     const response = await fetch("/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Board-Key": key },
@@ -129,24 +167,38 @@ export function liveSource(): FactorySource {
       signal,
     });
     if (!response.ok && response.status !== 401) return false;
-    lastKey = "";
-    temporary = false;
-    try {
-      if (localStorage.getItem(KEY) === key) localStorage.removeItem(KEY);
-    } catch {
-      // The server no longer accepts the pair, even if storage is blocked.
-    }
+    await endLocalSession(key);
     return true;
   }
 
   /** A sign-out in one tab ends the session of all, so the others drop what they show, also while out of sight. */
   function changes(onHint: (hint: ChangeHint) => void) {
-    const heard = ({ key, newValue }: StorageEvent) => {
-      if (key === KEY && newValue === null && !temporary) onHint("signed_out");
+    const heard = ({ key, oldValue, newValue }: StorageEvent) => {
+      if ((key === null || (key === KEY && oldValue !== newValue)) && !temporary) {
+        offline?.disown();
+        onHint("signed_out");
+      }
     };
     window.addEventListener("storage", heard);
     return () => window.removeEventListener("storage", heard);
   }
 
-  return { read, act, signIn, endSession, changes };
+  return {
+    read,
+    act,
+    signIn,
+    endSession,
+    changes,
+    kept: (query) => offline?.kept(query, shown),
+    forget: () => offline?.forget(),
+    async prepareOffline(quiet) {
+      try {
+        const { offlineSession } = await import("./offline-answers.ts");
+        offline = offlineSession(named, sessionKey, quiet);
+        await offline.enable(sessionKey());
+      } catch {
+        // A missing offline chunk leaves the live board available.
+      }
+    },
+  };
 }

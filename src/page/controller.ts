@@ -45,7 +45,7 @@ export type Connection =
   | { readonly state: "signed_out"; readonly ended?: true }
   | { readonly state: "failed"; readonly problem: Problem }
   /** With a problem, the board is the last one that arrived. */
-  | { readonly state: "shown"; readonly board: Board; readonly problem?: Problem };
+  | { readonly state: "shown"; readonly board: Board; readonly problem?: Problem; readonly restored?: true };
 
 /** What an approval asks. While it is not `read`, the controller asks again by itself. */
 export type Asked =
@@ -404,6 +404,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
    * the refusal wasn't about the page's own project. Its board is then read afresh and tells whether the login is good.
    */
   function throwAway(problem: Refusal, query?: ReadQuery) {
+    source.forget?.();
     if (problem === "signed_out") return reset("signed_out");
     left = {};
     // What was asked for before the refusal is thrown away, too.
@@ -629,7 +630,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     askedUsageStep = usageStep;
     cancelUsage = read({ kind: "usage", itemId: usageItem }, (result) => {
       cancelUsage = undefined;
-      usageState = result.ok ? { state: "read", usage: result.value, at: result.at } : { state: "unreadable" };
+      if (result.ok) usageState = { state: "read", usage: result.value, at: result.at };
+      else if (usageState.state !== "read") usageState = { state: "unreadable" };
       pollUsage();
       notify();
     });
@@ -646,14 +648,26 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const wantNumbers = board !== undefined && numbersViews > 0;
     if (wantNumbers !== (countedState.state !== "closed")) {
       if (!wantNumbers) countedState = { state: "closed" };
-      else countedState = left.numbers ? { state: "read", numbers: left.numbers, failed } : { state: "loading" };
+      else {
+        const saved = left.numbers === undefined ? source.kept?.({ kind: "numbers" })?.value : undefined;
+        if (saved) left = { ...left, numbers: saved };
+        countedState = left.numbers
+          ? { state: "read", numbers: left.numbers, failed: failed || !!saved }
+          : { state: "loading" };
+      }
       pollNumbers();
     }
 
     const wantQueue = board !== undefined && queueOpen;
     if (wantQueue && !queueActive) {
       queueActive = true;
-      queueState = left.queue ? { ...left.queue, failed } : EMPTY_QUEUE;
+      const saved = left.queue === undefined ? source.kept?.({ kind: "queue", askNow: false }) : undefined;
+      if (saved)
+        left = {
+          ...left,
+          queue: { queue: saved.value, readAt: Date.parse(saved.at), failed: true, refreshing: false },
+        };
+      queueState = left.queue ? { ...left.queue, failed: failed || left.queue.failed } : EMPTY_QUEUE;
       if (started && visible) pollQueue(false);
     } else if (!wantQueue && queueActive) {
       queueActive = false;
@@ -672,7 +686,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       cancelUsage?.();
       cancelUsage = undefined;
       askedUsageStep = undefined;
-      usageState = { state: "loading" };
+      const saved = validItem && source.kept?.({ kind: "usage", itemId: validItem });
+      usageState = saved ? { state: "read", usage: saved.value, at: saved.at } : { state: "loading" };
     }
 
     const step = itemView?.step;
@@ -834,6 +849,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         pressesOf = result.value.projectId;
         presses = boardRead(presses, before, result.value);
         connection = { state: "shown", board: result.value };
+        if (returns && !cancelUsage) askedUsageStep = undefined;
         itemId = itemNamed(result.value, itemId);
         readReceipts();
         // Otherwise they would stay old until their next turn.
@@ -886,6 +902,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
 
   return {
     async openFolder(itemId, runId) {
+      if (connection.state === "shown" && connection.restored) return { state: "refused", code: "stale_revision" };
       const { signal } = session;
       const action = { kind: "open_folder", itemId, runId } as const;
       const outcome = await source
@@ -908,6 +925,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       now = clock.now();
       if (refused) connection = { state: "failed", problem: "login_refused" };
       unsubscribeChanges = source.changes(onHint);
+      const saved = source.kept?.({ kind: "board" });
+      if (saved && connection.state === "loading") {
+        connection = { state: "shown", board: saved.value, problem: "offline", restored: true };
+        silentSince = now;
+        syncEffects();
+      }
       scheduleTick();
       notify();
       pollBoard();
@@ -952,7 +975,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (started && queueActive) pollQueue(true);
     },
     act(action, about) {
-      if (connection.state !== "shown") return;
+      if (connection.state !== "shown" || connection.restored) return;
       const before = presses[actionKey(action)];
       if (before && (isOpen(before) || isStarted(before))) return;
       const press = { commandId: newCommandId(), action };

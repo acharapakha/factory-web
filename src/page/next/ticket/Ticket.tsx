@@ -211,7 +211,9 @@ export default function Ticket(props: Props) {
           <h1 id="ticketTitle" ref={heading} tabIndex={-1}>
             {card?.title || card?.ticket || historical?.title || historical?.ticket || itemId}
           </h1>
-          {!fresh && <p className="small">As of {clock(board.asOf)}. Actions wait for a new answer.</p>}
+          <p className="small">
+            As of {clock(board.asOf)}.{!fresh && " Actions wait for a new answer."}
+          </p>
           {props.late && (
             <Notice>
               {problem && PROBLEMS[problem]}

@@ -18,6 +18,7 @@ import type {
   Visits,
 } from "../reads.ts";
 import type { RunActions } from "../run-actions.ts";
+import type { OfflineActivity } from "./offline-program.ts";
 
 /** `offline`: the board's own server does not answer. `no_project`: the page's address names one that isn't there. */
 export type Problem = ReadProblem | "offline" | "no_project";
@@ -78,6 +79,10 @@ export type ChangeHint = "board" | "queue" | "all" | "signed_out";
 
 export interface FactorySource {
   read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>>;
+  /** A saved display answer, always older than a live read. */
+  kept?<Q extends ReadQuery>(query: Q): Extract<ReadResult<Q["kind"]>, { ok: true }> | undefined;
+  prepareOffline?(activity: () => OfflineActivity): Promise<void>;
+  forget?(): void;
   /** Carries out one press. The same press again counts once. */
   act(press: Press, signal: AbortSignal): Promise<Outcome>;
   signIn(code: string, signal: AbortSignal): Promise<SignInResult>;

@@ -102,7 +102,7 @@ const restartOf = ({ version, updating, problem, versionUnread }: ProjectsSnapsh
     ? undefined
     : { toldAt: updating, begun: version?.state === "updating" || (problem !== undefined && versionUnread === true) };
 
-export function createProjectsStore(source: Pick<FactorySource, "read" | "act">, board: Hearer) {
+export function createProjectsStore(source: Pick<FactorySource, "read" | "act" | "kept">, board: Hearer) {
   let mode: Mode = "off";
   let visible = true;
   let now = EMPTY;
@@ -366,6 +366,19 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       if (next === mode) return;
       mode = next;
       if (mode !== "page") clear(mode === "refused");
+      else if (!now.list) {
+        const saved = source.kept?.(PROJECTS);
+        if (saved && saved.value.state !== "unread") {
+          set({ list: saved.value, at: saved.at, problem: "offline", silentSince: Date.now() });
+          board.setProjects(saved.value);
+          if (saved.value.state === "listed")
+            for (const { projectId } of saved.value.rows) {
+              if (!projectId) continue;
+              const answer = source.kept?.({ kind: "board", projectId });
+              if (answer) kept.set(projectId, { board: answer.value, since: Date.now() });
+            }
+        }
+      }
       void poll();
       void readReceipt();
     },
