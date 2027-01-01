@@ -117,7 +117,6 @@ export function Options({
   const [draft, setDraft] = useState<Partial<Record<ProjectField, string>>>({});
   const [environment, setEnvironment] = useState<ProjectEnvironmentRead>();
   const [environmentDraft, setEnvironmentDraft] = useState<EnvironmentDraft>({});
-  const [submittedEnvironment, setSubmittedEnvironment] = useState(false);
   const projectForm = useRef<HTMLFormElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const [last, remember] = useState<{
@@ -166,8 +165,8 @@ export function Options({
   const changeStatus = refused
     ? settingsRefusalText(refused)
     : saved
-      ? submittedEnvironment
-        ? "Environment settings saved. Build check deferred until ticket start."
+      ? request.environmentChange
+        ? `${request.environmentChange === "with_project_settings" ? "Project and environment" : "Environment"} settings saved. Build check deferred until ticket start.`
         : "Project settings saved."
       : matching || (outcome?.state === "accepted" && request?.kind === "change_project")
         ? "The factory is checking the project settings."
@@ -196,7 +195,6 @@ export function Options({
       if (previous?.state !== "ready" || previous.revision !== action.revision)
         return setProjectError(refusal("stale_revision"));
     }
-    setSubmittedEnvironment(action.kind === "change_project" && action.environment !== undefined);
     void projects.saveSettings(action, previous);
   }
 

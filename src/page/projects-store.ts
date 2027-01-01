@@ -54,6 +54,7 @@ export interface SettingsPress {
   readonly kind: SettingsAction["kind"];
   readonly projectId: string;
   readonly outcome?: Outcome;
+  readonly environmentChange?: "only" | "with_project_settings";
   /** Display only while the project’s settings are being checked or its board is returning. */
   readonly previous?: ProjectRow | undefined;
 }
@@ -404,7 +405,16 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
       if (mode !== "page" || (now.settings && !now.settings.outcome)) return;
       const { kind, projectId } = action;
       const commandId = newId();
-      set({ settings: { kind, projectId, commandId, previous } });
+      const environmentChange =
+        kind === "change_project" && action.environment !== undefined
+          ? action.linearTeams !== undefined ||
+            action.workType !== undefined ||
+            action.model !== undefined ||
+            action.effort !== undefined
+            ? "with_project_settings"
+            : "only"
+          : undefined;
+      set({ settings: { kind, projectId, commandId, previous, ...(environmentChange && { environmentChange }) } });
       const outcome = await send({ commandId, action });
       const current = now.settings;
       if (

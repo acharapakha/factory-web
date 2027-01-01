@@ -1036,45 +1036,68 @@ test("a refused Dockerfile environment change keeps the owner's draft and shows 
   await fits();
 });
 
-test("environment commands reload with the rest of the factory environment", async (t) => {
-  const rows: ProjectRow[] = [shop];
-  const { page, base, data, button, fits } = await setup(t, 1280, rows);
-  data.operations = ["ChangeProject"];
-  const original = {
-    run: "container",
-    dockerfile: "Dockerfile",
-    instructions: "RUN node --version",
-    tools: "A CLI for querying JSON",
-    commands: { test: "pnpm test", install: "pnpm install", build: "pnpm build" },
-  };
-  let environment = JSON.stringify(original);
-  await page.route("**/data/environment", (route) =>
-    route.fulfill({ json: { revision: rows[0]?.revision, environment } }),
-  );
-  await page.route("**/data/actions", (route) => {
-    const press = route.request().postDataJSON();
-    assert.deepEqual(JSON.parse(press.environment), {
-      ...original,
-      instructions: "RUN exit 1",
-      commands: { ...original.commands, test: "pnpm test:browser" },
+for (const { width, workType, message } of [
+  {
+    width: 1280,
+    workType: undefined,
+    message: "Environment settings saved. Build check deferred until ticket start.",
+  },
+  {
+    width: 400,
+    workType: "maintenance",
+    message: "Project and environment settings saved. Build check deferred until ticket start.",
+  },
+]) {
+  test(`an environment save ${workType ? "with other settings" : "on its own"} keeps its status on return`, async (t) => {
+    const rows: ProjectRow[] = [shop];
+    const { page, base, data, button, fits } = await setup(t, width, rows);
+    data.operations = ["ChangeProject"];
+    const original = {
+      run: "container",
+      dockerfile: "Dockerfile",
+      instructions: "RUN node --version",
+      tools: "A CLI for querying JSON",
+      commands: { test: "pnpm test", install: "pnpm install", build: "pnpm build" },
+    };
+    let environment = JSON.stringify(original);
+    await page.route("**/data/environment", (route) =>
+      route.fulfill({ json: { revision: rows[0]?.revision, environment } }),
+    );
+    await page.route("**/data/actions", (route) => {
+      const press = route.request().postDataJSON();
+      assert.equal(press.workType, workType);
+      assert.deepEqual(JSON.parse(press.environment), {
+        ...original,
+        instructions: "RUN exit 1",
+        commands: { ...original.commands, test: "pnpm test:browser" },
+      });
+      environment = press.environment;
+      rows[0] = { ...shop, revision: "two", requestId: press.commandId };
+      return route.fulfill({ json: { state: "accepted" } });
     });
-    environment = press.environment;
-    rows[0] = { ...shop, revision: "two", requestId: press.commandId };
-    return route.fulfill({ json: { state: "accepted" } });
+    await page.goto(`${base}#settings/project`);
+    const command = page.getByLabel("Test command");
+    await command.waitFor();
+    assert.equal(await command.inputValue(), "pnpm test");
+    await command.fill("pnpm test:browser");
+    const instructions = page.getByLabel("Dockerfile instructions");
+    await instructions.fill("RUN exit 1");
+    if (workType) await page.getByLabel("Work type").fill(workType);
+    await button("Save project settings").click();
+    const status = page.getByRole("status").getByText(message, { exact: true });
+    await status.waitFor();
+    await page.evaluate(() => {
+      location.hash = "#overview";
+    });
+    await status.waitFor({ state: "detached" });
+    await page.goBack();
+    await status.waitFor();
+    await fits();
+    await page.reload();
+    await command.waitFor();
+    assert.equal(await command.inputValue(), "pnpm test:browser");
+    assert.equal(await instructions.inputValue(), "RUN exit 1");
+    assert.equal(await page.getByLabel("Dockerfile path").inputValue(), "Dockerfile");
+    await fits();
   });
-  await page.goto(`${base}#settings/project`);
-  const command = page.getByLabel("Test command");
-  await command.waitFor();
-  assert.equal(await command.inputValue(), "pnpm test");
-  await command.fill("pnpm test:browser");
-  const instructions = page.getByLabel("Dockerfile instructions");
-  await instructions.fill("RUN exit 1");
-  await button("Save project settings").click();
-  await page.getByRole("status").filter({ hasText: "Build check deferred until ticket start." }).waitFor();
-  await page.reload();
-  await command.waitFor();
-  assert.equal(await command.inputValue(), "pnpm test:browser");
-  assert.equal(await instructions.inputValue(), "RUN exit 1");
-  assert.equal(await page.getByLabel("Dockerfile path").inputValue(), "Dockerfile");
-  await fits();
-});
+}
