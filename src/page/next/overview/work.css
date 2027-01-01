@@ -402,13 +402,13 @@
 }
 .week .cost {
   width: 100%;
-  min-height: 1lh;
+  min-height: 3lh;
   justify-items: start;
   text-align: left;
 }
 @media (max-width: 760px) {
   .week .cost {
-    min-height: 2lh;
+    min-height: 4lh;
   }
 }
 .pending {

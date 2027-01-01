@@ -1,12 +1,10 @@
 import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
-import { weekOf } from "../../delivery.ts";
 import { TrackerLink } from "../../parts.tsx";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
 import { age, type Card, clock, looks, unknownTrackerState } from "../../view.ts";
-import { duration } from "../analytics/time.ts";
 import { trackerOf } from "../board/model.ts";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { Count, countReason } from "../ui/Count.tsx";
@@ -19,6 +17,7 @@ import { TicketCard } from "./TicketCard.tsx";
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
 const Costs = lazy(() => import("./Costs.tsx"));
+const WeekNumbers = lazy(async () => ({ default: (await import("./Costs.tsx")).WeekNumbers }));
 const CostNote = lazy(async () => ({ default: (await import("./Costs.tsx")).CostNote }));
 const Manual = lazy(() => import("./Manual.tsx"));
 function peek(base: ListRoute, name: string, request?: number) {
@@ -314,7 +313,6 @@ export function Overview({
       </div>
     );
   }
-  const week = !inbox && state.connection.state === "shown" && weekOf(state.connection.board);
   useEffect(() => {
     if (inbox) return;
     controller.setNumbersOpen(true);
@@ -361,23 +359,18 @@ export function Overview({
               {attempts(unknown)}
             </>
           )}
-          {week && (
-            <a className="row wrap surface week" href="#analytics?range=7&interval=day">
-              <strong>7 days</strong>
-              <span>{week.count} delivered</span>
-              {week.medianMs !== undefined && <span>Median {duration(week.medianMs)}</span>}
-              {(week.partial || unknown.length > 0) && <span className="orange">Partial</span>}
-              <span className="grow" />
-              <span className="purple">
-                Analytics <Icon name="arrow" size={14} />
-              </span>
-              <span className="cost">
-                <Suspense fallback={<Skeleton />}>
-                  <Costs state={state} />
-                </Suspense>
-              </span>
-            </a>
-          )}
+          <a className="row wrap surface week" href="#analytics?range=7&interval=day">
+            <strong>7 days</strong>
+            <span className="grow" />
+            <span className="purple">
+              Analytics <Icon name="arrow" size={14} />
+            </span>
+            <span className="cost">
+              <Suspense fallback={<Skeleton />}>
+                <WeekNumbers state={state} />
+              </Suspense>
+            </span>
+          </a>
           {data.failed.length > 0 && (
             <>
               <Section title="Failed today" />
@@ -393,11 +386,9 @@ export function Overview({
           )}
           <Section title="Delivered today" count={deliveries} />
           {today.length ? attempts(today, true) : <p>{noDeliveries(data.deliveriesComplete)}</p>}
-          {(week || today.length > 0) && (
-            <Suspense>
-              <CostNote state={state} itemIds={today.map((card) => card.itemId)} week={Boolean(week)} />
-            </Suspense>
-          )}
+          <Suspense>
+            <CostNote state={state} itemIds={today.map((card) => card.itemId)} />
+          </Suspense>
         </>
       )}
     </>

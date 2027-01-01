@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { weekOf } from "../src/page/delivery.ts";
-import { report, selection, weekCost } from "../src/page/next/analytics/model.ts";
+import { report, selection, weekFigures } from "../src/page/next/analytics/model.ts";
 import type { Attempt, Cost, Numbers } from "../src/reads.ts";
-import { BASE_NOW, itemRow, sampleBoard } from "./examples.ts";
 
 // The addresses below hold instants, so the zone is fixed. The periods have tests of their own in another one.
 process.env.TZ = "UTC";
@@ -207,58 +205,35 @@ test("only reported usage and priced starts contribute, preserving bounds and ga
   assert.equal(read().values.cost, undefined);
 });
 
-// Why: two pages with different sums for the same days would make both worthless.
-test("the week's cost on Overview is the one in Analytics and says why it isn't whole", () => {
-  const same = (extra: Partial<Numbers>, value: string, gaps?: string, atMost = false) => {
-    assert.equal(read({ spend, ...extra }).values.cost?.value, value);
-    assert.deepEqual(weekCost({ attempts, spend, asOf, older: false, ...extra }), {
-      text: `Estimated cost ${value}`,
-      ...(gaps && { gaps }),
-      atMost,
-    });
+// Why: the same period must use the same cohort for deliveries, timing and costs.
+test("Overview uses the same figures as Analytics, with reasons for incomplete figures", () => {
+  const same = (extra: Partial<Numbers>, cost: string, reason?: RegExp, atMost = false) => {
+    const { values } = read({ spend, ...extra });
+    const week = weekFigures({ attempts, spend, asOf, older: false, ...extra });
+    assert.equal(values.cost?.value, cost);
+    assert.equal(week.delivered, values.delivered.value);
+    assert.equal(week.median, values.median?.value);
+    assert.equal(week.cost, `Estimated cost ${cost}`);
+    assert.equal(week.atMost, atMost);
+    if (reason) assert.match(week.gaps, reason);
+    else assert.equal(week.gaps, "");
   };
   const first = (extra: Partial<Cost>) => ({
     spend: { ...spend, unlinked: [{ itemId: "item-0", cost: { ...cost, ...extra } }] },
   });
   same({}, "$7.07");
-  same({ older: true }, "at least $7.07", "Older starts weren’t read");
-  same(first({ usd: null }), "at least $6.06", "Some prices are missing");
+  same({ older: true }, "at least $7.07", /Older starts weren’t read/);
+  same(first({ usd: null }), "at least $6.06", /Only priced runs count/);
   same(first({ atMost: true }), "at most $7.07", undefined, true);
   const { movedAt: _, ...undated } = { ...attempt(0, 1), itemId: "undated" };
-  same({ attempts: [...attempts, undated] }, "at least $7.07", "Some end times are missing");
+  same({ attempts: [...attempts, undated] }, "at least $7.07", /Some end times are missing/);
   const odd = { ...attempt(0, 1, "new_status"), itemId: "odd" };
-  same({ attempts: [...attempts, odd] }, "at least $7.07", "Some states are unknown");
-  assert.equal(weekCost({ attempts, spend: null, asOf, older: false }).text, "Cost unknown · Prices unavailable");
+  same({ attempts: [...attempts, odd] }, "at least $7.07", /Some states are unknown/);
+  const untimed = { ...attempt(0, 1), itemId: "untimed", startedAt: "2030-01-16T00:00Z" };
+  same({ attempts: [...attempts, untimed] }, "at least $7.07", /excluded from the median/);
+  assert.equal(weekFigures({ attempts, spend: null, asOf, older: false }).cost, "Cost unknown · Prices unavailable");
   assert.equal(
-    weekCost({ attempts: [], spend, asOf, older: false }).text,
+    weekFigures({ attempts: [], spend, asOf, older: false }).cost,
     "Cost unknown · No finished attempt has a price",
   );
-});
-
-test("Overview marks the partial week and leaves out older endings", () => {
-  const items = [0, 7].map((i) => itemRow(`item-${i}`, "TICKET-12", undefined, "closed", { minutesAgo: i * 1440 + 1 }));
-  assert.deepEqual(weekOf({ ...sampleBoard({ asOf: new Date(BASE_NOW).toISOString() }), items, older: true }), {
-    count: 1,
-    medianMs: 1500000,
-    partial: true,
-  });
-});
-
-// Why: failed and cancelled attempts cost money too, so the strip must stay without a delivery.
-test("Overview keeps the week when nothing was delivered", () => {
-  const items = [itemRow("item-0", "TICKET-12", undefined, "failed", { minutesAgo: 1 })];
-  assert.deepEqual(weekOf({ ...sampleBoard(), items }), { count: 0, medianMs: undefined, partial: false });
-});
-
-test("Overview marks the strip Partial when a delivery has no end time", () => {
-  const known = itemRow("timed", "TICKET-12", undefined, "closed");
-  const other = itemRow("undated", "TICKET-12", undefined, "delivered");
-  const { lastTransitionAt: _, ...status } = other.status;
-  const board = sampleBoard();
-  assert.equal(weekOf({ ...board, items: [known] }).partial, false);
-  assert.deepEqual(weekOf({ ...board, items: [known, { ...other, status }] }), {
-    count: 1,
-    medianMs: 1500000,
-    partial: true,
-  });
 });
