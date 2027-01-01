@@ -1,5 +1,5 @@
 import * as words from "@acharapakha/factory-client/words";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ProjectRow } from "../../../projects.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { useKeptPlace } from "../../kept-place.ts";
@@ -53,20 +53,26 @@ export default function Factory(props: Props) {
   return props.section === "project" ? <Project {...props} /> : <List {...props} />;
 }
 
-function Facts({
+function ProjectLink({
   answer: { board, since } = {},
   row,
   now,
   retry,
   name,
+  href,
+  pending,
+  children,
 }: {
   answer: Answer | undefined;
   row: ProjectRow | undefined;
   now: number;
   retry: () => void;
   name: string;
+  children: ReactNode;
+  href: string;
+  pending: boolean;
 }) {
-  if (!board && !isLate(since, now)) return <Skeleton shape="bars" />;
+  const waiting = !board && !isLate(since, now);
   const fresh = !!board && isFresh({ board, problem: since }, now);
   const unavailable = board ? undefined : "The board couldn't be read.";
   const admission = board?.admission;
@@ -77,25 +83,43 @@ function Facts({
         `Incomplete information about ${incomplete}. More decisions may be waiting.`)
       : unavailable;
   return (
-    <div className={board && !fresh ? "row wrap old" : "row wrap"}>
-      <p>
-        {board ? !fresh && `As of ${clock(board.asOf)} · ` : "This project couldn't be read. "}
-        {admission ? capacity(admission) : unknownFact("Open count unknown", unavailable ?? unreported)}
-        {" · "}
-        <Count inline="text" value={total} reason={reason}>
-          {total === "?" ? "Waiting count unknown" : `${countText(total)} waiting for you`}
-        </Count>
-        {" · "}
-        {admission ? policy(admission) : unknownFact("Start mode unknown", unavailable ?? unreported)}
-        {" · "}
-        {startStatus(row, admission, unavailable)}
-      </p>
-      {(!admission || total === "?") && (
+    <>
+      <a className="projectName grow" href={href}>
+        {children}
+        {!pending &&
+          (waiting ? (
+            <Skeleton shape="bars" />
+          ) : (
+            <div className={board && !fresh ? "old" : undefined}>
+              <p>
+                {board ? !fresh && <span>As of {clock(board.asOf)} · </span> : "This project couldn't be read. "}
+                {admission ? (
+                  <span>{capacity(admission)}</span>
+                ) : (
+                  unknownFact("Open count unknown", unavailable ?? unreported)
+                )}
+                {" · "}
+                <Count inline="text" value={total} reason={reason}>
+                  {total === "?" ? "Waiting count unknown" : `${countText(total)} waiting for you`}
+                </Count>
+                {" · "}
+                {admission ? (
+                  <span>{policy(admission)}</span>
+                ) : (
+                  unknownFact("Start mode unknown", unavailable ?? unreported)
+                )}
+                {" · "}
+                <span>{startStatus(row, admission, unavailable)}</span>
+              </p>
+            </div>
+          ))}
+      </a>
+      {!pending && !waiting && (!admission || total === "?") && (
         <button type="button" aria-label={`Retry ${name}`} onClick={retry}>
           Retry
         </button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -234,46 +258,45 @@ function List(props: Props) {
               const active = id && id === current;
               const pending = !!id && awaitingList.includes(id);
               const key = row?.requestId ?? id ?? index;
+              const details = (
+                <>
+                  <div className="row wrap">
+                    <span className="pi">
+                      <Icon name="cube" />
+                    </span>
+                    <strong>{name}</strong>
+                    <Pill {...{ row, old, pending }} />
+                  </div>
+                  {row && !pending && (row.state !== "ready" || row.problem) && (
+                    <p>
+                      {words.projectText(row, closed)}
+                      {row.since && <span className="small"> Since {when(row.since, now)}</span>}
+                    </p>
+                  )}
+                  {row && isComing(row) && <p className="small">{HOSTS}</p>}
+                  {row &&
+                    list?.state === "listed" &&
+                    refusedChanges(list, row).map((change) => (
+                      <p className="red" key={change.requestId ?? change.since}>
+                        Change refused. {words.projectText(change, closed)}
+                      </p>
+                    ))}
+                </>
+              );
               return (
                 <li key={key} id={`entry-${key}`} tabIndex={-1} className="row wrap projectEntry">
-                  <div className="grow">
-                    <div className="row wrap">
-                      <span className="pi">
-                        <Icon name="cube" />
-                      </span>
-                      <strong>
-                        {open ? (
-                          <a
-                            className="projectName"
-                            href={`${active ? "" : address(id)}#settings/project`}
-                            aria-label={`${name} project settings`}
-                          >
-                            {name}
-                          </a>
-                        ) : (
-                          name
-                        )}
-                      </strong>
-                      <Pill {...{ row, old, pending }} />
-                    </div>
-                    {row && !pending && (row.state !== "ready" || row.problem) && (
-                      <p>
-                        {words.projectText(row, closed)}
-                        {row.since && <span className="small"> Since {when(row.since, now)}</span>}
-                      </p>
-                    )}
-                    {row && isComing(row) && <p className="small">{HOSTS}</p>}
-                    {row &&
-                      list?.state === "listed" &&
-                      refusedChanges(list, row).map((change) => (
-                        <p className="red" key={change.requestId ?? change.since}>
-                          Change refused. {words.projectText(change, closed)}
-                        </p>
-                      ))}
-                    {open && !pending && (
-                      <Facts answer={answers.get(id)} {...{ row, now, name }} retry={() => retry(id)} />
-                    )}
-                  </div>
+                  {open ? (
+                    <ProjectLink
+                      answer={answers.get(id)}
+                      {...{ row, now, name, pending }}
+                      href={`${active ? "" : address(id)}#settings/project`}
+                      retry={() => retry(id)}
+                    >
+                      {details}
+                    </ProjectLink>
+                  ) : (
+                    <div className="grow">{details}</div>
+                  )}
                   {row?.state === "refused" && !row.changeOf && row.repository && row.linearTeam && canAdd(adding) && (
                     <button
                       type="button"

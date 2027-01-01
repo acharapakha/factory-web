@@ -38,6 +38,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   const fresh = connection.state === "shown" && isFresh(connection, now);
   const late = isLate(silentSince, now);
   const admission = board?.admission;
+  const showsPolicy = admission && board?.operations?.includes("SetAdmission");
   const reason = board ? unreported : "The board couldn't be read.";
   const unknown = board || late ? unknownFact("Unknown", reason) : <Skeleton />;
   const old = isOld(snapshot, now);
@@ -111,7 +112,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
       {back}
       <div className="row wrap">
         <h2 ref={heading} tabIndex={-1}>
-          {name}
+          Project settings
         </h2>
         {list && <Pill {...{ old, row, pending }} />}
         <span className="grow" />
@@ -123,6 +124,19 @@ export function Project({ projects, controller, snapshot, current: shown, state 
       </div>
       {row && !pending && (row.state !== "ready" || row.problem) && <p>{words.projectText(row, closed)}</p>}
       <ListStatus {...{ projects, snapshot, now }} />
+      {current && (
+        <Options
+          key={current}
+          projectId={current}
+          board={board}
+          rows={list?.state === "listed" ? list.rows : []}
+          row={row}
+          projects={projects}
+          request={request}
+          fresh={fresh}
+          blocked={!!blocked || pending}
+        />
+      )}
       {fresh && board ? (
         <div className="row wrap">
           <p className="small">Board updated at {when(board.asOf, now)}</p>
@@ -164,7 +178,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
                 (repository ?? missing)
               )}
             </dd>
-            <dt>Linear team</dt>
+            <dt>{linearTeam ? "Linear team at addition" : "Linear team"}</dt>
             <dd>{linearTeam ?? missing}</dd>
             {!setup && (
               <>
@@ -177,10 +191,6 @@ export function Project({ projects, controller, snapshot, current: shown, state 
             <>
               <h3>When it was added</h3>
               <dl>
-                <dt>Model</dt>
-                <dd>{setup.model}</dd>
-                <dt>Effort</dt>
-                <dd>{setup.effort}</dd>
                 <dt>Kind of work</dt>
                 <dd>{setup.workType}</dd>
                 <dt>Base branch</dt>
@@ -227,27 +237,20 @@ export function Project({ projects, controller, snapshot, current: shown, state 
           {fresh && !admission && <p id="missingStarts">{unreported}</p>}
           <dl>
             <dt>Tickets</dt>
-            <dd>{admission ? capacity(admission) : unknown}</dd>
-            <dt>Mode</dt>
-            <dd>{admission ? policy(admission) : unknown}</dd>
+            <dd>
+              {admission ? (showsPolicy ? `${admission.activeItemIds.length} open` : capacity(admission)) : unknown}
+            </dd>
+            {!showsPolicy && (
+              <>
+                <dt>Mode</dt>
+                <dd>{admission ? policy(admission) : unknown}</dd>
+              </>
+            )}
             <dt>Status</dt>
             <dd>{board ? status : unknown}</dd>
           </dl>
         </section>
       </div>
-      {current && (
-        <Options
-          key={current}
-          projectId={current}
-          board={board}
-          rows={list?.state === "listed" ? list.rows : []}
-          row={row}
-          projects={projects}
-          request={request}
-          fresh={fresh}
-          blocked={!!blocked || pending}
-        />
-      )}
       {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}
       {action && (
         <section
