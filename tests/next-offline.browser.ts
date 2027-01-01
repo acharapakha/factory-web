@@ -22,6 +22,8 @@ async function open(t: TestContext, width: number, research = false) {
   let sensitive = false;
   let release: (() => void) | undefined;
   let delay: Promise<void> | undefined;
+  let heldPath: string | undefined;
+  let findings = "Kept findings";
   const server = createServer(async (req, res) => {
     const path = pagePath(req.url ?? "");
     const json = (value: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -39,8 +41,8 @@ async function open(t: TestContext, width: number, research = false) {
       (!req.headers["x-board-key"] || !req.headers.cookie?.includes("test-session=valid"))
     )
       return json({}, 401);
+    if (path === heldPath) await delay;
     if (path === "/data/board") {
-      await delay;
       const board = sampleBoard({ approvals: [], asOf: new Date().toISOString() });
       return json({
         ...board,
@@ -58,7 +60,7 @@ async function open(t: TestContext, width: number, research = false) {
     if (path === "/data/research/item-1")
       return json({
         variant: "report",
-        findings: ["Kept findings"],
+        findings: [findings],
         recommendations: [],
         unverified: [],
         followUps: [],
@@ -104,7 +106,8 @@ async function open(t: TestContext, width: number, research = false) {
     page,
     stop,
     start: () => start(binding.port),
-    hold() {
+    hold(path = "/data/board") {
+      heldPath = path;
       delay = new Promise((resolve) => {
         release = resolve;
       });
@@ -114,6 +117,9 @@ async function open(t: TestContext, width: number, research = false) {
     },
     label(next: string) {
       label = next;
+    },
+    findings(next: string) {
+      findings = next;
     },
     markSensitive() {
       sensitive = true;
@@ -214,24 +220,82 @@ test("reloading a ticket during downtime shows its last answer and renews it whe
   await page.locator(".paper.old").waitFor({ state: "hidden" });
 });
 
-test("an opened research report stays readable during a restart", async (t) => {
+test("reopening Activity keeps the saved visit time and row positions through the next read", async (t) => {
+  for (const width of [1280, 400]) {
+    const board = await open(t, width);
+    const { page } = board;
+    await board.signIn();
+    await page.getByText("Last ticket").first().waitFor();
+    await page.goto(`${board.address}#ticket/item-1`);
+    const step = page.getByText("Reading the export", { exact: false }).last();
+    await step.waitFor();
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("heading", { name: "In progress" }).waitFor();
+    board.hold("/data/checkpoints/item-1");
+    await page.goto(`${board.address}#ticket/item-1`);
+    const time = page.getByText(/^Visits read at /);
+    await time.waitFor();
+    assert.equal(await time.getAttribute("class"), "orange");
+    const top = (await step.boundingBox())?.y;
+    assert.notEqual(top, undefined);
+    board.answer();
+    await page
+      .locator(".stream p:not(.orange)")
+      .filter({ hasText: /^Visits read at / })
+      .waitFor();
+    assert.equal((await step.boundingBox())?.y, top);
+  }
+});
+
+test("an opened research report stays readable until its own answer returns", async (t) => {
   const board = await open(t, 400, true);
   const { page } = board;
+  await page.clock.install();
   await board.signIn();
   await page.getByText("Last ticket").first().waitFor();
   await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
   await page.goto(`${board.address}#ticket/item-1`);
   const findings = page.getByText("Kept findings");
+  const report = page.getByRole("heading", { name: /^Research report/ });
+  const tabs = page.getByRole("tablist", { name: "Ticket" });
+  const distanceToTabs = async () => {
+    const reportBox = await report.boundingBox();
+    const tabsBox = await tabs.boundingBox();
+    assert.ok(reportBox && tabsBox);
+    return tabsBox.y - reportBox.y;
+  };
   await findings.waitFor();
   await board.stop();
+  const researchFailed = page.waitForEvent("requestfailed", {
+    predicate: (request) => new URL(request.url()).pathname === "/data/research/item-1",
+  });
   await page.reload();
+  await researchFailed;
   await findings.waitFor();
+  const distance = await distanceToTabs();
+  await page.clock.fastForward(181_000);
+  await page
+    .getByRole("dialog")
+    .getByText(/The board doesn't answer/)
+    .waitFor();
+  assert.equal(await findings.isVisible(), true);
+  assert.equal(await distanceToTabs(), distance);
+
+  await page.clock.setSystemTime(new Date());
+  board.hold("/data/research/item-1");
+  board.findings("Current findings");
+  const renewed = page.waitForRequest((request) => new URL(request.url()).pathname === "/data/research/item-1");
   await board.start();
   await page.locator(".paper.old").waitFor({ state: "hidden" });
-  await findings.waitFor();
+  await renewed;
+  assert.equal(await findings.isVisible(), true);
+  assert.equal(await distanceToTabs(), distance);
+  board.answer();
+  await page.getByText("Current findings").waitFor();
+  assert.equal(await distanceToTabs(), distance);
   board.markSensitive();
   await page.getByRole("heading", { name: "Restricted ticket" }).waitFor();
-  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes("Kept findings")), false);
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes("Current findings")), false);
 });
 
 test("an installed update waits while project settings contain an unsaved edit", async (t) => {

@@ -8,7 +8,10 @@ import { visitText } from "../overview/visits.ts";
 
 /** The stages of a ticket, each with its visits and what the agents told in them. */
 export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot; item: ItemView }) {
-  const [openedFromSnapshot] = useState(state.connection.state === "shown" && state.connection.restored);
+  const [showVisitTime] = useState(
+    (state.connection.state === "shown" && state.connection.restored) ||
+      (state.checkpoints.state === "read" && state.checkpoints.old),
+  );
   const visitsAt = state.checkpoints.state === "read" && state.checkpoints.at;
   const path = segmentsOf(card?.path && withReview(card.path, state.review), state.checkpoints);
   const told = checkpointsOf(state.checkpoints, card?.path?.fresh && card.state === "working" ? run : undefined);
@@ -51,7 +54,7 @@ export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot;
       <h2>Run timeline</h2>
       {path?.again && <p>Sent back for another pass.</p>}
       {visits.length > 0 &&
-        (openedFromSnapshot && visitsAt ? (
+        (showVisitTime && visitsAt ? (
           <p className={told?.old ? "orange" : undefined}>Visits read at {clock(visitsAt)}.</p>
         ) : (
           told?.old && <p className="orange">Visits are out of date.</p>
