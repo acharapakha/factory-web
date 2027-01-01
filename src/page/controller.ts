@@ -1,6 +1,6 @@
 // External store and polling controller for the web board. Runs without React or a browser DOM.
 
-import type { TicketAction as Action, Press as AnyPress, Outcome } from "../actions.ts";
+import type { TicketAction as Action, Press as AnyPress, OpenFolder, Outcome, OwnAction } from "../actions.ts";
 import type { ProjectList, ProjectRow } from "../projects.ts";
 import type { TicketQueue } from "../queue-read.ts";
 import type { Activity, ApprovalDetail, Board, ItemUsage, Numbers, Review, Talk } from "../reads.ts";
@@ -123,7 +123,7 @@ export interface Clock {
 }
 
 export interface BoardController {
-  openFolder(itemId: string, runId: string): Promise<Outcome>;
+  actImmediate(action: OwnAction | OpenFolder): Promise<Outcome>;
   subscribe(listener: () => void): () => void;
   getSnapshot(): BoardSnapshot;
   start(): void;
@@ -151,7 +151,10 @@ export interface BoardController {
     query: { kind: K; id: string },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
-  readDetail(query: { kind: "environment" }, receive: (result: ReadResult<"environment", Problem>) => void): Cancel;
+  readDetail<K extends "environment" | "own">(
+    query: { kind: K },
+    receive: (result: ReadResult<K, Problem>) => void,
+  ): Cancel;
   keptResearch?(itemId: string): ReadValues["research"] | undefined;
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
@@ -947,10 +950,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   }
 
   return {
-    async openFolder(itemId, runId) {
-      if (connection.state === "shown" && connection.restored) return { state: "refused", code: "stale_revision" };
+    async actImmediate(action) {
+      if (action.kind === "open_folder" && connection.state === "shown" && connection.restored)
+        return { state: "refused", code: "stale_revision" };
       const { signal } = session;
-      const action = { kind: "open_folder", itemId, runId } as const;
       const outcome = await source
         .act({ commandId: newId(), action }, AbortSignal.any([signal, AbortSignal.timeout(ACT_WITHIN_MS)]))
         .catch((): Outcome => ({ state: "unknown" }));

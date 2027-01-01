@@ -198,6 +198,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
    */
   async function act(press: Press, shown?: string): Promise<Outcome | undefined> {
     const { action } = press;
+    if (action.kind === "add_own" || action.kind === "undo_own") return addition(press);
     if (action.kind === "add_project" || action.kind === "choose_version") return addition(press).finally(forget);
     const projectPress = "projectId" in action;
     let project: Project | undefined;
@@ -220,5 +221,19 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     return (answer.state === "listed" && environments.get(answer.rows)?.get(projectId)) || {};
   }
 
-  return { list, environment, open, act, refused };
+  async function own() {
+    try {
+      const { answer } = await client.listOwn({ timeoutMs: VERSION_WITHIN_MS });
+      if (answer.variant === "refused") return answer;
+      const entries = answer.entries
+        .filter(({ kind }) => kind === "instruction" || kind === "skill")
+        .map(({ kind, name, state, time, why, commit }) => ({ kind, name, state, time, why, commit }));
+      return { variant: "listed" as const, entries };
+    } catch (error) {
+      const code = error instanceof ApiError ? error.problem.code : undefined;
+      throw new ReadFailed(code === "unauthenticated" ? "login_refused" : "no_answer");
+    }
+  }
+
+  return { list, environment, own, open, act, refused };
 }

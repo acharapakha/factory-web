@@ -398,7 +398,7 @@ for (const code of ["no_project", "unauthenticated"])
         projects.ask({ kind, projectId: "proj-1", revision: "1" }, "Home");
         projects.answer(true);
       } else if (kind === "cancel") controller.act({ kind, itemId: "same", revision: "1" }, "same");
-      else void controller.openFolder("same", "run-1");
+      else void controller.actImmediate({ kind: "open_folder", itemId: "same", runId: "run-1" });
       await settle();
       assert.equal(controller.getSnapshot().connection.state, "loading");
       for (const word of ofAll) assert.doesNotMatch(everything(), word);

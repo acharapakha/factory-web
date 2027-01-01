@@ -1,5 +1,5 @@
 import * as words from "@acharapakha/factory-client/words";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import type { ProjectRow } from "../../../projects.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { useKeptPlace } from "../../kept-place.ts";
@@ -15,6 +15,7 @@ import { useBoards } from "../all/useBoards.ts";
 import { openTicketsReason } from "../board/model.ts";
 import { countText, summary } from "../overview/summary.ts";
 import type { Options } from "../shell/Scope.tsx";
+import { PageBoundary } from "../ui/Boundary.tsx";
 import { Count } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -25,6 +26,8 @@ import { policy, settingsRefusal, settingsRefusalText, shownRows, undatedChange,
 import { Project } from "./Project.tsx";
 import { ControlResult, EarlierAttempt, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
 import "./settings.css";
+
+const Own = lazy(() => import("./Own.tsx"));
 
 export interface ProjectProps {
   controller: BoardController;
@@ -140,6 +143,7 @@ function List(props: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const place = useKeptPlace(".projectEntry, #addProject", heading);
   const [dialog, show] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
   const [draft, edit] = useState(() => {
     if (adding.state === "none") return NO_FIELDS;
     const { repository, linearTeam, name = "" } = adding.press.action;
@@ -197,6 +201,28 @@ function List(props: Props) {
           </div>
         </>
       )}
+      <section aria-labelledby="own-settings">
+        <h2 className="section">
+          <button
+            id="own-settings"
+            type="button"
+            aria-expanded={ownOpen}
+            aria-controls="own-settings-panel"
+            onClick={() => setOwnOpen(!ownOpen)}
+          >
+            Instructions and skills
+          </button>
+        </h2>
+        <div id="own-settings-panel">
+          {ownOpen && (
+            <PageBoundary address="own">
+              <Suspense fallback={<Skeleton shape="panel" />}>
+                <Own controller={props.controller} />
+              </Suspense>
+            </PageBoundary>
+          )}
+        </div>
+      </section>
       {!empty && (
         <div className="section" {...place}>
           <h2 className="grow" tabIndex={-1} ref={heading}>

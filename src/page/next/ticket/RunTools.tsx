@@ -50,7 +50,7 @@ export function RunTools({ label, controller, itemId, runId, asOf }: Props) {
     if (!actions?.canOpen || opening) return;
     setOpening(true);
     show(undefined);
-    const answer = await controller.openFolder(itemId, runId);
+    const answer = await controller.actImmediate({ kind: "open_folder", itemId, runId });
     setOpening(false);
     if (answer.state === "done" && answer.opened) {
       show(`Opened in ${answer.opened.editor}. ${answer.opened.warning}`);
