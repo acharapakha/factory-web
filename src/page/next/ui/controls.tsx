@@ -41,11 +41,13 @@ export function Dialog({
   title,
   close,
   mobile,
+  busy = false,
   children,
 }: {
   title: string;
   close: () => void;
   mobile?: boolean;
+  busy?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -78,7 +80,7 @@ export function Dialog({
       aria-labelledby={id}
       ref={ref}
       className={mobile ? "mobile" : "modal"}
-      closedby="any"
+      closedby={busy ? "none" : "any"}
       onClose={(event) => {
         // A cleanup can queue a close event before StrictMode reopens this dialog.
         const node = event.currentTarget;
@@ -90,7 +92,7 @@ export function Dialog({
         <h2 className="grow" id={id}>
           {title}
         </h2>
-        <IconButton icon="close" label="Close" click={close} />
+        {!busy && <IconButton icon="close" label="Close" click={close} />}
       </div>
       {children}
     </dialog>

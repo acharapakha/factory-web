@@ -43,6 +43,7 @@ export interface BoardServer {
   readonly projects: {
     readonly list: () => Promise<object>;
     readonly environment: (projectId?: string) => Promise<object>;
+    readonly own: () => Promise<object>;
     /** Without an ID it is the project that the board opens first. Undefined for one that the factory doesn't name. */
     readonly open: (projectId?: string) => Promise<ServedProject | undefined>;
     /** The second value is the project that the page shows. The answer is as for `open`. */
@@ -201,10 +202,11 @@ function answer({ port, files, sessions, projects }: BoardServer) {
     const [, kind, id] = ONE.exec(path ?? "") ?? [];
     const read: Read | undefined =
       id !== undefined && isKind(kind) ? (reads) => reads[KINDS[kind]](id) : READS.get(path ?? "");
-    if (read || path === PROJECTS || path === "/data/environment") {
+    if (read || path === PROJECTS || path === "/data/environment" || path === "/data/own") {
       if (!ownPage) return say(403, { problem: "other_page" });
       if (!sessions.knows(sessionOf(request), key)) return say(401, { problem: "signed_out" });
       try {
+        if (path === "/data/own") return say(200, await projects.own());
         if (path === "/data/environment") return say(200, await projects.environment(project));
         if (!read) return say(200, await projects.list());
         const shown = await projects.open(project);

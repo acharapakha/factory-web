@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { json } from "node:stream/consumers";
+import { type TestContext, test } from "node:test";
+import type { createClient } from "@acharapakha/factory-client/sdk";
+import { pageFiles } from "../src/page-files.ts";
+import { boardProjects } from "../src/projects.ts";
+import { addressOf, serveBoard } from "../src/server.ts";
+import { sessions } from "../src/sessions.ts";
+import { openBrowser } from "./browser.ts";
+import { freePort } from "./start-board.ts";
+
+type Client = ReturnType<typeof createClient>;
+type AddOwnInput = Parameters<Client["addOwn"]>[0];
+type UndoOwnInput = Parameters<Client["undoOwn"]>[0];
+type OwnList = Awaited<ReturnType<Client["listOwn"]>>;
+
+const refusal = "The factory could not accept this instruction.";
+const projectId = "shop";
+
+async function setup(t: TestContext, width: number) {
+  const entries: Extract<OwnList["answer"], { variant: "listed" }>["entries"] = [];
+  const saved: AddOwnInput[] = [];
+  let reads = 0;
+  let refuse = false;
+  const engine = createServer(async (request, response) => {
+    assert.equal(request.headers.authorization, "Bearer test");
+    const undo = request.url === "/v1/instance/own/undo";
+    assert.ok(undo || request.url === "/v1/instance/own");
+    const send = (status: number, body: object) =>
+      response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    if (request.method === "GET") {
+      reads++;
+      return send(200, { answer: { variant: "listed", entries } });
+    }
+    const input = (await json(request)) as AddOwnInput | UndoOwnInput;
+    if ("commit" in input) {
+      assert.ok(undo);
+      const index = entries.findIndex(({ commit }) => input.commit === commit);
+      assert.ok(index >= 0);
+      entries.splice(index, 1);
+    } else {
+      assert.ok(!undo);
+      if (refuse) return send(202, { requestId: input.requestId, answer: { variant: "refused", reason: refusal } });
+      saved.push(input);
+      const index = entries.findIndex(({ kind, name }) => kind === input.kind && name === input.name);
+      if (index >= 0) entries.splice(index, 1);
+      entries.push({
+        kind: input.kind,
+        name: input.name,
+        state: input.kind === "skill" ? "waiting" : "on",
+        why: input.why,
+        time: "2027-01-01T10:00:00.000Z" as (typeof entries)[number]["time"],
+        commit: String(saved.length).padStart(40, "0"),
+      });
+    }
+    return send(202, { requestId: input.requestId, answer: { variant: "changed", commit: "a".repeat(40) } });
+  }).listen(0, "127.0.0.1");
+  t.after(() => {
+    engine.close();
+    engine.closeAllConnections();
+  });
+  await once(engine, "listening");
+  const engineAddress = engine.address();
+  assert.ok(engineAddress && typeof engineAddress === "object");
+  const projects = boardProjects({ baseUrl: `http://127.0.0.1:${engineAddress.port}`, token: "test", projectId }, 0);
+  const folder = mkdtempSync(join(tmpdir(), "board-own-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const known = sessions(folder);
+  const entry = known.enter(known.newCode());
+  assert.ok(entry.ok);
+  const port = Number(await freePort());
+  const base = addressOf(port);
+  t.after(await serveBoard({ port, files: await pageFiles(), sessions: known, projects }));
+  const browser = await openBrowser();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width, height: 840 }, serviceWorkers: "block" });
+  await context.addCookies([{ name: `board-${port}`, value: entry.session, url: base }]);
+  await context.addInitScript((key) => localStorage.setItem("board-key", key), entry.key);
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  await page.route("**/data/projects", (route) =>
+    route.fulfill({ json: { state: "listed", defaultProjectId: projectId, rows: [] } }),
+  );
+  await page.route("**/data/board", (route) =>
+    route.fulfill({
+      json: { projectId, asOf: new Date().toISOString(), items: [], approvals: [], allApprovals: true },
+    }),
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  const open = () => button("Instructions and skills").click();
+  await page.goto(`${base}/#settings`);
+  await button("Instructions and skills").waitFor();
+  assert.equal(reads, 0);
+  assert.ok(
+    !(await page.evaluate(() =>
+      performance.getEntriesByType("resource").some(({ name }) => /\/Own-.*\.js$/.test(name)),
+    )),
+  );
+  await open();
+  return {
+    page,
+    button,
+    open,
+    saved,
+    refuseSave: () => {
+      refuse = true;
+    },
+  };
+}
+
+// An instruction survives a reload and can be taken back.
+test("owner saves and takes back an instruction after reloading", async (t) => {
+  const { page, button, open, saved } = await setup(t, 1280);
+  const add = async (why: string) => {
+    await button("Add instruction").click();
+    await page.getByLabel("Name", { exact: true }).fill("conventions");
+    await page.getByLabel("Reason", { exact: true }).fill(why);
+    await page.getByLabel("Instruction text").fill("Report the checks you ran.\nName any open work.");
+  };
+  await add("Share conventions");
+  await button("Save").click();
+  await page.getByText("Share conventions", { exact: true }).waitFor();
+  assert.deepEqual(saved[0]?.files, [
+    { path: "conventions.md", content: "Report the checks you ran.\nName any open work." },
+  ]);
+  await page.reload();
+  await open();
+  await page.getByText("Share conventions", { exact: true }).waitFor();
+  await page.getByText("On", { exact: true }).waitFor();
+  await button("Undo conventions").click();
+  await button("Undo last change").click();
+  await page.getByText("No instructions or skills yet.").waitFor();
+});
+
+// A same-name save needs explicit confirmation before it sends the replacement.
+test("owner confirms before replacing an entry", async (t) => {
+  const { page, button, saved } = await setup(t, 1280);
+  for (const why of ["First version", "Second version"]) {
+    await button("Add instruction").click();
+    await page.getByLabel("Name", { exact: true }).fill("conventions");
+    await page.getByLabel("Reason", { exact: true }).fill(why);
+    await page.getByLabel("Instruction text").fill(why);
+    if (why === "Second version") {
+      const confirm = page.getByRole("checkbox", { name: "Replace the existing instruction named conventions." });
+      await button("Save").click();
+      assert.equal(saved.length, 1);
+      await confirm.check();
+    }
+    await button("Save").click();
+    await page.getByText(why, { exact: true }).waitFor();
+  }
+  assert.equal(saved.length, 2);
+  assert.equal(await page.getByText("First version", { exact: true }).count(), 0);
+});
+
+// A skill keeps its file paths and multiline text together in one change.
+test("owner saves a skill with two files", async (t) => {
+  const { page, button, saved } = await setup(t, 400);
+  await button("Add skill").click();
+  await page.getByLabel("Name", { exact: true }).fill("check-output");
+  await page.getByLabel("Reason", { exact: true }).fill("Share a checklist");
+  await page.getByLabel("Skill files").setInputFiles([
+    {
+      name: "SKILL.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("---\nname: check-output\ndescription: Check output.\n---\nRead the checklist."),
+    },
+    { name: "checklist.md", mimeType: "text/markdown", buffer: Buffer.from("Read the output.") },
+  ]);
+  await page.getByLabel("File 2 path").fill("references/checklist.md");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await button("Save").click();
+  await page.getByText("Waiting for approval", { exact: true }).waitFor();
+  assert.deepEqual(saved[0]?.files, [
+    { path: "SKILL.md", content: "---\nname: check-output\ndescription: Check output.\n---\nRead the checklist." },
+    { path: "references/checklist.md", content: "Read the output." },
+  ]);
+});
+
+// A factory refusal stays beside the save and leaves the draft available for correction.
+test("a refusal preserves the instruction text", async (t) => {
+  const { page, button, refuseSave } = await setup(t, 400);
+  refuseSave();
+  await button("Add instruction").click();
+  await page.getByLabel("Name", { exact: true }).fill("conventions");
+  await page.getByLabel("Reason", { exact: true }).fill("Share conventions");
+  const text = page.getByLabel("Instruction text");
+  await text.fill("Keep this draft.\nIt has two lines.");
+  await button("Save").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("alert").getByText(refusal, { exact: true }).waitFor();
+  assert.equal(await text.inputValue(), "Keep this draft.\nIt has two lines.");
+});

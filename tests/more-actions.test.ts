@@ -320,8 +320,8 @@ test("the page reads each detail and opens a run in the selected project", async
   for (const kind of ["manual", "step", "research", "run-actions"] as const)
     await source.read({ kind, id: "one" }, new AbortController().signal);
   const controller = createBoardController(source);
-  await controller.openFolder("item-1", "one");
-  await controller.openFolder("item-1", "one");
+  await controller.actImmediate({ kind: "open_folder", itemId: "item-1", runId: "one" });
+  await controller.actImmediate({ kind: "open_folder", itemId: "item-1", runId: "one" });
   assert.deepEqual(asked, [
     "/data/manual/one proj-1",
     "/data/steps/one proj-1",

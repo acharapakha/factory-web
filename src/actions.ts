@@ -84,11 +84,17 @@ export type SetAdmission = {
 export type SettingsAction = ChangeProject | SetAdmission;
 export type ProjectAction = AddProject | ControlProject | SettingsAction;
 /** Everything here names exactly what the page showed, so the factory can refuse it once that has changed. */
-export type Action = TicketAction | ProjectAction | OpenFolder | ChooseVersion;
+export type Action = TicketAction | ProjectAction | OpenFolder | ChooseVersion | OwnAction;
+export type OwnAction =
+  | (Pick<Parameters<Client["addOwn"]>[0], "name" | "why" | "files"> & {
+      readonly kind: "add_own";
+      readonly entryKind: "instruction" | "skill";
+    })
+  | { readonly kind: "undo_own"; readonly commit: string };
 /** When the factory updates itself. The answer has no receipt, and the same ID again counts once. */
 export type ChooseVersion = { readonly kind: "choose_version"; readonly choice: "now" | "once-idle" | "cancel" };
 /** Opening a run’s folder locally has an immediate answer and no command receipt. */
-type OpenFolder = { readonly kind: "open_folder"; readonly itemId: string; readonly runId: string };
+export type OpenFolder = { readonly kind: "open_folder"; readonly itemId: string; readonly runId: string };
 
 /** One press of a button. The same ID again is the same press, so the factory carries it out once. */
 export interface Press<A extends Action = Action> {
@@ -150,6 +156,21 @@ const text = (value: unknown): value is string =>
 const typed = (value: unknown): value is string => typeof value === "string" && value.length <= TEXT_LIMIT;
 const maybe = (check: (value: unknown) => boolean) => (value: unknown) => value === undefined || check(value);
 
+function ownFiles(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (file) =>
+        file &&
+        typeof file === "object" &&
+        !Array.isArray(file) &&
+        Object.keys(file).every((key) => key === "path" || key === "content") &&
+        typeof file.path === "string" &&
+        typeof file.content === "string",
+    )
+  );
+}
+
 const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: unknown) => boolean>>>> = {
   approve: { approvalId: id, digest },
   reject: { approvalId: id, digest, text },
@@ -195,6 +216,13 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
     maxOpen: (v) => Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 2_147_483_647,
   },
   choose_version: { choice: (v) => v === "now" || v === "once-idle" || v === "cancel" },
+  add_own: {
+    entryKind: (v) => v === "instruction" || v === "skill",
+    name: typed,
+    why: typed,
+    files: ownFiles,
+  },
+  undo_own: { commit: id },
 };
 
 /** The press in a request, or undefined if it holds anything but the known fields in their form. */
@@ -211,26 +239,27 @@ export function pressIn(body: Readonly<Record<string, unknown>> | undefined): Pr
   return known && good ? { commandId, action: action as unknown as Action } : undefined;
 }
 
-const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project" | "open_folder" | "choose_version">, string>> =
-  {
-    approve: "SubmitApprovalDecision",
-    reject: "SubmitApprovalDecision",
-    send_back: "SendBackApproval",
-    start: "SubmitIntake",
-    take_over: "TakeOverWork",
-    stop: "StopWork",
-    report: "HumanReport",
-    direction: "SubmitDirection",
-    answer: "AnswerAsk",
-    resume: "ResumeWork",
-    cancel: "CancelWork",
-    ask: "AskTicket",
-    instruct: "SubmitSteer",
-    stop_project: "ControlProjectLifecycle",
-    start_project: "ControlProjectLifecycle",
-    change_project: "ChangeProject",
-    set_admission: "SetAdmission",
-  };
+const OPERATIONS: Readonly<
+  Record<Exclude<Action["kind"], "add_project" | "open_folder" | "choose_version" | OwnAction["kind"]>, string>
+> = {
+  approve: "SubmitApprovalDecision",
+  reject: "SubmitApprovalDecision",
+  send_back: "SendBackApproval",
+  start: "SubmitIntake",
+  take_over: "TakeOverWork",
+  stop: "StopWork",
+  report: "HumanReport",
+  direction: "SubmitDirection",
+  answer: "AnswerAsk",
+  resume: "ResumeWork",
+  cancel: "CancelWork",
+  ask: "AskTicket",
+  instruct: "SubmitSteer",
+  stop_project: "ControlProjectLifecycle",
+  start_project: "ControlProjectLifecycle",
+  change_project: "ChangeProject",
+  set_admission: "SetAdmission",
+};
 /** With these the factory may have stored the command, or may still be at it. */
 const UNSURE = ["POLICY_STORE_UNAVAILABLE"];
 const WITHIN_MS = 30_000;
@@ -369,7 +398,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
 
   async function send(
     commandId: Receipt["commandId"],
-    action: Exclude<Action, AddProject | OpenFolder | ChooseVersion>,
+    action: Exclude<Action, AddProject | OpenFolder | ChooseVersion | OwnAction>,
     onKeptFolder: (path: string, until: string) => void,
   ): Promise<Receipt> {
     switch (action.kind) {
@@ -551,6 +580,18 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
       if (action.kind === "choose_version") {
         const { answer } = await client.chooseNewVersion({ requestId: commandId, choice: action.choice }, call);
         return { state: "done", version: versionIn(answer, true) };
+      }
+      if (action.kind === "add_own" || action.kind === "undo_own") {
+        const { requestId, answer } =
+          action.kind === "add_own"
+            ? await client.addOwn(
+                { requestId: given, kind: action.entryKind, name: action.name, why: action.why, files: action.files },
+                call,
+              )
+            : await client.undoOwn({ requestId: given, commit: action.commit }, call);
+        if (requestId !== given) return { state: "unknown" };
+        if (answer.variant === "refused") return { state: "refused", code: "own_refused", reason: answer.reason };
+        return answer.variant === "unchanged" ? { state: "done", already: true } : { state: "done" };
       }
       if (action.kind === "open_folder") {
         const runs = runClient(client);

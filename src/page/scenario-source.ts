@@ -107,6 +107,7 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
       case "projects":
         return asResult<"projects">(world.projects, at) as ReadResult<Q["kind"]>;
       case "environment":
+      case "own":
         return { ok: false, problem: "no_answer" };
       case "review":
         return asResult<"review">(world.reviews?.[query.itemId], at) as ReadResult<Q["kind"]>;

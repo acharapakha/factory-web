@@ -69,12 +69,12 @@ test("the board has one entry and stays within the first load budget", (t) => {
   assert.ok(first.size > 2);
   assert.ok(
     ![...first].some((name) =>
-      /(Agents|AllProjects|Analytics|Commands|Factory|Graph|Results|facts|live|numbers)-/.test(name),
+      /(Agents|AllProjects|Analytics|Commands|Factory|Graph|Own|Results|facts|live|numbers)-/.test(name),
     ),
   );
   assert.doesNotMatch(
     html,
-    /\/next\/(Agents|AllProjects|Analytics|Board|Commands|Factory|Graph|Ticket|Changes|Metrics)-/,
+    /\/next\/(Agents|AllProjects|Analytics|Board|Commands|Factory|Graph|Own|Ticket|Changes|Metrics)-/,
   );
   let all = 0;
   let zipped = 0;
@@ -87,7 +87,9 @@ test("the board has one entry and stays within the first load budget", (t) => {
     const size = gzipSync(bytes).length;
     zipped += size;
     if (scripts.includes(name) && !first.has(name)) continue;
-    if (/(Agents|AllProjects|Analytics|Commands|Factory|Graph|Ticket|Changes|Metrics|Update)-[^/\\]*\.css$/.test(name))
+    if (
+      /(Agents|AllProjects|Analytics|Commands|Factory|Graph|Own|Ticket|Changes|Metrics|Update)-[^/\\]*\.css$/.test(name)
+    )
       continue;
     raw += bytes.length;
     compressed += size;
