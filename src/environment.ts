@@ -14,9 +14,16 @@ export type ReportedEnvironment = EnvironmentSettings & {
   readonly proposedInstructions?: string;
 };
 
+export interface EnvironmentBuild {
+  readonly state: "not_built" | "building" | "built" | "failed";
+  readonly since: string;
+  readonly outputLines?: readonly string[];
+}
+
 export interface ProjectEnvironmentRead {
   readonly revision?: string;
   readonly environment?: string | undefined;
+  readonly environmentBuild?: EnvironmentBuild;
 }
 
 const sources = ["image", "dockerfile", "devcontainer"] as const;
@@ -42,6 +49,22 @@ function isSettings(value: unknown): value is EnvironmentSettings {
       return mapping(field) && Object.entries(field).every(([key, command]) => commands.includes(key) && text(command));
     return value.run !== "machine" && fields.some((key) => key === name) && text(field);
   });
+}
+
+export function readEnvironmentBuild(value: unknown): EnvironmentBuild | undefined {
+  if (!mapping(value)) return;
+  const { state, since, untrustedOutput } = value;
+  if (state !== "not_built" && state !== "building" && state !== "built" && state !== "failed") return;
+  if (typeof since !== "string" || !/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(since) || !Number.isFinite(Date.parse(since)))
+    return;
+  if (
+    untrustedOutput !== undefined &&
+    (typeof untrustedOutput !== "string" || untrustedOutput.length > 16_000 || !untrustedOutput.isWellFormed())
+  )
+    return;
+  // Keep line breaks structural so the response can still escape hidden characters in each line.
+  const outputLines = untrustedOutput?.replaceAll("\t", "  ").split(/\r\n|\n|\r/);
+  return { state, since, ...(outputLines && { outputLines }) };
 }
 
 export function isEnvironmentChange(value: unknown): boolean {

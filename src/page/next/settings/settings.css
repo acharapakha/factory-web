@@ -145,7 +145,7 @@
   box-shadow: 0 1px 2px #1a1b2910;
   resize: vertical;
 }
-.setupProposal {
+.environmentOutput {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

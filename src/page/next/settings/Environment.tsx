@@ -1,4 +1,4 @@
-import type { EnvironmentSettings, ReportedEnvironment } from "../../../environment.ts";
+import type { EnvironmentBuild, EnvironmentSettings, ReportedEnvironment } from "../../../environment.ts";
 import { writeUnseen } from "../../visible-text.ts";
 
 export const SOURCES = ["image", "dockerfile", "devcontainer"] as const;
@@ -44,8 +44,16 @@ export function environmentValues(current: EnvironmentSettings | null | undefine
   };
 }
 
+const buildLabels: Record<EnvironmentBuild["state"], string> = {
+  not_built: "Environment has yet to build.",
+  building: "Environment build in progress.",
+  built: "Environment build succeeded.",
+  failed: "Environment build failed.",
+};
+
 interface Props {
   current: ReportedEnvironment | null | undefined;
+  build: EnvironmentBuild | undefined;
   values: ReturnType<typeof environmentValues>;
   disabled: boolean;
   canChange: boolean;
@@ -57,6 +65,7 @@ interface Props {
 
 export function Environment({
   current,
+  build,
   values,
   disabled,
   canChange,
@@ -109,6 +118,7 @@ export function Environment({
       </div>
     );
   }
+  const buildOutput = build?.outputLines?.join("\n");
   // A literal escape must stay distinguishable from a character written out by the preview.
   const proposal = current?.proposedInstructions;
   const preview = proposal
@@ -125,8 +135,11 @@ export function Environment({
         <div className="setting stack">
           <p>
             Changes apply to new tickets after the project restarts. The factory prepares the environment when a ticket
-            starts. For build failures, check that ticket in the factory terminal or check the runner log.
+            starts.
+            {!build && " For build failures, check that ticket in the factory terminal or check the runner log."}
           </p>
+          {build && <p role="status">{buildLabels[build.state]}</p>}
+          {buildOutput && <pre className="environmentOutput">{buildOutput}</pre>}
           {current === undefined && <p>The factory didn’t report the current environment.</p>}
           {current === null && <p>No project environment is set.</p>}
           {current !== undefined && readFailed && <p>Environment controls wait for a fresh answer from the factory.</p>}
@@ -140,7 +153,7 @@ export function Environment({
           <section className="setting stack" aria-labelledby="setup-proposal">
             <h3 id="setup-proposal">Proposed setup</h3>
             <p>Tickets wait until you approve the proposed setup.</p>
-            <pre className="setupProposal">{preview}</pre>
+            <pre className="environmentOutput">{preview}</pre>
             {canChange ? (
               <div>
                 <button type="button" disabled={disabled} onClick={approveSetup}>
