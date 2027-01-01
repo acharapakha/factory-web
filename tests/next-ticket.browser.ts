@@ -84,6 +84,18 @@ if(mode==="retries"){
 }
 window.presses=[];
 if(mode==="chat")board.operations=["AskTicket","GetTicketChat"];
+const rounds=[1,2,3].map(tryNumber=>({
+ tryNumber,
+ runs:["wrote","reviewed"].map(part=>({
+  runId:part+"-"+tryNumber,tryNumber,part,purpose:part==="wrote"?"Implement change":"Review change",
+  result:part==="wrote"?"Change ready":"Objection raised",program:"codex",
+  model:part==="wrote"?"writer-model":"review-model",startedAt:new Date(now-60000).toISOString(),endedAt:at,
+  pricedUsd:tryNumber===2&&part==="reviewed"?null:"0.25",countsComplete:tryNumber!==2||part!=="reviewed",
+  atMost:false,unpriced:false
+ })),
+ review:{variant:"answered",answer:"ask_owner",runId:"reviewed-"+tryNumber,summary:"Needs attention.",
+  reasons:[{text:"Objection "+tryNumber+" <script>"}]}
+}));
 const turns=[];
 function publish(state){
  source.update({chat:{"item-1":{state,turns:structuredClone(turns)}}},false);
@@ -92,6 +104,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  approvals:{"appr-2":detail,second:sampleApprovalDetail({approvalId:"second",scopeDigest:DIGEST_B})},usage:{"item-1":sampleUsage},
  chat:{"item-1":{state:"idle",turns:[]}},
  reviews:{"item-2":review},
+ runHistory:mode==="rounds"?{"item-1":{runs:rounds.flatMap(round=>round.runs),reviews:rounds.map(round=>round.review)}}:{},
  checkpoints:{"item-1":[...(mode==="repeats"?[visit("zero","implement","earlier",[[30,"Writing the export"]],20,now),visit("ship","ship","shipper",[[15,"Preparing the change"]],10,now)]:[]),visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
  activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
@@ -524,6 +537,35 @@ test("a first failed try can be retried without showing stuck", async (t) => {
   assert.equal(await ticket.getByText("The factory tried several times.", { exact: false }).count(), 0);
 });
 
+// Why: each try keeps its own turns, review objection and cost.
+test("ticket history shows three ordered rounds with their own review objections", async (t) => {
+  const { page, open } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 840 });
+    await open("rounds", "#ticket/item-1/0");
+    const history = page.getByRole("region", { name: "Run timeline" });
+    await history.getByRole("heading", { name: "Round 3" }).waitFor();
+    assert.deepEqual(await history.getByRole("heading", { level: 3 }).allTextContents(), [
+      "Round 1",
+      "Round 2",
+      "Round 3",
+    ]);
+    for (const round of [1, 2, 3]) {
+      const turns = history.getByRole("list", { name: `Round ${round}` }).getByRole("listitem");
+      assert.equal(await turns.count(), 2);
+      assert.match(
+        await turns.nth(0).innerText(),
+        /Writer · Implement change · codex \/ writer-model · Change ready · 1m 0s · \$0\.25/,
+      );
+      const review = await turns.nth(1).innerText();
+      assert.match(review, /Reviewer · Review change · codex \/ review-model · Objection raised · 1m/);
+      assert.ok(review.includes(round === 2 ? "Cost unknown" : "$0.25"));
+      assert.deepEqual(await turns.nth(1).locator("blockquote").allTextContents(), [`“Objection ${round} <script>”`]);
+    }
+    assert.ok(await history.evaluate((element) => element.scrollWidth <= element.clientWidth));
+  }
+});
+
 // Why: each repeat belongs to its stage, and a visit that no single part can claim must not get lost.
 test("one list holds the stages with their repeats and the steps told in each", async (t) => {
   const { page, open } = await setup(t);
@@ -535,7 +577,7 @@ test("one list holds the stages with their repeats and the steps told in each", 
     const write = list.locator(".visit").filter({ hasText: "Visited again (2 visits)" });
     assert.match(await write.innerText(), /^Write[\s\S]*“Writing the export”[\s\S]*Agent now · “Reading <script>”/);
     const ship = list.locator(".visit").filter({ hasText: "Preparing the change" });
-    assert.match(await ship.innerText(), /^Ship/);
+    assert.match(await ship.innerText(), /^Delivery activity/);
   }
 });
 

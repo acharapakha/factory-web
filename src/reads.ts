@@ -216,6 +216,26 @@ export interface Said extends Pick<RunOutput, "state" | "omitted"> {
 }
 /** What a second agent said about the finished change. Every text in it is that agent's own. */
 export type Review = Awaited<ReturnType<Client["getWorkReview"]>>["review"];
+type ItemRun = Awaited<ReturnType<Client["getItemRunSpend"]>>["runs"][number];
+export interface RunHistory {
+  readonly runs: readonly Pick<
+    ItemRun,
+    | "runId"
+    | "tryNumber"
+    | "part"
+    | "purpose"
+    | "result"
+    | "program"
+    | "model"
+    | "startedAt"
+    | "endedAt"
+    | "pricedUsd"
+    | "atMost"
+    | "countsComplete"
+    | "unpriced"
+  >[];
+  readonly reviews: readonly Extract<Review, { variant: "answered" }>[];
+}
 /** An estimate at list prices. */
 export interface Cost {
   /** Null when no run of it has a price. */
@@ -935,6 +955,80 @@ export function boardReads(
     }
   }
 
+  async function runHistory(itemId: string): Promise<RunHistory> {
+    const session = active.signal;
+    const signal = deadline();
+    try {
+      const answer = await read(signal, (signal) => client.getItemRunSpend(itemId, { signal }), "item");
+      if (answer.itemId !== itemId || answer.projectId !== projectId) throw new ReadFailed("no_answer");
+      if (answer.runs.length === 0) return { runs: [], reviews: [] };
+
+      // The released client offers the last review per item. Match it to a run by ID in the page.
+      const items = (await last?.answer.catch(optional))?.items ?? [];
+      const ticket = items.find(({ status }) => status.itemId === itemId)?.ticket.key;
+      const ids = new Set([itemId]);
+      if (ticket)
+        for (const row of items) {
+          if (row.ticket.key === ticket) ids.add(row.status.itemId);
+        }
+
+      const reviewRuns = new Set(answer.runs.filter(({ part }) => part === "reviewed").map(({ runId }) => runId));
+      const reviews =
+        reviewRuns.size === 0
+          ? []
+          : await Promise.all(
+              Array.from(ids, async (id) => {
+                const entry = await read(signal, (signal) => client.getWorkReview(id, { signal }), "item").catch(
+                  optional,
+                );
+                return entry?.projectId === projectId &&
+                  entry.itemId === id &&
+                  entry.review.variant === "answered" &&
+                  reviewRuns.has(entry.review.runId)
+                  ? entry.review
+                  : undefined;
+              }),
+            );
+      session.throwIfAborted();
+      return {
+        runs: answer.runs.map(
+          ({
+            runId,
+            tryNumber,
+            part,
+            purpose,
+            result,
+            program,
+            model,
+            startedAt,
+            endedAt,
+            pricedUsd,
+            atMost,
+            countsComplete,
+            unpriced,
+          }) => ({
+            runId,
+            tryNumber,
+            part,
+            purpose,
+            result,
+            program,
+            model,
+            startedAt,
+            endedAt,
+            pricedUsd,
+            atMost,
+            countsComplete,
+            unpriced,
+          }),
+        ),
+        reviews: reviews.filter((entry) => entry !== undefined),
+      };
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
   async function checkpoints(itemId: string): Promise<Visits> {
     try {
       const shared =
@@ -1095,6 +1189,7 @@ export function boardReads(
     },
     refused,
     review,
+    runHistory,
     checkpoints,
     activity,
     runActions,

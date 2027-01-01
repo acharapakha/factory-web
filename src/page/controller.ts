@@ -108,6 +108,8 @@ export interface BoardSnapshot {
   readonly review: Review | undefined;
   /** The steps that the agents of the open item told. */
   readonly checkpoints: CheckpointsRead;
+  readonly runHistory: ReadResult<"run-history"> | undefined;
+  readonly runHistoryOld: boolean;
   readonly live: Live;
   /** `closed` while another page is open. */
   readonly numbers: Counted;
@@ -236,6 +238,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let reviewState: Review | undefined;
   let restoredTicket = false;
   let cancelReview: Cancel | undefined;
+  let runHistory: ReadResult<"run-history"> | undefined;
+  let cancelRunHistory: Cancel | undefined;
+  let retryRunHistory = 0;
+  let runHistoryOld = false;
 
   const checkpoints = checkpointReads({
     clock,
@@ -289,6 +295,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     sent: {},
     review: reviewState,
     checkpoints: checkpoints.state(),
+    runHistory,
+    runHistoryOld,
     live: liveState,
     numbers: countedState,
     queue: queueState,
@@ -326,6 +334,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       sent: sentNow(view.connection),
       review: reviewState,
       checkpoints: checkpoints.state(),
+      runHistory,
+      runHistoryOld,
       live: liveState,
       numbers: countedState,
       queue: queueState,
@@ -721,6 +731,33 @@ export function createBoardController(source: FactorySource, clock: Clock = real
           notify();
         });
     }
+    if (anotherItem) {
+      runHistory = undefined;
+      runHistoryOld = false;
+    }
+    if (another || recovered) {
+      cancelRunHistory?.();
+      cancelRunHistory = undefined;
+      retryRunHistory = 0;
+      runHistoryOld = runHistory?.ok === true;
+    }
+    if (
+      started &&
+      visible &&
+      validItem !== undefined &&
+      !failed &&
+      !restored &&
+      !cancelRunHistory &&
+      now >= retryRunHistory
+    ) {
+      cancelRunHistory = read({ kind: "run-history", itemId: validItem }, (result) => {
+        cancelRunHistory = undefined;
+        retryRunHistory = clock.now() + 60_000;
+        runHistoryOld = !result.ok && runHistory?.ok === true;
+        if (result.ok || !runHistory?.ok) runHistory = result;
+        notify();
+      });
+    }
     pollUsage();
 
     if (itemView?.run !== liveRun) {
@@ -1076,6 +1113,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       silentSince = undefined;
       checkpoints.setVisible(visible);
       if (!visible) {
+        cancelRunHistory?.();
+        cancelRunHistory = undefined;
+        retryRunHistory = 0;
+        runHistoryOld = runHistory?.ok === true;
         for (const cancel of listReads) cancel();
         stopLive();
         stopNumbers();

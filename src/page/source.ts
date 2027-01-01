@@ -14,6 +14,7 @@ import type {
   ReadProblem,
   Research,
   Review,
+  RunHistory,
   Step,
   Talk,
   Visits,
@@ -46,6 +47,7 @@ export type ReadQuery =
   | { readonly kind: "projects" }
   | { readonly kind: "environment" }
   | { readonly kind: "review"; readonly itemId: string }
+  | { readonly kind: "run-history"; readonly itemId: string }
   | { readonly kind: "checkpoints"; readonly itemId: string }
   | { readonly kind: "activity"; readonly runId: string }
   | { readonly kind: "numbers" }
@@ -65,6 +67,7 @@ export interface ReadValues {
   readonly projects: ProjectAnswer;
   readonly environment: ProjectEnvironmentRead;
   readonly review: Review;
+  readonly "run-history": RunHistory;
   readonly checkpoints: Visits;
   readonly activity: Activity;
   readonly numbers: Numbers;

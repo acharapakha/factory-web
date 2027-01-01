@@ -133,6 +133,13 @@
   color: var(--muted);
   flex-shrink: 0;
 }
+.runRound {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.runRound li {
+  margin-top: 6px;
+}
 .visit blockquote {
   margin: 4px 0;
   padding-left: 8px;
