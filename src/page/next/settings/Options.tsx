@@ -10,7 +10,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { SettingsAction } from "../../../actions.ts";
-import type { ReportedEnvironment } from "../../../environment.ts";
+import type { EnvironmentBuild, ReportedEnvironment } from "../../../environment.ts";
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
 import { refusedChanges, rememberSettingsSave } from "../../project-settings-history.ts";
@@ -93,6 +93,7 @@ interface Props {
   rows: readonly ProjectRow[];
   row: ProjectRow | undefined;
   currentEnvironment: ReportedEnvironment | null | undefined;
+  environmentBuild: EnvironmentBuild | undefined;
   environmentReadFailed: boolean;
   projects: ProjectsStore;
   request: SettingsPress | undefined;
@@ -107,6 +108,7 @@ export function Options({
   rows,
   row,
   currentEnvironment: current,
+  environmentBuild,
   environmentReadFailed,
   projects,
   request,
@@ -313,7 +315,7 @@ export function Options({
     }
     saveButton.current?.focus({ preventScroll: true });
     const savedLabel = replacement
-      ? `${teams || model || effort || workType ? "Project and environment" : "Environment"} settings saved. Build check deferred until ticket start.`
+      ? `${teams || model || effort || workType ? "Project and environment" : "Environment"} settings saved.`
       : undefined;
     const sending = save(
       {
@@ -553,6 +555,7 @@ export function Options({
       </section>
       <Environment
         current={current}
+        build={environmentBuild}
         values={values}
         disabled={!editable || disableChange || environmentReadFailed}
         canChange={!!canChange}

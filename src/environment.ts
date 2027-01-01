@@ -14,9 +14,16 @@ export type ReportedEnvironment = EnvironmentSettings & {
   readonly proposedInstructions?: string;
 };
 
+export interface EnvironmentBuild {
+  readonly state: "not_built" | "building" | "built" | "failed";
+  readonly since: string;
+  readonly untrustedOutput?: string;
+}
+
 export interface ProjectEnvironmentRead {
   readonly revision?: string;
   readonly environment?: string | undefined;
+  readonly environmentBuild?: EnvironmentBuild;
 }
 
 const sources = ["image", "dockerfile", "devcontainer"] as const;
@@ -42,6 +49,19 @@ function isSettings(value: unknown): value is EnvironmentSettings {
       return mapping(field) && Object.entries(field).every(([key, command]) => commands.includes(key) && text(command));
     return value.run !== "machine" && fields.some((key) => key === name) && text(field);
   });
+}
+
+export function readEnvironmentBuild(value: unknown): EnvironmentBuild | undefined {
+  if (!mapping(value)) return;
+  const { state, since, untrustedOutput } = value;
+  if (state !== "not_built" && state !== "building" && state !== "built" && state !== "failed") return;
+  if (typeof since !== "string" || new Date(since).toJSON() !== since) return;
+  if (
+    untrustedOutput !== undefined &&
+    (typeof untrustedOutput !== "string" || untrustedOutput.length > 16_000 || !untrustedOutput.isWellFormed())
+  )
+    return;
+  return { state, since, ...(untrustedOutput !== undefined && { untrustedOutput }) };
 }
 
 export function isEnvironmentChange(value: unknown): boolean {

@@ -1,7 +1,7 @@
 // The projects of the factory: the list of them, and one set of reads and presses for each.
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { boardActions, NOT_SENT, type Outcome, type Press } from "./actions.ts";
-import { environmentText, type ProjectEnvironmentRead } from "./environment.ts";
+import { environmentText, type ProjectEnvironmentRead, readEnvironmentBuild } from "./environment.ts";
 import { type Version, versionIn } from "./new-version.ts";
 import { boardReads, ReadFailed } from "./reads.ts";
 
@@ -9,7 +9,7 @@ type Client = ReturnType<typeof createClient>;
 type Answer = Awaited<ReturnType<Client["listInstanceProjects"]>>;
 /** A project, or a request to add or change one. */
 type Row = Answer["projects"][number];
-export type ProjectRow = Omit<Row, "found" | "environment" | "proposedDevcontainer"> & {
+export type ProjectRow = Omit<Row, "found" | "environment" | "environmentBuild" | "proposedDevcontainer"> & {
   readonly setup?: Pick<NonNullable<Row["found"]>, "model" | "effort" | "workType" | "baseBranch">;
 };
 type Projects =
@@ -111,14 +111,16 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
       if (!operations.includes("ListInstanceProjects")) {
         return { state: "older", projectIds: [...new Set([login.projectId, ...authorizedChoices])] };
       }
-      const { projects, closedBecause, acceptsProjects } = await client.listInstanceProjects(call);
+      const { projects: reported, closedBecause, acceptsProjects } = await client.listInstanceProjects(call);
+      // The released client passes this field through before its generated type names it.
+      const projects: readonly (Row & { readonly environmentBuild?: unknown })[] = reported;
       const closed = closedBecause ?? (acceptsProjects ? undefined : "unknown");
       const list = cut({
         state: "listed" as const,
         defaultProjectId: login.projectId,
         rows: projects.map(
           // Keep private environment text out of the installation-wide list.
-          ({ found, environment: _, proposedDevcontainer: __, ...row }) => {
+          ({ found, environment: _, environmentBuild: __, proposedDevcontainer: ___, ...row }) => {
             if (!found) return row;
             const { model, effort, workType, baseBranch } = found;
             return { ...row, setup: { model, effort, workType, baseBranch } };
@@ -127,11 +129,14 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
         ...(closed !== undefined && { closedBecause: closed }),
       });
       const settings = new Map<string, ProjectEnvironmentRead>();
-      for (const { projectId, revision, environment } of projects) {
+      for (const { projectId, revision, environment, environmentBuild } of projects) {
         if (!projectId || !revision) continue;
+        const saved = environmentText(environment);
+        const build = saved && saved !== "null" ? readEnvironmentBuild(environmentBuild) : undefined;
         settings.set(projectId, {
           revision,
-          environment: environmentText(environment),
+          environment: saved,
+          ...(build && { environmentBuild: build }),
         });
       }
       environments.set(list.rows, settings);

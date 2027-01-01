@@ -61,7 +61,8 @@ export function Project({ projects, controller, snapshot, current: shown, state 
       setEnvironment((previous) => (answer.ok ? answer.value : { ...previous, readFailed: true })),
     );
   }, [controller, revision, snapshot.at]);
-  const reported = environment?.revision === revision ? environment?.environment : undefined;
+  const matchingEnvironment = environment?.revision === revision ? environment : undefined;
+  const reported = matchingEnvironment?.environment;
   const currentEnvironment: ReportedEnvironment | null | undefined = reported ? JSON.parse(reported) : undefined;
   const waitingForSetup = !!currentEnvironment?.proposedInstructions;
   const name = row?.name ?? ((list || listLate) && current ? current : "Project");
@@ -154,6 +155,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
           rows={list?.state === "listed" ? list.rows : []}
           row={row}
           currentEnvironment={currentEnvironment}
+          environmentBuild={matchingEnvironment?.environmentBuild}
           environmentReadFailed={!!environment?.readFailed}
           projects={projects}
           request={request}
