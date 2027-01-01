@@ -374,7 +374,7 @@ export default function Ticket(props: Props) {
                             )}
                           </>
                         ) : tab === 1 ? (
-                          <Live live={state.live} />
+                          <Live live={state.live} controller={controller} />
                         ) : tab === 4 ? (
                           <Chat {...props} />
                         ) : tab === 2 ? (

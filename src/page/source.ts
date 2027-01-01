@@ -10,6 +10,7 @@ import type {
   Board,
   Chat,
   ItemUsage,
+  LatestCommand,
   Numbers,
   ReadProblem,
   Research,
@@ -40,7 +41,15 @@ export type ReadQuery =
   | { readonly kind: "board"; readonly projectId?: string; readonly retry?: boolean }
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
   | {
-      readonly kind: "step" | "manual" | "research" | "run-actions" | "chat" | "run-history" | "takeover";
+      readonly kind:
+        | "step"
+        | "manual"
+        | "research"
+        | "run-actions"
+        | "run-command"
+        | "chat"
+        | "run-history"
+        | "takeover";
       readonly id: string;
     }
   | { readonly kind: "usage"; readonly itemId: string }
@@ -63,6 +72,7 @@ export interface ReadValues {
   readonly step: Step;
   readonly research: Research;
   readonly "run-actions": RunActions;
+  readonly "run-command": LatestCommand;
   readonly takeover: Handoff;
   readonly chat: Chat;
   readonly usage: ItemUsage;

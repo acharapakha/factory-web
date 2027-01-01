@@ -118,6 +118,8 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
         return asResult<"checkpoints">(world.checkpoints?.[query.itemId], at) as ReadResult<Q["kind"]>;
       case "takeover":
         return asResult<"takeover">(world.takeovers?.[query.id], at) as ReadResult<Q["kind"]>;
+      case "run-command":
+        return asResult<"run-command">({ unsupported: true }, at) as ReadResult<Q["kind"]>;
       case "run-actions":
         return asResult<"run-actions">(world.runActions?.[query.id], at) as ReadResult<Q["kind"]>;
       case "activity":

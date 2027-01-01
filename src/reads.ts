@@ -206,6 +206,8 @@ export type Activity = Omit<Awaited<ReturnType<Client["getRunActivity"]>>, "proj
   /** What the agent said in this turn. Null when it can't be read, absent outside a turn and with an older factory. */
   readonly said?: Said | null;
 };
+export type LatestCommand =
+  { readonly unsupported: true } | Pick<Awaited<ReturnType<Client["getRunCommand"]>>, "turn" | "snapshot">;
 type RunOutput = Awaited<ReturnType<Client["getRunOutput"]>>;
 /** The agent's own words, which prove nothing. */
 export interface Said extends Pick<RunOutput, "state" | "omitted"> {
@@ -460,6 +462,7 @@ export function boardReads(
   type Check = (signal: AbortSignal) => Promise<unknown>;
   const checkProject = (signal: AbortSignal) => client.listWork({ limit: 1 }, { signal });
   let retry: Check | undefined;
+  let offersRunCommand: boolean | undefined;
   let last: { readonly answer: Promise<Board>; readonly at: number; over: boolean } | undefined;
 
   /** Nothing that was read before a refusal is given out after it, also if another project was refused. */
@@ -468,6 +471,7 @@ export function boardReads(
     counted = undefined;
     marks.clear();
     watched.clear();
+    offersRunCommand = undefined;
     withLinks = queueLinks(projectId);
     paths = undefined;
   }
@@ -679,6 +683,7 @@ export function boardReads(
     const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
     if (reply?.projectId !== projectId) return {};
+    offersRunCommand = reply.operations.includes("GetRunCommand");
     const used = [
       ...(canTakeOver(client) ? ["TakeOverWork"] : []),
       "StopWork",
@@ -714,6 +719,25 @@ export function boardReads(
       return undefined;
     const origin = profiles.memberOrigins?.[profileId];
     return { model, effort, ...(origin && { origin }) };
+  }
+
+  async function runCommand(id: string): Promise<LatestCommand> {
+    const signal = deadline();
+    try {
+      if (offersRunCommand === undefined) {
+        const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item");
+        if (reply.projectId !== projectId) throw new ReadFailed("no_answer");
+        offersRunCommand = reply.operations.includes("GetRunCommand");
+      }
+      if (!offersRunCommand) return { unsupported: true };
+      const reply = await read(signal, (signal) => client.getRunCommand(id, { signal }), "item");
+      if (reply.projectId !== projectId || reply.runId !== id) throw new ReadFailed("no_answer");
+      return { turn: reply.turn, snapshot: reply.snapshot };
+    } catch (error) {
+      // A rejected command response can contain untrusted text. Keep it out of the server log.
+      if (error instanceof ReadFailed) throw error;
+      throw new ReadFailed("no_answer");
+    }
   }
 
   async function runActions(id: string): Promise<RunActions> {
@@ -1211,6 +1235,7 @@ export function boardReads(
     checkpoints,
     activity,
     runActions,
+    runCommand,
     numbers,
     queue: (askNow: boolean) =>
       read(

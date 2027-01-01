@@ -222,6 +222,7 @@ test("only the board's own signed-in page can send a press", async (t) => {
     checkpoints: nothing,
     activity: nothing,
     runActions: nothing,
+    runCommand: nothing,
     takeover: nothing,
     queue: nothing,
     forget: () => {},

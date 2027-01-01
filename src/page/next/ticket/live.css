@@ -99,6 +99,32 @@
   color: #c5baff;
 }
 
+.commandOutput .row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.commandOutput bdi {
+  flex: 1 1 14rem;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-family: ui-monospace, monospace;
+}
+.commandOutput pre {
+  margin: 0;
+  padding: 8px 14px;
+  max-height: 12lh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.commandOutput pre:empty {
+  padding: 0;
+}
+
 .ticket:has(.console) .dock {
   flex-shrink: 0;
 }

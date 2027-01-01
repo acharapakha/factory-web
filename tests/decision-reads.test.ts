@@ -7,6 +7,10 @@ import approvalView from "@acharapakha/factory-client/examples/human-desk/Approv
   type: "json",
 };
 import stepList from "@acharapakha/factory-client/examples/human-desk/HumanStepList/basic.json" with { type: "json" };
+import capabilities from "@acharapakha/factory-client/examples/projects/ProjectCapabilities/available.json" with {
+  type: "json",
+};
+import runCommand from "@acharapakha/factory-client/examples/session/RunCommand/live.json" with { type: "json" };
 import workList from "@acharapakha/factory-client/examples/work/WorkList/two-items.json" with { type: "json" };
 import { boardReads } from "../src/reads.ts";
 
@@ -25,6 +29,35 @@ test("approval details keep the engine's return count and eligibility", async (t
   assert.deepEqual((await reads.approval(approvalId)).returns, { state: "possible", used: 3 });
   returns = { ...returns, state: "used_up", used: 2, limit: 2 };
   assert.deepEqual((await reads.approval(approvalId)).returns, { state: "used_up", used: 2 });
+});
+
+// Why: only a factory that offers command reads can supply a snapshot, and it must belong to the requested run.
+test("command snapshots use the released project and run contract", async (t) => {
+  const { projectId, runId, turn, snapshot } = runCommand.value;
+  let operations = capabilities.value.operations;
+  let requested = 0;
+  let reply = runCommand.value;
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input);
+    if (pathname === `/v1/projects/${projectId}/capabilities`)
+      return Response.json({ ...capabilities.value, operations });
+    if (pathname === `/v1/projects/${projectId}/runs/${runId}/command`) {
+      requested++;
+      return Response.json(reply, { headers: { "Cache-Control": "no-store" } });
+    }
+    return new Response("", { status: 404 });
+  });
+  const reader = () => boardReads({ baseUrl: "http://127.0.0.1:1", token: "t".repeat(43), projectId }, -1);
+  assert.deepEqual(await reader().runCommand(runId), { unsupported: true });
+  assert.equal(requested, 0);
+  operations = [...operations, "GetRunCommand"];
+  const reads = reader();
+  assert.deepEqual(await reads.runCommand(runId), { turn, snapshot });
+  for (const mismatch of [{ projectId: "proj-2" }, { runId: "run-2" }]) {
+    reply = { ...reply, ...mismatch };
+    await assert.rejects(reads.runCommand(runId), { problem: "no_answer" });
+    reply = { ...reply, projectId, runId };
+  }
 });
 
 const [exampleStep] = stepList.value.items;
