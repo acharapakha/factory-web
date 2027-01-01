@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { SettingsAction } from "../../../actions.ts";
 import type { EnvironmentSettings, ProjectEnvironmentRead } from "../../../environment.ts";
 import type { ProjectRow } from "../../../projects.ts";
@@ -112,6 +113,7 @@ export function Options({
 }: Props) {
   const [admissionError, setAdmissionError] = useState("");
   const [projectError, setProjectError] = useState("");
+  const [environmentError, setEnvironmentError] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<ProjectField, string>>>({});
   const [submittedAgentFields, setSubmittedAgentFields] = useState<readonly ("model" | "effort")[]>([]);
   const [draft, setDraft] = useState<Partial<Record<ProjectField, string>>>({});
@@ -183,6 +185,7 @@ export function Options({
     setAdmissionError("");
     setProjectError("");
     setFieldErrors({});
+    setEnvironmentError(false);
     let previous: ProjectRow | undefined;
     if (action.kind === "change_project") {
       const snapshot = projects.getSnapshot();
@@ -242,13 +245,22 @@ export function Options({
         saveButton.current?.focus({ preventScroll: true });
         return;
       }
-      const { source, tools, instructions } = values;
+      const { source, tools } = values;
       if (source && !values[source].trim()) {
-        setProjectError("Enter a value for the selected environment source.");
         const field = event.currentTarget.elements.namedItem(source);
-        if (field instanceof HTMLElement) field.focus();
+        flushSync(() => {
+          setProjectError("");
+          setEnvironmentError(true);
+        });
+        if (field instanceof HTMLElement) {
+          field.focus({ preventScroll: true });
+          field.scrollIntoView({ block: "center" });
+        }
         return;
       }
+      // Preserve stored instructions on their original source, including older non-Dockerfile settings.
+      const keepInstructions = source === "dockerfile" || source === environmentValues(current, {}).source;
+      const instructions = keepInstructions ? values.instructions : "";
       const commands = Object.fromEntries(STEPS.flatMap((step) => (values[step].trim() ? [[step, values[step]]] : [])));
       // An explicit commands map prevents the engine’s tools-only merge when the form replaces the environment.
       const includeCommands = Object.keys(commands).length > 0 || (!source && !instructions.trim() && tools.trim());
@@ -347,13 +359,15 @@ export function Options({
   const problemLabels = (Object.keys(problems) as ProjectField[]).map((field) => FIELD_LABELS[field]);
   const projectResult =
     projectError ||
-    (editable && problemLabels.length
-      ? `Check ${problemLabels.join(", ")}.`
-      : request?.kind === "change_project" || refused
-        ? result
-        : latest === "undated"
-          ? undatedChange
-          : undefined);
+    (environmentError
+      ? undefined
+      : editable && problemLabels.length
+        ? `Check ${problemLabels.join(", ")}.`
+        : request?.kind === "change_project" || refused
+          ? result
+          : latest === "undated"
+            ? undatedChange
+            : undefined);
   const admissionTone =
     admissionError || outcome?.state === "refused" ? "error" : outcome?.state === "done" ? "saved" : "pending";
   const projectTone =
@@ -496,7 +510,11 @@ export function Options({
         values={values}
         disabled={!editable || disableChange}
         canChange={!!canChange}
-        change={(field, value) => setEnvironmentDraft((draft) => ({ ...draft, [field]: value }))}
+        invalidSource={environmentError}
+        change={(field, value) => {
+          if (field === "source" || field === values.source) setEnvironmentError(false);
+          setEnvironmentDraft((draft) => ({ ...draft, [field]: value }));
+        }}
       />
       {editable ? (
         <div className="row wrap">
