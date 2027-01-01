@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { type Outcome, type Press, pressIn } from "./actions.ts";
-import { ReadFailed, UNSEEN } from "./reads.ts";
+import { writeUnseen } from "./page/visible-text.ts";
+import { ReadFailed } from "./reads.ts";
 import { SESSION_MS, type sessions } from "./sessions.ts";
 
 export const HOST = "factory.localhost";
@@ -87,11 +88,7 @@ const ONE =
  * around. So a file's name can't look like another one. A text of several lines is sent as a list of them.
  */
 const written = (body: object): string =>
-  JSON.stringify(body, (_, value: unknown) =>
-    typeof value === "string"
-      ? value.replace(UNSEEN, (sign) => `\\u{${sign.codePointAt(0)?.toString(16) ?? ""}}`)
-      : value,
-  );
+  JSON.stringify(body, (_, value: unknown) => (typeof value === "string" ? writeUnseen(value) : value));
 
 async function bodyOf(request: IncomingMessage, limit: number): Promise<Record<string, unknown> | undefined> {
   const parts: Buffer[] = [];

@@ -60,6 +60,8 @@ test("a press about projects holds exactly the known fields", () => {
   const admission = { commandId: REQUEST, kind: "set_admission", projectId: DOCS, mode: "manual", maxOpen: 4 };
   assert.ok(pressIn(setup));
   assert.ok(pressIn({ ...setup, environment: '{"commands":{"test":"pnpm test"}}' }));
+  assert.ok(pressIn({ ...setup, environment: '{"run":"machine","commands":{"test":"pnpm test"}}' }));
+  assert.ok(pressIn({ ...setup, environment: '{"approveSetup":"RUN echo ok"}' }));
   assert.ok(pressIn(admission));
   for (const wrong of [
     { ...add, name: 1 },
@@ -71,7 +73,9 @@ test("a press about projects holds exactly the known fields", () => {
     { ...setup, environment: "private" },
     { ...setup, environment: '{"image":"node:26","devcontainer":"dev.json"}' },
     { ...setup, environment: '{"network":{"allowedHosts":["example.org"]}}' },
-    { ...setup, environment: '{"approveSetup":"RUN echo ok"}' },
+    { ...setup, environment: '{"approveSetup":"RUN echo ok","tools":"a CLI"}' },
+    { ...setup, environment: '{"approveSetup":" "}' },
+    { ...setup, environment: '{"run":"machine","tools":"a CLI"}' },
     { ...setup, linearTeams: [] },
     { ...admission, maxOpen: 0 },
     { ...admission, maxOpen: 1.5 },
@@ -148,7 +152,7 @@ test("only a project that the factory names is opened, and each with reads of it
         : JSON.stringify({
             run: "container",
             tools: "Outil privé",
-            instructions: "RUN echo ok\nRUN node --version",
+            instructions: `RUN echo ok\n# factory setup ${"a".repeat(64)} ${"b".repeat(64)}\nRUN node --version`,
             readable: ["/private"],
             proposedInstructions: "RUN echo proposal",
           }),
@@ -163,7 +167,8 @@ test("only a project that the factory names is opened, and each with reads of it
   assert.deepEqual(JSON.parse(docsEnvironment.environment ?? ""), {
     run: "container",
     tools: "Outil privé",
-    instructions: "RUN echo ok\nRUN node --version",
+    instructions: "RUN echo ok",
+    proposedInstructions: "RUN echo proposal",
   });
   assert.deepEqual(await board.environment("unknown"), {});
   const second = await board.open(DOCS);

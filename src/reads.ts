@@ -3,10 +3,9 @@ import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { changeText } from "@acharapakha/factory-client/words";
 import { canTakeOver, type Outcome, outcomeOf } from "./actions.ts";
 import { chatClient } from "./chat.ts";
+import { UNSEEN } from "./page/visible-text.ts";
 import { queueLinks, queueRead } from "./queue-read.ts";
 import { type RunActions, runClient } from "./run-actions.ts";
-
-export const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 
 type Client = ReturnType<typeof createClient>;
 type Inline = Extract<

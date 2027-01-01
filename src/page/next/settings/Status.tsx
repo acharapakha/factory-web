@@ -54,12 +54,29 @@ export function unknownFact(text: string, reason: string) {
   );
 }
 
-export function Pill({ row, old, pending }: { row: ProjectRow | undefined; old: boolean; pending: boolean }) {
-  const label = pending ? "Refreshing…" : row ? words.projectLook(row.state) : "State unavailable";
+export function Pill({
+  row,
+  old,
+  pending,
+  waitingForSetup,
+}: {
+  row: ProjectRow | undefined;
+  old: boolean;
+  pending: boolean;
+  waitingForSetup?: boolean;
+}) {
+  const waiting = row?.state === "ready" && waitingForSetup;
+  const label = pending
+    ? "Refreshing…"
+    : waiting
+      ? "Waiting for setup approval"
+      : row
+        ? words.projectLook(row.state)
+        : "State unavailable";
   const missing = !row ? missingState : label === "Unknown" ? unknownState : undefined;
   const reason = pending ? refreshing : old ? oldList : row && checkingSettings(row) ? words.projectText(row) : missing;
   return (
-    <span className={`pill ${row && !old && !pending ? tone(markOf(row)) : "orange"}`} role="status">
+    <span className={`pill ${row && !old && !pending && !waiting ? tone(markOf(row)) : "orange"}`} role="status">
       <i />
       {reason ? unknownFact(label, reason) : label}
     </span>

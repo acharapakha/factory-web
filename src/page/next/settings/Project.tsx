@@ -1,5 +1,6 @@
 import * as words from "@acharapakha/factory-client/words";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ProjectEnvironmentRead, ReportedEnvironment } from "../../../environment.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { PROBLEMS } from "../../parts.tsx";
 import { canAsk } from "../../project-presses.ts";
@@ -51,6 +52,18 @@ export function Project({ projects, controller, snapshot, current: shown, state 
     (request?.kind === "change_project" && request.outcome?.state !== "refused" && request.outcome?.state !== "done");
   const previous = !list || checking ? request?.previous : undefined;
   const row = previous ?? listed;
+  const revision = row?.revision;
+  const [environment, setEnvironment] = useState<ProjectEnvironmentRead & { readFailed?: boolean }>();
+  useEffect(() => {
+    if (!revision || !snapshot.at) return;
+    // The engine can publish a proposal without changing the project's revision.
+    return controller.readDetail({ kind: "environment" }, (answer) =>
+      setEnvironment((previous) => (answer.ok ? answer.value : { ...previous, readFailed: true })),
+    );
+  }, [controller, revision, snapshot.at]);
+  const reported = environment?.revision === revision ? environment?.environment : undefined;
+  const currentEnvironment: ReportedEnvironment | null | undefined = reported ? JSON.parse(reported) : undefined;
+  const waitingForSetup = !!currentEnvironment?.proposedInstructions;
   const name = row?.name ?? ((list || listLate) && current ? current : "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
@@ -121,7 +134,9 @@ export function Project({ projects, controller, snapshot, current: shown, state 
         <h2 ref={heading} tabIndex={-1}>
           Project settings
         </h2>
-        {(list || previous) && <Pill old={old || !list} row={listed ?? row} pending={pending} />}
+        {(list || previous) && (
+          <Pill old={old || !list} row={listed ?? row} pending={pending} waitingForSetup={waitingForSetup} />
+        )}
         <span className="grow" />
         {current && (!row || canOpen(row)) && (
           <a id="openProject" className="button" href={address(current)}>
@@ -136,9 +151,10 @@ export function Project({ projects, controller, snapshot, current: shown, state 
           key={current}
           projectId={current}
           board={board}
-          controller={controller}
           rows={list?.state === "listed" ? list.rows : []}
           row={row}
+          currentEnvironment={currentEnvironment}
+          environmentReadFailed={!!environment?.readFailed}
           projects={projects}
           request={request}
           fresh={fresh}
@@ -250,7 +266,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
               </>
             )}
             <dt>Status</dt>
-            <dd>{board || checking ? status : unknown}</dd>
+            <dd>{waitingForSetup ? "Waiting for setup approval" : board || checking ? status : unknown}</dd>
           </dl>
         </section>
       </div>
