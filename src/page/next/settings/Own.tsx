@@ -8,12 +8,13 @@ import { Skeleton } from "../ui/Skeleton.tsx";
 import { when } from "./facts.ts";
 import "./own.css";
 
-type List = Extract<ReadValues["own"], { variant: "listed" }>;
+type OwnList = ReadValues["own"];
+type List = Extract<OwnList, { variant: "listed" }>;
 type Entry = List["entries"][number];
 type Editor = "instruction" | "skill" | Entry;
 
 export default function Own({ controller }: { controller: BoardController }) {
-  const [list, setList] = useState<ReadValues["own"]>();
+  const [list, setList] = useState<OwnList>();
   const [attempt, retry] = useState(0);
   const [editor, edit] = useState<Editor>();
   const [notice, setNotice] = useState("");
@@ -90,10 +91,11 @@ export default function Own({ controller }: { controller: BoardController }) {
       ) : (
         <p>No instructions or skills yet.</p>
       )}
-      {editor && list?.variant === "listed" && (
+      {editor && (
         <OwnEditor
           editor={editor}
-          entries={list.entries}
+          list={list}
+          refresh={refresh}
           send={controller.actImmediate}
           close={(result) => {
             edit(undefined);
@@ -101,11 +103,9 @@ export default function Own({ controller }: { controller: BoardController }) {
             setNotice(
               result === "unchanged"
                 ? "No change was needed."
-                : result === "done"
-                  ? typeof editor === "string"
-                    ? "Saved."
-                    : "Last change undone."
-                  : "Refreshing the list.",
+                : typeof editor === "string"
+                  ? "Saved."
+                  : "Last change undone.",
             );
             refresh();
             requestAnimationFrame(() => heading.current?.focus());
@@ -118,25 +118,32 @@ export default function Own({ controller }: { controller: BoardController }) {
 
 function OwnEditor({
   editor,
-  entries,
+  list,
+  refresh,
   send,
   close,
 }: {
   editor: Editor;
-  entries: List["entries"];
+  list: OwnList | undefined;
+  refresh: () => void;
   send: (action: OwnAction) => Promise<Outcome>;
-  close: (result?: "done" | "unchanged" | "unknown") => void;
+  close: (result?: "done" | "unchanged") => void;
 }) {
   const entry = typeof editor === "string" ? undefined : editor;
   const [name, setName] = useState("");
   const [files, setFiles] = useState<{ file: File; id: string }[]>([]);
   const [sending, setSending] = useState(false);
-  const [unknown, setUnknown] = useState(false);
   const [error, setError] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
   const entryKind = editor === "skill" ? "skill" : "instruction";
-  const replacing = entries.some((item) => item.kind === entryKind && item.name === name);
+  const entries = list?.variant === "listed" ? list.entries : undefined;
+  const replacing = entries?.some((item) => item.kind === entryKind && item.name === name);
+  const staleUndo =
+    entry &&
+    entries &&
+    !entries.some((item) => item.kind === entry.kind && item.name === entry.name && item.commit === entry.commit);
+  const blocked = sending || !entries || staleUndo;
 
   useEffect(() => {
     nameInput.current?.focus();
@@ -147,7 +154,7 @@ function OwnEditor({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending || unknown) return;
+    if (blocked) return;
     const fields = new FormData(event.currentTarget);
     setError("");
     setSending(true);
@@ -179,13 +186,15 @@ function OwnEditor({
         setError(
           answer.reason ??
             (answer.code === "invalid_request"
-              ? "The board couldn’t send this request. Check the fields or use the factory terminal for large entries."
+              ? entry
+                ? "The board couldn’t send this request. Check the latest change in the factory terminal."
+                : "The board couldn’t send this request. Check the name, reason and file paths, or use the factory terminal for large entries."
               : "The factory refused this change."),
         );
         return;
       }
-      setUnknown(true);
-      setError("The factory didn’t confirm the change. Close this form and check the list before trying again.");
+      setError("The factory didn’t confirm the change. Review the current entry before trying again.");
+      refresh();
     } catch {
       setError("A skill file couldn’t be read as UTF-8 text. Select readable text files and try again.");
     } finally {
@@ -195,7 +204,7 @@ function OwnEditor({
 
   const title = entry ? "Undo last change" : editor === "skill" ? "Add a skill" : "Add an instruction";
   return (
-    <Dialog title={title} busy={sending} close={() => close(unknown ? "unknown" : undefined)}>
+    <Dialog title={title} busy={sending} close={() => close()}>
       <form className="stack ownForm" autoComplete="off" onSubmit={(event) => void submit(event)}>
         <fieldset className="stack" disabled={sending}>
           {entry ? (
@@ -251,11 +260,21 @@ function OwnEditor({
             {error}
           </p>
         )}
+        {!list && <p role="status">Checking the current entries…</p>}
+        {list?.variant === "refused" && (
+          <Notice>
+            {list.reason}
+            <button type="button" onClick={refresh}>
+              Retry list
+            </button>
+          </Notice>
+        )}
+        {staleUndo && <p role="status">The entry changed. Close this dialog and review its latest change.</p>}
         <div className="row wrap">
-          <button type="submit" className="primary" aria-disabled={sending || unknown}>
+          <button type="submit" className="primary" aria-disabled={blocked}>
             {sending ? "Saving…" : entry ? "Undo last change" : "Save"}
           </button>
-          <button type="button" disabled={sending} onClick={() => close(unknown ? "unknown" : undefined)}>
+          <button type="button" disabled={sending} onClick={() => close()}>
             Cancel
           </button>
         </div>

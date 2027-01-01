@@ -27,6 +27,7 @@ async function setup(t: TestContext, width: number) {
   const saved: AddOwnInput[] = [];
   let reads = 0;
   let refuse = false;
+  let dropReply = false;
   const engine = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, "Bearer test");
     const undo = request.url === "/v1/instance/own/undo";
@@ -57,6 +58,11 @@ async function setup(t: TestContext, width: number) {
         time: "2027-01-01T10:00:00.000Z" as (typeof entries)[number]["time"],
         commit: String(saved.length).padStart(40, "0"),
       });
+    }
+    if (dropReply) {
+      dropReply = false;
+      response.destroy();
+      return;
     }
     return send(202, { requestId: input.requestId, answer: { variant: "changed", commit: "a".repeat(40) } });
   }).listen(0, "127.0.0.1");
@@ -110,6 +116,9 @@ async function setup(t: TestContext, width: number) {
     button,
     open,
     saved,
+    dropSaveReply: () => {
+      dropReply = true;
+    },
     refuseSave: () => {
       refuse = true;
     },
@@ -198,4 +207,52 @@ test("a refusal preserves the instruction text", async (t) => {
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("alert").getByText(refusal, { exact: true }).waitFor();
   assert.equal(await text.inputValue(), "Keep this draft.\nIt has two lines.");
+});
+
+// The released client refuses an overlong reason before the factory receives the request.
+test("owner can correct a request the client refuses", async (t) => {
+  const { page, button, saved } = await setup(t, 400);
+  await button("Add instruction").click();
+  await page.getByLabel("Name", { exact: true }).fill("conventions");
+  const reason = page.getByLabel("Reason", { exact: true });
+  await reason.fill("a".repeat(2001));
+  const text = page.getByLabel("Instruction text");
+  await text.fill("Keep the instruction while correcting its reason.");
+  await button("Save").click();
+  await page
+    .getByRole("alert")
+    .getByText(/couldn’t send this request/)
+    .waitFor();
+  assert.equal(saved.length, 0);
+  assert.equal(await text.inputValue(), "Keep the instruction while correcting its reason.");
+  await reason.fill("Corrected reason");
+  await button("Save").click();
+  await page.getByText("Corrected reason", { exact: true }).waitFor();
+});
+
+// A save can have taken effect even if its answer is lost. Keep the form available.
+test("owner can recover a draft after a lost save response", async (t) => {
+  const { page, button, saved, dropSaveReply } = await setup(t, 1280);
+  dropSaveReply();
+  await button("Add instruction").click();
+  await page.getByLabel("Name", { exact: true }).fill("conventions");
+  await page.getByLabel("Reason", { exact: true }).fill("First version");
+  const text = page.getByLabel("Instruction text");
+  await text.fill("Keep the instruction after losing the answer.");
+  await button("Save").click();
+  await page
+    .getByRole("alert")
+    .getByText(/didn’t confirm the change/)
+    .waitFor();
+  assert.equal(await text.inputValue(), "Keep the instruction after losing the answer.");
+  assert.equal(saved.length, 1);
+  const confirm = page.getByRole("checkbox", { name: "Replace the existing instruction named conventions." });
+  await confirm.waitFor();
+  await button("Save").click();
+  assert.equal(saved.length, 1);
+  await confirm.check();
+  await page.getByLabel("Reason", { exact: true }).fill("Confirmed replacement");
+  await button("Save").click();
+  await page.getByText("Confirmed replacement", { exact: true }).waitFor();
+  assert.equal(saved[1]?.files[0]?.content, "Keep the instruction after losing the answer.");
 });

@@ -582,13 +582,15 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
         return { state: "done", version: versionIn(answer, true) };
       }
       if (action.kind === "add_own" || action.kind === "undo_own") {
-        const { requestId, answer } =
+        const ask = (to: Client) =>
           action.kind === "add_own"
-            ? await client.addOwn(
+            ? to.addOwn(
                 { requestId: given, kind: action.entryKind, name: action.name, why: action.why, files: action.files },
                 call,
               )
-            : await client.undoOwn({ requestId: given, commit: action.commit }, call);
+            : to.undoOwn({ requestId: given, commit: action.commit }, call);
+        if (await isUnfit(ask)) throw new Refused("invalid_request");
+        const { requestId, answer } = await ask(client);
         if (requestId !== given) return { state: "unknown" };
         if (answer.variant === "refused") return { state: "refused", code: "own_refused", reason: answer.reason };
         return answer.variant === "unchanged" ? { state: "done", already: true } : { state: "done" };
