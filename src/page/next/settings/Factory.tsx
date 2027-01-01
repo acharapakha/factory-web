@@ -6,7 +6,7 @@ import { useKeptPlace } from "../../kept-place.ts";
 import { HOSTS } from "../../project-notices.ts";
 import { canAdd } from "../../project-presses.ts";
 import { canOpen, checkingSettings, fieldsOf, isComing, isOld, NO_FIELDS, unready } from "../../project-words.ts";
-import type { ProjectsSnapshot, ProjectsStore } from "../../projects-store.ts";
+import { isVersionOld, type ProjectsSnapshot, type ProjectsStore } from "../../projects-store.ts";
 import { openElsewhere } from "../../queue-view.ts";
 import { isLate } from "../../silence.ts";
 import { capacity, clock, isFresh } from "../../view.ts";
@@ -128,7 +128,9 @@ function List(props: Props) {
     section,
   } = props;
   const { answers, retry } = useBoards(props);
-  const { list, adding, awaitingList, settings } = snapshot;
+  const { list, adding, awaitingList, settings, version, versionAt } = snapshot;
+  const running = version?.running;
+  const versionOld = isVersionOld(snapshot, now);
   const old = isOld(snapshot, now);
   const closed = list?.state === "listed" ? list.closedBecause : undefined;
   const unavailable =
@@ -196,7 +198,18 @@ function List(props: Props) {
           <div className="surface rows">
             <Appearance />
             <div className="row wrap">
-              <span className="grow">Version</span>Board {import.meta.env.BOARD_VERSION}
+              <span className="grow">Versions</span>
+              <div>
+                <div>Board {import.meta.env.BOARD_VERSION}</div>
+                {running && running !== "unknown" ? (
+                  <div className={versionOld ? "old" : undefined}>
+                    <span>Factory {running}</span>
+                    {versionOld && versionAt && <span> · As of {clock(versionAt)}</span>}
+                  </div>
+                ) : (
+                  <div>The factory didn’t report its version.</div>
+                )}
+              </div>
             </div>
           </div>
         </>
