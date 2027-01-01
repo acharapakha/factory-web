@@ -706,10 +706,21 @@ test("project settings save Work and Agents and reload the factory values", asyn
   const effort = page.getByRole("textbox", { name: "Effort", exact: true });
   assert.equal(await model.inputValue(), "example-current");
   assert.equal(await effort.inputValue(), "medium");
-  const description = page.getByText("Choose which teams supply new tickets after the project restarts.");
-  const textBox = await description.boundingBox();
-  const fieldBox = await page.getByLabel("Tracker teams").boundingBox();
-  assert.ok(textBox && fieldBox && textBox.width >= fieldBox.width && textBox.y < fieldBox.y);
+  for (const label of ["Tracker teams", "Work type", "Model", "Effort", "Automatic start", "Concurrent tickets"]) {
+    const field = page.getByLabel(label);
+    const row = page.locator(".setting").filter({ has: field });
+    const description = await row.locator(".grow").boundingBox();
+    const box = await field.boundingBox();
+    assert.ok(description && box && description.width >= box.width && description.y < box.y, label);
+  }
+  await page.getByLabel("Automatic start").selectOption("manual");
+  await page.getByLabel("Concurrent tickets").fill("5");
+  await button("Save start policy").click();
+  await button("Save start policy")
+    .locator("..")
+    .getByRole("status")
+    .filter({ hasText: "Start policy saved." })
+    .waitFor();
   const places = page.getByLabel("Concurrent tickets");
   await places.fill("0");
   await button("Save start policy").click();
@@ -720,15 +731,8 @@ test("project settings save Work and Agents and reload the factory values", asyn
     .locator(`#${descriptionId}`)
     .filter({ hasText: /Enter a whole number/ })
     .waitFor();
-  assert.equal(presses.length, 0);
-  await page.getByLabel("Automatic start").selectOption("manual");
-  await page.getByLabel("Concurrent tickets").fill("5");
-  await button("Save start policy").click();
-  await button("Save start policy")
-    .locator("..")
-    .getByRole("status")
-    .filter({ hasText: "Start policy saved." })
-    .waitFor();
+  assert.equal(presses.length, 1);
+  assert.equal(await page.getByText("Start policy saved.", { exact: true }).count(), 0);
   await page.getByLabel("Tracker teams").fill("Writing, Web");
   await page.getByLabel("Work type").fill("ticket_with_review");
   await page.getByLabel("Model").fill("example-next");
@@ -786,7 +790,50 @@ test("project settings show why the factory refused a team change", async (t) =>
   await page.getByLabel("Tracker teams").fill("Missing");
   await button("Save project settings").click();
   await page.getByText("No Linear team has the key or the full name that was asked for.").waitFor();
-  assert.equal(await page.getByLabel("Tracker teams").inputValue(), "Missing");
+  const teams = page.getByLabel("Tracker teams");
+  assert.equal(await teams.inputValue(), "Missing");
+  await teams.fill("");
+  await button("Save project settings").click();
+  await page.getByText("Change at least one setting.").waitFor();
+  assert.equal(await teams.getAttribute("aria-invalid"), "false");
+});
+
+// A malformed ID stays local. A valid ID refused during setup shows the factory's reason at the field.
+test("project settings explain rejected model values at the model field", async (t) => {
+  const rows: ProjectRow[] = [shop];
+  const { page, base, data, button, presses } = await setup(t, 1280, rows);
+  data.operations = ["ChangeProject"];
+  await page.route("**/data/actions", (route) => {
+    const press = route.request().postDataJSON();
+    presses.push(press);
+    if (press.model !== "missing-model") return route.fulfill({ status: 400, json: { problem: "bad_request" } });
+    rows.push({
+      name: "Shop",
+      changeOf: shop.projectId,
+      requestId: press.commandId,
+      state: "refused",
+      problem: { step: "checking", code: "provider_unavailable" },
+    });
+    return route.fulfill({ json: { state: "accepted" } });
+  });
+  await page.goto(`${base}#settings/project`);
+  const model = page.getByRole("textbox", { name: "Model", exact: true });
+  const marked = model.and(page.locator('[aria-invalid="true"]'));
+  const save = button("Save project settings");
+  await model.fill("Claude Opus");
+  await save.click();
+  await marked.waitFor({ timeout: 3000 });
+  assert.match((await page.locator("#model-error").textContent()) ?? "", /letters.*digits/i);
+  assert.equal(presses.length, 0);
+
+  await model.fill("missing-model");
+  await save.click();
+  const reason = "At least one requested provider has no usable models on this factory.";
+  await page.getByText(reason, { exact: true }).waitFor({ timeout: 3000 });
+  assert.match((await marked.getAttribute("aria-describedby")) ?? "", /model-error/);
+  assert.equal(await page.locator("#model-error").textContent(), reason);
+  assert.equal(await model.inputValue(), "missing-model");
+  await save.locator("..").getByRole("status").filter({ hasText: "Check Model." }).waitFor();
 });
 
 // Board age and missing counts must leave the entire project row linked.
@@ -796,7 +843,15 @@ test("project row texts open settings with fresh and old answers", async (t) => 
   await page.goto(`${base}#settings`);
   const row = page.getByRole("list", { name: "Projects" }).getByRole("listitem");
   for (const old of [false, true]) {
-    for (const label of ["Shop", "Ready", "Waiting count unknown", /0 open/]) {
+    for (const label of [
+      "Shop",
+      "Ready",
+      "Waiting count unknown",
+      /0 open/,
+      "Automatic",
+      "New starts open",
+      ...(old ? [/As of /] : []),
+    ]) {
       if (old) {
         data.unavailable = "shop";
         await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));

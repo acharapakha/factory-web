@@ -63,8 +63,10 @@
 .projectEntry:has(.projectName:hover) {
   background: var(--soft);
 }
+.projectEntry .projectName span[title],
 .projectEntry button {
   position: relative;
+  z-index: 1;
 }
 .factory h2:focus,
 .projectSettings h2:focus,

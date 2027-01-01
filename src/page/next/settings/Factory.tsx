@@ -92,16 +92,24 @@ function ProjectLink({
           ) : (
             <div className={board && !fresh ? "old" : undefined}>
               <p>
-                {board ? !fresh && `As of ${clock(board.asOf)} · ` : "This project couldn't be read. "}
-                {admission ? capacity(admission) : unknownFact("Open count unknown", unavailable ?? unreported)}
+                {board ? !fresh && <span>As of {clock(board.asOf)} · </span> : "This project couldn't be read. "}
+                {admission ? (
+                  <span>{capacity(admission)}</span>
+                ) : (
+                  unknownFact("Open count unknown", unavailable ?? unreported)
+                )}
                 {" · "}
                 <Count inline="text" value={total} reason={reason}>
                   {total === "?" ? "Waiting count unknown" : `${countText(total)} waiting for you`}
                 </Count>
                 {" · "}
-                {admission ? policy(admission) : unknownFact("Start mode unknown", unavailable ?? unreported)}
+                {admission ? (
+                  <span>{policy(admission)}</span>
+                ) : (
+                  unknownFact("Start mode unknown", unavailable ?? unreported)
+                )}
                 {" · "}
-                {startStatus(row, admission, unavailable)}
+                <span>{startStatus(row, admission, unavailable)}</span>
               </p>
             </div>
           ))}

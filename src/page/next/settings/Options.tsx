@@ -1,12 +1,46 @@
 import { projectText, reasonText } from "@acharapakha/factory-client/words";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type FormEvent, useEffect, useRef, useState } from "react";
 import type { SettingsAction } from "../../../actions.ts";
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { Notice } from "../ui/controls.tsx";
 
-function refusal(code: string) {
+const FIELD_LABELS = { linearTeams: "Tracker teams", workType: "Work type", model: "Model", effort: "Effort" };
+type ProjectField = keyof typeof FIELD_LABELS;
+const IDS = ["workType", "model", "effort"] as const;
+// Match the server's ID check so a malformed value can be explained at the field before sending.
+const SETTING_ID = /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,127}$/;
+
+function SettingInput({
+  field,
+  problem,
+  ...props
+}: ComponentProps<"input"> & { field: ProjectField; problem: string | undefined }) {
+  const errorId = `${field}-error`;
+  const description = [props["aria-describedby"], problem && errorId].filter(Boolean).join(" ");
+  return (
+    <div className="stack">
+      <input
+        {...props}
+        form="project-options"
+        name={field}
+        aria-label={FIELD_LABELS[field]}
+        aria-invalid={!!problem}
+        aria-describedby={description || undefined}
+      />
+      {problem && (
+        <span className="small red" id={errorId} role="alert">
+          {problem}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function refusal(code: string, recovery?: string) {
+  const why = recovery && reasonText(recovery);
+  if (why && why !== recovery) return why;
   switch (code) {
     case "stale_revision":
       return "The project changed while you were editing. Check its current settings and try again.";
@@ -19,7 +53,9 @@ function refusal(code: string) {
       return "The factory requires its owner to change these settings.";
     default: {
       const reason = reasonText(code);
-      return reason && reason !== code ? reason : "The factory refused this change.";
+      return reason && reason !== code
+        ? reason
+        : "The factory refused this change. Check the factory log before trying again.";
     }
   }
 }
@@ -38,7 +74,8 @@ interface Props {
 export function Options({ projectId, board, rows, row, projects, request, fresh, blocked }: Props) {
   const [admissionError, setAdmissionError] = useState("");
   const [projectError, setProjectError] = useState("");
-  const [teamsError, setTeamsError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<ProjectField, string>>>({});
+  const [submittedAgentFields, setSubmittedAgentFields] = useState<readonly ("model" | "effort")[]>([]);
   const [agentDraft, setAgentDraft] = useState<{ model?: string; effort?: string }>({});
   const projectForm = useRef<HTMLFormElement>(null);
   const admission = board?.admission;
@@ -59,7 +96,6 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
   const editable = canChange && row?.state === "ready" && !!revision;
   const lead = board?.leadAgent;
   const agentOrigin = lead?.origin ? lead.origin.replaceAll("_", " ") : "recorded project setup";
-  const teamProblem = teamsError || (refused?.problem?.code === "team_not_found" ? projectText(refused) : "");
   const history = rows.filter((entry) => entry.changeOf === projectId && entry.state === "refused");
   const changeStatus = refused
     ? projectText(refused)
@@ -80,7 +116,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
     if (busy || changeInProgress) return;
     setAdmissionError("");
     setProjectError("");
-    setTeamsError("");
+    setFieldErrors({});
     void projects.saveSettings(action);
   }
 
@@ -107,19 +143,26 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
     const model = value("model") === lead?.model ? "" : value("model");
     const effort = value("effort") === lead?.effort ? "" : value("effort");
     const workType = value("workType");
-    if (!teams && !model && !effort && !workType) {
-      setTeamsError("");
-      setProjectError("Change at least one setting.");
-      return;
+    const ids = { model, effort, workType };
+    const errors: Partial<Record<ProjectField, string>> = {};
+    for (const field of IDS) {
+      if (ids[field] && !SETTING_ID.test(ids[field])) {
+        errors[field] =
+          "Use 1 to 128 characters. Start with a letter or digit and use only letters, digits, or . _ : ~ -";
+      }
     }
     if (
       teams &&
       (linearTeams.length > 20 || linearTeams.some((team) => !team) || new Set(linearTeams).size !== linearTeams.length)
     ) {
-      setProjectError("");
-      setTeamsError("Enter up to 20 distinct team names or keys, separated by commas.");
+      errors.linearTeams = "Enter up to 20 distinct team names or keys, separated by commas.";
+    }
+    if (Object.keys(errors).length || (!teams && !model && !effort && !workType)) {
+      setFieldErrors(errors);
+      setProjectError(Object.keys(errors).length ? "" : "Change at least one setting.");
       return;
     }
+    setSubmittedAgentFields((["model", "effort"] as const).filter((field) => ids[field]));
     save({
       kind: "change_project",
       projectId,
@@ -134,7 +177,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
   const disableChange = !fresh || blocked || busy || changeInProgress;
   const result =
     outcome?.state === "refused"
-      ? (outcome.reason ?? refusal(outcome.code))
+      ? (changeStatus ?? refusal(outcome.code, outcome.reason))
       : unknown
         ? "The factory has not confirmed the result. Reload and check the factory before sending another change."
         : request && !outcome
@@ -142,8 +185,33 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
           : request?.kind === "set_admission" && outcome?.state === "done"
             ? "Start policy saved."
             : changeStatus;
-  const admissionResult = request?.kind === "set_admission" ? result : undefined;
-  const projectResult = projectError || (request?.kind === "change_project" ? result : undefined);
+  const admissionResult = admissionError
+    ? "Check Concurrent tickets."
+    : request?.kind === "set_admission"
+      ? result
+      : undefined;
+  const problems = { ...fieldErrors };
+  if (!projectError && !Object.keys(problems).length && refused?.problem) {
+    switch (refused.problem.code) {
+      case "team_not_found":
+      case "team_ambiguous":
+      case "team_in_use":
+        problems.linearTeams = projectText(refused);
+        break;
+      case "provider_unavailable":
+      case "custom_profiles":
+        for (const field of submittedAgentFields) problems[field] = projectText(refused);
+        break;
+    }
+  }
+  const problemLabels = (Object.keys(problems) as ProjectField[]).map((field) => FIELD_LABELS[field]);
+  const projectResult =
+    projectError ||
+    (editable && problemLabels.length
+      ? `Check ${problemLabels.join(", ")}.`
+      : request?.kind === "change_project"
+        ? result
+        : undefined);
   return (
     <>
       <form id="project-options" ref={projectForm} onSubmit={saveProject} />
@@ -183,7 +251,6 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
                     disabled={!fresh || busy}
                     aria-invalid={!!admissionError}
                     aria-describedby={admissionError ? "places-error" : undefined}
-                    onChange={() => setAdmissionError("")}
                   />
                   {admissionError && (
                     <span id="places-error" className="small red" role="alert">
@@ -207,22 +274,12 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
               <p className="small">Current teams are in the project file.</p>
             </div>
             {editable && (
-              <div className="stack">
-                <input
-                  form="project-options"
-                  aria-label="Tracker teams"
-                  name="linearTeams"
-                  placeholder="Team names or keys, comma-separated"
-                  disabled={disableChange}
-                  aria-invalid={!!teamProblem}
-                  aria-describedby={teamProblem ? "teams-error" : undefined}
-                />
-                {teamProblem && (
-                  <span className="small red" id="teams-error" role="alert">
-                    {teamProblem}
-                  </span>
-                )}
-              </div>
+              <SettingInput
+                field="linearTeams"
+                placeholder="Team names or keys, comma-separated"
+                disabled={disableChange}
+                problem={problems.linearTeams}
+              />
             )}
           </div>
           <div className="row wrap setting">
@@ -232,10 +289,9 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
               <p className="small">Current work type is in the project file.</p>
             </div>
             {editable && (
-              <input
-                form="project-options"
-                aria-label="Work type"
-                name="workType"
+              <SettingInput
+                field="workType"
+                problem={problems.workType}
                 placeholder="Work type ID"
                 disabled={disableChange}
               />
@@ -249,7 +305,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
         </div>
         <div className="surface rows">
           {(["model", "effort"] as const).map((field) => {
-            const label = field === "model" ? "Model" : "Effort";
+            const label = FIELD_LABELS[field];
             return (
               <div className="row wrap setting" key={field}>
                 <div className="grow">
@@ -269,11 +325,10 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
                   </p>
                 </div>
                 {editable && (
-                  <input
-                    form="project-options"
-                    aria-label={label}
+                  <SettingInput
+                    field={field}
+                    problem={problems[field]}
                     aria-describedby={`${field}-help`}
-                    name={field}
                     value={agentDraft[field] ?? lead?.[field] ?? ""}
                     onChange={(event) => {
                       const value = event.currentTarget.value;
@@ -293,7 +348,7 @@ export function Options({ projectId, board, rows, row, projects, request, fresh,
           <button type="submit" className="primary" form="project-options" disabled={disableChange}>
             Save project settings
           </button>
-          {(teamProblem || projectResult) && <Notice>{teamProblem ? "Check Tracker teams." : projectResult}</Notice>}
+          {projectResult && <Notice>{projectResult}</Notice>}
         </div>
       ) : (
         <p className="small">
