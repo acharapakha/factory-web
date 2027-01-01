@@ -631,7 +631,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     cancelUsage = read({ kind: "usage", itemId: usageItem }, (result) => {
       cancelUsage = undefined;
       if (result.ok) usageState = { state: "read", usage: result.value, at: result.at };
-      else if (usageState.state !== "read") usageState = { state: "unreadable" };
+      else if (connection.state !== "shown" || !connection.restored || usageState.state !== "read")
+        usageState = { state: "unreadable" };
       pollUsage();
       notify();
     });
@@ -848,8 +849,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         if (pressesOf !== result.value.projectId) presses = {};
         pressesOf = result.value.projectId;
         presses = boardRead(presses, before, result.value);
+        if (connection.state === "shown" && connection.restored && !cancelUsage) askedUsageStep = undefined;
         connection = { state: "shown", board: result.value };
-        if (returns && !cancelUsage) askedUsageStep = undefined;
         itemId = itemNamed(result.value, itemId);
         readReceipts();
         // Otherwise they would stay old until their next turn.
