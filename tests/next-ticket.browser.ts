@@ -499,10 +499,9 @@ test("repeated failures show one retry summary across the board and ticket", asy
     await open("repeat-failure", "#ticket/item-1/0");
     const ticket = page.locator(".ticket");
     await ticket.locator(".pill").getByText("Stuck", { exact: true }).waitFor();
-    const folded = ticket.getByText("Check the factory logs for the first failure and total tries.", { exact: false });
-    await folded.waitFor();
-    assert.equal(await folded.count(), 1);
-    await ticket.getByText(/CI failed/).waitFor();
+    const summary = ticket.getByText(/^The factory tried several times\. Latest reason · CI failed\b/);
+    await summary.waitFor();
+    assert.doesNotMatch(await summary.innerText(), /\d/);
     await ticket.getByText(/The factory retries at/).waitFor();
     assert.equal(await ticket.getByRole("button", { name: "Resume", exact: true }).count(), 0);
   }
@@ -522,7 +521,7 @@ test("a first failed try can be retried without showing stuck", async (t) => {
   assert.equal(await ticket.getByText("Stuck", { exact: true }).count(), 0);
   await update(page, "retry-started");
   await ticket.locator(".pill").getByText("Working", { exact: true }).waitFor();
-  assert.equal(await ticket.getByText(/first failure and total tries/).count(), 0);
+  assert.equal(await ticket.getByText("The factory tried several times.", { exact: false }).count(), 0);
 });
 
 // Why: each repeat belongs to its stage, and a visit that no single part can claim must not get lost.

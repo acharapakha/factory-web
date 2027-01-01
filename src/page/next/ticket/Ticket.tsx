@@ -157,7 +157,7 @@ export default function Ticket(props: Props) {
   const status = card && (
     <div className={["stuck", "failed"].includes(card.state) ? "surface pad reason" : ""}>
       {card.retryBackoff ? (
-        <p>Latest reason · {card.says} · Check the factory logs for the first failure and total tries.</p>
+        <p>The factory tried several times. Latest reason · {card.says}</p>
       ) : (
         card.says
       )}
