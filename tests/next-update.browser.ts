@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { chromium, type Locator } from "playwright-core";
+import type { Locator } from "playwright-core";
 import type { Version } from "../src/new-version.ts";
+import { openBrowser } from "./browser.ts";
 import { itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
@@ -31,7 +32,7 @@ const waiting = {
 /** The page with its live transport, and a factory behind it that can go away. */
 async function setup(t: TestContext, width: number, version: Version | null = available) {
   const address = await scenarioPage(t, readFileSync(new URL("../src/page/live-source.ts", import.meta.url), "utf8"));
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const context = await browser.newContext({
     viewport: { width, height: 840 },

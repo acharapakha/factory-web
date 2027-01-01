@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
+import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
@@ -27,7 +27,7 @@ export const liveSource=()=>source;
 // Why: a slow first answer should fill the space below the headings without moving the heading.
 test("Overview reserves rows and cards until the board answers", async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const page = await browser.newPage({
@@ -81,7 +81,7 @@ test("Overview reserves rows and cards until the board answers", async (t) => {
 
 test("mobile navigation opened during the first read stays closed after signing in", async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 400, height: 840 } });
   page.setDefaultTimeout(4000);
@@ -98,7 +98,7 @@ test("mobile navigation opened during the first read stays closed after signing 
 
 test("a ticket address gives the tab but no ticket name before the board answers", async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(4000);
@@ -132,7 +132,7 @@ test("a ticket address gives the tab but no ticket name before the board answers
 
 test("Board reserves the toolbar and lane picker before the board answers", async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const page = await browser.newPage({ viewport: { width, height: 840 } });
@@ -155,7 +155,7 @@ test("Board reserves the toolbar and lane picker before the board answers", asyn
 // Why: a factory that restarts comes back by itself. Only a longer silence needs an explanation and a way to retry.
 test("a failed first read keeps the skeleton, and a long silence is explained", async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(4000);

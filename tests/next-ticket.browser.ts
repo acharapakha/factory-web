@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { openBrowser } from "./browser.ts";
 import { DIGEST_A } from "./examples.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
@@ -131,7 +132,7 @@ export const liveSource=()=>source;
 
 async function setup(t: TestContext) {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1280, height: 840 }, reducedMotion: "reduce" });
   const page = await context.newPage();

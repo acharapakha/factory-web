@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { chromium, type Locator } from "playwright-core";
+import type { Locator } from "playwright-core";
 import manifest from "../package.json" with { type: "json" };
 import type { ProjectList, ProjectRow } from "../src/projects.ts";
+import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 const shop = {
@@ -26,7 +27,7 @@ async function explained(scope: Locator, text: string, reason: string) {
 // Serve the built assets under pageHeaders and keep the live transport, including its project headers.
 async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
   const address = await scenarioPage(t, readFileSync(new URL("../src/page/live-source.ts", import.meta.url), "utf8"));
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   const context = await browser.newContext({
     viewport: { width, height: 840 },

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
+import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
@@ -40,7 +40,7 @@ export const liveSource=()=>source;
 // Why: active runs can offer different controls, and a denied clipboard must still work from the keyboard.
 test("ticket tools follow each working agent and leave the exact command selected when copying fails", async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const page = await browser.newPage({ viewport: { width, height: 760 }, reducedMotion: "reduce" });

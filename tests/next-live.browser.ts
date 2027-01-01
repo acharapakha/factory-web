@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { chromium } from "playwright-core";
+import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
@@ -43,7 +43,7 @@ export const liveSource=()=>source;
 // Why: the current hit and reading position must survive a moving window, including above a phone's instruction field.
 test("Live follows output, keeps a search hit and counts lines until the reader returns", async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const page = await browser.newPage({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
@@ -167,7 +167,7 @@ test("Live follows output, keeps a search hit and counts lines until the reader 
 // Why: a search left in its field must not take its owner away from what they read when hits come and go by themselves.
 test("only the owner's own search moves Live, and scrolling to the end follows again", async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const page = await browser.newPage({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
@@ -225,7 +225,7 @@ test("only the owner's own search moves Live, and scrolling to the end follows a
 // Why: the selected line can leave the rolling window before the reader finishes copying it.
 test("Live keeps selected lines and resumes following on clearing the selection or releasing the mouse", async (t) => {
   const address = await scenarioPage(t, SOURCE.replace("length:48", "length:2"));
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const width of [1280, 400]) {
     const page = await browser.newPage({ viewport: { width, height: 680 }, reducedMotion: "reduce" });
@@ -282,7 +282,7 @@ test("Live keeps selected lines and resumes following on clearing the selection 
 // Why: on a short window the box grows under the instruction field while the first lines arrive.
 test("the newest line stays in sight while a short output grows", async (t) => {
   const address = await scenarioPage(t, SOURCE.replace("length:48", "length:2"));
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const size of [
     { width: 1280, height: 680 },
@@ -308,7 +308,7 @@ test("the newest line stays in sight while a short output grows", async (t) => {
 // Why: both tabs hold the agent's own words. They must stay text, readable in either appearance, and still while read.
 test("Activity quotes the agent's step, and Live keeps its reader's place when the message above leaves", async (t) => {
   const address = await scenarioPage(t, SOURCE);
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await openBrowser();
   t.after(() => browser.close());
   for (const colorScheme of ["dark", "light"] as const)
     for (const width of [1280, 400]) {
