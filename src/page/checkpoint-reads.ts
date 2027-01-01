@@ -10,6 +10,7 @@ export type CheckpointsRead =
       readonly state: "read";
       readonly visits: Visits;
       readonly old: boolean;
+      readonly failed?: true;
       readonly at?: string;
       readonly over?: true;
     };
@@ -47,7 +48,7 @@ export function checkpointReads({ clock, read, kept, changed }: Around) {
     cancel = read(itemId, (answer) => {
       cancel = undefined;
       if (answer.ok) state = { state: "read", visits: answer.value, at: answer.at, old: false };
-      else state = state.state === "read" ? { ...state, old: true } : { state: "unreadable" };
+      else state = state.state === "read" ? { ...state, old: true, failed: true } : { state: "unreadable" };
       if (!over && (!answer.ok || run !== undefined))
         timer = clock.setTimeout(ask, answer.ok ? EVERY_MS : AFTER_FAILURE_MS);
       changed();
