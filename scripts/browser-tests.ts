@@ -73,6 +73,8 @@ if (import.meta.main) {
       "next-live.browser.ts",
       "next-board.browser.ts",
       "next-ticket.browser.ts",
+      "server.engine.ts",
+      "next-update.browser.ts",
       "next-keys.browser.ts",
     ];
     const tests =
