@@ -901,3 +901,83 @@ test("project row texts open settings with fresh and old answers", async (t) => 
   await palette.getByRole("option", { name: "Docs settings" }).click();
   await page.waitForURL(`${base}?project=docs#settings/project`);
 });
+
+test("a refused Dockerfile environment change keeps the owner's draft and shows why", async (t) => {
+  const rows: ProjectRow[] = [shop];
+  const { page, base, data, button, fits } = await setup(t, 400, rows);
+  const instructions = "RUN printf '%s\\n' broken\nRUN exit 1";
+  data.operations = ["ChangeProject"];
+  await page.route("**/data/environment", (route) => route.fulfill({ json: { revision: "one", environment: "null" } }));
+  await page.route("**/data/actions", (route) => {
+    const press = route.request().postDataJSON();
+    assert.deepEqual(JSON.parse(press.environment), { run: "container", dockerfile: "Dockerfile", instructions });
+    rows.push({
+      name: "Shop",
+      changeOf: shop.projectId,
+      requestId: press.commandId,
+      state: "refused",
+      problem: { step: "checking", code: "project_files_invalid" },
+    });
+    return route.fulfill({ json: { state: "accepted" } });
+  });
+
+  await page.goto(`${base}#settings/project`);
+  await page.getByLabel("Environment source").selectOption("dockerfile");
+  await page.getByLabel("Dockerfile path").fill("Dockerfile");
+  const field = page.getByLabel("Dockerfile instructions");
+  await field.fill(instructions);
+  const save = button("Save project settings");
+  await save.click();
+  await save
+    .locator("..")
+    .getByRole("status")
+    .filter({ hasText: /project file/i })
+    .waitFor();
+  assert.equal(await field.inputValue(), instructions);
+  assert.equal(await page.getByLabel("Dockerfile path").inputValue(), "Dockerfile");
+  await save.and(page.locator(":focus")).waitFor();
+  await fits();
+});
+
+test("environment commands reload with the rest of the factory environment", async (t) => {
+  const rows: ProjectRow[] = [shop];
+  const { page, base, data, button, fits } = await setup(t, 1280, rows);
+  data.operations = ["ChangeProject"];
+  const original = {
+    run: "container",
+    dockerfile: "Dockerfile",
+    instructions: "RUN node --version",
+    tools: "A CLI for querying JSON",
+    commands: { test: "pnpm test", install: "pnpm install", build: "pnpm build" },
+  };
+  let environment = JSON.stringify(original);
+  await page.route("**/data/environment", (route) =>
+    route.fulfill({ json: { revision: rows[0]?.revision, environment } }),
+  );
+  await page.route("**/data/actions", (route) => {
+    const press = route.request().postDataJSON();
+    assert.deepEqual(JSON.parse(press.environment), {
+      ...original,
+      instructions: "RUN exit 1",
+      commands: { ...original.commands, test: "pnpm test:browser" },
+    });
+    environment = press.environment;
+    rows[0] = { ...shop, revision: "two", requestId: press.commandId };
+    return route.fulfill({ json: { state: "accepted" } });
+  });
+  await page.goto(`${base}#settings/project`);
+  const command = page.getByLabel("Test command");
+  await command.waitFor();
+  assert.equal(await command.inputValue(), "pnpm test");
+  await command.fill("pnpm test:browser");
+  const instructions = page.getByLabel("Dockerfile instructions");
+  await instructions.fill("RUN exit 1");
+  await button("Save project settings").click();
+  await page.getByRole("status").filter({ hasText: "Build check deferred until ticket start." }).waitFor();
+  await page.reload();
+  await command.waitFor();
+  assert.equal(await command.inputValue(), "pnpm test:browser");
+  assert.equal(await instructions.inputValue(), "RUN exit 1");
+  assert.equal(await page.getByLabel("Dockerfile path").inputValue(), "Dockerfile");
+  await fits();
+});

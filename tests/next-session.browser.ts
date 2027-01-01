@@ -65,21 +65,38 @@ test("a refused queue or item read leaves only the login notice and sign-out", a
   const { page, address, signIn } = await opened(t, "queue");
   for (const path of ["queue/now", "usage/item-2", "approvals/appr-2", "projects"]) {
     await page.goto(address);
+    // Let the first project list finish before intercepting its next poll.
+    const initialList = path === "projects" ? page.waitForResponse("**/data/projects") : undefined;
     await signIn();
     await page.locator("a.need").first().waitFor();
+    await initialList;
     const route = `**/data/${path}`;
     const refusal = { status: 502, json: { problem: "login_refused" } };
-    // The list belongs to no project. Its refusal empties the page, and only then the page's own board tells of the login.
-    if (path === "projects")
-      await page.route("**/data/board", async (r) => {
-        await page.locator("aside .badge").waitFor({ state: "detached" });
+    const refused = page.waitForResponse(
+      (response) => response.url().endsWith(`/data/${path}`) && response.status() === refusal.status,
+    );
+    await page.route(
+      route,
+      async (r) => {
+        // The list's refusal empties the page before the page's own board confirms the login refusal.
+        if (path === "projects")
+          await page.route(
+            "**/data/board",
+            async (board) => {
+              await page.locator("aside .badge").waitFor({ state: "detached" });
+              await board.fulfill(refusal);
+            },
+            { times: 1 },
+          );
         await r.fulfill(refusal);
-      });
-    await page.route(route, (r) => r.fulfill(refusal));
+      },
+      { times: 1 },
+    );
     if (path === "queue/now") {
       await page.goto(`${address}#board`);
       await page.getByRole("button", { name: "Sync Linear" }).click();
     } else await page.goto(address + (path === "projects" ? "#settings" : "#ticket/item-2/2"));
+    await refused;
     await page.getByText(/no longer accepts/).waitFor();
     await cleared(page);
     await page.getByRole("button", { name: "Sign out" }).click();

@@ -132,6 +132,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
           key={current}
           projectId={current}
           board={board}
+          controller={controller}
           rows={list?.state === "listed" ? list.rows : []}
           row={row}
           projects={projects}

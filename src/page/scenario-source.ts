@@ -105,6 +105,8 @@ export function scenarioSource(options: ScenarioOptions): ScenarioSource {
         return asResult<"receipt">(world.receipts?.[query.commandId], at) as ReadResult<Q["kind"]>;
       case "projects":
         return asResult<"projects">(world.projects, at) as ReadResult<Q["kind"]>;
+      case "environment":
+        return { ok: false, problem: "no_answer" };
       case "review":
         return asResult<"review">(world.reviews?.[query.itemId], at) as ReadResult<Q["kind"]>;
       case "checkpoints":

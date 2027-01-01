@@ -60,6 +60,7 @@ test("a press about projects holds exactly the known fields", () => {
   };
   const admission = { commandId: REQUEST, kind: "set_admission", projectId: DOCS, mode: "manual", maxOpen: 4 };
   assert.ok(pressIn(setup));
+  assert.ok(pressIn({ ...setup, environment: '{"commands":{"test":"pnpm test"}}' }));
   assert.ok(pressIn(admission));
   for (const wrong of [
     { ...add, name: 1 },
@@ -69,6 +70,9 @@ test("a press about projects holds exactly the known fields", () => {
     { ...stop, name: "docs" },
     { ...stop, kind: "archive_project" },
     { ...setup, environment: "private" },
+    { ...setup, environment: '{"image":"node:26","devcontainer":"dev.json"}' },
+    { ...setup, environment: '{"network":{"allowedHosts":["example.org"]}}' },
+    { ...setup, environment: '{"approveSetup":"RUN echo ok"}' },
     { ...setup, linearTeams: [] },
     { ...admission, maxOpen: 0 },
     { ...admission, maxOpen: 1.5 },
@@ -136,12 +140,33 @@ test("only a project that the factory names is opened, and each with reads of it
     { name: "docs", projectId: DOCS, state: "ready" },
   ];
   // Why: the project's environment can hold private settings, and the page gets this list.
-  projects = projects.map((row) => ({
+  projects = projects.map((row, index) => ({
     ...row,
-    environment: '{"env":{"A":"private"}}',
-    proposedDevcontainer: "a.json",
+    revision: "one",
+    environment:
+      index === 0
+        ? "null"
+        : JSON.stringify({
+            run: "container",
+            tools: "Outil privé",
+            instructions: "RUN echo ok\nRUN node --version",
+            readable: ["/private"],
+            proposedInstructions: "RUN echo proposal",
+          }),
+    ...(index === 0 && { proposedDevcontainer: ".devcontainer.json" }),
   }));
-  assert.doesNotMatch(JSON.stringify(await board.list()), /private|a\.json|environment/);
+  assert.doesNotMatch(JSON.stringify(await board.list()), /priv|devcontainer|environment/);
+  const ownEnvironment = await board.environment();
+  assert.equal(ownEnvironment.environment, "null");
+  assert.equal(Object.hasOwn(ownEnvironment, "proposedDevcontainer"), false);
+  const docsEnvironment = await board.environment(DOCS);
+  assert.equal(docsEnvironment.revision, "one");
+  assert.deepEqual(JSON.parse(docsEnvironment.environment ?? ""), {
+    run: "container",
+    tools: "Outil privé",
+    instructions: "RUN echo ok\nRUN node --version",
+  });
+  assert.deepEqual(await board.environment("unknown"), {});
   const second = await board.open(DOCS);
   assert.ok(second && second !== first);
   assert.equal(await board.open(DOCS), second);
