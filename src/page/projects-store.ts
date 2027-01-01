@@ -54,6 +54,7 @@ export interface SettingsPress {
   readonly kind: SettingsAction["kind"];
   readonly projectId: string;
   readonly outcome?: Outcome;
+  readonly savedLabel?: string | undefined;
   /** Display only while the project’s settings are being checked or its board is returning. */
   readonly previous?: ProjectRow | undefined;
 }
@@ -400,11 +401,11 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act" |
       void poll();
       void readReceipt();
     },
-    async saveSettings(action: SettingsAction, previous?: ProjectRow) {
+    async saveSettings(action: SettingsAction, previous?: ProjectRow, savedLabel?: string) {
       if (mode !== "page" || (now.settings && !now.settings.outcome)) return;
       const { kind, projectId } = action;
       const commandId = newId();
-      set({ settings: { kind, projectId, commandId, previous } });
+      set({ settings: { kind, projectId, commandId, previous, savedLabel } });
       const outcome = await send({ commandId, action });
       const current = now.settings;
       if (
