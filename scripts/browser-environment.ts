@@ -78,9 +78,9 @@ function engine(root: string, folder: string, env: NodeJS.ProcessEnv) {
   console.log("Preparing the pinned factory engine stand-in.");
   const checkout = join(folder, "engine");
   const gitEnv: NodeJS.ProcessEnv = { ...env, GIT_TERMINAL_PROMPT: "0" };
-  // The sandbox proxy supplies a user with an empty password, which Git needs written explicitly.
+  // Git prompts for a password on the factory sandbox's username-only HTTPS_PROXY.
+  // An explicit empty password lets this fetch use the same proxy noninteractively.
   if (gitEnv.HTTPS_PROXY) gitEnv.HTTPS_PROXY = gitEnv.HTTPS_PROXY.replace(/^(https?:\/\/[^:/@]+)@/, "$1:@");
-  if (gitEnv.https_proxy) gitEnv.https_proxy = gitEnv.https_proxy.replace(/^(https?:\/\/[^:/@]+)@/, "$1:@");
   setup(
     "git",
     ["init", "--quiet", `--object-format=${pin.length === 64 ? "sha256" : "sha1"}`, checkout],
