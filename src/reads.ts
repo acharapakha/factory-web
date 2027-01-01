@@ -158,6 +158,8 @@ export interface Board {
   readonly runTools?: true;
   /** The operations offered to this caller in this project. Missing if the check failed. */
   readonly operations?: readonly string[];
+  /** Only the first profile in the lead binding, as reported by the recorded setup. */
+  readonly leadAgent?: { readonly model: string; readonly effort: string; readonly origin?: string };
   readonly projectId: string;
   /** When the factory was asked. */
   readonly asOf: string;
@@ -586,7 +588,7 @@ export function boardReads(
   async function admission(within: AbortSignal): Promise<Pick<Board, "admission">> {
     const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const answer = await read(signal, (signal) => client.getAdmission({ signal }), "item").catch(optional);
-    if (!answer) return {};
+    if (answer?.projectId !== projectId) return {};
     const { mode, maxOpen, draining, activeItemIds } = answer;
     return { admission: { mode, maxOpen, draining, activeItemIds } };
   }
@@ -653,7 +655,7 @@ export function boardReads(
     return all.partialSteps || found.size > 0 ? { partialSteps: [...found.values()] } : {};
   }
 
-  async function capabilities(within: AbortSignal): Promise<Pick<Board, "operations">> {
+  async function capabilities(within: AbortSignal): Promise<Pick<Board, "operations" | "leadAgent">> {
     const signal = AbortSignal.any([within, AbortSignal.timeout(ADDITION_WITHIN_MS)]);
     const reply = await read(signal, (signal) => client.getProjectCapabilities({ signal }), "item").catch(optional);
     if (reply?.projectId !== projectId) return {};
@@ -666,9 +668,32 @@ export function boardReads(
       "GetResearchResult",
       "SubmitDirection",
       "AnswerAsk",
+      "ChangeProject",
+      "SetAdmission",
       ...(chatApi ? ["GetTicketChat", "AskTicket"] : []),
     ];
-    return { operations: reply.operations.filter((op) => used.includes(op)) };
+    const operations = reply.operations.filter((op) => used.includes(op));
+    const leadAgent = reply.operations.includes("GetEffectiveSettings") ? await readLeadAgent(signal) : undefined;
+    return { operations, ...(leadAgent && { leadAgent }) };
+  }
+
+  async function readLeadAgent(signal: AbortSignal): Promise<Board["leadAgent"]> {
+    const answer = await read(signal, (signal) => client.getEffectiveSettings({}, { signal }), "item").catch(optional);
+    if (answer?.projectId !== projectId) return undefined;
+    const bindings = answer.settings.find(({ key }) => key === "project.bindings.{role}");
+    const profiles = answer.settings.find(({ key }) => key === "user.model_profiles.{id}");
+    const lead = (bindings?.value as { lead?: { chain?: unknown } } | undefined)?.lead?.chain;
+    if (!Array.isArray(lead) || typeof lead[0] !== "string" || !profiles?.value || typeof profiles.value !== "object")
+      return undefined;
+    const profileId = lead[0];
+    if (!Object.hasOwn(profiles.value, profileId)) return undefined;
+    const profile = (profiles.value as Record<string, { model?: unknown; effort?: unknown } | null>)[profileId];
+    const { model, effort } = profile ?? {};
+    const identifier = /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,127}$/;
+    if (typeof model !== "string" || !identifier.test(model) || typeof effort !== "string" || !identifier.test(effort))
+      return undefined;
+    const origin = profiles.memberOrigins?.[profileId];
+    return { model, effort, ...(origin && { origin }) };
   }
 
   async function runActions(id: string): Promise<RunActions> {

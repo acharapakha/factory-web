@@ -23,11 +23,11 @@ pnpm factory:board install
 
 It starts with the factory, at `http://factory.localhost:8093`. Overview opens at `/`. The board (`#board`) and inbox (`#inbox`) keep their filters in the address. Choose All projects in Overview, Inbox or Agents to see work across the factory.
 
-Settings (`#settings`) offers System, Light and Dark and lists projects in the factory’s order. Each row shows its own open tickets, waiting count and start policy. Retry asks just that project again. Old `#system` and `#/projects` links still open Settings. Version names the version of this board.
+Settings (`#settings`) lists projects in the factory’s order. Each row opens the project’s settings and shows its own open tickets, waiting count and start policy. Retry asks just that project again. System settings holds the browser theme and board version. Old `#system` and `#/projects` links still open Settings.
 
 When the factory has a newer version of itself, every page shows one notice about it, with the buttons Update now and Update once idle. The factory decides and keeps the choice. The board only shows and sends it, in `src/page/next/shell/Update.tsx`. The version that runs is named once an update is over. While the factory doesn’t answer, every page keeps what it read last, paler and with its time. After three minutes (`src/page/silence.ts`) the page says that the factory doesn’t answer.
 
-Choose a project’s name to open its settings (`/?project=<id>#settings/project`). Open goes to its Overview. The project page shows the repository, tracker, last sync and initial agent setup when available. Sync now asks the tracker for an update. Starts shows the number of open tickets and of places, whether starts are automatic or manual and whether new starts are open or closed. These facts are read-only. Stop project and Start project ask for confirmation at the foot of the page.
+Click a project row or focus its link and press Enter to open its settings (`/?project=<id>#settings/project`). On the project settings page, Open goes to Overview. Work changes automatic start, concurrent tickets, tracker teams and work type. Agents changes the lead model and effort. The factory applies the start policy to new starts as soon as it saves it. Teams, work type, model and effort pass through the factory’s project setup and apply to new tickets after the project restarts. When the factory does not report the current team list or work type, check the project file. Sync now asks the tracker for an update. Stop project and Start project ask for confirmation at the foot of the page.
 
 The engine's README under `deploy/local` says how to sign in and how to go back to an earlier version.
 

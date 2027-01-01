@@ -64,7 +64,23 @@ export type ControlProject = {
   readonly projectId: string;
   readonly revision: string;
 };
-export type ProjectAction = AddProject | ControlProject;
+export type ChangeProject = {
+  readonly kind: "change_project";
+  readonly projectId: string;
+  readonly revision: string;
+  readonly linearTeams?: string[];
+  readonly model?: string;
+  readonly effort?: string;
+  readonly workType?: string;
+};
+export type SetAdmission = {
+  readonly kind: "set_admission";
+  readonly projectId: string;
+  readonly mode: "manual" | "auto";
+  readonly maxOpen: number;
+};
+export type SettingsAction = ChangeProject | SetAdmission;
+export type ProjectAction = AddProject | ControlProject | SettingsAction;
 /** Everything here names exactly what the page showed, so the factory can refuse it once that has changed. */
 export type Action = TicketAction | ProjectAction | OpenFolder | ChooseVersion;
 /** When the factory updates itself. The answer has no receipt, and the same ID again counts once. */
@@ -162,6 +178,19 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
   add_project: { repository: typed, linearTeam: typed, name: maybe(typed) },
   stop_project: { projectId: id, revision: id },
   start_project: { projectId: id, revision: id },
+  change_project: {
+    projectId: id,
+    revision: id,
+    linearTeams: maybe((v) => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(typed)),
+    model: maybe(id),
+    effort: maybe(id),
+    workType: maybe(id),
+  },
+  set_admission: {
+    projectId: id,
+    mode: (v) => v === "manual" || v === "auto",
+    maxOpen: (v) => Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 2_147_483_647,
+  },
   choose_version: { choice: (v) => v === "now" || v === "once-idle" || v === "cancel" },
 };
 
@@ -196,6 +225,8 @@ const OPERATIONS: Readonly<Record<Exclude<Action["kind"], "add_project" | "open_
     instruct: "SubmitSteer",
     stop_project: "ControlProjectLifecycle",
     start_project: "ControlProjectLifecycle",
+    change_project: "ChangeProject",
+    set_admission: "SetAdmission",
   };
 /** With these the factory may have stored the command, or may still be at it. */
 const UNSURE = ["POLICY_STORE_UNAVAILABLE"];
@@ -466,6 +497,27 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
           call,
         );
       }
+      case "change_project": {
+        const { kind: _, projectId: __, revision: expectedRevision, ...payload } = action;
+        if (Object.keys(payload).length === 0) throw new Refused("invalid_request");
+        const command = {
+          commandId,
+          schemaId: "urn:factory:projects:ChangeProjectCommand:1",
+          expectedRevision,
+          payload,
+        } satisfies Parameters<Client["changeProject"]>[0];
+        if (await isUnfit((dry) => dry.changeProject(command))) throw new Refused("invalid_request");
+        await requireOperations(OPERATIONS.change_project);
+        return client.changeProject(command, call);
+      }
+      case "set_admission": {
+        await requireOperations(OPERATIONS.set_admission);
+        const { mode, maxOpen } = action;
+        return client.setAdmission(
+          { commandId, schemaId: "urn:factory:intake:SetAdmission:1", payload: { mode, maxOpen } },
+          call,
+        );
+      }
       case "stop_project":
       case "start_project":
         return control(commandId, action);
@@ -521,7 +573,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
         kept = { paths: [...(kept?.paths ?? []), path], until };
       });
       if (receipt.operationName !== OPERATIONS[action.kind]) return { state: "refused", code: "IDEMPOTENCY_CONFLICT" };
-      if (receipt.disposition === "accepted") {
+      if (receipt.disposition === "accepted" && action.kind !== "change_project") {
         const settled = await client.awaitDisposition(commandId, { timeoutMs: SETTLE_MS }).catch(() => undefined);
         if (!settled || !("projectId" in settled)) return { state: "accepted" };
         receipt = settled;

@@ -17,7 +17,7 @@ export function Appearance() {
     }
   }
   return (
-    <div className="surface pad row wrap appearance">
+    <div className="row wrap">
       <span className="grow">Theme</span>
       <div className="switch">
         {["System", "Light", "Dark"].map((name) => (

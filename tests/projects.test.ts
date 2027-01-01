@@ -51,6 +51,16 @@ test("a press about projects holds exactly the known fields", () => {
   assert.deepEqual(pressIn(add), addition);
   assert.ok(pressIn({ ...add, name: "docs" }));
   assert.ok(pressIn(stop));
+  const setup = {
+    commandId: REQUEST,
+    kind: "change_project",
+    projectId: DOCS,
+    revision: "1",
+    linearTeams: ["Writing"],
+  };
+  const admission = { commandId: REQUEST, kind: "set_admission", projectId: DOCS, mode: "manual", maxOpen: 4 };
+  assert.ok(pressIn(setup));
+  assert.ok(pressIn(admission));
   for (const wrong of [
     { ...add, name: 1 },
     { ...add, projectId: DOCS },
@@ -58,6 +68,10 @@ test("a press about projects holds exactly the known fields", () => {
     { ...stop, revision: undefined },
     { ...stop, name: "docs" },
     { ...stop, kind: "archive_project" },
+    { ...setup, environment: "private" },
+    { ...setup, linearTeams: [] },
+    { ...admission, maxOpen: 0 },
+    { ...admission, maxOpen: 1.5 },
   ])
     assert.equal(pressIn(wrong), undefined, JSON.stringify(wrong));
 });
