@@ -309,10 +309,13 @@ async function paged(t: TestContext, state: "waiting" | "updating" = "waiting") 
     projects.run("off");
     controller.stop();
   });
-  follow(["second"]);
+  // As in the page, only the projects of the list are asked for.
+  const followList = () => follow(projects.getSnapshot().list ? ["second"] : []);
+  t.after(projects.subscribe(followList));
+  followList();
   await settle();
   const everything = () => JSON.stringify([controller.getSnapshot(), projects.getSnapshot(), [...projects.kept]]);
-  return { clock, page, controller, projects, follow, retry, settle, everything };
+  return { clock, page, controller, projects, retry, settle, everything };
 }
 const ofAll = [/"title":"Working"/, /Home/, /Secret/, /TICKET-12/, /TICKET-13/, /"projectId":"second"/];
 
@@ -370,10 +373,6 @@ test("after a refusal all that can be read comes back, and what stays refused is
   assert.equal(projects.kept.get("second")?.board, undefined);
   const asked = () => page.asked.filter((each) => each === "board of second").length;
   const before = asked();
-  // As in the page, the view opens again once the board is there.
-  const { follow } = watchBoards(controller.readProject, () => {}, clock, projects.kept);
-  t.after(() => follow([], true));
-  follow(["second"]);
   for (let ms = 0; ms < 50_000; ms += 5_000) {
     await clock.tick(5_000);
     assert.equal(controller.getSnapshot().connection.state, "shown");
@@ -424,30 +423,6 @@ test("a project that is still gone throws away again what was read in between", 
   controller.refresh();
   await settle();
   for (const word of theirs) assert.doesNotMatch(everything(), word);
-});
-
-// Why: Settings stays open during a refusal, so only the watcher itself can ask for its rows again.
-test("a row that couldn't be asked for while the page's board is read afresh is asked for soon after", async (t) => {
-  const { clock, page, controller, projects, settle } = await paged(t);
-  const own = Promise.withResolvers<undefined>();
-  let told = false;
-  page.instead = (q) => {
-    if (q.kind === "board" && !q.projectId) return own.promise as Promise<never>;
-    if (q.kind !== "projects" || told) return undefined;
-    told = true;
-    return { ok: false, problem: "login_refused" };
-  };
-  await clock.tick(5_000);
-  void projects.retry();
-  await settle();
-  assert.equal(controller.getSnapshot().connection.state, "loading");
-  await clock.tick(6_000);
-  assert.equal(projects.kept.get("second")?.board, undefined);
-  page.instead = () => undefined;
-  controller.setVisible(true);
-  await clock.tick(15_000);
-  assert.equal(controller.getSnapshot().connection.state, "shown");
-  assert.equal(projects.kept.get("second")?.board, other);
 });
 
 // Why: only a refusal takes something away. A factory that is silent leaves everything as it was.

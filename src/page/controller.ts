@@ -149,12 +149,7 @@ export interface BoardController {
     query: { kind: K; id: string },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
-  /** Undefined when it can't be asked now, or was ended here. It can be asked again soon. */
-  readProject(
-    projectId: string,
-    receive: (result: ReadResult<"board", Problem> | undefined) => void,
-    retry?: boolean,
-  ): Cancel;
+  readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
   setRestart(restart: Restart | undefined): void;
@@ -370,7 +365,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (isRefusal(problem)) {
         if (other !== undefined && problem !== "signed_out")
           refusedOthers.set(other, { problem, until: clock.now() + askAgainMs(restart, clock.now()) });
-        // Whoever asked hears nothing more. A list asks again and then gets the answer that was noted here.
+        // Whoever asked hears nothing more. The next list asks for the project again and gets what was noted here.
         return throwAway(problem, other === undefined ? query : undefined);
       }
       if (other === undefined && refused) return throwAway("login_refused", query);
@@ -389,26 +384,18 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function listRead<Q extends Extract<ReadQuery, { kind: "board" | "activity" }>>(
     query: Q,
     receive: (result: ReadResult<Q["kind"], Problem>) => void,
-    /** Hears that there is no answer because this controller didn't ask, or ended the question. */
-    unasked: () => void = () => {},
   ): Cancel {
-    if (!started || !visible || !canList() || (query.kind === "activity" && connection.state !== "shown")) {
-      const timer = clock.setTimeout(unasked, 0);
-      return () => clock.clearTimeout(timer);
-    }
+    if (!started || !visible || !canList() || (query.kind === "activity" && connection.state !== "shown"))
+      return () => {};
     const stop = read(query, (answer) => {
-      listReads.delete(end);
+      listReads.delete(cancel);
       receive(answer);
     });
     const cancel = () => {
-      listReads.delete(end);
+      listReads.delete(cancel);
       stop();
     };
-    const end = () => {
-      cancel();
-      unasked();
-    };
-    listReads.add(end);
+    listReads.add(cancel);
     return cancel;
   }
 
@@ -420,7 +407,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     if (problem === "signed_out") return reset("signed_out");
     left = {};
     // What was asked for before the refusal is thrown away, too.
-    for (const end of listReads) end();
+    for (const cancel of listReads) cancel();
     if (query) {
       clearBoardPoll();
       stopReceipts();
@@ -1016,7 +1003,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         const timer = clock.setTimeout(() => receive({ ok: false, problem }), 0);
         return () => clock.clearTimeout(timer);
       }
-      return listRead({ kind: "board", projectId, ...(retry && { retry }) }, receive, () => receive(undefined));
+      return listRead({ kind: "board", projectId, ...(retry && { retry }) }, receive);
     },
     setNumbersOpen(open) {
       numbersViews += open ? 1 : -1;
