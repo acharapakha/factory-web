@@ -80,7 +80,7 @@ export function segmentsOf(path: Path | undefined, read: CheckpointsRead = { sta
     partial,
     fresh,
     line: pathLine(path),
-    read: read.state === "read" && read.old ? "old" : read.state,
+    read: read.state === "read" ? (read.old ? "old" : "read") : "none",
     unassigned: passes?.filter((pass) => !path.parts.some((part) => isOf(part, pass))) ?? [],
   };
 }

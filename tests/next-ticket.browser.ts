@@ -99,6 +99,7 @@ const rounds=[1,2,3].map(round=>({
   reasons:[{text:"Objection "+round+" <script>"}]}
 }));
 const turns=[];
+let stepsUnreadable=mode==="unreadable-steps";
 function publish(state){
  source.update({chat:{"item-1":{state,turns:structuredClone(turns)}}},false);
 }
@@ -112,6 +113,8 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
  numbers:{attempts:[],asOf:at,older:false,spend:{priceListDate:"2026-01-01",tickets:[ticket]}}},
  intercept:async q=>{
+  if(q.kind==="checkpoints"&&stepsUnreadable)return {ok:false,problem:"no_answer"};
+  if(q.kind==="checkpoints"&&mode==="empty-steps")return {ok:true,at,value:[]};
   if(mode==="late"&&q.kind==="review")await new Promise(resolve=>window.releaseReview=resolve);
   if(q.kind==="approval"&&q.whole)return {ok:true,at,value:{...detail,change}};
  },
@@ -127,6 +130,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
 });
 window.reads=source.reads;
 window.update=kind=>{
+ if(kind==="fail-steps")stepsUnreadable=true;
  if(kind==="answer"){
   Object.assign(turns.at(-1),{answer:["<b>Waiting for review</b>","x".repeat(150)],sources:["Work status"]});
   publish("idle");
@@ -569,6 +573,38 @@ test("ticket history shows three ordered rounds within one start", async (t) => 
       assert.equal(review.includes("Review details unavailable."), round !== 3);
     }
     assert.ok(await history.evaluate((element) => element.scrollWidth <= element.clientWidth));
+  }
+});
+
+// Why: a failed read must explain the missing steps without hiding the stage.
+test("an unreadable timeline explains how to recover", async (t) => {
+  const { page, open } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 840 });
+    await open("unreadable-steps", "#ticket/item-1/0");
+    const timeline = page.getByRole("region", { name: "Run timeline" });
+    await timeline.getByText("Write", { exact: true }).waitFor();
+    await timeline.getByText("Couldn't read the agents' steps. Try again or update the board.").waitFor();
+    assert.equal(await timeline.getByText("The agents haven't reported any steps yet.").count(), 0);
+  }
+});
+
+// Why: an empty timeline can report no steps until a failed refresh makes them unknown.
+test("an empty timeline explains when a refresh fails", async (t) => {
+  const { page, open } = await setup(t);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto("about:blank");
+    await open("empty-steps", "#ticket/item-1/0");
+    const timeline = page.getByRole("region", { name: "Run timeline" });
+    await timeline.getByText("Write", { exact: true }).waitFor();
+    await timeline.getByText("The agents haven't reported any steps yet.").waitFor();
+    const unreadable = timeline.getByText("Couldn't read the agents' steps. Try again or update the board.");
+    assert.equal(await unreadable.count(), 0);
+    await update(page, "fail-steps");
+    await unreadable.waitFor({ timeout: 10_000 });
+    await timeline.getByText("Write", { exact: true }).waitFor();
+    assert.equal(await timeline.getByText(/reported/).count(), 0);
   }
 });
 

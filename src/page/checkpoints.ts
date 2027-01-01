@@ -24,7 +24,7 @@ export interface CheckpointsView {
 
 /** Nothing unless the factory gave an answer. `run` is the run at work, as far as anyone knows it now. */
 export function checkpointsOf(read: CheckpointsRead, run: string | undefined): CheckpointsView | undefined {
-  if (read.state === "none") return undefined;
+  if (read.state !== "read") return undefined;
   const visits = read.visits.map(({ traversalId, stageId, startedAt, endedAt, checkpoints }) => ({
     key: traversalId,
     name: stageId === null ? "Unknown part" : (stageName(stageId) ?? `Step “${stageId}”`),

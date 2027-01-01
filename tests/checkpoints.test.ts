@@ -30,7 +30,7 @@ test("a step is present only while the run that told it is at work", () => {
   );
 });
 
-test("every visit stays on the timeline, and an answer that never came says nothing", () => {
+test("the checkpoint view keeps every visit from a successful read", () => {
   const first = visit("v1", "implement", "run-a", [[60, "Reading"]], 50);
   const review = visit("v2", "review", "run-b", [], 40);
   const again = visit("v3", "implement", "run-c", []);
@@ -78,7 +78,7 @@ test("the page asks while the agent works and is in sight, and keeps the last an
   assert.equal(asked(), 0);
   controller.setItemId("item-1");
   await flush();
-  assert.deepEqual([asked(), state()], [1, { state: "none" }]);
+  assert.deepEqual([asked(), state()], [1, { state: "unreadable" }]);
   await clock.tick(55_000);
   assert.equal(asked(), 1, "a factory without an answer is not asked all the time");
   source.update({ checkpoints: { "item-1": visits } }, false);
@@ -95,7 +95,7 @@ test("the page asks while the agent works and is in sight, and keeps the last an
   source.update({ checkpoints: {} }, false);
   controller.setVisible(true);
   await flush();
-  assert.deepEqual([asked(), state()], [4, old]);
+  assert.deepEqual([asked(), state()], [4, { ...old, failed: true }]);
   source.update({ board: board("failed"), checkpoints: { "item-1": visits } }, false);
   source.advance(5_000);
   await clock.tick(5_000);

@@ -3,13 +3,14 @@ import type { Visits } from "../reads.ts";
 import type { Clock, TimerHandle } from "./controller.ts";
 import type { ReadResult } from "./source.ts";
 
-/** The last answer stays when no new one comes, and is then `old`. Without any, the page says nothing. */
+/** The last successful answer stays when a read fails, and is then `old`. */
 export type CheckpointsRead =
-  | { readonly state: "none" }
+  | { readonly state: "none" | "unreadable" }
   | {
       readonly state: "read";
       readonly visits: Visits;
       readonly old: boolean;
+      readonly failed?: true;
       readonly at?: string;
       readonly over?: true;
     };
@@ -47,7 +48,7 @@ export function checkpointReads({ clock, read, kept, changed }: Around) {
     cancel = read(itemId, (answer) => {
       cancel = undefined;
       if (answer.ok) state = { state: "read", visits: answer.value, at: answer.at, old: false };
-      else if (state.state === "read") state = { ...state, old: true };
+      else state = state.state === "read" ? { ...state, old: true, failed: true } : { state: "unreadable" };
       if (!over && (!answer.ok || run !== undefined))
         timer = clock.setTimeout(ask, answer.ok ? EVERY_MS : AFTER_FAILURE_MS);
       changed();
