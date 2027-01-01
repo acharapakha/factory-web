@@ -221,7 +221,9 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
         const { version: _, versionAt: __, versionUnread: ___, updating: ____, ...others } = now;
         now = others;
       }
-      set(list.state === "listed" ? { awaitingList: [], adding: addingListed(now.adding, list.rows) } : {});
+      // An answer without a list names no project either.
+      const adding = addingListed(now.adding, list.state === "listed" ? list.rows : []);
+      set({ adding, ...(list.state === "listed" && { awaitingList: [] }) });
       board.setProjects(now.list);
     } else {
       const problem = answer.ok ? "no_answer" : answer.problem;

@@ -334,10 +334,23 @@ test("a missing project takes every list away, but not the owner's own request f
   assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
   forgets();
   // A list without any project takes the name of the added one away, too.
-  await listed(row({ requestId, projectId: DOCS, name: "told" }));
-  await listed();
-  assert.match(JSON.stringify(store.getSnapshot().adding), /taken/);
-  assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /told/);
+  const other = row({ requestId: "another", name: "other", state: "setting_up" });
+  for (const projects of [
+    { state: "listed", rows: [] },
+    { state: "listed", rows: [other] },
+    { state: "not_for_login" },
+  ] as const) {
+    await listed(row({ requestId, projectId: DOCS, name: "told" }));
+    assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
+    source.update({ projects });
+    void store.retry();
+    await setImmediate();
+    assert.match(JSON.stringify(store.getSnapshot().adding), /taken/);
+    assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /told/, JSON.stringify(projects));
+  }
+  // The request itself can be all that the list has. What it says of that stays.
+  await listed(row({ requestId, name: "told", state: "setting_up" }));
+  assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
 });
 
 const listing = (rows: readonly object[]) => ({
