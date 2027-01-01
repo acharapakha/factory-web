@@ -19,7 +19,15 @@ export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot;
   const visits = told?.last ? [...told.earlier, told.last] : [];
   const history = state.runHistory?.ok && state.runHistory.value;
   const hasRuns = history && history.runs.length > 0;
-  if (!hasRuns && !path && !visits.length && !card?.saying && !state.runHistory) return null;
+  let stepsNote: string | undefined;
+  if (state.checkpoints.state === "unreadable") {
+    stepsNote = "Couldn't read the agents' steps. Try again or update the board.";
+  } else if (told && !card?.saying && !visits.some((visit) => visit.steps.length > 0)) {
+    stepsNote = told.old
+      ? "No steps had been reported when the timeline was last read."
+      : "The agents haven't reported any steps yet.";
+  }
+  if (!path && !visits.length && !card?.saying && !state.runHistory && !stepsNote) return null;
   const present = told?.now ? told.last?.steps.at(-1) : undefined;
   // The top of the page has the sentence about the state, and several parts can share one.
   const said = new Set([card?.says]);
@@ -137,6 +145,7 @@ export function Timeline({ state, item: { card, run } }: { state: BoardSnapshot;
           {state.runHistory && <p className="small">{history ? "No runs recorded." : "Run history unavailable."}</p>}
         </>
       )}
+      {stepsNote && <p>{stepsNote}</p>}
     </section>
   );
 }

@@ -78,7 +78,7 @@ test("the page asks while the agent works and is in sight, and keeps the last an
   assert.equal(asked(), 0);
   controller.setItemId("item-1");
   await flush();
-  assert.deepEqual([asked(), state()], [1, { state: "none" }]);
+  assert.deepEqual([asked(), state()], [1, { state: "unreadable" }]);
   await clock.tick(55_000);
   assert.equal(asked(), 1, "a factory without an answer is not asked all the time");
   source.update({ checkpoints: { "item-1": visits } }, false);
