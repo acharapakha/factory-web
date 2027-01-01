@@ -9,16 +9,19 @@ import { canStart, startOf } from "../board/model.ts";
 
 export type RunAction = Extract<TicketAction, { kind: "resume" | "cancel" | "start" }>;
 type WishAction =
-  RunAction | Extract<TicketAction, { kind: "stop" }> | { kind: "instruct"; runId: string; revision: string };
+  | RunAction
+  | Extract<TicketAction, { kind: "stop" | "take_over" }>
+  | { kind: "instruct"; runId: string; revision: string };
 
 export interface TicketCommand {
   label: string;
   action: WishAction | { kind: "review" } | { kind: "pull"; url: string };
   disabled?: boolean;
+  reason?: string;
 }
 
 export type Ticket = { key: string; itemId?: string };
-export type Wish = { ticket: Ticket; action: WishAction };
+export type Wish = { ticket: Ticket; action: WishAction; offered: (state: BoardSnapshot, onBoard: boolean) => boolean };
 export type Pending = { action: WishAction; take: () => void };
 
 export function canRestart(state: BoardSnapshot, card: Card, onBoard: boolean, fresh: boolean) {
@@ -59,6 +62,24 @@ export function stopButton({ sent }: BoardSnapshot, fresh: boolean, { itemId, ru
   return { action, stopping, label, disabled: !!stopping || !fresh || busyFor(sent, itemId)(action) };
 }
 
+export function takeoverButton(state: BoardSnapshot, fresh: boolean, itemId: string, status: string) {
+  if (state.connection.state !== "shown" || ["delivered", "closed", "taken_over"].includes(status)) return;
+  const action = { kind: "take_over", itemId } as const;
+  const last = state.sent[actionKey(action)];
+  const reason = !fresh
+    ? "Wait for a fresh board."
+    : !state.connection.board.operations?.includes("TakeOverWork")
+      ? "The factory does not offer takeover here."
+      : status === "unknown"
+        ? "The ticket’s current state is unknown."
+        : last?.outcome === "sending" || last?.outcome.state === "accepted" || last?.outcome.state === "done"
+          ? "Waiting for the handoff."
+          : busyFor(state.sent, itemId)(action)
+            ? "Wait for the current action to finish."
+            : undefined;
+  return { action, reason };
+}
+
 export function ticketCommands(state: BoardSnapshot, { key, itemId }: Ticket, onBoard: boolean): TicketCommand[] {
   const { connection, now } = state;
   if (connection.state !== "shown") return [];
@@ -73,6 +94,14 @@ export function ticketCommands(state: BoardSnapshot, { key, itemId }: Ticket, on
   const { card, open } = itemOf(board, itemId, now, fresh);
   const rows: TicketCommand[] = [];
   if (open.length) rows.push({ label: "Review the change…", action: { kind: "review" } });
+  const status = board.items.find((row) => row.status.itemId === itemId)?.status.status;
+  const takeover = status && takeoverButton(state, fresh, itemId, status);
+  if (takeover)
+    rows.push({
+      label: "Take over…",
+      action: takeover.action,
+      ...(takeover.reason && { disabled: true, reason: takeover.reason }),
+    });
   if (!card) return rows;
   const writer = writerFor(state, card);
   if (writer && !askedOn(board, itemId))

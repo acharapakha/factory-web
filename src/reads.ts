@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
-import { changeText } from "@acharapakha/factory-client/words";
+import { changeText, type TakeoverActor } from "@acharapakha/factory-client/words";
 import { canTakeOver, type Outcome, outcomeOf } from "./actions.ts";
 import { chatClient } from "./chat.ts";
 import { UNSEEN } from "./page/visible-text.ts";
@@ -153,6 +153,7 @@ export type Research =
       Record<Exclude<keyof Report, "references">, Lines>
     >);
 export interface Board {
+  readonly takeoverActors?: Readonly<Record<string, TakeoverActor>>;
   /** The installed client can ask which controls a run offers. */
   readonly runTools?: true;
   /** The operations offered to this caller in this project. Missing if the check failed. */
@@ -776,7 +777,23 @@ export function boardReads(
       const onWorkListOpenCount = (shown: number, total: number) => {
         hidden = shown < total;
       };
-      const { items, next } = await read(signal, (signal) => client.listWork({}, { signal, onWorkListOpenCount }));
+      let actors: readonly (TakeoverActor | undefined)[] = [];
+      const { items, next } = await read(signal, (signal) =>
+        client.listWork(
+          {},
+          {
+            signal,
+            onWorkListOpenCount,
+            onTakeoverActors: (found) => {
+              actors = found;
+            },
+          },
+        ),
+      );
+      const taken = items.flatMap(({ status }, index) => {
+        const actor = actors[index];
+        return status.status === "taken_over" && actor ? [[status.itemId, actor] as const] : [];
+      });
       const [open, asked, own, starts, checkpoints, offered, agentSignals] = await Promise.all([
         approvals(signal),
         questions(items, signal),
@@ -791,6 +808,7 @@ export function boardReads(
         asOf,
         items,
         older: next !== undefined || hidden,
+        ...(taken.length > 0 && { takeoverActors: Object.fromEntries(taken) }),
         ...(runs && { runTools: true }),
         ...open,
         ...asked,

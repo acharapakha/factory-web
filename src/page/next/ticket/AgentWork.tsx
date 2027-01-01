@@ -12,7 +12,7 @@ export function AgentWorkStatus({
   work: AgentWork;
   /** The card whose own sentences already stand beside this. */
   told?: Card;
-  controls?: (runId: string, name: string) => ReactNode;
+  controls?: (runId: string, name: string, phase: string) => ReactNode;
 }) {
   if (work.state === "unknown") return <span className="agentWork muted">{UNKNOWN_WORK}</span>;
   if (work.state === "idle") {
@@ -29,7 +29,7 @@ export function AgentWorkStatus({
     <span className="agentWork">
       {work.agents.map(({ runId, phase, report, reportAge, activeAge, quiet }, index) => {
         const name = work.agents.length > 1 ? `Agent ${index + 1}` : "Agent";
-        const buttons = controls?.(runId, name);
+        const buttons = controls?.(runId, name, phase);
         const status = activeAge
           ? `The agent is alive, last active ${activeAge}.`
           : PREPARING.includes(phase) || phase === "attached"

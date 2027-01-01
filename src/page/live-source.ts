@@ -14,6 +14,7 @@ function pathFor(query: ReadQuery) {
       return isId(query.approvalId) ? `/data/${query.whole ? "whole" : "approvals"}/${query.approvalId}` : undefined;
     case "manual":
     case "run-actions":
+    case "takeover":
     case "chat":
     case "research":
     case "run-history":

@@ -8,7 +8,7 @@ import { navigate } from "../navigation.ts";
 import { summary } from "../overview/summary.ts";
 import { type Glyph, Icon } from "../ui/Icon.tsx";
 import { type here, pageName } from "./keys.ts";
-import { type TicketCommand, ticketCommands, type Wish } from "./ticket-commands.ts";
+import { offered, type TicketCommand, ticketCommands, type Wish } from "./ticket-commands.ts";
 import { type Destination, destinations, resolve } from "./tickets.ts";
 import "./Commands.css";
 
@@ -83,6 +83,7 @@ interface Result {
   ticket?: Destination;
   action?: TicketCommand["action"];
   disabled?: boolean;
+  reason?: string;
   run: (state: BoardSnapshot) => void;
 }
 
@@ -194,7 +195,11 @@ function results({ state, place, onBoard, setWish, ticket }: Props, entries: Res
           );
         }
         if (!same) navigate(hash);
-        setWish({ ticket, action });
+        setWish({
+          ticket,
+          action,
+          offered: (state, onBoard) => offered(ticketCommands(state, ticket, onBoard), action),
+        });
       },
     }));
   }
@@ -305,7 +310,10 @@ function Palette(props: Props) {
                   onClick={() => choose(item)}
                 >
                   <Icon name={item.icon} />
-                  <span className="grow">{item.label}</span>
+                  <span className="grow">
+                    {item.label}
+                    {item.reason && <small> · {item.reason}</small>}
+                  </span>
                   {item.hint && <kbd>{item.hint}</kbd>}
                 </button>
               );

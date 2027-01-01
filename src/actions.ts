@@ -1,9 +1,15 @@
 // What the owner can do on the board, each as one command of the factory's API.
 import { randomUUID } from "node:crypto";
-import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
+import { ApiError, type CallOptions, createClient } from "@acharapakha/factory-client/sdk";
+import {
+  resumeTakenOverConversation,
+  TAKEOVER_DETAILS_UNAVAILABLE,
+  type TakeoverDetails,
+} from "@acharapakha/factory-client/words";
 import { chatClient } from "./chat.ts";
 import { isEnvironmentChange } from "./environment.ts";
 import { type Version, versionIn } from "./new-version.ts";
+import { writeUnseen } from "./page/visible-text.ts";
 import { type Opened, runClient } from "./run-actions.ts";
 
 /** What the owner does with the work of one project. */
@@ -103,10 +109,15 @@ export interface Press<A extends Action = Action> {
 }
 
 export type AddField = Exclude<keyof AddProject, "kind">;
-/** The folders of the work that the factory keeps for the owner, and until when. */
-interface Kept {
-  readonly paths: readonly string[];
-  readonly until: string;
+type KeptFolder = Pick<TakeoverDetails["folders"][number], "path" | "until" | "resumeCommand"> & {
+  readonly copyPath?: false;
+};
+export interface Handoff {
+  readonly details?: Pick<TakeoverDetails, "actor" | "at" | "branch" | "pullRequest"> & {
+    readonly folders: readonly KeptFolder[];
+  };
+  readonly folders?: readonly KeptFolder[];
+  readonly waiting?: true;
 }
 export type Outcome =
   | {
@@ -114,7 +125,6 @@ export type Outcome =
       readonly itemId?: string;
       readonly turnId?: string;
       readonly already?: true;
-      readonly kept?: Kept;
       readonly opened?: Opened;
       /** What the factory says of its update after a choice. */
       readonly version?: Version;
@@ -271,20 +281,8 @@ type Client = ReturnType<typeof createClient>;
 type SteerTarget = Extract<Parameters<Client["submitSteer"]>[1]["payload"], { variant: "direct" }>["target"];
 type Receipt = Awaited<ReturnType<Client["getCommand"]>>;
 
-// An engine can advertise the operation before the installed client can send it.
-interface TakeOverClient {
-  takeOverWork(
-    itemId: string,
-    body: {
-      commandId: Receipt["commandId"];
-      schemaId: "urn:factory:work:TakeOverWork:1";
-      payload: Record<string, never>;
-    },
-    call: { timeoutMs: number; onKeptFolder: (path: string, until: string) => void },
-  ): Promise<Receipt>;
-}
-export function canTakeOver(client: Client): client is Client & TakeOverClient {
-  return "takeOverWork" in client && typeof client.takeOverWork === "function";
+export function canTakeOver(client: Client): boolean {
+  return typeof client.takeOverWork === "function";
 }
 
 class Refused extends Error {
@@ -320,6 +318,51 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   const call = { timeoutMs: WITHIN_MS };
   /** Presses on their way. The same press sent again meanwhile waits for the same answer. */
   const underWay = new Map<string, Promise<Outcome>>();
+  // Keep owner-only handoff data in this project's server process for page reloads.
+  const handoffs = new Map<string, Handoff | { commandId: Receipt["commandId"] }>();
+  const takingOver = new Set<string>();
+
+  function keepHandoff(itemId: string, handoff: Handoff | { commandId: Receipt["commandId"] }) {
+    handoffs.set(itemId, handoff);
+    if (handoffs.size > 100) {
+      const oldest = handoffs.keys().next().value;
+      if (oldest !== undefined) handoffs.delete(oldest);
+    }
+  }
+
+  async function takeover(itemId: string): Promise<Handoff> {
+    if (takingOver.has(itemId)) return { waiting: true };
+    let saved = handoffs.get(itemId);
+    if (!saved) return {};
+    if ("commandId" in saved) {
+      const { commandId } = saved;
+      takingOver.add(itemId);
+      try {
+        const receipt = await earlier(commandId).catch(() => null);
+        if (receipt === null) return { waiting: true };
+        if (
+          receipt?.commandId !== commandId ||
+          receipt.projectId !== login.projectId ||
+          receipt.operationName !== OPERATIONS.take_over
+        ) {
+          handoffs.delete(itemId);
+          return {};
+        }
+        if (receipt.disposition === "accepted") return { waiting: true };
+        handoffs.delete(itemId);
+        if (receipt.disposition !== "applied") return {};
+        await askTakeover(commandId, itemId).catch(() => undefined);
+        saved = handoffs.get(itemId);
+        if (!saved || "commandId" in saved) return {};
+      } finally {
+        takingOver.delete(itemId);
+      }
+    }
+    const folders = (saved.details?.folders ?? saved.folders ?? []).filter(
+      ({ until }) => Date.parse(until) > Date.now(),
+    );
+    return saved.details ? { details: { ...saved.details, folders } } : { folders };
+  }
 
   /** What the factory already stored for this press. */
   const earlier = (commandId: string) =>
@@ -398,8 +441,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
 
   async function send(
     commandId: Receipt["commandId"],
-    action: Exclude<Action, AddProject | OpenFolder | ChooseVersion | OwnAction>,
-    onKeptFolder: (path: string, until: string) => void,
+    action: Exclude<Action, AddProject | OpenFolder | ChooseVersion | OwnAction | { kind: "take_over" }>,
   ): Promise<Receipt> {
     switch (action.kind) {
       case "ask": {
@@ -412,14 +454,6 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
           call,
         );
       }
-      case "take_over":
-        await requireOperations(OPERATIONS.take_over);
-        if (!canTakeOver(client)) throw new Refused("unsupported");
-        return client.takeOverWork(
-          action.itemId,
-          { commandId, schemaId: "urn:factory:work:TakeOverWork:1", payload: {} },
-          { timeoutMs: 180_000, onKeptFolder },
-        );
       case "stop":
         await requireOperations(OPERATIONS.stop);
         return client.stopWork(
@@ -573,9 +607,88 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     }
   }
 
+  async function askTakeover(commandId: Receipt["commandId"], itemId: string, timeoutMs = WITHIN_MS) {
+    let details: Handoff["details"];
+    const folders: KeptFolder[] = [];
+    function folder(path: string, until: string, resumeCommand?: string): KeptFolder {
+      return {
+        path,
+        until,
+        ...(writeUnseen(path) !== path && { copyPath: false as const }),
+        ...(resumeCommand &&
+          writeUnseen(path) === path &&
+          writeUnseen(resumeCommand) === resumeCommand && { resumeCommand }),
+      };
+    }
+    const options: CallOptions = {
+      timeoutMs,
+      onTakeoverDetails: ({ actor, at, branch, pullRequest, folders }) => {
+        details = {
+          actor,
+          at,
+          branch,
+          pullRequest,
+          folders: folders.map(({ path, until, resumeCommand }) => folder(path, until, resumeCommand)),
+        };
+      },
+      onKeptFolder: (path, until, conversation) => {
+        folders.push(
+          folder(path, until, conversation && resumeTakenOverConversation(path, conversation.program, conversation.id)),
+        );
+      },
+    };
+    const receipt = await client.takeOverWork(
+      itemId,
+      { commandId, schemaId: "urn:factory:work:TakeOverWork:1", payload: {} },
+      options,
+    );
+    if (
+      receipt.operationName === OPERATIONS.take_over &&
+      receipt.disposition === "applied" &&
+      (details || folders.length)
+    ) {
+      keepHandoff(itemId, details ? { details } : { folders });
+    }
+    return receipt;
+  }
+
+  async function takeOver(commandId: Receipt["commandId"], itemId: string): Promise<Outcome> {
+    if (takingOver.has(itemId)) return { state: "refused", code: "busy", reason: "takeover_under_way" };
+    takingOver.add(itemId);
+    try {
+      await requireOperations(OPERATIONS.take_over);
+      if (!canTakeOver(client)) throw new Refused("unsupported");
+      let receipt = await askTakeover(commandId, itemId, 180_000);
+      if (receipt.operationName !== OPERATIONS.take_over) return { state: "refused", code: "IDEMPOTENCY_CONFLICT" };
+      if (receipt.disposition === "accepted") {
+        const settled = await client.awaitDisposition(commandId, { timeoutMs: SETTLE_MS }).catch(() => undefined);
+        if (!settled || !("projectId" in settled) || settled.disposition === "accepted") {
+          keepHandoff(itemId, { commandId });
+          return { state: "accepted" };
+        }
+        receipt = settled;
+        if (receipt.operationName !== OPERATIONS.take_over) return { state: "refused", code: "IDEMPOTENCY_CONFLICT" };
+        // The receipt confirms the stop and takeover. Send the same command only to recover its handoff.
+        if (receipt.disposition === "applied") await askTakeover(commandId, itemId).catch(() => undefined);
+      }
+      return outcomeOf(receipt);
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.problem.code === "POLICY_STORE_UNAVAILABLE" &&
+        error.problem.title === TAKEOVER_DETAILS_UNAVAILABLE
+      )
+        return { state: "done" };
+      throw error;
+    } finally {
+      takingOver.delete(itemId);
+    }
+  }
+
   async function carryOut({ commandId: given, action }: Press): Promise<Outcome> {
     const commandId = given as Receipt["commandId"];
     try {
+      if (action.kind === "take_over") return await takeOver(commandId, action.itemId);
       if (action.kind === "add_project") return await add(commandId, action);
       if (action.kind === "choose_version") {
         const { answer } = await client.chooseNewVersion({ requestId: commandId, choice: action.choice }, call);
@@ -614,18 +727,14 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
         if (answer.runId !== runId) return { state: "unknown" };
         return { state: "done", opened: { editor: answer.editor, warning: answer.warning } };
       }
-      let kept: Kept | undefined;
-      let receipt = await send(commandId, action, (path, until) => {
-        kept = { paths: [...(kept?.paths ?? []), path], until };
-      });
+      let receipt = await send(commandId, action);
       if (receipt.operationName !== OPERATIONS[action.kind]) return { state: "refused", code: "IDEMPOTENCY_CONFLICT" };
       if (receipt.disposition === "accepted" && action.kind !== "change_project") {
         const settled = await client.awaitDisposition(commandId, { timeoutMs: SETTLE_MS }).catch(() => undefined);
         if (!settled || !("projectId" in settled)) return { state: "accepted" };
         receipt = settled;
       }
-      const outcome = outcomeOf(receipt);
-      return kept && outcome.state === "done" ? { ...outcome, kept } : outcome;
+      return outcomeOf(receipt);
     } catch (error) {
       if (error instanceof Refused)
         return { state: "refused", code: error.code, ...(error.fields && { fields: error.fields }) };
@@ -636,7 +745,7 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     }
   }
 
-  return (press: Press): Promise<Outcome> => {
+  const act = (press: Press): Promise<Outcome> => {
     const key = JSON.stringify(press);
     const running = underWay.get(key);
     if (running) return running;
@@ -644,4 +753,5 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
     underWay.set(key, answer);
     return answer;
   };
+  return Object.assign(act, { takeover });
 }
