@@ -122,6 +122,11 @@ export function App({ controller, projects }: { controller: BoardController; pro
     (overview && connection.state === "shown" && !!connection.board.items.length);
   useEffect(() => controller.setQueueOpen(wantQueue), [controller, wantQueue]);
   const choices = options(list, page.page);
+  // Without a first project each read of the board is refused, which takes the list away until it is read again. The
+  // form for the project stays meanwhile, with what is typed in it.
+  const [firstRun, keepFirstRun] = useState(false);
+  const noProject = list?.state === "listed" && !choices.length;
+  if (list && firstRun !== noProject) keepFirstRun(noProject);
   // Keep the result through the first board answer, only for this visit to the page.
   const [settingUp, keepSetup] = useState<typeof page>();
   useEffect(() => {
@@ -187,7 +192,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const naming = !known && !list && !problem;
   const name = known ?? (naming ? "Project" : current || "Choose project");
 
-  const first = !missing && !settings && (settingUp === page || (list?.state === "listed" && !choices.length));
+  const first = !missing && !settings && (settingUp === page || (firstRun && (!!list || !board)));
   const global = settings || first;
   const selected = full || missing || first ? undefined : page.page;
   const all = !global && page.choices.all === "1";

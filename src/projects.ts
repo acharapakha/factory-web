@@ -73,7 +73,9 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
       const answer = await client.getNewVersion({ timeoutMs: VERSION_WITHIN_MS });
       return { version: versionIn(answer, operations.includes("ChooseNewVersion")) };
     } catch (error) {
-      return error instanceof ApiError && error.problem.code === "access_denied" ? {} : { version: null };
+      const code = error instanceof ApiError ? error.problem.code : undefined;
+      if (code === "unauthenticated") throw error;
+      return code === "access_denied" ? {} : { version: null };
     }
   }
 
@@ -85,6 +87,8 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
       const asked = version(operations).then((answer) => {
         newer = answer;
       });
+      // It can fail while the list is still on its way. It is awaited after it in any case.
+      asked.catch(() => {});
       const projects = await listed(operations, authorizedChoices).finally(() => asked);
       return { ...projects, ...newer };
     } catch (error) {
@@ -181,7 +185,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
       project = await open(isControl ? action.projectId : shown);
     } catch (error) {
       if (!(error instanceof ReadFailed)) throw error;
-      return NOT_SENT;
+      return error.problem === "login_refused" ? { state: "refused", code: "unauthenticated" } : NOT_SENT;
     }
     if (!project) return undefined;
     const outcome = await project.act(press);

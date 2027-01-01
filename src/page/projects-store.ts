@@ -15,7 +15,7 @@ import {
   canAsk,
   controlAnswered,
 } from "./project-presses.ts";
-import { namesProject, oldAt, outdated, unready, unsent } from "./project-words.ts";
+import { oldAt, outdated, unready, unsent } from "./project-words.ts";
 import { askAgainMs, isLate, type Restart } from "./silence.ts";
 import {
   type FactorySource,
@@ -149,18 +149,9 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     board.setProjects(undefined);
     set({});
   }
-  /** Without a first project every board read is refused. The page where one is asked for must stay. */
-  const holdsNoProject = () =>
-    now.list?.state === "listed" &&
-    !namesProject(now.list) &&
-    !now.version?.waitingFor.length &&
-    now.control.state === "none" &&
-    !kept.size;
   board.onRefusal((problem) => {
     // While the login is refused nothing is kept here, and the question about the update goes on.
     if (mode === "refused" && problem !== "signed_out") return;
-    // Also then a list that was asked for before the refusal is for nobody.
-    if (problem === "no_project" && holdsNoProject()) return void poll();
     // A request is the owner's own. That a project is missing says nothing about it, but a refused login ends it.
     clear(problem !== "signed_out", problem === "no_project" ? addingAlone(now.adding) : EMPTY.adding);
     if (mode === "page" && problem !== "signed_out") timer = setTimeout(poll, 0);

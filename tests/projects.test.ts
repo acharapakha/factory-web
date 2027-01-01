@@ -62,6 +62,14 @@ test("a press about projects holds exactly the known fields", () => {
     assert.equal(pressIn(wrong), undefined, JSON.stringify(wrong));
 });
 
+const REFUSED_LOGIN = {
+  type: "urn:factory:problem:unauthenticated",
+  title: "unauthenticated",
+  status: 401,
+  code: "unauthenticated",
+  retryable: false,
+  correlationId: "request-1",
+};
 /** A factory that answers each call by its path. */
 async function factory(t: TestContext, answers: (path: string) => object | undefined | Promise<object>) {
   const asked: string[] = [];
@@ -69,8 +77,11 @@ async function factory(t: TestContext, answers: (path: string) => object | undef
     asked.push(url);
     const body = await answers(url);
     if (!body) return response.destroy();
+    const refused = body === REFUSED_LOGIN;
     response
-      .writeHead(url.endsWith("/project-requests") ? 202 : 200, { "Content-Type": "application/json" })
+      .writeHead(refused ? 401 : url.endsWith("/project-requests") ? 202 : 200, {
+        "Content-Type": refused ? "application/problem+json" : "application/json",
+      })
       .end(JSON.stringify(body));
   }).listen(0, "127.0.0.1");
   t.after(() => {
@@ -289,37 +300,41 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   assert.equal(store.getSnapshot().list, undefined);
 });
 
-// Why: without a first project each read of the board says that there is none. A request for one must outlive that.
-test("a missing project takes every list with a project away, but not a request for the first one", async () => {
+// Why: a name that the factory told can stand in any list and in the result of a request, also before a project is there.
+test("a missing project takes every list away, but not the owner's own request for a project", async (t) => {
   const source = scenarioSource({
     initial: { board: { ok: false, problem: "no_answer" }, projects: { state: "listed", rows: [] } },
     act: async () => ({ state: "unknown" }),
   });
   const board = beside();
   const store = createProjectsStore(source, board);
+  t.after(() => store.run("off"));
+  const listed = async (...rows: ProjectRow[]) => {
+    source.update({ projects: { state: "listed", rows } });
+    void store.retry();
+    await setImmediate();
+  };
   store.run("page");
   await setImmediate();
   store.add(addition.action);
   await setImmediate();
   board.refused("no_project");
-  assert.equal(store.getSnapshot().adding.state, "unknown");
-  source.update({ projects: { state: "listed", rows: [row({ projectId: DOCS })] } });
-  void store.retry();
-  await setImmediate();
-  assert.equal(store.getSnapshot().list?.state, "listed");
-  board.refused("no_project");
   assert.equal(store.getSnapshot().list, undefined);
   assert.equal(store.getSnapshot().adding.state, "unknown");
-  // What the factory said of the request goes. The next list says it again.
   const requestId = (store.getSnapshot().adding as { press: Press }).press.commandId;
-  source.update({ projects: { state: "listed", rows: [row({ requestId, projectId: DOCS, name: "told" })] } });
-  void store.retry();
-  await setImmediate();
+  const forgets = () => {
+    board.refused("no_project");
+    assert.match(JSON.stringify(store.getSnapshot().adding), /taken/);
+    assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /told/);
+  };
+  await listed(row({ requestId, name: "told", state: "setting_up" }));
   assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
-  board.refused("no_project");
-  assert.match(JSON.stringify(store.getSnapshot().adding), /taken/);
-  assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /told/);
-  store.run("off");
+  forgets();
+  // The request ended well, and its project is gone from the next list.
+  await listed(row({ requestId, projectId: DOCS, name: "told" }));
+  await listed();
+  assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
+  forgets();
 });
 
 const listing = (rows: readonly object[]) => ({
@@ -406,6 +421,22 @@ test("only a project that the factory lists is stopped, and as itself", async (t
   const sent = asked.filter((path) => path.startsWith("/v1/projects/"));
   assert.ok(sent.length > 0 && sent.every((path) => path.includes(DOCS)));
 });
+
+// Why: the page throws everything away only if it hears of the refusal as one.
+for (const refusing of ["/v1/capabilities", "/v1/instance/new-version"])
+  test(`a login refused at ${refusing} is told as one, to a read of the list and to a press`, async (t) => {
+    t.mock.method(console, "error", () => {});
+    const { login } = await factory(t, (path) => {
+      if (path.startsWith(refusing)) return REFUSED_LOGIN;
+      return path.startsWith("/v1/capabilities")
+        ? { versions, authorizedChoices: [SHOP], operations: ["ListInstanceProjects", "GetNewVersion"] }
+        : listing([]);
+    });
+    const { act, list } = boardProjects(login, 0);
+    const stop = { commandId: "press-1", action: { kind: "stop_project", projectId: DOCS, revision: "1" } } as const;
+    assert.deepEqual(await act(stop, SHOP), { state: "refused", code: "unauthenticated" });
+    await assert.rejects(list(), { problem: "login_refused" });
+  });
 
 test("a press whose project can't be looked up was never sent", async (t) => {
   t.mock.method(console, "error", () => {});

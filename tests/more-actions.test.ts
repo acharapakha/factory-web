@@ -88,6 +88,8 @@ test("project capabilities guard the commands even on a direct post", async (t) 
     api.control.operations = operations.filter((op) => op !== missing);
     assert.deepEqual(await act({ commandId: action.kind, action }), { state: "refused", code: "unsupported" });
   }
+  api.control.refuseLogin = true;
+  assert.deepEqual(await act({ commandId: "stop", action: stop }), { state: "refused", code: "unauthenticated" });
   assert.equal(api.calls.length, 0);
 });
 

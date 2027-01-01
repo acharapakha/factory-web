@@ -325,7 +325,10 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
   }
 
   async function requireOperations(...needed: string[]) {
-    const available = await client.getProjectCapabilities(call).catch(() => undefined);
+    const available = await client.getProjectCapabilities(call).catch((error: unknown) => {
+      if (error instanceof ApiError && error.problem.code === "unauthenticated") throw error;
+      return undefined;
+    });
     if (!available || available.projectId !== login.projectId) throw new Refused("not_sent");
     if (!needed.every((op) => available.operations.includes(op))) throw new Refused("unsupported");
   }

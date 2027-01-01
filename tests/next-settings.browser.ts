@@ -245,6 +245,25 @@ test("first run keeps the draft, corrects a refusal, retries a lost reply and op
   await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
 });
 
+// Why: without a first project each read of the board is refused. That takes away what the factory told, not the form.
+test("a refusal on a first run hides the project being set up and keeps what is typed", async (t) => {
+  const row = { requestId: "request-1", name: "secret", state: "setting_up" } as const;
+  const { page, button, base, data, fits } = await setup(t, 400, [row]);
+  await page.goto(base);
+  await page.getByText("secret").first().waitFor();
+  await button("Add project").click();
+  await page.getByLabel("Repository").fill("acme/docs");
+  data.failed = true;
+  await page.clock.fastForward(60_000);
+  await page.getByText("secret").first().waitFor({ state: "detached" });
+  assert.equal(await page.getByLabel("Repository").inputValue(), "acme/docs");
+  await fits();
+  data.failed = false;
+  await page.clock.fastForward(5_000);
+  await page.getByText("secret").first().waitFor({ state: "attached" });
+  assert.equal(await page.getByLabel("Repository").inputValue(), "acme/docs");
+});
+
 // Why: a list change invalidates an open confirmation and cannot settle a lost stop. Only its project receipt can.
 test("a project press stays with its revision and receipt through list changes", async (t) => {
   const rows: ProjectRow[] = [shop, docs];
