@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
-import type { Numbers } from "../src/reads.ts";
+import type { Board, Numbers } from "../src/reads.ts";
 import { openBrowser } from "./browser.ts";
 import { itemRow, sampleBoard } from "./examples.ts";
 import { scenarioPage } from "./scenario-page.ts";
@@ -39,7 +39,7 @@ async function setup(t: TestContext, width: number) {
     };
   });
   // The failed attempt is still in Analytics after it leaves the board.
-  const items = attempts.slice(0, 14).map((a) => {
+  const items: Board["items"] = attempts.slice(0, 14).map((a) => {
     const item = itemRow(a.itemId, a.ticket, title, "closed");
     return { ...item, startedAt: a.startedAt, status: { ...item.status, lastTransitionAt: a.movedAt } };
   });
@@ -187,7 +187,7 @@ for (const width of [1280, 400])
     const ticket = row.getByText("Est. cost at least $14.14 for 15 tries · 2 runs without a price");
     await ticket.waitFor();
     await page.locator(".week").getByText("Estimated cost at least $7.07", { exact: true }).waitFor();
-    await page.getByText("Cost of 7 days · Some prices are missing", { exact: true }).waitFor();
+    await page.getByText(/7 days · Some prices are missing. Only priced runs count/).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await row.locator("a.attempt").click();
     await page.getByRole("tab", { name: "Metrics" }).click();
@@ -198,6 +198,84 @@ for (const width of [1280, 400])
     await page.locator(".week").click();
     await page.getByRole("button", { name: "Estimated cost at least $7.07", exact: true }).waitFor();
   });
+
+// Why: the first board page can omit deliveries that change both the count and the median.
+for (const width of [1280, 400])
+  test(`Overview matches Analytics beyond the first board page at ${width} pixels`, async (t) => {
+    const { base, page, data, board, reads } = await setup(t, width);
+    const movedAt = "2030-01-14T12:00Z";
+    data.attempts = Array.from({ length: 101 }, (_, i) => ({
+      itemId: `delivery-${i}`,
+      ticket: "TICKET-12",
+      title: "Delivered work",
+      startedAt: i < 50 ? "2030-01-14T11:50Z" : "2030-01-14T11:30Z",
+      movedAt,
+      status: "closed",
+    }));
+    board.older = true;
+    board.items = [
+      itemRow("open", "TICKET-12", "Open work", "running"),
+      ...data.attempts.slice(0, 99).map((a) => {
+        const item = itemRow(a.itemId, a.ticket, a.title, "closed");
+        return { ...item, startedAt: a.startedAt, status: { ...item.status, lastTransitionAt: movedAt } };
+      }),
+    ];
+    const release = Promise.withResolvers<void>();
+    await page.route(
+      "**/data/numbers",
+      async (route) => {
+        await release.promise;
+        await route.fallback();
+      },
+      { times: 1 },
+    );
+    await page.goto(`${base}#overview`);
+    const week = page.locator(".week");
+    await page.getByText("Open work", { exact: true }).waitFor();
+    await week.locator(".skeleton").first().waitFor();
+    const before = await week.boundingBox();
+    release.resolve();
+    await week.getByText("101 delivered", { exact: true }).waitFor();
+    await week.getByText("Median 30m 0s", { exact: true }).waitFor();
+    assert.deepEqual(await week.boundingBox(), before);
+    assert.deepEqual(reads, ["proj-1"]);
+    await week.click();
+    await page.getByRole("button", { name: "Delivered attempts 101", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Median delivery 30m 0s", exact: true }).waitFor();
+  });
+
+// Why: a failed numbers request leaves the open tickets and weekly strip in place.
+test("Overview keeps the weekly strip in place when numbers fail", async (t) => {
+  const { base, page, board } = await setup(t, 400);
+  board.items = [itemRow("open", "TICKET-12", "Open work", "running")];
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    "**/data/numbers",
+    async (route) => {
+      await release.promise;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page.goto(`${base}#overview`);
+  const week = page.locator(".week");
+  const work = page.getByText("Open work", { exact: true });
+  await work.waitFor();
+  await week.locator(".skeleton").waitFor();
+  await page.route("**/data/board", (route) => route.abort(), { times: 1 });
+  await page.clock.fastForward(5_000);
+  await page
+    .locator("header")
+    .getByText(/^As of/)
+    .waitFor();
+  const before = await week.boundingBox();
+  release.resolve();
+  await week.getByText(/Can’t read weekly numbers/).waitFor();
+  assert.deepEqual(await week.boundingBox(), before);
+  assert.ok(await work.isVisible());
+  await page.clock.fastForward(30_000);
+  await week.getByText("7 delivered", { exact: true }).waitFor();
+});
 
 // Why: a week with only failed attempts still cost money, and Analytics shows it.
 test("Overview shows the cost of a week without deliveries", async (t) => {
@@ -350,13 +428,13 @@ test("the last 24 hours keep the open list and the focused bar when a new answer
   assert.equal(await bar.evaluate((node) => node === document.activeElement), true);
 });
 
-test("Overview shows Partial for an undated delivery and an expired bar says it is gone", async (t) => {
-  const { base, page, board, data, ids } = await setup(t, 1280);
-  const undated = board.items[1];
+test("Overview explains an undated delivery and an expired bar says it is gone", async (t) => {
+  const { base, page, data, ids } = await setup(t, 1280);
+  const undated = data.attempts[1];
   assert.ok(undated);
-  Reflect.deleteProperty(undated.status, "lastTransitionAt");
+  Reflect.deleteProperty(undated, "movedAt");
   await page.goto(`${base}#overview`);
-  await page.locator(".week").getByText("Partial").waitFor();
+  await page.getByText(/Some end times are missing. Those attempts are excluded/).waitFor();
   await page.locator(".week").click();
   const first = page.locator(".bars button").first();
   await first.focus();

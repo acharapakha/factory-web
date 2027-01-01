@@ -122,22 +122,29 @@ function usageOf({ spend }: Numbers) {
   );
 }
 
-/** The estimated cost of the last 7 days as Analytics has it. The reasons for each part that isn't known stand apart. */
-export function weekCost(numbers: Numbers): { text: string; gaps?: string; atMost?: boolean } {
-  if (!numbers.spend) return { text: "Cost unknown · Prices unavailable" };
+/** Overview uses the same figures as the seven-day report. */
+export function weekFigures(numbers: Numbers) {
   const week = calendarDays(7, Date.parse(numbers.asOf));
   const { values, stats, missingPrices, bound } = figures(numbers, week, usageOf(numbers), "");
-  if (!values.cost) return { text: "Cost unknown · No finished attempt has a price" };
   const { older, undated, unknown } = stats.coverage;
   const gaps = [
-    missingPrices && "Some prices are missing",
-    older && "Older starts weren’t read",
-    undated > 0 && "Some end times are missing",
-    unknown > 0 && "Some states are unknown",
+    older && "Older starts weren’t read. Some endings may be missing.",
+    undated > 0 && "Some end times are missing. Those attempts are excluded.",
+    unknown > 0 && "Some states are unknown. Those attempts are excluded.",
+    stats.untimed > 0 && "Deliveries without usable start times are excluded from the median.",
+    values.cost && !!numbers.spend?.omitted && "The spending report left out some tickets or starts.",
+    values.cost && missingPrices && "Some prices are missing. Only priced runs count toward the estimate.",
   ].filter(Boolean);
+  const cost = values.cost
+    ? `${values.cost.label} ${values.cost.value}`
+    : numbers.spend
+      ? "Cost unknown · No finished attempt has a price"
+      : "Cost unknown · Prices unavailable";
   return {
-    text: `${values.cost.label} ${values.cost.value}`,
-    ...(gaps.length > 0 && { gaps: gaps.join(" · ") }),
+    delivered: values.delivered.value,
+    median: values.median?.value,
+    cost,
+    gaps: gaps.join(" "),
     atMost: bound === "at_most" || bound === "about",
   };
 }

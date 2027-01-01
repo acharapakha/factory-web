@@ -511,7 +511,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
             ) : (
               !global &&
               board &&
-              data && <Overview key={title} {...{ data, inbox, state, controller, board }} base={page} />
+              data && (
+                <Overview
+                  key={title}
+                  {...{ data, inbox, controller, board }}
+                  state={{ ...state, numbers: given.numbers }}
+                  base={page}
+                />
+              )
             )}
           </main>
         </div>
