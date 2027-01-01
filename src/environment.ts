@@ -9,7 +9,10 @@ export interface EnvironmentSettings {
   readonly commands?: Partial<Record<"install" | "build" | "test", string>>;
 }
 
-export type ReportedEnvironment = EnvironmentSettings & { readonly proposedInstructions?: string };
+export type ReportedEnvironment = EnvironmentSettings & {
+  readonly approvedSetup?: string;
+  readonly proposedInstructions?: string;
+};
 
 export interface ProjectEnvironmentRead {
   readonly revision?: string;
@@ -20,7 +23,8 @@ const sources = ["image", "dockerfile", "devcontainer"] as const;
 const fields = [...sources, "instructions", "tools"];
 const commands = ["install", "build", "test"];
 // The engine reserves this header as the boundary between manual and generated instructions.
-const setupMarker = /(?:^|\n)# factory setup [a-f0-9]{64} [a-f0-9]{64}\n/;
+const setupHeader = /(?:^|\n)# factory setup(?=[\t\r\n ]|$)/;
+const setupMarker = /^\n?# factory setup [a-f0-9]{64} [a-f0-9]{64}\n/;
 
 function mapping(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -61,10 +65,18 @@ export function environmentText(value: string | undefined): string | undefined {
     const { readable: _, proposedInstructions, ...settings } = parsed;
     if (!isSettings(settings)) return;
     const { instructions, ...editable } = settings;
-    const manual = typeof instructions === "string" ? instructions.split(setupMarker, 1)[0] : undefined;
+    const stored = typeof instructions === "string" ? instructions : "";
+    const setupAt = stored.search(setupHeader);
+    const approvedSetup = setupAt >= 0 ? stored.slice(setupAt) : undefined;
+    if (approvedSetup) {
+      const marker = approvedSetup.match(setupMarker);
+      if (!marker || !text(approvedSetup.slice(marker[0].length))) return;
+    }
+    const manual = setupAt >= 0 ? stored.slice(0, setupAt) : stored;
     const reported: ReportedEnvironment = {
       ...editable,
-      ...(text(manual) && { instructions: manual }),
+      ...(manual && { instructions: manual }),
+      ...(approvedSetup && { approvedSetup }),
       ...(text(proposedInstructions) && { proposedInstructions }),
     };
     // Keep a reversible JSON string through the server's control-character escaping.

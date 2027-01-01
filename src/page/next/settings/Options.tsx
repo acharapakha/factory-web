@@ -158,6 +158,8 @@ export function Options({
   const editable = canChange && row?.state === "ready" && !!revision;
   const showFields = editable || changing;
   const values = environmentValues(current, showFields ? environmentDraft : {});
+  const toolsChanged = values.tools !== (current?.tools ?? "");
+  const warnAboutSetup = toolsChanged && !!values.tools.trim() && current !== undefined && !environmentReadFailed;
   const lead = shown?.leadAgent ?? (changing ? row?.setup : undefined);
   const agentOrigin = shown?.leadAgent?.origin?.replaceAll("_", " ") ?? "recorded project setup";
   const changeStatus = refused
@@ -259,7 +261,9 @@ export function Options({
     let replacement: string | undefined;
     if (Object.keys(environmentDraft).length) {
       if (current === undefined || environmentReadFailed) {
-        setProjectError("The current environment could not be read. Wait for a fresh project answer before saving.");
+        setProjectError(
+          "The current environment could not be read. Refresh the project or check it in the factory terminal.",
+        );
         saveButton.current?.focus({ preventScroll: true });
         return;
       }
@@ -278,7 +282,12 @@ export function Options({
       }
       // Preserve stored instructions on their original source, including older non-Dockerfile settings.
       const keepInstructions = source === "dockerfile" || source === environmentValues(current, {}).source;
-      const instructions = keepInstructions ? values.instructions : "";
+      let instructions = keepInstructions ? values.instructions : "";
+      const approvedSetup = toolsChanged ? undefined : current?.approvedSetup;
+      if (approvedSetup) {
+        if (instructions && !approvedSetup.startsWith("\n")) instructions += "\n";
+        instructions += approvedSetup;
+      }
       const commands = Object.fromEntries(STEPS.flatMap((step) => (values[step].trim() ? [[step, values[step]]] : [])));
       // An explicit commands map prevents the engine’s tools-only merge when the form replaces the environment.
       const includeCommands = Object.keys(commands).length > 0 || (!source && !instructions.trim() && tools.trim());
@@ -557,6 +566,11 @@ export function Options({
           setEnvironmentDraft((draft) => ({ ...draft, [field]: value }));
         }}
       />
+      {editable && warnAboutSetup && (
+        <p id="setup-save-warning" className="small" role="status">
+          Tickets will wait until you approve the new setup.
+        </p>
+      )}
       {editable ? (
         <div className="row wrap">
           <p className="small grow">
@@ -567,6 +581,7 @@ export function Options({
             className="primary"
             form="project-options"
             aria-disabled={disableChange}
+            aria-describedby={warnAboutSetup ? "setup-save-warning" : undefined}
             ref={saveButton}
           >
             Save project settings

@@ -168,6 +168,7 @@ test("only a project that the factory names is opened, and each with reads of it
     run: "container",
     tools: "Outil privé",
     instructions: "RUN echo ok",
+    approvedSetup: `\n# factory setup ${"a".repeat(64)} ${"b".repeat(64)}\nRUN node --version`,
     proposedInstructions: "RUN echo proposal",
   });
   assert.deepEqual(await board.environment("unknown"), {});

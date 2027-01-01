@@ -1296,6 +1296,88 @@ for (const width of [1280, 400]) {
   });
 }
 
+for (const width of [1280, 400]) {
+  const changeTools = width === 400;
+  test(`an environment save ${changeTools ? "replaces" : "keeps"} the setup when tools ${changeTools ? "change" : "stay the same"}`, async (t) => {
+    const { page, base, data, presses, button, fits } = await setup(t, width, [shop]);
+    data.operations = ["ChangeProject"];
+    const manual = "RUN echo owner";
+    const approved = `${manual}\n# factory setup ${"a".repeat(64)} ${"b".repeat(64)}\nRUN echo generated\n`;
+    const tools = "A CLI";
+    await page.route("**/data/environment", (route) =>
+      route.fulfill({
+        json: {
+          revision: "one",
+          environment: environmentText(JSON.stringify({ dockerfile: "Dockerfile", tools, instructions: approved })),
+        },
+      }),
+    );
+    await page.goto(`${base}#settings/project`);
+    const toolField = page.getByLabel("Tools and packages");
+    const warning = page.getByText("Tickets will wait until you approve the new setup.", { exact: true });
+    assert.equal(await page.getByLabel("Dockerfile instructions").inputValue(), manual);
+    await toolField.fill("Another CLI");
+    await warning.waitFor();
+    if (!changeTools) {
+      await toolField.fill(tools);
+      await warning.waitFor({ state: "detached" });
+    }
+    await page.getByLabel("Test command").fill("pnpm test");
+    await fits();
+    await button("Save project settings").click();
+    await page.getByText(/has not confirmed/).waitFor();
+    assert.deepEqual(JSON.parse(presses[0]?.environment ?? "null"), {
+      run: "container",
+      dockerfile: "Dockerfile",
+      tools: changeTools ? "Another CLI" : tools,
+      instructions: changeTools ? manual : approved,
+      commands: { test: "pnpm test" },
+    });
+  });
+}
+
+test("saving a command does not approve a proposed setup", async (t) => {
+  const { page, base, data, presses, button } = await setup(t, 400, [shop]);
+  data.operations = ["ChangeProject"];
+  await page.route("**/data/environment", (route) =>
+    route.fulfill({
+      json: {
+        revision: "one",
+        environment: environmentText(JSON.stringify({ tools: "A CLI", proposedInstructions: "RUN echo proposed" })),
+      },
+    }),
+  );
+  await page.goto(`${base}#settings/project`);
+  await page.getByRole("heading", { name: "Proposed setup" }).waitFor();
+  await page.getByLabel("Test command").fill("pnpm test");
+  await button("Save project settings").click();
+  await page.getByText(/has not confirmed/).waitFor();
+  assert.deepEqual(JSON.parse(presses[0]?.environment ?? "null"), {
+    run: "container",
+    tools: "A CLI",
+    commands: { test: "pnpm test" },
+  });
+});
+
+test("an unreadable stored setup blocks an environment save", async (t) => {
+  const { page, base, data, presses, button } = await setup(t, 400, [shop]);
+  data.operations = ["ChangeProject"];
+  let instructions = "RUN echo owner";
+  await page.route("**/data/environment", (route) =>
+    route.fulfill({
+      json: { revision: "one", environment: environmentText(JSON.stringify({ instructions })) },
+    }),
+  );
+  await page.goto(`${base}#settings/project`);
+  await page.getByLabel("Test command").fill("pnpm test");
+  instructions = "RUN echo owner\n# factory setup incomplete\nRUN echo generated";
+  await page.clock.runFor(6000);
+  await page.getByText("The factory didn’t report the current environment.", { exact: true }).waitFor();
+  await button("Save project settings").click();
+  await page.getByText("The current environment could not be read.", { exact: false }).waitFor();
+  assert.deepEqual(presses, []);
+});
+
 test("removing tools saves only the owner's Dockerfile instructions", async (t) => {
   const { page, base, data, presses, button } = await setup(t, 1280, [shop]);
   data.operations = ["ChangeProject"];
