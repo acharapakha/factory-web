@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { json } from "node:stream/consumers";
+import { json, text } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import draining from "@acharapakha/factory-client/examples/intake/Admission/draining.json" with { type: "json" };
@@ -29,6 +29,7 @@ import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { Restart } from "../src/page/silence.ts";
 import type { Refusal } from "../src/page/source.ts";
 import { boardProjects, type ProjectRow } from "../src/projects.ts";
+import { ReadFailed } from "../src/reads.ts";
 import { serveBoard } from "../src/server.ts";
 import { sessions } from "../src/sessions.ts";
 import { freePort } from "./start-board.ts";
@@ -286,6 +287,39 @@ test("a list that can't be renewed stays as an old one, and goes with the login"
   assert.deepEqual(heard, ["login_refused", "signed_out"]);
   store.run("off");
   assert.equal(store.getSnapshot().list, undefined);
+});
+
+// Why: without a first project each read of the board says that there is none. A request for one must outlive that.
+test("a missing project takes every list with a project away, but not a request for the first one", async () => {
+  const source = scenarioSource({
+    initial: { board: { ok: false, problem: "no_answer" }, projects: { state: "listed", rows: [] } },
+    act: async () => ({ state: "unknown" }),
+  });
+  const board = beside();
+  const store = createProjectsStore(source, board);
+  store.run("page");
+  await setImmediate();
+  store.add(addition.action);
+  await setImmediate();
+  board.refused("no_project");
+  assert.equal(store.getSnapshot().adding.state, "unknown");
+  source.update({ projects: { state: "listed", rows: [row({ projectId: DOCS })] } });
+  void store.retry();
+  await setImmediate();
+  assert.equal(store.getSnapshot().list?.state, "listed");
+  board.refused("no_project");
+  assert.equal(store.getSnapshot().list, undefined);
+  assert.equal(store.getSnapshot().adding.state, "unknown");
+  // What the factory said of the request goes. The next list says it again.
+  const requestId = (store.getSnapshot().adding as { press: Press }).press.commandId;
+  source.update({ projects: { state: "listed", rows: [row({ requestId, projectId: DOCS, name: "told" })] } });
+  void store.retry();
+  await setImmediate();
+  assert.match(JSON.stringify(store.getSnapshot().adding), /taken.*told/);
+  board.refused("no_project");
+  assert.match(JSON.stringify(store.getSnapshot().adding), /taken/);
+  assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /told/);
+  store.run("off");
 });
 
 const listing = (rows: readonly object[]) => ({
@@ -787,6 +821,88 @@ test("Retry through the server skips a failed board and then a missing policy", 
   assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { items: [] });
   assert.partialDeepStrictEqual(await read("/data/board?retry=1"), { admission: { draining: true } });
   assert.equal(reads, 3);
+});
+
+// Why: the page clears itself after a refusal. An answer the server kept from before would bring the old names back.
+test("nothing that was read before a refusal is given out after it", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let name = "secret";
+  const { login, asked } = await factory(t, (path) =>
+    path.startsWith("/v1/capabilities")
+      ? { versions, authorizedChoices: [SHOP], operations: ["ListInstanceProjects"] }
+      : path.startsWith("/v1/projects/")
+        ? undefined
+        : listing([named(name, SHOP)]),
+  );
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "board-refusal-")));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const known = sessions(folder);
+  const entry = known.enter(known.newCode());
+  assert.ok(entry.ok);
+  const port = Number(await freePort());
+  const projects = boardProjects(login, 60_000);
+  const open: typeof projects.open = async (id) => {
+    const project = await projects.open(id);
+    const usage = () => Promise.reject(new ReadFailed("login_refused"));
+    return project && { ...project, reads: { ...project.reads, usage } };
+  };
+  t.after(await serveBoard({ port, files: new Map(), sessions: known, projects: { ...projects, open } }));
+  const ask = (path: string, projectId = SHOP, body?: object) =>
+    new Promise<string>((resolve, reject) => {
+      const headers = {
+        Host: `factory.localhost:${port}`,
+        Origin: `http://factory.localhost:${port}`,
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/json",
+        Cookie: `board-${port}=${entry.session}`,
+        "X-Board-Key": entry.key,
+        "X-Board-Project": projectId,
+      };
+      request({ host: "127.0.0.1", port, path, headers, method: body ? "POST" : "GET" }, (response) =>
+        resolve(text(response)),
+      )
+        .on("error", reject)
+        .end(body && JSON.stringify(body));
+    });
+  const boards = async () => {
+    await ask("/data/board");
+    return asked.filter((path) => path.startsWith(`/v1/projects/${SHOP}`)).length;
+  };
+  const stop = { commandId: "press-1", kind: "stop_project", projectId: DOCS, revision: "1" };
+  for (const refusal of [
+    () => ask("/data/usage/item-1"),
+    () => ask("/data/board", DOCS),
+    () => ask("/data/actions", SHOP, stop),
+  ]) {
+    name = "secret";
+    assert.match(await refusal(), /login_refused|no_project/);
+    assert.match(await ask("/data/projects"), /secret/);
+    const before = await boards();
+    assert.equal(await boards(), before, "an answer is shared for a while");
+    name = "shop";
+    assert.match(await ask("/data/projects"), /secret/);
+    assert.match(await refusal(), /login_refused|no_project/);
+    assert.match(await ask("/data/projects"), /"shop"/);
+    assert.ok((await boards()) > before);
+  }
+});
+
+// Why: a refusal elsewhere drops the list that is on its way. Whoever waits for it still gets its answer.
+test("a project is opened by the list that was asked for it, also if a refusal came meanwhile", async (t) => {
+  const started = Promise.withResolvers<void>();
+  const list = Promise.withResolvers<object>();
+  const { login } = await factory(t, (path) => {
+    if (path.startsWith("/v1/capabilities"))
+      return { versions, authorizedChoices: [SHOP], operations: ["ListInstanceProjects"] };
+    started.resolve();
+    return list.promise;
+  });
+  const board = boardProjects(login, 60_000);
+  const opening = board.open(DOCS);
+  await started.promise;
+  board.refused();
+  list.resolve(listing([named("docs", DOCS)]));
+  assert.ok(await opening);
 });
 
 const newer = {

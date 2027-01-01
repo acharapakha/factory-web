@@ -91,3 +91,13 @@ export function controlAnswered(control: Controlling, commandId: string, outcome
       return control.state === "unknown" ? control : { state: "unknown", press, name };
   }
 }
+
+/**
+ * What the owner asked for, without what the factory said of it. The answer to a press on its way is for nobody then, so
+ * only the next list tells whether the factory has it.
+ */
+export function addingAlone(adding: Adding): Adding {
+  if (adding.state === "sending") return { state: "unknown", press: adding.press };
+  const told = adding.state === "taken" || (adding.state === "refused" && !("code" in adding.why));
+  return told ? { state: "taken", press: adding.press } : adding;
+}

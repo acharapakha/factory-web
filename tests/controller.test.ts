@@ -1055,10 +1055,33 @@ for (const kind of ["board", "usage"] as const)
     else controller.setItemId("item-2");
     await flush();
     assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem: "no_project" });
-    // Without a first project the same answer comes again and again. It must not take a request for one away.
-    if (kind === "board") await clock.tick(20_000);
     assert.deepEqual(told, ["no_project"]);
+    if (kind === "usage") return;
+    // Each refusal empties the page, so the same one must not come every few seconds.
+    await clock.tick(50_000);
+    assert.deepEqual(told, ["no_project"]);
+    await clock.tick(10_000);
+    assert.deepEqual(told, ["no_project", "no_project"]);
   });
+
+// Why: on a first run the page waits for the board of the project that is being set up.
+test("the first project that a list names has the missing board asked for at once", async (t) => {
+  const clock = fakeClock();
+  const source = scenarioSource({ initial: { board: { ok: false, problem: "no_project" } }, now: BASE_NOW });
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  await flush();
+  const row = { name: "docs", state: "ready" } as const;
+  controller.setProjects({ state: "listed", rows: [row] });
+  source.update({ board: sampleBoard() }, false);
+  await clock.tick(5_000);
+  assert.equal(controller.getSnapshot().connection.state, "failed");
+  const projectId = sampleBoard().projectId as NonNullable<ProjectRow["projectId"]>;
+  controller.setProjects({ state: "listed", rows: [{ ...row, projectId }] });
+  await flush();
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+});
 
 // Why: whoever writes a link knows the ticket's key, not the ID that the factory gave its attempt.
 test("a ticket's key opens its latest attempt, and an item ID exactly that one", async (t) => {

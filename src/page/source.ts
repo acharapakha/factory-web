@@ -24,8 +24,14 @@ export type Problem = ReadProblem | "offline" | "no_project";
 export type ReadFailure = Problem | "signed_out";
 /** The factory answered that something may not be read. Every other failure is no answer. */
 export type Refusal = Extract<ReadFailure, "login_refused" | "no_project" | "signed_out">;
-export const isRefusal = (problem: ReadFailure): problem is Refusal =>
+export const isRefusal = (problem: string): problem is Refusal =>
   problem === "login_refused" || problem === "no_project" || problem === "signed_out";
+/** A press can hear of it first. To a press the factory says in its own word that it refuses the login. */
+export const refusalIn = (outcome: Outcome): Refusal | undefined => {
+  if (outcome.state !== "refused") return undefined;
+  const code = outcome.code === "unauthenticated" ? "login_refused" : outcome.code;
+  return isRefusal(code) ? code : undefined;
+};
 
 export type ReadQuery =
   | { readonly kind: "board"; readonly projectId?: string; readonly retry?: boolean }

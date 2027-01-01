@@ -17,6 +17,10 @@ export const markOf = ({ state }: ProjectRow): string =>
     starting: "working",
   })[state as string] ?? "quiet";
 
+/** A request for a project that isn't there yet names none. */
+export const namesProject = (list: ProjectList | undefined): boolean =>
+  list?.state === "listed" && list.rows.some(({ projectId }) => projectId);
+
 /** Whether its board can be opened. In the other states the factory serves nothing of it yet. */
 export const canOpen = ({ projectId, state }: ProjectRow): boolean =>
   projectId !== undefined && ["ready", "down", "paused", "archived"].includes(state);

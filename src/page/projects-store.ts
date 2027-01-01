@@ -7,6 +7,7 @@ import { newId } from "./ids.ts";
 import type { Answer } from "./next/all/boards.ts";
 import {
   type Adding,
+  addingAlone,
   addingAnswered,
   addingListed,
   type Controlling,
@@ -14,7 +15,7 @@ import {
   canAsk,
   controlAnswered,
 } from "./project-presses.ts";
-import { oldAt, outdated, unready, unsent } from "./project-words.ts";
+import { namesProject, oldAt, outdated, unready, unsent } from "./project-words.ts";
 import { askAgainMs, isLate, type Restart } from "./silence.ts";
 import {
   type FactorySource,
@@ -23,6 +24,7 @@ import {
   type ReadQuery,
   type ReadResult,
   type Refusal,
+  refusalIn,
 } from "./source.ts";
 
 export interface ProjectsSnapshot {
@@ -121,7 +123,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
    * Nothing of the projects stays once anything is refused. With a new board this starts anew. What the factory said of
    * its own update outlives a refusal for as long as an update takes, unless the session is over.
    */
-  function clear(update = false) {
+  function clear(update = false, adding = EMPTY.adding) {
     session.abort();
     session = new AbortController();
     clearTimeout(timer);
@@ -133,6 +135,7 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     const stays = update && version && versionAt && updating !== undefined && !isLate(updating, Date.now());
     now = {
       ...EMPTY,
+      adding,
       ...(stays && {
         version: { ...version, waitingFor: [] },
         versionAt,
@@ -146,10 +149,20 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
     board.setProjects(undefined);
     set({});
   }
+  /** Without a first project every board read is refused. The page where one is asked for must stay. */
+  const holdsNoProject = () =>
+    now.list?.state === "listed" &&
+    !namesProject(now.list) &&
+    !now.version?.waitingFor.length &&
+    now.control.state === "none" &&
+    !kept.size;
   board.onRefusal((problem) => {
     // While the login is refused nothing is kept here, and the question about the update goes on.
     if (mode === "refused" && problem !== "signed_out") return;
-    clear(problem !== "signed_out");
+    // Also then a list that was asked for before the refusal is for nobody.
+    if (problem === "no_project" && holdsNoProject()) return void poll();
+    // A request is the owner's own. That a project is missing says nothing about it, but a refused login ends it.
+    clear(problem !== "signed_out", problem === "no_project" ? addingAlone(now.adding) : EMPTY.adding);
     if (mode === "page" && problem !== "signed_out") timer = setTimeout(poll, 0);
   });
 
@@ -281,8 +294,9 @@ export function createProjectsStore(source: Pick<FactorySource, "read" | "act">,
       .act(press, AbortSignal.any([signal, AbortSignal.timeout(ACT_WITHIN_MS)]))
       .catch((): Outcome => ({ state: "unknown" }));
     if (signal.aborted) return undefined;
-    if (outcome.state !== "refused" || outcome.code !== "signed_out") return outcome;
-    board.refused("signed_out");
+    const problem = refusalIn(outcome);
+    if (!problem) return outcome;
+    board.refused(problem);
     return undefined;
   }
   /** The page draws the age of the list only now and then, so it is judged here again. */

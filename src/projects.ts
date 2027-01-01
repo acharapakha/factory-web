@@ -49,6 +49,13 @@ const projectOf = (login: Parameters<typeof boardActions>[0], keepMs: number) =>
   act: boardActions(login),
 });
 
+/** Undefined where the answer names no projects. */
+function namedIn(answer: ProjectAnswer): ReadonlySet<string> | undefined {
+  if (answer.state === "older") return new Set(answer.projectIds);
+  if (answer.state === "listed") return new Set(answer.rows.flatMap(({ projectId }) => projectId ?? []));
+  return undefined;
+}
+
 /** `projectId` in the login is the project that the board opens when an address names none. */
 export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs: number) {
   const { baseUrl, token } = login;
@@ -127,8 +134,7 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
         if (last !== asked) return;
         asked.over = true;
         if (list.state === "unread") last = undefined;
-        if (list.state === "older") known = new Set(list.projectIds);
-        if (list.state === "listed") known = new Set(list.rows.flatMap(({ projectId }) => projectId ?? []));
+        known = namedIn(list) ?? known;
       },
       () => {
         if (last === asked) last = undefined;
@@ -142,10 +148,20 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     last = undefined;
   }
 
+  /** The page throws everything away once anything is refused. No answer from before may bring it back. */
+  function refused() {
+    forget();
+    for (const { reads } of opened.values()) reads.refused();
+  }
+
   /** Undefined for a project that the factory doesn't name. */
   async function open(projectId = login.projectId): Promise<Project | undefined> {
-    if (!known.has(projectId) && (await list()).state === "unread") throw new ReadFailed("no_answer");
-    if (!known.has(projectId)) return undefined;
+    if (!known.has(projectId)) {
+      // A refusal meanwhile drops this list for everybody else, so it counts as it is.
+      const answer = await list();
+      if (answer.state === "unread") throw new ReadFailed("no_answer");
+      if (!(namedIn(answer) ?? known).has(projectId)) return undefined;
+    }
     const project = opened.get(projectId) ?? projectOf({ ...login, projectId }, keepMs);
     opened.set(projectId, project);
     return project;
@@ -174,5 +190,5 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
     return outcome;
   }
 
-  return { list, open, act };
+  return { list, open, act, refused };
 }

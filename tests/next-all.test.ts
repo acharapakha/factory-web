@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import type { Outcome } from "../src/actions.ts";
 import type { Version } from "../src/new-version.ts";
 import { createBoardController } from "../src/page/controller.ts";
 import { liveSource } from "../src/page/live-source.ts";
@@ -40,6 +41,21 @@ test("another board uses its own header without selecting a project", async (t) 
   await source.read({ kind: "board", projectId: "third" }, signal);
   await source.read({ kind: "board" }, signal);
   assert.deepEqual(headers, ["other", null, "third", "home"]);
+});
+
+// Why: the page may throw away what it kept only when it learns that the project itself is gone.
+test("a press about a project that isn't there says so, and any other wrong press doesn't", async (t) => {
+  Object.defineProperty(globalThis, "location", { value: { search: "" }, configurable: true });
+  t.after(() => Reflect.deleteProperty(globalThis, "location"));
+  t.mock.getter(globalThis, "localStorage", () => ({ getItem: () => null }));
+  let answer = new Response();
+  t.mock.method(globalThis, "fetch", async () => answer);
+  const press = { commandId: "press-1", action: { kind: "stop_project", projectId: "gone", revision: "1" } } as const;
+  const act = () => liveSource().act(press, new AbortController().signal);
+  answer = Response.json({ problem: "no_project" }, { status: 404 });
+  assert.deepEqual(await act(), { state: "refused", code: "no_project" });
+  answer = Response.json({ problem: "bad_request" }, { status: 400 });
+  assert.deepEqual(await act(), { state: "refused", code: "invalid_request" });
 });
 
 const home = sampleBoard({ approvals: [] });
@@ -248,6 +264,7 @@ async function paged(t: TestContext, state: "waiting" | "updating" = "waiting") 
     /** What this read gets instead of its answer. */
     instead: (_: ReadQuery): object | undefined | Promise<never> => undefined,
     asked: [] as string[],
+    pressed: { state: "unknown" } as Outcome,
   };
   const rows = [
     { projectId: "proj-1", name: "Home", state: "ready", revision: "1" },
@@ -266,7 +283,7 @@ async function paged(t: TestContext, state: "waiting" | "updating" = "waiting") 
   } as unknown as Version;
   const source = scenarioSource({
     initial: { board },
-    act: async () => ({ state: "unknown" }),
+    act: async () => page.pressed,
     intercept: async (query) => {
       page.asked.push("projectId" in query ? `${query.kind} of ${query.projectId}` : query.kind);
       const given = page.instead(query);
@@ -368,6 +385,69 @@ test("after a refusal all that can be read comes back, and what stays refused is
   await settle();
   assert.equal(projects.kept.get("second")?.board, other);
   retry("second");
+});
+
+// Why: a press can be the first to hear that the project or the login is gone. Its copies must not wait for a read.
+for (const code of ["no_project", "unauthenticated"])
+  for (const kind of ["stop_project", "cancel", "open_folder"] as const)
+    test(`${kind} refused with ${code} throws away everything kept`, async (t) => {
+      const { page, controller, projects, settle, everything } = await paged(t);
+      for (const word of ofAll) assert.match(everything(), word);
+      page.pressed = { state: "refused", code };
+      page.instead = () => new Promise<never>(() => {});
+      if (kind === "stop_project") {
+        projects.ask({ kind, projectId: "proj-1", revision: "1" }, "Home");
+        projects.answer(true);
+      } else if (kind === "cancel") controller.act({ kind, itemId: "same", revision: "1" }, "same");
+      else void controller.openFolder("same", "run-1");
+      await settle();
+      assert.equal(controller.getSnapshot().connection.state, "loading");
+      for (const word of ofAll) assert.doesNotMatch(everything(), word);
+    });
+
+// Why: the other projects can be read again while the page's own one stays gone. Each new refusal counts like the first.
+test("a project that is still gone throws away again what was read in between", async (t) => {
+  const { clock, page, controller, settle, everything } = await paged(t);
+  let others = true;
+  page.instead = (q) => {
+    if (q.kind === "board" && !q.projectId) return { ok: false, problem: "no_project" };
+    return others ? undefined : new Promise<never>(() => {});
+  };
+  for (let round = 0; round < 2; round++) {
+    await clock.tick(5_000);
+    await settle();
+  }
+  assert.deepEqual(controller.getSnapshot().connection, { state: "failed", problem: "no_project" });
+  const theirs = [/Secret/, /TICKET-13/, /"projectId":"second"/];
+  for (const word of theirs) assert.match(everything(), word);
+  others = false;
+  controller.refresh();
+  await settle();
+  for (const word of theirs) assert.doesNotMatch(everything(), word);
+});
+
+// Why: Settings stays open during a refusal, so only the watcher itself can ask for its rows again.
+test("a row that couldn't be asked for while the page's board is read afresh is asked for soon after", async (t) => {
+  const { clock, page, controller, projects, settle } = await paged(t);
+  const own = Promise.withResolvers<undefined>();
+  let told = false;
+  page.instead = (q) => {
+    if (q.kind === "board" && !q.projectId) return own.promise as Promise<never>;
+    if (q.kind !== "projects" || told) return undefined;
+    told = true;
+    return { ok: false, problem: "login_refused" };
+  };
+  await clock.tick(5_000);
+  void projects.retry();
+  await settle();
+  assert.equal(controller.getSnapshot().connection.state, "loading");
+  await clock.tick(6_000);
+  assert.equal(projects.kept.get("second")?.board, undefined);
+  page.instead = () => undefined;
+  controller.setVisible(true);
+  await clock.tick(15_000);
+  assert.equal(controller.getSnapshot().connection.state, "shown");
+  assert.equal(projects.kept.get("second")?.board, other);
 });
 
 // Why: only a refusal takes something away. A factory that is silent leaves everything as it was.

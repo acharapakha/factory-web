@@ -87,8 +87,10 @@ export function liveSource(): FactorySource {
     });
     if (response.ok) return response.json();
     if (response.status === 401) return { state: "refused", code: "signed_out" };
-    // The board's server refused it before it asked the factory, or broke on the way.
-    return response.status < 500 ? { state: "refused", code: "invalid_request" } : { state: "unknown" };
+    // The board's server broke on the way, or refused it before it asked the factory.
+    if (response.status >= 500) return { state: "unknown" };
+    const { problem } = await response.json();
+    return { state: "refused", code: problem === "no_project" ? problem : "invalid_request" };
   }
 
   async function signIn(code: string, signal: AbortSignal): Promise<SignInResult> {

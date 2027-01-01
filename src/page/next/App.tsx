@@ -126,8 +126,8 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const [settingUp, keepSetup] = useState<typeof page>();
   useEffect(() => {
     if (snapshot.adding.state === "none" || !allowed || settings) keepSetup(undefined);
-    else if (!choices.length) keepSetup(page);
-  }, [snapshot.adding.state, choices.length, allowed, settings, page]);
+    else if (list && !choices.length) keepSetup(page);
+  }, [snapshot.adding.state, list, choices.length, allowed, settings, page]);
   useEffect(() => (allowed ? listen() : undefined), [allowed]);
   const main = useRef<HTMLElement>(null);
   const title = missing ? "Page unavailable" : page.page.charAt(0).toUpperCase() + page.page.slice(1);
@@ -187,7 +187,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const naming = !known && !list && !problem;
   const name = known ?? (naming ? "Project" : current || "Choose project");
 
-  const first = !missing && !settings && list?.state === "listed" && (!choices.length || settingUp === page);
+  const first = !missing && !settings && (settingUp === page || (list?.state === "listed" && !choices.length));
   const global = settings || first;
   const selected = full || missing || first ? undefined : page.page;
   const all = !global && page.choices.all === "1";

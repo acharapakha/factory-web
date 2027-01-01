@@ -17,6 +17,9 @@ export interface Answer {
 }
 export type Answers = ReadonlyMap<string, Answer>;
 
+/** A board that couldn't be asked for, as while the page's own one is read afresh after a refusal, waits only this long. */
+const UNASKED_MS = 1_000;
+
 // The selected project's regular board poll occupies the fourth place.
 // Queue each returning project behind the ones that haven't answered yet.
 export function watchBoards(
@@ -40,6 +43,13 @@ export function watchBoards(
           id,
           (result) => {
             active.delete(id);
+            if (!result) {
+              timers.set(
+                id,
+                clock.setTimeout(() => retry(id, false), UNASKED_MS),
+              );
+              return;
+            }
             const { board: last, since = clock.now() } = answers.get(id) ?? {};
             const next = result.ok && result.value.projectId === id ? result.value : undefined;
             const lost = next && lostParts(last, next) && !isLate(since, clock.now());

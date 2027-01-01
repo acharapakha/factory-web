@@ -23,7 +23,7 @@ import {
   without,
   withoutRead,
 } from "./presses.ts";
-import { closedText } from "./project-words.ts";
+import { closedText, namesProject } from "./project-words.ts";
 import { askAgainMs, isLate, lostParts, type Restart } from "./silence.ts";
 import {
   type ChangeHint,
@@ -33,6 +33,7 @@ import {
   type ReadQuery,
   type ReadResult,
   type Refusal,
+  refusalIn,
   type SignInResult,
 } from "./source.ts";
 import { itemNamed, itemOf } from "./view.ts";
@@ -148,7 +149,12 @@ export interface BoardController {
     query: { kind: K; id: string },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
-  readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
+  /** Undefined when it can't be asked now, or was ended here. It can be asked again soon. */
+  readProject(
+    projectId: string,
+    receive: (result: ReadResult<"board", Problem> | undefined) => void,
+    retry?: boolean,
+  ): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
   setRestart(restart: Restart | undefined): void;
@@ -364,10 +370,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (isRefusal(problem)) {
         if (other !== undefined && problem !== "signed_out")
           refusedOthers.set(other, { problem, until: clock.now() + askAgainMs(restart, clock.now()) });
-        throwAway(problem, other === undefined ? query : undefined);
-        // The view that asked is gone with what it showed, unless no board was shown.
-        if (other === undefined || problem === "signed_out" || cancelled) return;
-      } else if (other === undefined && refused) return throwAway("login_refused", query);
+        // Whoever asked hears nothing more. A list asks again and then gets the answer that was noted here.
+        return throwAway(problem, other === undefined ? query : undefined);
+      }
+      if (other === undefined && refused) return throwAway("login_refused", query);
       receive({ ok: false, problem });
     });
     return () => {
@@ -383,18 +389,26 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function listRead<Q extends Extract<ReadQuery, { kind: "board" | "activity" }>>(
     query: Q,
     receive: (result: ReadResult<Q["kind"], Problem>) => void,
+    /** Hears that there is no answer because this controller didn't ask, or ended the question. */
+    unasked: () => void = () => {},
   ): Cancel {
-    if (!started || !visible || !canList() || (query.kind === "activity" && connection.state !== "shown"))
-      return () => {};
+    if (!started || !visible || !canList() || (query.kind === "activity" && connection.state !== "shown")) {
+      const timer = clock.setTimeout(unasked, 0);
+      return () => clock.clearTimeout(timer);
+    }
     const stop = read(query, (answer) => {
-      listReads.delete(cancel);
+      listReads.delete(end);
       receive(answer);
     });
     const cancel = () => {
-      listReads.delete(cancel);
+      listReads.delete(end);
       stop();
     };
-    listReads.add(cancel);
+    const end = () => {
+      cancel();
+      unasked();
+    };
+    listReads.add(end);
     return cancel;
   }
 
@@ -404,9 +418,9 @@ export function createBoardController(source: FactorySource, clock: Clock = real
    */
   function throwAway(problem: Refusal, query?: ReadQuery) {
     if (problem === "signed_out") return reset("signed_out");
-    // Without a first project this answer comes with every read. What is here then was read after it.
-    const known = query && problem === "no_project" && connection.state === "failed" && connection.problem === problem;
     left = {};
+    // What was asked for before the refusal is thrown away, too.
+    for (const end of listReads) end();
     if (query) {
       clearBoardPoll();
       stopReceipts();
@@ -414,14 +428,16 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         problem === "no_project" ? undefined : query.kind === "queue" ? { kind: "queue", askNow: false } : BOARD;
       if (problem === "no_project") silentSince ??= clock.now();
       connection = { state: "failed", problem };
-      boardTimer = clock.setTimeout(pollBoard, BOARD_EVERY_MS);
+      // The other projects can be on the page then, and each refusal takes them away.
+      const pause = problem === "no_project" ? askAgainMs(restart, clock.now()) : BOARD_EVERY_MS;
+      boardTimer = clock.setTimeout(pollBoard, pause);
     } else if (connection.state !== "failed") {
       clearBoardPoll();
       stopReceipts();
       connection = { state: "loading" };
     }
     syncEffects();
-    if (!known) throwAwayRest(problem);
+    throwAwayRest(problem);
     notify();
     if (connection.state === "loading") pollBoard();
   }
@@ -770,7 +786,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       signal.removeEventListener("abort", pending.cancel);
       if (signal.aborted || !Object.values(presses).some((each) => each.commandId === commandId)) return;
       presses = answered(presses, commandId, "ok" in answer ? { state: "unknown" } : answer, clock.now());
-      if ("code" in answer && answer.code === "signed_out") return reset("signed_out");
+      const problem = "ok" in answer ? undefined : refusalIn(answer);
+      if (problem) return throwAway(problem);
       notify();
       pollBoardSoon();
       if (action.kind === "start" && queueActive) pollQueue(false);
@@ -887,7 +904,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       const outcome = await source
         .act({ commandId: newId(), action }, AbortSignal.any([signal, AbortSignal.timeout(ACT_WITHIN_MS)]))
         .catch((): Outcome => ({ state: "unknown" }));
-      if (!signal.aborted && outcome.state === "refused" && outcome.code === "signed_out") reset("signed_out");
+      const problem = refusalIn(outcome);
+      if (!signal.aborted && problem) throwAway(problem);
       return outcome;
     },
     subscribe(listener) {
@@ -998,7 +1016,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         const timer = clock.setTimeout(() => receive({ ok: false, problem }), 0);
         return () => clock.clearTimeout(timer);
       }
-      return listRead({ kind: "board", projectId, ...(retry && { retry }) }, receive);
+      return listRead({ kind: "board", projectId, ...(retry && { retry }) }, receive, () => receive(undefined));
     },
     setNumbersOpen(open) {
       numbersViews += open ? 1 : -1;
@@ -1013,8 +1031,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       notify();
     },
     setProjects(list) {
+      const first = projects?.state === "listed" && !namesProject(projects) && namesProject(list);
       projects = list;
       notify();
+      if (first && connection.state === "failed" && connection.problem === "no_project") pollBoardSoon();
     },
     setRestart(next) {
       if (next?.toldAt === restart?.toldAt && next?.begun === restart?.begun) return;

@@ -440,6 +440,16 @@ export function boardReads(
   let retry: Check | undefined;
   let last: { readonly answer: Promise<Board>; readonly at: number; over: boolean } | undefined;
 
+  /** Nothing that was read before a refusal is given out after it, also if another project was refused. */
+  function refused() {
+    last = undefined;
+    counted = undefined;
+    marks.clear();
+    watched.clear();
+    withLinks = queueLinks(projectId);
+    paths = undefined;
+  }
+
   // All tabs use one factory login. Even a reload must first prove access to the project.
   async function read<T>(
     signal: AbortSignal,
@@ -468,11 +478,7 @@ export function boardReads(
       }
       tell(error);
       retry = check === "item" ? checkProject : check;
-      last = undefined;
-      counted = undefined;
-      marks.clear();
-      withLinks = queueLinks(projectId);
-      paths = undefined;
+      refused();
       const failure = new ReadFailed("login_refused");
       active.abort(failure);
       active = new AbortController();
@@ -1063,6 +1069,7 @@ export function boardReads(
     forget() {
       last = undefined;
     },
+    refused,
     review,
     checkpoints,
     activity,
