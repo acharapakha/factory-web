@@ -359,18 +359,19 @@ export function Options({
   const problemLabels = (Object.keys(problems) as ProjectField[]).map((field) => FIELD_LABELS[field]);
   const projectResult =
     projectError ||
-    (environmentError ? "Check Environment." : undefined) ||
-    (editable && problemLabels.length
-      ? `Check ${problemLabels.join(", ")}.`
-      : request?.kind === "change_project" || refused
-        ? result
-        : latest === "undated"
-          ? undatedChange
-          : undefined);
+    (environmentError
+      ? undefined
+      : editable && problemLabels.length
+        ? `Check ${problemLabels.join(", ")}.`
+        : request?.kind === "change_project" || refused
+          ? result
+          : latest === "undated"
+            ? undatedChange
+            : undefined);
   const admissionTone =
     admissionError || outcome?.state === "refused" ? "error" : outcome?.state === "done" ? "saved" : "pending";
   const projectTone =
-    projectError || environmentError || problemLabels.length || refused || outcome?.state === "refused"
+    projectError || problemLabels.length || refused || outcome?.state === "refused"
       ? "error"
       : saved
         ? "saved"

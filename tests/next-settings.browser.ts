@@ -1035,6 +1035,7 @@ for (const width of [1440, 400]) {
       await field.and(page.locator(":focus")).waitFor();
       assert.equal(await field.getAttribute("aria-invalid"), "true", label);
       const error = page.getByRole("alert").filter({ hasText: message });
+      assert.equal(await save.locator("..").getByRole("status").count(), 0);
       const fieldBox = await field.boundingBox();
       const errorBox = await error.boundingBox();
       assert.ok(fieldBox && errorBox);
