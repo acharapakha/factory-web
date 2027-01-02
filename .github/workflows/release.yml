@@ -1,80 +1,92 @@
 name: release
-# Releases the board in the version that package.json names, as the archive that "pnpm factory:board install" takes.
-# Only a person starts it: a merge releases nothing. The release stays as it is, so a version is released once.
+# Releases the board archive that "pnpm factory:board install" takes.
 on:
+  workflow_run:
+    workflows: [ci]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: release
-  cancel-in-progress: false
 jobs:
   release:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    concurrency:
+      group: release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
-      checks: read
       actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Only from main, and only when its CI passed
-        run: |
-          if [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::Start this on main."
-            exit 1
-          fi
-          # A repeated run keeps its old commit.
-          HEAD=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [ "$HEAD" != "$GITHUB_SHA" ]; then
-            echo "::error::main has moved on. Start a new run."
-            exit 1
-          fi
-          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=ci-ok" |
-            jq -e '.check_runs | length > 0 and all(.[]; .conclusion == "success")' > /dev/null ||
-            { echo "::error::ci-ok has not passed on this commit."; exit 1; }
-          # A merge queue tests the same commit before main has it. Only main's own run counts here.
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" |
-            jq -e '.workflow_runs | length > 0 and all(.[]; .conclusion == "success")' > /dev/null ||
-            { echo "::error::main's own run has not passed on this commit."; exit 1; }
+      # Runs may arrive out of order or replace a waiting run. Always consider the current main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
+          fetch-depth: 0
           persist-credentials: false
-      - id: version
-        name: Refuse a version that is released
+      - id: ci
+        name: Require successful push CI for the checked-out main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION=$(jq -er .version package.json)
-          TAG="v$VERSION"
-          STATE=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
-            jq -ser --arg tag "$TAG" '
-              [.[][] | select(.tag_name == $tag)] |
-              if length == 0 then "new"
-              elif length == 1 and .[0].draft then "draft"
-              else error("\($tag) is released already") end')
-          TAGGED=$(git ls-remote origin "refs/tags/$TAG")
-          if [ -n "$TAGGED" ]; then
-            echo "::error::The tag $TAG exists already."
+          SOURCE=$(git rev-parse HEAD)
+          RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SOURCE&event=push&branch=main")
+          GREEN=$(jq -r '.workflow_runs | length > 0 and all(.[]; .conclusion == "success")' <<< "$RUNS")
+          if [ "$GREEN" = true ]; then
+            echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "::error::Push CI has not passed on current main. Try again after it passes."
             exit 1
+          else
+            echo "::notice::Waiting for push CI to pass on current main."
           fi
-          echo "state=$STATE" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "file=factory-web-$VERSION.tgz" >> "$GITHUB_OUTPUT"
-      - uses: $/.github/actions/setup
+      - if: steps.ci.outputs.source != ''
+        uses: $/.github/actions/setup
         with:
           mode: none
-      - run: pnpm install --frozen-lockfile
-      - run: node scripts/build.ts pack
-      - run: pnpm run test:build
-      - name: Publish
+      - id: version
+        if: steps.ci.outputs.source != ''
+        name: Select a version for the changed board
         env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | [.tag_name, (.draft | tostring)] | @tsv')
+          node scripts/release-board.ts <<< "$RELEASES"
+      - if: steps.version.outputs.tag != ''
+        run: pnpm install --frozen-lockfile
+      - if: steps.version.outputs.tag != ''
+        run: node scripts/build.ts pack
+      - if: steps.version.outputs.tag != ''
+        run: pnpm run test:build
+      - if: steps.version.outputs.tag != ''
+        name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ steps.ci.outputs.source }}
           TAG: ${{ steps.version.outputs.tag }}
           STATE: ${{ steps.version.outputs.state }}
           FILE: ${{ steps.version.outputs.file }}
-        # Public only once the file is there. A run that was cut off leaves a draft, which the next one finishes.
+        # Public only once the file is there. A run that was cut off leaves a draft for the next run.
         run: |
+          TAGGED=$(git ls-remote origin "refs/tags/$TAG")
+          if [ -n "$TAGGED" ]; then
+            echo "::error::The tag $TAG already exists. Inspect it before retrying."
+            exit 1
+          fi
           if [ "$STATE" = new ]; then
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes "The board for the browser. Install it with: pnpm factory:board install"
+            gh release create "$TAG" --draft --target "$SOURCE" --title "$TAG" --notes "The board for the browser. Install it with: pnpm factory:board install"
           fi
           gh release upload "$TAG" "$FILE" --clobber
-          gh release edit "$TAG" --target "$GITHUB_SHA" --draft=false --latest
+          TIP=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$TIP" != "$SOURCE" ]; then
+            echo "::notice::Main moved during the build. Its next green run can reuse the draft."
+            exit 0
+          fi
+          gh release edit "$TAG" --target "$SOURCE" --draft=false --latest
