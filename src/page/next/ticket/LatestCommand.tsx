@@ -2,35 +2,58 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import type { BoardController } from "../../controller.ts";
 import { lasted } from "../../live.ts";
 import type { ReadResult } from "../../source.ts";
+import { type CommandSeen, type CommandSnapshot, commandTiming, observeCommand } from "./output.ts";
 
 type Answer = Extract<ReadResult<"run-command">, { ok: true }>;
-type Snapshot = NonNullable<Extract<Answer["value"], { snapshot: unknown }>["snapshot"]>;
 
-const ENDS = {
-  exited: "Exited",
-  memory_limit: "Reached the memory limit",
-  time_limit: "Reached the time limit",
-  idle: "Stopped while idle",
-  output_limit: "Reached the output limit",
-  cancelled: "Cancelled",
-  container_lost: "Lost its container",
-  unknown: "Ended for an unknown reason",
-} satisfies Record<NonNullable<Snapshot["end"]>["reason"], string>;
+interface KeptCommand {
+  readonly answer: Answer;
+  readonly seen: CommandSeen | undefined;
+}
+
+interface HeldPanel {
+  readonly snapshot: CommandSnapshot | null | undefined;
+  readonly seen: CommandSeen | undefined;
+  readonly at: string | undefined;
+  readonly old: boolean;
+  readonly age: number;
+  readonly hasAnswer: boolean;
+  readonly failed: boolean;
+}
+
+const keptCommands = new WeakMap<BoardController, Map<string, KeptCommand>>();
+
+function commandsOf(controller: BoardController): Map<string, KeptCommand> {
+  let map = keptCommands.get(controller);
+  if (!map) {
+    map = new Map();
+    keptCommands.set(controller, map);
+    controller.subscribe(() => {
+      if (controller.getSnapshot().connection.state !== "shown") map?.clear();
+    });
+  }
+  return map;
+}
 
 export function LatestCommand({
   controller,
   runId,
+  runKey,
   turn,
   active,
 }: {
   controller: BoardController;
   runId: string;
+  runKey: string;
   turn: number | null;
   active: boolean;
 }) {
-  const [last, keep] = useState<Answer>();
+  const saved = commandsOf(controller).get(runKey);
+  const [current, keep] = useState<KeptCommand | undefined>(() => saved);
+  const [renewed, setRenewed] = useState(() => !saved);
   const [failed, fail] = useState(false);
-  const [held, hold] = useState<{ snapshot: Snapshot; old: boolean }>();
+  const [now, setNow] = useState(() => Date.now());
+  const [held, hold] = useState<HeldPanel>();
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!active) return;
@@ -41,10 +64,17 @@ export function LatestCommand({
       if (document.hidden || !supported) return;
       cancel = controller.readDetail({ kind: "run-command", id: runId }, (answer) => {
         cancel = undefined;
+        setNow(Date.now());
         fail(!answer.ok);
         if (answer.ok) {
-          keep(answer);
-          supported = !("unsupported" in answer.value);
+          setRenewed(true);
+          const unsupported = "unsupported" in answer.value;
+          supported = !unsupported;
+          const value = unsupported ? undefined : answer.value;
+          keep((before) => ({
+            answer,
+            seen: value ? observeCommand(before?.seen, value, answer.at) : before?.seen,
+          }));
         }
         if (supported) timer = setTimeout(ask, 1000);
       });
@@ -55,6 +85,7 @@ export function LatestCommand({
     }
     function visible() {
       stop();
+      if (!document.hidden) setNow(Date.now());
       ask();
     }
     ask();
@@ -65,23 +96,80 @@ export function LatestCommand({
     };
   }, [active, controller, runId]);
 
+  const last = current?.answer;
   const answer = last?.value;
   const unsupported = answer && "unsupported" in answer;
   const received = unsupported ? undefined : answer;
   const view = received?.snapshot?.view;
-  // A newer restriction takes effect even when the reader is copying an older snapshot.
-  const restricted = unsupported || (view && view.variant !== "visible");
-  if (restricted && held) hold(undefined);
+  // A newer restriction takes effect even when the reader is copying an older visible snapshot.
+  const restricted = Boolean(unsupported || (view && view.variant !== "visible"));
+  const revoked = Boolean(unsupported || (restricted && held?.snapshot?.view.variant === "visible"));
+  if (revoked && held) hold(undefined);
+
+  useLayoutEffect(() => {
+    const store = commandsOf(controller);
+    if (!current || restricted || controller.getSnapshot().connection.state !== "shown") {
+      store.delete(runKey);
+      return;
+    }
+    if (!store.has(runKey) && store.size >= 8) {
+      const oldest = store.keys().next().value;
+      if (oldest !== undefined) store.delete(oldest);
+    }
+    store.set(runKey, current);
+  }, [controller, current, restricted, runKey]);
 
   const snapshot = received?.turn === turn ? received.snapshot : undefined;
-  const age = last ? Date.now() - Date.parse(last.at) : 0;
-  const old = !!last && (failed || !active || age > 60_000);
-  const selected = restricted ? undefined : held;
-  const shown = selected?.snapshot ?? snapshot;
-  const canSelect = shown?.view.variant === "visible";
-  const updateSelection = useEffectEvent((keep: boolean) => {
-    if (!keep) hold(undefined);
-    else if (shown?.view.variant === "visible") hold((before) => before ?? { snapshot: shown, old });
+  const age = last ? Math.max(0, now - Date.parse(last.at)) : 0;
+  const old = !!last && (failed || !renewed || !active || age > 60_000);
+  useEffect(() => {
+    if (!last) return;
+    const readAt = Date.parse(last.at);
+    let timer: ReturnType<typeof setTimeout>;
+    function schedule() {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const delay = old || !active ? 1000 : Math.max(1000, 60_001 - (Date.now() - readAt));
+      timer = setTimeout(() => {
+        setNow(Date.now());
+        schedule();
+      }, delay);
+    }
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      document.removeEventListener("visibilitychange", schedule);
+      clearTimeout(timer);
+    };
+  }, [active, last, old]);
+
+  const selected = revoked ? undefined : held;
+  const shown = selected ? selected.snapshot : snapshot;
+  const shownSeen = selected ? selected.seen : current?.seen;
+  const shownAt = selected ? selected.at : last?.at;
+  const shownOld = selected ? selected.old : old;
+  const shownAge = selected ? selected.age : age;
+  const shownHasAnswer = selected ? selected.hasAnswer : Boolean(answer);
+  const shownFailed = selected ? selected.failed : failed;
+  const canSelect = !unsupported && Boolean(answer || failed);
+  const updateSelection = useEffectEvent((keepSelection: boolean) => {
+    if (!keepSelection) {
+      setNow(Date.now());
+      hold(undefined);
+    } else if (!unsupported) {
+      hold(
+        (before) =>
+          before ?? {
+            snapshot,
+            seen: current?.seen,
+            at: last?.at,
+            old,
+            age,
+            hasAnswer: Boolean(answer),
+            failed,
+          },
+      );
+    }
   });
   useLayoutEffect(() => {
     const box = panel.current;
@@ -107,28 +195,37 @@ export function LatestCommand({
   if (unsupported || (!answer && !failed)) return null;
   return (
     <section ref={panel} className="console commandOutput" aria-label="Latest command">
-      {shown && <Command key={shown.startedAt} snapshot={shown} old={selected?.old ?? old} />}
+      {shown && shownAt && (
+        <Command key={shown.startedAt} snapshot={shown} seen={shownSeen} at={shownAt} old={shownOld} />
+      )}
       {selected && <p>Command display paused while text is selected.</p>}
       {shown === null && <p>No command observed yet.</p>}
-      {shown === undefined && answer && <p>Waiting for the latest command in this turn.</p>}
-      {failed && !last && <p>The latest command couldn’t be read. The page will try again.</p>}
-      {old && <p>Last read {lasted(age)} ago.</p>}
+      {shown === undefined && shownHasAnswer && <p>Waiting for the latest command in this turn.</p>}
+      {shownFailed && !shownHasAnswer && <p>The latest command couldn’t be read. The page will try again.</p>}
+      {shownOld && <p>Last read {lasted(shownAge)} ago.</p>}
     </section>
   );
 }
 
-function Command({ snapshot: { view, end, idleMs }, old }: { snapshot: Snapshot; old: boolean }) {
+function Command({
+  snapshot,
+  seen,
+  at,
+  old,
+}: {
+  snapshot: CommandSnapshot;
+  seen: CommandSeen | undefined;
+  at: string;
+  old: boolean;
+}) {
+  const { view, end, idleMs } = snapshot;
   const command = view.variant === "visible" ? view.command : "Latest command";
-  const status = end
-    ? `${ENDS[end.reason]}${end.exitCode === null ? "" : ` with code ${end.exitCode}`} · ${lasted(end.durationMs)}`
-    : old
-      ? "Running at last read"
-      : "Running";
+  const { status, outputAge } = commandTiming(snapshot, seen, at, old);
   return (
     <>
       <div className="row">
         <bdi title={command}>{command}</bdi>
-        <span>{status}</span>
+        <span className={end || old ? undefined : "commandTime"}>{status}</span>
       </div>
       {end === null && idleMs !== undefined && idleMs > 60_000 && <p>Idle for {lasted(idleMs)}</p>}
       {view.variant === "withheld" && <p>Command and output are withheld.</p>}
@@ -140,6 +237,7 @@ function Command({ snapshot: { view, end, idleMs }, old }: { snapshot: Snapshot;
           {!view.lines.length && !view.cut && !view.partial && (
             <p>{end ? "The command printed no output." : "No output yet."}</p>
           )}
+          {outputAge && <p className="liveAt">{outputAge}</p>}
           {view.partial && <p>Last line is incomplete.</p>}
         </>
       )}

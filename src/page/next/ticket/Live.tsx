@@ -19,12 +19,14 @@ export default function Live({ live, controller }: { live: LiveState; controller
     );
   }
   const { runId, generation, turn, phase } = live.activity;
+  const runKey = JSON.stringify([runId, generation]);
   return (
     <>
       <LatestCommand
-        key={JSON.stringify([runId, generation])}
+        key={runKey}
         controller={controller}
         runId={runId}
+        runKey={runKey}
         turn={turn}
         active={!RUN_OVER.includes(phase)}
       />
