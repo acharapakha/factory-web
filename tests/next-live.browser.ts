@@ -276,6 +276,34 @@ test("Live shows the latest command and explains missing output", async (t) => {
       await command.getByText(words, { exact: true }).waitFor();
       assert.equal(await line.count(), 0);
     }
+    const unavailableDuration = await status.evaluate((el) => {
+      const node = el.firstChild;
+      const text = node?.textContent ?? "";
+      if (!node || !text.startsWith("Running for ")) throw new Error("Missing unavailable duration text.");
+      const range = document.createRange();
+      range.setStart(node, "Running for ".length);
+      range.setEnd(node, text.length);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+      return text.slice("Running for ".length);
+    });
+    await command.getByText("Command display paused while text is selected.").waitFor();
+    const pausedUnavailable = await status.innerText();
+    await waitReads(2);
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), unavailableDuration);
+    assert.equal(await status.innerText(), pausedUnavailable);
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    await waitReads(1);
+    assert.notEqual(await status.innerText(), pausedUnavailable);
+    await change("growing");
+    await command.getByText("More tests running").waitFor();
+    await heading.selectText();
+    await command.getByText("Command display paused while text is selected.").waitFor();
+    await change("withheld");
+    await command.getByText("Command and output are withheld.", { exact: true }).waitFor();
+    assert.equal(await line.count(), 0);
+    assert.equal(await command.getByText("pnpm test --filter sample").count(), 0);
+    await page.evaluate(() => getSelection()?.removeAllRanges());
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { configurable: true, value: true });
       document.dispatchEvent(new Event("visibilitychange"));

@@ -101,9 +101,10 @@ export function LatestCommand({
   const unsupported = answer && "unsupported" in answer;
   const received = unsupported ? undefined : answer;
   const view = received?.snapshot?.view;
-  // A newer restriction takes effect even when the reader is copying an older snapshot.
+  // A newer restriction takes effect even when the reader is copying an older visible snapshot.
   const restricted = Boolean(unsupported || (view && view.variant !== "visible"));
-  if (restricted && held) hold(undefined);
+  const revoked = Boolean(unsupported || (restricted && held?.snapshot?.view.variant === "visible"));
+  if (revoked && held) hold(undefined);
 
   useLayoutEffect(() => {
     const store = commandsOf(controller);
@@ -142,7 +143,7 @@ export function LatestCommand({
     };
   }, [active, last, old]);
 
-  const selected = restricted ? undefined : held;
+  const selected = revoked ? undefined : held;
   const shown = selected ? selected.snapshot : snapshot;
   const shownSeen = selected ? selected.seen : current?.seen;
   const shownAt = selected ? selected.at : last?.at;
@@ -150,12 +151,12 @@ export function LatestCommand({
   const shownAge = selected ? selected.age : age;
   const shownHasAnswer = selected ? selected.hasAnswer : Boolean(answer);
   const shownFailed = selected ? selected.failed : failed;
-  const canSelect = !restricted && Boolean(answer || failed);
+  const canSelect = !unsupported && Boolean(answer || failed);
   const updateSelection = useEffectEvent((keepSelection: boolean) => {
     if (!keepSelection) {
       setNow(Date.now());
       hold(undefined);
-    } else if (!restricted) {
+    } else if (!unsupported) {
       hold(
         (before) =>
           before ?? {
