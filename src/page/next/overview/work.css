@@ -362,10 +362,12 @@
   position: relative;
   margin-top: 24px;
   padding: 12px 16px;
-  gap: 8px 20px;
 }
 .week:hover {
   background: var(--soft);
+}
+.week > .row {
+  gap: 8px 20px;
 }
 .week > a::after {
   content: "";
@@ -383,6 +385,11 @@
 .week time {
   position: relative;
   z-index: 1;
+}
+.week details {
+  width: fit-content;
+  font-size: var(--text-xs);
+  line-height: var(--line-xs);
 }
 .week summary {
   cursor: pointer;
@@ -432,9 +439,15 @@
   justify-items: start;
   text-align: left;
 }
+.week:has(details) .cost {
+  min-height: 2lh;
+}
 @media (max-width: 760px) {
   .week .cost {
     min-height: 4lh;
+  }
+  .week:has(details) .cost {
+    min-height: 3lh;
   }
 }
 .pending {

@@ -30,14 +30,19 @@ export function WeekNumbers({ state: { numbers, now } }: { state: BoardSnapshot 
           </time>
         )}
       </span>
-      {!!week.gaps && (
-        <details>
-          <summary>Some attempts are excluded</summary>
-          <p>{week.gaps}</p>
-        </details>
-      )}
     </>
   );
+}
+
+export function WeekGaps({ state: { numbers } }: { state: BoardSnapshot }) {
+  const answer = numbers.state === "read" ? numbers.numbers : undefined;
+  const gaps = useMemo(() => answer && weekFigures(answer).gaps, [answer]);
+  return gaps ? (
+    <details>
+      <summary>Some attempts are excluded</summary>
+      <p>{gaps}</p>
+    </details>
+  ) : null;
 }
 
 /** Reasons for partial numbers stand last, so nothing moves when they arrive. */

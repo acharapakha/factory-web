@@ -257,6 +257,21 @@ for (const width of [1280, 400])
     await week.getByText("Estimated cost $8.08", { exact: true }).waitFor();
     assert.equal(await week.locator("details").count(), 0);
     assert.equal(await page.getByText(/Some attempts are excluded|7 days ·/).count(), 0);
+
+    await page.route("**/data/numbers", (route) => route.abort(), { times: 1 });
+    await page.clock.fastForward(30_000);
+    const stale = week.locator("time", { hasText: "Out of date" });
+    await stale.waitFor();
+    assert.match((await stale.getAttribute("title")) ?? "", /^As of \d\d:\d\d$/);
+    assert.equal(
+      await stale.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return document.elementFromPoint(x + width / 2, y + height / 2) === el;
+      }),
+      true,
+    );
+    await stale.click();
+    await page.getByRole("button", { name: "Estimated cost $8.08", exact: true }).waitFor();
   });
 
 // Why: the first board page can omit deliveries that change both the count and the median.
