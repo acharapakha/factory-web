@@ -30,6 +30,12 @@ export function WeekNumbers({ state: { numbers, now } }: { state: BoardSnapshot 
           </time>
         )}
       </span>
+      {!!week.gaps && (
+        <details>
+          <summary>Some attempts are excluded</summary>
+          <p>{week.gaps}</p>
+        </details>
+      )}
     </>
   );
 }
@@ -43,7 +49,6 @@ export function CostNote({ state: { numbers, now }, itemIds }: { state: BoardSna
     ? [
         rows && numbersAreOld(numbers, now) && "Costs out of date",
         (rows || week?.atMost) && costNote(answer, itemIds, week?.atMost),
-        week?.gaps && `7 days · ${week.gaps}`,
       ].filter(Boolean)
     : rows && numbers.state === "unreadable" && ["Can’t read prices"];
   return text && text.length > 0 ? <p className="muted small">{text.join(" · ")}</p> : null;

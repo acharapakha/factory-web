@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
+import { AxeBuilder } from "@axe-core/playwright";
 import type { Board, Numbers } from "../src/reads.ts";
 import { openBrowser } from "./browser.ts";
 import { itemRow, sampleBoard } from "./examples.ts";
@@ -10,11 +11,12 @@ async function setup(t: TestContext, width: number) {
   const address = await scenarioPage(t, readFileSync(new URL("../src/page/live-source.ts", import.meta.url), "utf8"));
   const browser = await openBrowser();
   t.after(() => browser.close());
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width, height: 840 },
     hasTouch: width < 500,
     timezoneId: "America/Los_Angeles",
   });
+  const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -186,17 +188,75 @@ for (const width of [1280, 400])
     await page.reload();
     const ticket = row.getByText("Est. cost at least $14.14 for 15 tries · 2 runs without a price");
     await ticket.waitFor();
-    await page.locator(".week").getByText("Estimated cost at least $7.07", { exact: true }).waitFor();
-    await page.getByText(/7 days · Some prices are missing. Only priced runs count/).waitFor();
+    const week = page.locator(".week");
+    await week.getByText("Estimated cost at least $7.07", { exact: true }).waitFor();
+    assert.equal(await page.getByText(/7 days ·/).count(), 0);
+    const summary = week.locator("summary");
+    assert.equal(await summary.count(), 1);
+    assert.equal(await summary.innerText(), "Some attempts are excluded");
+    const reason = week.getByText(/Some prices are missing\. Only priced runs count/);
+    assert.equal(await reason.isVisible(), false);
+    await summary.click();
+    await reason.waitFor();
+    assert.equal(new URL(page.url()).hash, "#overview");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual((await new AxeBuilder({ page }).include(".week").analyze()).violations, []);
+    await summary.click();
+    await reason.waitFor({ state: "hidden" });
     await row.locator("a.attempt").click();
     await page.getByRole("tab", { name: "Metrics" }).click();
     await page.getByRole("heading", { name: "This ticket" }).waitFor();
     await page.keyboard.press("Escape");
     await page.getByRole("heading", { name: "This ticket" }).waitFor({ state: "detached" });
     await ticket.waitFor();
-    await page.locator(".week").click();
+    await week.click();
     await page.getByRole("button", { name: "Estimated cost at least $7.07", exact: true }).waitFor();
+  });
+
+// Why: exclusions from the weekly counts or median belong inside the weekly card itself, and vanish when complete.
+for (const width of [1280, 400])
+  test(`Overview notes excluded attempts once inside the weekly card at ${width} pixels and shows none when complete`, async (t) => {
+    const { base, page, data } = await setup(t, width);
+    const cost = { usd: "1.01", atMost: false, unpriced: 0 };
+    data.spend = {
+      priceListDate: "2030-01-01",
+      tickets: [
+        {
+          ticket: "TICKET-12",
+          total: { usd: "15.15", atMost: false, unpriced: 0 },
+          tries: data.attempts.map(({ itemId }) => ({ itemId, cost })),
+        },
+      ],
+    };
+    const originalMovedAt = data.attempts[1]?.movedAt;
+    assert.ok(data.attempts[1] && originalMovedAt);
+    Reflect.deleteProperty(data.attempts[1], "movedAt");
+    data.older = true;
+
+    await page.goto(`${base}#overview`);
+    const week = page.locator(".week");
+    await week.getByText("6 delivered", { exact: true }).waitFor();
+    assert.equal(await page.getByText(/7 days ·/).count(), 0);
+    const summary = week.locator("summary");
+    assert.equal(await summary.count(), 1);
+    assert.equal(await summary.innerText(), "Some attempts are excluded");
+    const reason = week.getByText(
+      /Older starts weren’t read\. Some endings may be missing\. Some end times are missing\. Those attempts are excluded\./,
+    );
+    assert.equal(await reason.isVisible(), false);
+    await summary.click();
+    await reason.waitFor();
+    assert.equal(new URL(page.url()).hash, "#overview");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual((await new AxeBuilder({ page }).include(".week").analyze()).violations, []);
+
+    data.attempts[1].movedAt = originalMovedAt;
+    data.older = false;
+    await page.reload();
+    await week.getByText("7 delivered", { exact: true }).waitFor();
+    await week.getByText("Estimated cost $8.08", { exact: true }).waitFor();
+    assert.equal(await week.locator("details").count(), 0);
+    assert.equal(await page.getByText(/Some attempts are excluded|7 days ·/).count(), 0);
   });
 
 // Why: the first board page can omit deliveries that change both the count and the median.
@@ -434,8 +494,10 @@ test("Overview explains an undated delivery and an expired bar says it is gone",
   assert.ok(undated);
   Reflect.deleteProperty(undated, "movedAt");
   await page.goto(`${base}#overview`);
-  await page.getByText(/Some end times are missing. Those attempts are excluded/).waitFor();
-  await page.locator(".week").click();
+  const week = page.locator(".week");
+  await week.locator("summary", { hasText: "Some attempts are excluded" }).click();
+  await week.getByText(/Some end times are missing. Those attempts are excluded/).waitFor();
+  await week.click();
   const first = page.locator(".bars button").first();
   await first.focus();
   await page.keyboard.press("Enter");

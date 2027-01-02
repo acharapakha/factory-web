@@ -359,18 +359,20 @@ export function Overview({
               {attempts(unknown)}
             </>
           )}
-          <a className="row wrap surface week" href="#analytics?range=7&interval=day">
-            <strong>7 days</strong>
-            <span className="grow" />
-            <span className="purple">
-              Analytics <Icon name="arrow" size={14} />
-            </span>
-            <span className="cost">
+          <div className="row wrap surface week">
+            <a className="row grow" href="#analytics?range=7&interval=day">
+              <strong>7 days</strong>
+              <span className="grow" />
+              <span className="purple">
+                Analytics <Icon name="arrow" size={14} />
+              </span>
+            </a>
+            <div className="cost">
               <Suspense fallback={<Skeleton />}>
                 <WeekNumbers state={state} />
               </Suspense>
-            </span>
-          </a>
+            </div>
+          </div>
           {data.failed.length > 0 && (
             <>
               <Section title="Failed today" />
