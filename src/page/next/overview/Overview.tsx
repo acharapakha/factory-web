@@ -13,7 +13,7 @@ import { Count, countReason } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
-import { COMING, firstNeeds, type Need, noDeliveries, overviewGroups, type Summary } from "./summary.ts";
+import { COMING, firstNeeds, type Need, noDeliveries, noneNextUp, overviewGroups, type Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
@@ -411,7 +411,7 @@ export function Overview({
           ) : groups.nextUpCount === COMING ? (
             <Skeleton shape="rows" />
           ) : (
-            <p>{groups.nextUpCount === "0" ? "Nothing queued." : "Queue unavailable."}</p>
+            <p>{noneNextUp(groups.nextUpCount)}</p>
           )}
           {groups.incompleteQueue && <p className="muted small">The tracker's list isn't complete.</p>}
           <Section title={names.blocked} count={groups.blockedCount}>

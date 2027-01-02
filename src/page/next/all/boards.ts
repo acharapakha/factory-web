@@ -248,12 +248,12 @@ export function together(
   const nextUpShown = nextUpAll.slice(0, OVERVIEW_LIMIT);
   const blockedShown = blockedAll.slice(0, OVERVIEW_LIMIT);
   const doneShown = doneAll.slice(0, OVERVIEW_LIMIT);
-  const withReady = known.filter(({ groups }) => groups.nextUp.some((r) => r.group === "ready"));
-  const fullProjects = withReady.filter(({ groups }) => !!groups.fullNotice);
+  const queued = known.filter(({ groups }) => groups.nextUp.length > 0);
+  const fullProjects = queued.filter(({ groups }) => !!groups.fullNotice);
   const fullNotice =
     fullProjects.length === 0
       ? undefined
-      : fullProjects.length === withReady.length
+      : fullProjects.length === queued.length
         ? FULL_PLACES_NOTICE
         : `${fullProjects.map(({ project }) => project.name).join(", ")}: ${FULL_PLACES_NOTICE}`;
   // Old answers count, too. The page then says since when the oldest of them stands.

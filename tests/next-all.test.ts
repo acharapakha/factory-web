@@ -552,6 +552,21 @@ test("a ticket that can start next comes before the failed attempts of other pro
   const projects = ids.map((id) => ({ id, name: id, href: `/?project=${id}` }));
   const { nextUpCount, nextUpShown } = together(projects, answers, BASE_NOW, false);
   assert.equal(nextUpCount, "6");
+  // Once its answer is old, a ticket was ready before. One that is ready now still comes first.
+  const old = new Map(
+    [...answers].map(([id, { queue: kept, ...rest }]): [string, Answer] => [
+      id,
+      {
+        ...rest,
+        board: { ...board, projectId: id, items: [], approvals: [] },
+        ...(kept && { queue: { ...kept, failed: id !== "six" } }),
+      },
+    ]),
+  );
+  assert.deepEqual(
+    together(projects, old, BASE_NOW, false).nextUpShown.map(({ row }) => row.group),
+    ["ready", ...Array.from({ length: 4 }, () => "was_ready")],
+  );
   assert.deepEqual(
     nextUpShown.map(({ project, row }) => [project.id, row.group]),
     [["six", "ready"], ...ids.slice(0, 4).map((id) => [id, "failed"])],

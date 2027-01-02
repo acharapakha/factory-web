@@ -11,7 +11,7 @@ import { Blockers } from "../board/Queue.tsx";
 import { LoadingPage } from "../Loading.tsx";
 import { boardRoute, type ListRoute, overview } from "../navigation.ts";
 import { AgentLink, Decisions, Section } from "../overview/Overview.tsx";
-import { COMING, noDeliveries } from "../overview/summary.ts";
+import { COMING, noDeliveries, noneNextUp } from "../overview/summary.ts";
 import { TicketCard } from "../overview/TicketCard.tsx";
 import type { Options } from "../shell/Scope.tsx";
 import { Count, countReason } from "../ui/Count.tsx";
@@ -288,7 +288,7 @@ export default function AllProjects(props: Props) {
               ) : all.nextUpCount === COMING ? (
                 <Skeleton shape="rows" />
               ) : (
-                <p>{all.nextUpCount === "0" ? "Nothing queued." : "Queue unavailable."}</p>
+                <p>{noneNextUp(all.nextUpCount)}</p>
               )}
               <Section title={names.blocked} count={all.blockedCount} />
               {all.blockedShown.length ? (

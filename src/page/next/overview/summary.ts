@@ -278,10 +278,16 @@ export function summary(board: Board, now: number, fresh: boolean, oldest = fals
 
 export type Summary = ReturnType<typeof summary>;
 
+/** What Next up says without a row. Its number also counts what Board folds away. */
+export function noneNextUp(count: string) {
+  if (count === "?") return "Queue unavailable.";
+  return count === "0" ? "Nothing queued." : "Only old failures and cancellations.";
+}
+
 /** Tickets that can start next come before earlier attempts, so that a short preview always names one. */
 export function readyFirst<T>(entries: readonly T[], rowOf: (entry: T) => LaneRow): T[] {
-  const later = (entry: T) => !["ready", "was_ready"].includes(rowOf(entry).group);
-  return entries.toSorted((a, b) => Number(later(a)) - Number(later(b)));
+  const order = (entry: T) => ["was_ready", "ready"].indexOf(rowOf(entry).group);
+  return entries.toSorted((a, b) => order(b) - order(a));
 }
 
 /** Canonical groups and counts shared with Board and List. */
