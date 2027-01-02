@@ -1263,6 +1263,8 @@ test("a phone keeps a chosen work type in sight and opens the card for its refus
   assert.equal(await fold.getAttribute("aria-expanded"), "false");
   answer.resolve();
   await page.locator("#tracker-work").getByText("Couldn’t save.").waitFor();
+  await page.locator("#tracker-work .settingsMessage:focus").waitFor();
+  assert.equal(await page.locator("#models").getByText("Couldn’t save.").count(), 0);
   assert.equal(await fold.getAttribute("aria-expanded"), "true");
   assert.deepEqual(
     sent.map(({ workType }) => workType),

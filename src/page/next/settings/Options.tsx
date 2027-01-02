@@ -474,15 +474,23 @@ export function Options({
         ? "tracker"
         : undefined;
   useLayoutEffect(() => {
-    if (refusedCard) setUnfolded((cards) => ({ ...cards, [refusedCard]: true }));
-  }, [refusedCard]);
+    if (!refusedCard) return;
+    const card = document.getElementById(refusedCard === "starts" ? "ticket-starts" : "tracker-work");
+    const folded = card?.querySelector('.settingsFold > [aria-expanded="false"]');
+    setUnfolded((cards) => ({ ...cards, [refusedCard]: true }));
+    // A refused field takes the keyboard itself. Any other refusal is read in the card's footer.
+    if (folded && !refusedTeam)
+      requestAnimationFrame(() => card?.querySelector<HTMLElement>(".settingsMessage")?.focus());
+  }, [refusedCard, refusedTeam]);
   const refusedField = refusedTeam ? teamId(teamProblem ? teamProblem.index : 0) : undefined;
   const startsOpen = !phone || !!unfolded.starts;
   const trackerOpen = !phone || !!unfolded.tracker;
   useLayoutEffect(() => {
     if (refusedField && trackerOpen && !disableChange) document.getElementById(refusedField)?.focus();
   }, [refusedField, trackerOpen, disableChange]);
+  // A card that was saved here shows its own refusal. After a reload, the reason tells which card it was.
   const modelProblem =
+    (!section || section === "models") &&
     refused?.problem &&
     (refused.problem.missingRoles || ["provider_unavailable", "custom_profiles"].includes(refused.problem.code));
   const ownModelError = section === "models" ? projectError : "";
@@ -507,7 +515,7 @@ export function Options({
     return (
       <footer className="settingsFooter">
         <div className="settingsSave">
-          <div className="settingsMessage small" role="status">
+          <div className="settingsMessage small" role="status" tabIndex={-1}>
             {message}
           </div>
           {tickets && !!count && (
