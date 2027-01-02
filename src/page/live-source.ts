@@ -43,12 +43,12 @@ function pathFor(query: ReadQuery) {
 }
 
 /**
- * Reads from the board's own server. The page's address names its project, for as long as the page lives: another project
- * is another page, so nothing of this one can get there. Without a name it is the one that the server gives first, also
- * when its settings change later.
+ * Reads from the board's own server. The page's address names its project, until `open` names another: each question
+ * names the project it was asked for when it leaves. Without a name it is the one that the server gives first, also when
+ * its settings change later.
  */
 export function liveSource(): FactorySource {
-  const named = new URLSearchParams(location.search).get("project");
+  let named = new URLSearchParams(location.search).get("project");
   let shown = named;
   /** For what isn't an ID the server has to say that there is no such project, too. */
   const about = (projectId = shown): Record<string, string> =>
@@ -75,6 +75,7 @@ export function liveSource(): FactorySource {
     if (!path) return { ok: false, problem: "no_answer" };
     const key = sessionKey();
     if (changed(key)) return { ok: false, problem: "signed_out" };
+    const asked = shown;
     const remember = offline?.read(query, shown);
     const headers: Record<string, string> = {
       "X-Board-Key": key,
@@ -91,7 +92,8 @@ export function liveSource(): FactorySource {
       if (key !== sessionKey()) return { ok: false, problem: "signed_out" };
       const at = new Date().toISOString();
       remember?.(value, at);
-      if (query.kind === "board" && query.projectId === undefined) shown ??= value.projectId;
+      // An answer for a project that the page has left names no project of the page.
+      if (query.kind === "board" && query.projectId === undefined && asked === null) shown ??= value.projectId;
       return { ok: true, value, at };
     }
     const { problem } = await response.json();
@@ -194,6 +196,11 @@ export function liveSource(): FactorySource {
     changes,
     hasSession: () => !!sessionKey(),
     kept: (query) => offline?.kept(query, shown),
+    open(next) {
+      named = next;
+      shown = next;
+      offline?.open(next);
+    },
     forget: () => offline?.forget(),
     async prepareOffline(quiet) {
       enableOffline = async () => {

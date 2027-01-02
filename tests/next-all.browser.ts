@@ -22,13 +22,14 @@ function board(projectId){
  approvals:[openApproval({itemId:"same",createdAt:at,title:"Publish"})]}),
  projectId,items:[work,done,...(portal?[ending,itemRow("outside","TICKET-20","With the owner","taken_over")]:[])],...portal,admission:{mode:"manual",activeItemIds:["same"],maxOpen:2,draining:false}};
 }
-const current=new URLSearchParams(location.search).get("project")??"home";
-const source=scenarioSource({now,initial:{board:board(current),projects:{state:"listed",rows}},
+// Another project opens inside the page, so each question names the one of the address when it is asked.
+const current=()=>new URLSearchParams(location.search).get("project")??"home";
+const source=scenarioSource({now,initial:{board:board(current()),projects:{state:"listed",rows}},
  intercept:async q=>{
   if(q.kind==="projects")return {ok:true,value:{state:"listed",rows},at:new Date().toISOString()};
   if(q.kind!=="board")return;
   if(q.projectId==="shop")return {ok:false,problem:"no_answer"};
-  return {ok:true,value:board(q.projectId??current),at};
+  return {ok:true,value:board(q.projectId??current()),at};
  }});
 window.source=source;
 export const liveSource=()=>source;

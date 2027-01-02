@@ -374,6 +374,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   }
 
   function read<Q extends ReadQuery>(query: Q, receive: (answer: ReadResult<Q["kind"], Problem>) => void): Cancel {
+    // A stopped controller belongs to a project that the page has left, and asks nothing more.
+    if (!started) return () => {};
     const within = query.kind === "queue" ? QUEUE_WITHIN_MS : READ_WITHIN_MS;
     const pending = request((signal) => source.read(query, signal), within);
     let cancelled = false;
@@ -997,7 +999,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       now = clock.now();
       if (refused) connection = { state: "failed", problem: "login_refused" };
       unsubscribeChanges = source.changes(onHint);
-      const saved = source.kept?.({ kind: "board" });
+      // Back on a project, its last answer in memory stands there at once. An answer saved for offline use is old.
+      const cached = source.cached?.({ kind: "board" });
+      const saved = cached ? undefined : source.kept?.({ kind: "board" });
+      if (cached && connection.state === "loading") connection = { state: "shown", board: cached.value };
       if (saved && connection.state === "loading") {
         connection = { state: "shown", board: saved.value, problem: "offline", restored: true };
         silentSince = now;
