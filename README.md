@@ -65,7 +65,9 @@ CI runs these as separate jobs, and `ci-ok` is the one that a merge needs. A mer
 
 ## Release
 
-Raise `version` in `package.json` in a pull request. After the merge, start the workflow "release" on `main`. It builds the archive and publishes it once. A released version never changes.
+After `ci-ok` passes for a push to `main`, CI calls the release workflow, which compares the board's build inputs with the latest published version. Changes confined to docs and tests need no release. The workflow uses the next patch version, or the version in `package.json` if it is higher. It sets that version in the build checkout and publishes the board archive. A released version never changes.
+
+Failed releases are visible in the CI run under Actions. Rerun the failed job there or start the release workflow by hand on `main` to try the current green commit. An unfinished draft can be reused. To publish the first version in a repository with no board release, start the workflow by hand.
 
 ## Licence
 

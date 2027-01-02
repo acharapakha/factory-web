@@ -89,7 +89,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: $/.github/actions/setup
+      - uses: ./.github/actions/setup
         with:
           mode: install
 
@@ -101,7 +101,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: $/.github/actions/setup
+      - uses: ./.github/actions/setup
       - run: pnpm run lint
 
   audit:
@@ -112,7 +112,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: $/.github/actions/setup
+      - uses: ./.github/actions/setup
         with:
           mode: none
       - run: pnpm audit --audit-level low
@@ -152,7 +152,7 @@ jobs:
   board:
     needs: [changes, install]
     if: needs.changes.outputs.board == 'true'
-    uses: $/.github/workflows/board.yml
+    uses: ./.github/workflows/board.yml
 
   ci-ok:
     # The single status to require on main.
@@ -169,3 +169,14 @@ jobs:
           echo "$NEEDS" | jq -e '. as $needs
             | all($needs | del(.board)[]; .result == "success")
               and $needs.board.result == {"true": "success", "false": "skipped"}[$needs.changes.outputs.board // ""]' > /dev/null
+
+  release:
+    needs: ci-ok
+    # ci-ok can pass when prior test evidence lets CI skip the board job.
+    if: >-
+      !cancelled() && needs.ci-ok.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/release.yml
