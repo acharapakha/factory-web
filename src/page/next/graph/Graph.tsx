@@ -30,8 +30,6 @@ interface Scene {
   readonly edges: Graph["edges"];
   readonly places: Layout["places"];
   readonly sought: string;
-  /** Nothing more is awaited, so the arrows are all there will be. */
-  readonly complete: boolean;
   /** All that shows, as text, to tell whether anything changed. */
   readonly drawn: string;
 }
@@ -41,8 +39,7 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement, onCount: (show
   let scene: Scene | undefined;
   let colors: Colors | undefined;
   let view: View | undefined;
-  /** Until then the initial view follows incoming answers, as the arrows may still be on their way. */
-  let settled = false;
+  let mode: "open" | "all" | "placed" = "open";
   let frame = 0;
   let reported: number | undefined;
 
@@ -86,8 +83,8 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement, onCount: (show
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     colors ??= readColors();
-    if (!settled) view = initial();
-    settled ||= scene.complete && scene.places.size > 0;
+    if (mode === "open") view = initial();
+    else if (mode === "all") view = fitted();
     const { places, edges, cards } = scene;
     const lines = scene.lines.flatMap(({ edge, path }, i) => {
       const to = places.get(edge.to);
@@ -107,22 +104,22 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement, onCount: (show
   const schedule = () => {
     frame ||= requestAnimationFrame(paint);
   };
-  /** A change by the owner. From then on the view stays where it was put. */
+  /** A move or zoom by the owner. From then on the view stays where it was put. */
   function change(next: (view: View) => View) {
     if (!view) return;
     view = next(view);
-    settled = true;
+    mode = "placed";
     schedule();
   }
   return {
     schedule,
     change,
     screen,
-    /** A new answer that says the same draws nothing. New search or filters bring everything into view. */
+    /** A new answer that says the same draws nothing. New search or filters open a fresh view. */
     show(next: Scene) {
       const changed = next.drawn !== scene?.drawn;
       // The view may be far from where the cards now are.
-      if (next.sought !== scene?.sought) settled = false;
+      if (next.sought !== scene?.sought) mode = "open";
       scene = next;
       if (changed) schedule();
     },
@@ -130,7 +127,10 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement, onCount: (show
       colors = undefined;
       schedule();
     },
-    fitAll: () => change(fitted),
+    fitAll() {
+      mode = "all";
+      schedule();
+    },
     zoomBy(factor: number) {
       const { width, height } = screen();
       change((view) => zoom(view, factor, { x: width / 2, y: height / 2 }));
@@ -282,7 +282,7 @@ export default function GraphView({
       made.stop();
     };
   }, []);
-  useEffect(() => graph.current?.show({ cards, priority, lines, edges, places, complete: answered, sought, drawn }));
+  useEffect(() => graph.current?.show({ cards, priority, lines, edges, places, sought, drawn }));
 
   return (
     <div className="graph">

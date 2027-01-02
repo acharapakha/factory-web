@@ -61,8 +61,12 @@ if(params.has("takeovers")){
  ready.state="started";
 }
 const presses=[];
+let holdQueue=params.has("holdQueue");
 const source=scenarioSource({now,initial:{board,queue:q,projects:{state:"listed",rows:[{projectId:board.projectId,state:"ready",name:"Example"}]},
  checkpoints:{active:[visit("first","implement","one",[]),visit("second","implement","two",[])]}},
+ intercept:async r=>{
+   if(r.kind==="queue"&&holdQueue)await new Promise(done=>{window.releaseQueue=()=>{holdQueue=false;done();}});
+ },
  act:async p=>{
    presses.push(p);
    if(params.has("late"))await new Promise(done=>{window.answer=done});
@@ -806,6 +810,7 @@ test("at 400 pixels a graph of more than 30 tickets opens with text at least 12 
     texts: { text: string; height: number; x: number; y: number }[];
     cards: { x: number; y: number; right: number; bottom: number }[];
     size: { width: number; height: number };
+    transform?: { scale: number; x: number; y: number };
   };
   await page.addInitScript(() => {
     let current: Drawn = { texts: [], cards: [], size: { width: 0, height: 0 } };
@@ -826,6 +831,7 @@ test("at 400 pixels a graph of more than 30 tickets opens with text at least 12 
         const m = this.getTransform();
         const ratio = devicePixelRatio || 1;
         const px = Number(/(\d+(?:\.\d+)?)px/.exec(this.font)?.[1]);
+        current.transform = { scale: m.a / ratio, x: m.e / ratio, y: m.f / ratio };
         current.texts.push({
           text: String(text),
           height: px * (m.a / ratio),
@@ -871,7 +877,30 @@ test("at 400 pixels a graph of more than 30 tickets opens with text at least 12 
     .waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
+  // An untouched view adapts when the viewport widens and narrows again.
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 63);
+  assert.equal(
+    await page
+      .locator(".graph")
+      .getByText(/of 63 shown/)
+      .count(),
+    0,
+  );
+  await page.setViewportSize({ width: 400, height: 840 });
+  await page
+    .locator(".graph")
+    .getByText(/^\d+ of 63 shown$/)
+    .waitFor();
+  assert.ok((await readDrawn()).texts.every(({ height }) => height >= 12));
   await button("Show everything").click();
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 63);
+
+  // Fitting before the tracker answers still fits the cards that arrive afterwards.
+  await page.goto(`${url}?many&holdQueue#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 3);
+  await button("Show everything").click();
+  await page.evaluate(() => (window as unknown as { releaseQueue(): void }).releaseQueue());
   await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 63);
   const all = await readDrawn();
   assert.ok(
@@ -902,15 +931,17 @@ test("at 400 pixels a graph of more than 30 tickets opens with text at least 12 
     (x) => Math.abs(((window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards[0]?.x ?? 0) - x) > 20,
     beforeMove.x,
   );
-
-  await page.setViewportSize({ width: 1280, height: 840 });
-  await page.goto(`${url}?many&wide#board?list=2`);
-  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 63);
-  assert.equal(
-    await page
-      .locator(".graph")
-      .getByText(/of 63 shown/)
-      .count(),
-    0,
+  const placed = (await readDrawn()).transform;
+  assert.ok(placed);
+  await change(page, "more");
+  await page
+    .locator(".graph")
+    .getByText(/^\d+ of 64 shown$/)
+    .waitFor();
+  await page.setViewportSize({ width: 700, height: 840 });
+  await page.waitForFunction(
+    (w) => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().size.width > w,
+    all.size.width,
   );
+  assert.deepEqual((await readDrawn()).transform, placed);
 });
