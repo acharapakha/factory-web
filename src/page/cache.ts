@@ -26,10 +26,10 @@ export const FRESH_MS: Readonly<Record<Cached, number>> = {
   "run-actions": 0,
   review: 0,
   "run-history": 0,
-  talk: 2_000,
-  step: 2_000,
-  manual: 2_000,
-  takeover: 2_000,
+  talk: 0,
+  step: 0,
+  manual: 0,
+  takeover: 0,
   research: 10_000,
 };
 /** How long an answer that nobody reads stays for a return to its project. */

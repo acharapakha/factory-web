@@ -809,16 +809,19 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       const existing = approvalTasks.get(key);
       if (!existing) {
         // The digest covers what was read, so the last answer about the same request stands until the new one comes.
-        const last = source.cached?.({ kind: "approval", approvalId: approval.approvalId })?.value;
-        const same =
-          last?.pending && last.scopeDigest === approval.scopeDigest && last.decidable === approval.decidable;
+        const { approvalId, scopeDigest, decidable } = approval;
+        const last = [true, false]
+          .map((whole) => ({ whole, detail: source.cached?.({ kind: "approval", approvalId, whole })?.value }))
+          .find(
+            ({ detail }) => detail?.pending && detail.scopeDigest === scopeDigest && detail.decidable === decidable,
+          );
         const task: ApprovalTask = {
-          approvalId: approval.approvalId,
-          scopeDigest: approval.scopeDigest,
-          decidable: approval.decidable,
-          state: same ? { state: "read", detail: last } : { state: "loading" },
+          approvalId,
+          scopeDigest,
+          decidable,
+          state: last?.detail ? { state: "read", detail: last.detail } : { state: "loading" },
           complete: false,
-          whole: false,
+          whole: last?.whole === true,
         };
         approvalTasks.set(key, task);
         approvalsDirty = true;
