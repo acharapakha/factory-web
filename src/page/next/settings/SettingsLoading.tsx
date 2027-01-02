@@ -193,6 +193,7 @@ export function CardsLoading() {
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed slots with no identity beyond position
           <Line key={index} label={index ? `Team ${index + 1}` : "Tracker teams"}>
             {control}
+            {index === 0 && help}
           </Line>
         ))}
         <Line>{add}</Line>

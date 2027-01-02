@@ -1073,9 +1073,18 @@ test("the project can retry an unreadable queue until the factory reports no tra
   assert.equal(await page.getByRole("button", { name: /^(Retry|Sync now|Syncing…)$/ }).count(), 0);
 });
 
-// Admission and tracker changes use separate commands and the tracker rereads the acknowledged revision.
+// Admission and tracker changes save separately. Current tracker settings and their sources survive reload.
 test("project settings save ticket starts and tracker settings separately", async (t) => {
-  const rows: ProjectRow[] = [shop];
+  const rows: ProjectRow[] = [
+    {
+      ...shop,
+      settings: {
+        allowedTeamIds: { current: { value: ["pages"], source: "file" } },
+        teams: { current: [{ id: "pages", name: "Pages" }] },
+        workType: { current: { value: "ticket_with_review", source: "file" } },
+      },
+    },
+  ];
   const { page, base, data, button, presses, fits } = await setup(t, 400, rows);
   data.operations = ["SetAdmission", "ChangeProject"];
   await page.route("**/data/actions", (route) => {
@@ -1100,6 +1109,12 @@ test("project settings save ticket starts and tracker settings separately", asyn
   await page.goto(`${base}#settings/project`);
   const places = page.getByLabel("Open ticket limit");
   await unfold(page);
+  const teams = page.getByLabel("Tracker teams");
+  const work = page.getByLabel("Work type");
+  assert.equal(await teams.inputValue(), "Pages");
+  assert.equal(await work.inputValue(), "ticket_with_review");
+  const tracker = page.locator("#tracker-work");
+  assert.equal(await tracker.getByText("Current value from the project file.", { exact: true }).count(), 2);
   await places.fill("0");
   await button("Save start policy").click();
   assert.equal(await places.getAttribute("aria-invalid"), "true");
@@ -1122,10 +1137,30 @@ test("project settings save ticket starts and tracker settings separately", asyn
   await page.reload();
   await unfold(page);
   assert.equal(await page.getByLabel("Work type").inputValue(), "ticket_without_validation");
-  assert.equal(await page.getByLabel("Tracker teams").inputValue(), "Writing");
+  assert.equal(await teams.inputValue(), "Writing");
+  assert.equal(await tracker.getByText("Current value from a saved project change.", { exact: true }).count(), 2);
   assert.equal(await page.getByLabel("Start mode").inputValue(), "manual");
   assert.equal(await places.inputValue(), "5");
+  await tracker.getByText("For the next ticket. The factory restarts the project automatically.").waitFor();
   await fits();
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.reload();
+  await tracker.getByText("Current value from a saved project change.", { exact: true }).first().waitFor();
+  assert.equal(await teams.inputValue(), "Writing");
+  assert.equal(await work.inputValue(), "ticket_without_validation");
+  await fits();
+
+  rows[0] = {
+    ...shop,
+    linearTeam: "Pages",
+    setup: { workType: "ticket_with_review", baseBranch: "main", model: "demo", effort: "medium" },
+  };
+  await page.reload();
+  await tracker.getByText("Current teams unknown. Enter every team that supplies tickets.").waitFor();
+  await tracker.getByText("Choose whether a second agent reviews changes.").waitFor();
+  assert.equal(await teams.inputValue(), "");
+  assert.equal(await work.inputValue(), "");
 });
 
 // A later setup save and stop leave only the earlier refusal, with or without a reload.
