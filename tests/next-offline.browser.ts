@@ -397,21 +397,26 @@ test("a fresh page stays usable when a newer worker cannot be stored", async (t)
   await page.getByText("Last ticket").first().waitFor();
   await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
   await board.upgrade(true);
-  await page.evaluate(async () => {
-    const registration = await navigator.serviceWorker.ready;
+  const rejected = await page.evaluate(async () => {
+    const { controller, ready } = navigator.serviceWorker;
+    const registration = await ready;
     const found = new Promise<ServiceWorker | null>((resolve) =>
       registration.addEventListener("updatefound", () => resolve(registration.installing), { once: true }),
     );
     await registration.update();
     const worker = await found;
+    if (!worker) return "no replacement";
     await new Promise<void>((resolve) => {
       const settled = () => {
-        if (!worker || worker.state === "redundant") resolve();
+        if (worker.state === "redundant" || worker.state === "activated") resolve();
       };
-      worker?.addEventListener("statechange", settled);
+      worker.addEventListener("statechange", settled);
       settled();
     });
+    if (worker.state !== "redundant") return "replacement installed";
+    return navigator.serviceWorker.controller === controller ? "old worker kept" : "old worker replaced";
   });
+  assert.equal(rejected, "old worker kept");
   // The fresh page says when it has read the network's answer to its reload question, and holds back any reload.
   await page.addInitScript(() => {
     const seen = { answered: false, reloads: 0 };
