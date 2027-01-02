@@ -244,6 +244,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
     <Suspense>
       <Update
         {...{ projects, snapshot, now, restarting, current, wanted }}
+        compact={allowed && !inTicket && onBoard && !global && !all && !missing && page.choices.list !== "2"}
         away={() => {
           setPutAway(true);
           focusSoon("aside .updateAway, .toggle");

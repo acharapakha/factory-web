@@ -143,11 +143,19 @@ test("Board reserves the toolbar and lane picker before the board answers", asyn
     const top = (await heading.boundingBox())?.y;
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.evaluate(() => window.dispatchEvent(new Event("answer")));
-    await page.getByLabel("Search tickets").waitFor();
-    if (width === 400) await page.locator(".laneChoice .skeleton").waitFor();
+    if (width === 400) {
+      await page.getByRole("button", { name: "Filter & sync" }).waitFor();
+      await page.locator(".laneChoice .skeleton").waitFor();
+    } else await page.getByLabel("Search tickets").waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event("queue")));
-    await page.getByRole("button", { name: /Sync Linear/ }).waitFor();
+    if (width === 400) await page.getByLabel("Lane", { exact: true }).waitFor();
+    else await page.getByRole("button", { name: /Sync Linear/ }).waitFor();
     assert.equal((await heading.boundingBox())?.y, top);
+    if (width === 400) {
+      await page.getByRole("button", { name: "Filter & sync" }).click();
+      await page.getByLabel("Search tickets").waitFor();
+      await page.getByRole("button", { name: /Sync Linear/ }).waitFor();
+    }
     await page.close();
   }
 });

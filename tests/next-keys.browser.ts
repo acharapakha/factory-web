@@ -741,7 +741,7 @@ test("stop search opens the existing question without stopping work", async (t) 
     await page.setViewportSize({ width, height: 800 });
     await open("board");
     const button = page.getByRole("button", { name: /^Find or do/ });
-    await page.getByLabel("Search tickets").waitFor();
+    await page.getByLabel("Search tickets").waitFor({ state: width === 400 ? "attached" : "visible" });
     assert.equal(await button.locator("kbd").isVisible(), width === 1280);
     await button.click();
     const palette = page.getByRole("dialog", { name: "Find or do" });
