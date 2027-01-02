@@ -365,6 +365,13 @@
 .tools > .skeleton.value {
   width: 4em;
 }
+/* The longest state would widen the choice and push the layouts into a second row. */
+@media (min-width: 761px) {
+  .tools select {
+    max-width: 130px;
+    text-overflow: ellipsis;
+  }
+}
 .tools .switch .skeleton.control {
   width: 6em;
   height: var(--compact);
