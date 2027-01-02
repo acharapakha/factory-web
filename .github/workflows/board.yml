@@ -72,7 +72,7 @@ jobs:
         if: matrix.part == 'engine'
         with:
           repository: acharapakha/factory
-          ref: 7836cd2bc27a2dc6c4835f967fddabd8ef31aa820902e28dc9be792b0a92ccf4
+          ref: 557a9d23af0db891558952497718366e2fa3a50feabe3a5f90f5ea7d6fc57e8b
           path: engine
           persist-credentials: false
       - run: pnpm install --frozen-lockfile --filter "@acharapakha/factory-api..."

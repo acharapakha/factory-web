@@ -2,7 +2,7 @@ import { laneOrder } from "../lanes.ts";
 import type { Tab } from "../routes.ts";
 import { names } from "./board/model.ts";
 import type { ListRoute } from "./navigation.ts";
-import { Section } from "./overview/Overview.tsx";
+import { Section } from "./overview/Section.tsx";
 import { Skeleton } from "./ui/Skeleton.tsx";
 import "./board/board.css";
 

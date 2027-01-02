@@ -11,7 +11,7 @@ import { hashOf } from "../../routes.ts";
 import { unknownTrackerState } from "../../view.ts";
 import { LoadingBoard } from "../Loading.tsx";
 import { inboxRoute, type ListRoute, navigate } from "../navigation.ts";
-import { RunResults, runControls, Section } from "../overview/Overview.tsx";
+import { Section } from "../overview/Section.tsx";
 import type { Summary } from "../overview/summary.ts";
 import { Priority, TicketCard } from "../overview/TicketCard.tsx";
 import type { Pending } from "../shell/ticket-commands.ts";
@@ -44,6 +44,8 @@ import { Blockers, Queue } from "./Queue.tsx";
 const graphView = lazyView(() => import("../graph/Graph.tsx"));
 export const prepareGraph = graphView.prepare;
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
+const RunResults = lazy(async () => ({ default: (await import("../overview/RunResults.tsx")).RunResults }));
+const RunButtons = lazy(async () => ({ default: (await import("../overview/RunResults.tsx")).RunButtons }));
 interface Props {
   board: Board;
   data: Summary;
@@ -192,7 +194,13 @@ export default function BoardPage({ board, data, base, state, controller, pendin
           priority={list ? row.priority : undefined}
           {...(!row.card && { badge: rowPresentation(row) })}
         >
-          {stopped && <div className="stack runActions">{runControls(stopped, state, controller, fresh)}</div>}
+          {stopped && (
+            <div className="stack runActions">
+              <Suspense fallback={<Skeleton />}>
+                <RunButtons card={stopped} {...{ state, controller, fresh }} />
+              </Suspense>
+            </div>
+          )}
           {warning && <span className="small blockers">{warning}</span>}
           <Blockers row={row} rows={rows} base={base} />
           {(start || url || (!list && row.priority)) && (
@@ -328,7 +336,12 @@ export default function BoardPage({ board, data, base, state, controller, pendin
         </div>
       </div>
       <Queue {...{ board, state, coverage, fresh, paused }} retry={controller.refreshQueue} />
-      <RunResults {...{ board, state, controller, fresh }} />
+      {!state.itemId &&
+        Object.values(state.sent).some(({ action }) => action.kind === "resume" || action.kind === "cancel") && (
+          <Suspense fallback={<Skeleton shape="rows" />}>
+            <RunResults {...{ board, state, controller, fresh }} />
+          </Suspense>
+        )}
       {data.incomplete && (
         <Notice>Incomplete information about {data.incomplete}. More decisions may be waiting.</Notice>
       )}

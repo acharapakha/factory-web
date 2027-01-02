@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import type { BoardController } from "../controller.ts";
 import { hashOf, type Route, routeOf } from "../routes.ts";
+import { mayLeaveSettings } from "./opened.ts";
 import type { Wish } from "./shell/ticket-commands.ts";
 
 export type ListRoute = Extract<Route, { kind: "page" }>;
@@ -29,6 +30,7 @@ export function current() {
 // A direct address has no list entry to return to, so it keeps a depth of zero.
 export function navigate(hash: string, replace = false) {
   if (!replace && hash === hashOf(routeOf(location.hash))) return;
+  if (!mayLeaveSettings()) return;
   const before = current();
   const { peek, ...list } = before.page;
   const to = routeOf(hash);
@@ -127,7 +129,16 @@ export function useNavigation(controller: BoardController) {
     function click(e: MouseEvent) {
       const link = e.target instanceof Element ? e.target.closest("a") : null;
       const hash = link?.getAttribute("href");
-      if (!hash?.startsWith("#") || e.defaultPrevented || e.button || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey)
+      if (
+        link?.target === "_blank" ||
+        !hash?.startsWith("#") ||
+        e.defaultPrevented ||
+        e.button ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey ||
+        e.metaKey
+      )
         return;
       e.preventDefault();
       link?.focus({ preventScroll: true });

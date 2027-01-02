@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { json } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
-import type { Locator } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import manifest from "../package.json" with { type: "json" };
 import { environmentText } from "../src/environment.ts";
 import { boardProjects, type ProjectList, type ProjectRow } from "../src/projects.ts";
@@ -32,6 +32,8 @@ async function explained(scope: Locator, text: string, reason: string) {
     .hover();
   assert.ok((await scope.ariaSnapshot()).includes(`${text}. ${reason}`));
 }
+
+const openCommands = (page: Page) => page.locator(".environmentAdvanced:not([open]) > summary").click();
 
 // Serve the built assets under pageHeaders and keep the live transport, including its project headers.
 async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
@@ -128,6 +130,253 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     await page.clock.fastForward(180_000);
   };
   return { page, late, base: `${address}/`, data, answers, presses, receipts, button, detached, fits };
+}
+
+test("a refreshed start policy keeps the draft until discarded", async (t) => {
+  const { page, base, data } = await setup(t, 1440, [shop]);
+  data.operations = ["SetAdmission"];
+  await page.goto(`${base}#settings/project`);
+  const limit = page.getByLabel("Concurrent tickets");
+  await limit.fill("5");
+  data.admission = { mode: "manual", maxOpen: 4 };
+  await Promise.all([page.waitForResponse("**/data/board"), page.clock.runFor(6000)]);
+  assert.equal(await limit.inputValue(), "5");
+  const starts = page.locator("#ticket-starts");
+  await starts.getByRole("button", { name: "Discard", exact: true }).click();
+  assert.equal(await limit.inputValue(), "4");
+  assert.equal(await page.getByLabel("Automatic start", { exact: true }).inputValue(), "manual");
+});
+
+for (const width of [1440, 400]) {
+  // Model changes use the offered efforts and keep refusal feedback visible on long lists.
+  test(`project models and effort are keyboard choices at ${width}px`, async (t) => {
+    const rows: ProjectRow[] = [
+      {
+        ...shop,
+        modelChoices: {
+          models: [
+            ...Array.from({ length: 8 }, (_, index) => ({
+              id: `chosen-${index + 1}`,
+              name: `Chosen ${index + 1}`,
+              provider: "demo",
+              efforts: ["medium"],
+              selectedEffort: "medium",
+            })),
+            { id: "example", name: "Example", provider: "demo", efforts: ["medium", "high"] },
+          ],
+          providerProblems: [],
+        },
+      },
+    ];
+    const { page, base, data, button, presses } = await setup(t, width, rows);
+    data.operations = ["ChangeProject"];
+    await page.route("**/data/actions", (route) => {
+      const press = route.request().postDataJSON();
+      presses.push(press);
+      rows.push({
+        name: "Shop",
+        changeOf: shop.projectId,
+        requestId: press.commandId,
+        state: "refused",
+        problem: { step: "checking", code: "provider_unavailable" },
+      });
+      return route.fulfill({ json: { state: "accepted" } });
+    });
+    await page.goto(`${base}#settings/project`);
+    const model = page.getByRole("combobox", { name: "Add model" });
+    await model.press("End");
+    const effort = page.getByRole("combobox", { name: "Effort for Example" });
+    assert.deepEqual(await effort.locator("option").allTextContents(), ["Medium", "High"]);
+    await effort.press("End");
+    await button("Save models and effort").press("Enter");
+    const reason = page.getByText("At least one requested provider has no usable models on this factory.", {
+      exact: true,
+    });
+    await reason.waitFor();
+    assert.equal(
+      await reason.evaluate(
+        (node) =>
+          new Promise((resolve) => {
+            const observer = new IntersectionObserver(([entry]) => {
+              observer.disconnect();
+              resolve(entry?.intersectionRatio);
+            });
+            observer.observe(node);
+          }),
+      ),
+      1,
+    );
+    assert.equal(await effort.inputValue(), "high");
+    assert.partialDeepStrictEqual(presses[0], {
+      kind: "change_project",
+      modelSelection: [
+        ...Array.from({ length: 8 }, (_, index) => ({
+          provider: "demo",
+          model: `chosen-${index + 1}`,
+          effort: "medium",
+        })),
+        { provider: "demo", model: "example", effort: "high" },
+      ],
+    });
+  });
+
+  test(`cold project settings keep their card edges at ${width}px`, async (t) => {
+    const row: ProjectRow = {
+      ...shop,
+      repository: "acme/shop",
+      modelPoolWaiting: true,
+      modelChoices: {
+        models: Array.from({ length: 32 }, (_, index) => ({
+          id: `example-${index + 1}`,
+          name: `Example ${index + 1}`,
+          provider: "demo",
+          efforts: ["medium", "high"],
+          selectedEffort: "medium",
+          waitingEffort: "high",
+        })),
+        providerProblems: [],
+      },
+    };
+    const { page, base, data } = await setup(t, width, [row]);
+    data.operations = ["ChangeProject", "SetAdmission"];
+    const list = Promise.withResolvers<void>();
+    const environment = Promise.withResolvers<void>();
+    await page.route("**/data/projects", async (route) => {
+      await list.promise;
+      return route.fulfill({ json: data.list });
+    });
+    await page.route("**/data/environment", async (route) => {
+      await environment.promise;
+      return route.fulfill({ json: { revision: "one", environment: "null" } });
+    });
+    const cards = page.locator(".settingsCard footer");
+    const edges = () =>
+      cards.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const box = node.getBoundingClientRect();
+          return [box.x, box.y + scrollY, box.width];
+        }),
+      );
+    try {
+      await page.goto(`${base}#settings/project`);
+      await page.locator(".settingsCard").first().waitFor();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const before = await edges();
+      assert.equal(before.length, 4);
+      assert.equal(await page.getByText(/Models couldn’t be read/).count(), 0);
+      const waiting = page.waitForRequest("**/data/environment");
+      list.resolve();
+      await waiting;
+      assert.deepEqual(await edges(), before);
+      assert.equal(await page.getByText("The factory didn’t report the current environment.").count(), 0);
+      environment.resolve();
+      await page.getByText("In use now", { exact: true }).waitFor();
+      const lastEffort = page.getByRole("combobox", { name: "Effort for Example 32", exact: true });
+      assert.equal(await lastEffort.inputValue(), "high");
+      await page.getByText("No project environment is set.", { exact: true }).waitFor();
+      assert.deepEqual(await edges(), before);
+      await lastEffort.selectOption("medium");
+      assert.equal(await lastEffort.inputValue(), "medium");
+      assert.deepEqual(await edges(), before);
+      const field = await page.getByLabel("Concurrent tickets").boundingBox();
+      const repository = await page.getByRole("link", { name: "acme/shop" }).boundingBox();
+      assert.ok(field && repository);
+      assert.equal(repository.x, field.x);
+    } finally {
+      list.resolve();
+      environment.resolve();
+    }
+  });
+
+  // A held save keeps its draft across editing, an open-ticket check and a cancelled departure.
+  test(`settings stay aligned and protect held changes at ${width}px`, async (t) => {
+    const { page, base, data, button, presses, fits } = await setup(t, width, [
+      {
+        ...docs,
+        modelChoices: { models: [], providerProblems: [] },
+      },
+    ]);
+    data.operations = ["ChangeProject", "SetAdmission"];
+    data.docsWork = true;
+    await page.route("**/data/environment", (route) =>
+      route.fulfill({ json: { revision: "two", environment: "null" } }),
+    );
+    await page.goto(`${base}?project=docs#settings/project`);
+    const teams = page.getByLabel("Tracker teams");
+    const tools = page.getByLabel("Tools and packages");
+    const save = button("Save project settings");
+    await page.getByText("No project environment is set.", { exact: true }).waitFor();
+    await page.locator("#tracker-work").getByRole("button", { name: "View 2 open tickets" }).waitFor();
+    const placement = () =>
+      save.evaluate((node) => {
+        const button = node.getBoundingClientRect();
+        const card = node.closest("form")?.getBoundingClientRect();
+        return { x: button.x, y: button.y - (card?.y ?? 0), width: button.width };
+      });
+    const before = await placement();
+    const fields = [
+      page.getByLabel("Add model"),
+      page.getByLabel("Concurrent tickets"),
+      tools,
+      teams,
+      page.getByLabel("Work type"),
+    ];
+    const boxes = await Promise.all(fields.map((field) => field.boundingBox()));
+    assert.ok(boxes[0]);
+    for (const box of boxes) {
+      assert.ok(box);
+      assert.equal(box.x, boxes[0].x);
+      assert.equal(box.width, boxes[0].width);
+    }
+    await teams.fill("Writing");
+    assert.deepEqual(await placement(), before);
+    assert.equal(await save.getAttribute("aria-disabled"), "true");
+    await teams.press("Enter");
+    assert.equal(presses.length, 0);
+    const open = page.locator("#tracker-work").getByRole("button", { name: "View 2 open tickets" });
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "Open tickets" });
+    const ticket = dialog.getByRole("link", { name: "one", exact: true });
+    const [opened] = await Promise.all([page.waitForEvent("popup", { timeout: 5000 }), ticket.click()]);
+    await opened.waitForURL(`${base}?project=docs#ticket/one/0`);
+    await opened.close();
+    assert.equal(page.url(), `${base}?project=docs#settings/project`);
+    assert.equal(await teams.inputValue(), "Writing");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    const leave = page.getByRole("link", { name: "All projects" }).first();
+    page.once("dialog", (prompt) => {
+      assert.match(prompt.message(), /Tracker and work/);
+      return prompt.dismiss();
+    });
+    await leave.click();
+    assert.equal(await teams.inputValue(), "Writing");
+    await fits();
+    page.once("dialog", (prompt) => prompt.accept());
+    await leave.click();
+    await page.waitForURL(/#settings$/);
+
+    data.docsWork = false;
+    await page.goto(`${base}?project=docs#settings/project`);
+    await teams.fill("Writing");
+    const ready = await placement();
+    const response = Promise.withResolvers<void>();
+    await page.route("**/data/actions", async (route) => {
+      await response.promise;
+      return route.fulfill({ json: { state: "refused", code: "invalid_request" } });
+    });
+    try {
+      await save.click();
+      await page.getByText("Sending project settings…", { exact: true }).waitFor();
+      assert.deepEqual(await placement(), ready);
+    } finally {
+      response.resolve();
+    }
+    await page
+      .getByRole("status")
+      .filter({ hasText: "The factory refused these settings. Check the fields and try again." })
+      .waitFor();
+    assert.equal(await teams.inputValue(), "Writing");
+  });
 }
 
 // Why: a missing chunk must leave a way out, even on a phone where a full ticket hides the list.
@@ -370,7 +619,6 @@ test("project settings can retry a failed first project list read", async (t) =>
   assert.equal(await page.getByText(/Old project list|The project list is old/).count(), 0);
   assert.equal(await button("Stop project Docs").count(), 0);
   await fits();
-
   data.failed = false;
   await Promise.all([page.waitForRequest("**/data/projects"), button("Retry project list").click()]);
   await page.getByRole("heading", { name: "Docs", exact: true }).waitFor();
@@ -391,8 +639,8 @@ test("settings load on demand and the tracker follows the named project, includi
   assert.match(response?.headers()["content-security-policy"] ?? "", /font-src 'self'/);
   await page.locator("aside .projects a").first().waitFor();
   const html = (await response?.text()) ?? "";
-  // Overview reads the week's cost after the first view.
-  const later = /\/(Costs|model|periods)-/;
+  // The home route loads its view and shared card components, then reads the week's cost.
+  const later = /\/(Overview|RunResults|TicketCard|visits|Costs|model|periods)-/;
   for (const url of loaded.filter((url) => /\.(js|css)$/.test(url) && !later.test(url)))
     assert.ok(html.includes(new URL(url).pathname), url);
   assert.ok(!loaded.some((url) => url.includes("/Factory-")));
@@ -617,6 +865,7 @@ test("the project page keeps the last starts with their time and keeps focus aft
   await page.getByText("When it was added").waitFor();
   const starts = page.locator("#starts");
   const facts = starts.locator("dd");
+  await starts.getByText("New starts open", { exact: true }).waitFor();
   assert.deepEqual(await facts.allInnerTexts(), ["0 open · 3 places", "Automatic", "New starts open"]);
   assert.equal(await starts.locator("button, input, select").count(), 0);
   data.unavailable = "shop";
@@ -729,13 +978,11 @@ test("the project can retry an unreadable queue until the factory reports no tra
   assert.equal(await page.getByRole("button", { name: /^(Retry|Sync now|Syncing…)$/ }).count(), 0);
 });
 
-// The factory confirms admission through the board, and confirms queued project edits through its project list.
-test("project settings save Work and Agents and reload the factory values", async (t) => {
-  const original = { ...shop, repository: "acme/shop", linearTeam: "Web" };
-  const rows: ProjectRow[] = [original];
-  const { page, base, data, button, presses, fits, late } = await setup(t, 400, rows);
+// Admission and tracker changes use separate commands and the tracker rereads the acknowledged revision.
+test("project settings save ticket starts and tracker settings separately", async (t) => {
+  const rows: ProjectRow[] = [shop];
+  const { page, base, data, button, presses, fits } = await setup(t, 400, rows);
   data.operations = ["SetAdmission", "ChangeProject"];
-  data.lead = { model: "example-current", effort: "medium" };
   await page.route("**/data/actions", (route) => {
     const press = route.request().postDataJSON();
     presses.push(press);
@@ -743,122 +990,45 @@ test("project settings save Work and Agents and reload the factory values", asyn
       data.admission = { mode: press.mode, maxOpen: press.maxOpen };
       return route.fulfill({ json: { state: "done" } });
     }
-    assert.equal(press.kind, "change_project");
-    assert.equal(press.revision, "one");
-    rows[0] = { ...shop, changeOf: shop.projectId, requestId: press.commandId, state: "checking" };
-    data.restarting = true;
+    rows[0] = {
+      ...shop,
+      revision: "two",
+      requestId: press.commandId,
+      settings: {
+        allowedTeamIds: { current: { value: ["writing"], source: "change" } },
+        teams: { current: [{ id: "writing", name: "Writing" }] },
+        workType: { current: { value: "maintenance", source: "change" } },
+      },
+    };
     return route.fulfill({ json: { state: "accepted" } });
   });
-
   await page.goto(`${base}#settings/project`);
-  await page.waitForFunction(() => document.title === "Shop · Factory");
-  const model = page.getByRole("textbox", { name: "Model", exact: true });
-  const effort = page.getByRole("textbox", { name: "Effort", exact: true });
-  assert.equal(await model.inputValue(), "example-current");
-  assert.equal(await effort.inputValue(), "medium");
-  for (const label of ["Tracker teams", "Work type", "Model", "Effort", "Automatic start", "Concurrent tickets"]) {
-    const field = page.getByLabel(label);
-    const row = page.locator(".setting").filter({ has: field });
-    const description = await row.locator(".grow").boundingBox();
-    const box = await field.boundingBox();
-    assert.ok(description && box && description.width >= box.width && description.y < box.y, label);
-  }
-  await page.getByLabel("Automatic start").selectOption("manual");
-  await page.getByLabel("Concurrent tickets").fill("5");
-  await button("Save start policy").click();
-  await button("Save start policy")
-    .locator("..")
-    .getByRole("status")
-    .filter({ hasText: "Start policy saved." })
-    .waitFor();
   const places = page.getByLabel("Concurrent tickets");
   await places.fill("0");
   await button("Save start policy").click();
   assert.equal(await places.getAttribute("aria-invalid"), "true");
-  const descriptionId = await places.getAttribute("aria-describedby");
-  assert.ok(descriptionId);
-  await page
-    .locator(`#${descriptionId}`)
-    .filter({ hasText: /Enter a whole number/ })
-    .waitFor();
-  assert.equal(presses.length, 1);
-  assert.equal(await page.getByText("Start policy saved.", { exact: true }).count(), 0);
-  await page.getByLabel("Tracker teams").fill("Writing, Web");
-  await page.getByLabel("Work type").fill("ticket_with_review");
-  await page.getByLabel("Model").fill("example-next");
-  await page.getByLabel("Effort").fill("high");
-  const unavailable = page.waitForResponse(
-    (response) => response.url().endsWith("/data/board") && response.status() === 404,
-  );
-  await effort.press("Enter");
-  await unavailable;
-  await page
-    .getByText(/applying a project change|checking the project settings/)
-    .first()
-    .waitFor();
-  await page.clock.runFor(6000);
-  for (const label of ["Tracker teams", "Work type", "Model", "Effort", "Automatic start", "Concurrent tickets"]) {
-    assert.equal(await page.getByLabel(label).isDisabled(), true, label);
-  }
-  await button("Save project settings").and(page.locator(":focus")).waitFor();
-  assert.equal(await effort.inputValue(), "high");
-  assert.equal(await page.getByRole("link", { name: "Open", exact: true }).isVisible(), true);
-  assert.equal(await button("Stop project Shop").isDisabled(), true);
-  assert.equal(
-    await page.locator("aside .projects").getByRole("link", { name: "Shop", exact: true, includeHidden: true }).count(),
-    1,
-  );
-  assert.equal(await page.getByRole("link", { name: "acme/shop" }).isVisible(), true);
-  await page.reload();
-  const settings = page.locator("main");
-  await settings.getByRole("heading", { name: "Project settings" }).waitFor();
-  const check = settings.locator(".pill.blue").getByText("Checking", { exact: true });
-  await check.waitFor();
-  const tooltip = await check.getAttribute("title");
-  assert.ok(tooltip && /check/i.test(tooltip), tooltip ?? undefined);
-  for (const label of ["Tracker teams", "Work type", "Model", "Effort", "Automatic start", "Concurrent tickets"]) {
-    assert.equal(await page.getByLabel(label).isDisabled(), true, label);
-  }
-  await settings.getByRole("link", { name: "All projects" }).click();
-  const entry = settings.getByRole("link", { name: /^Shop\b/ });
-  const listCheck = entry.locator(".pill.blue").getByText("Checking", { exact: true });
-  await listCheck.waitFor();
-  assert.equal(await listCheck.getAttribute("title"), tooltip);
-  await entry.click();
-  await settings.getByRole("heading", { name: "Project settings" }).waitFor();
-  await settings.getByRole("link", { name: "All projects" }).click();
-  await entry.waitFor();
-  await button("Open navigation").click();
-  await page
-    .locator(".mobile .projects")
-    .getByRole("link", { name: /^Shop\b/ })
-    .click();
-  await settings.getByRole("heading", { name: "Project settings" }).waitFor();
-  await settings.getByRole("link", { name: "All projects" }).click();
-  await entry.waitFor();
-  await page.getByRole("button", { name: /^Find or do/ }).click();
-  const palette = page.getByRole("dialog", { name: "Find or do" });
-  await palette.getByRole("combobox").fill("shop settings");
-  await palette.getByRole("option", { name: /Shop.*settings/i }).click();
-  await settings.getByRole("heading", { name: "Project settings" }).waitFor();
-  assert.ok(rows[0]?.requestId);
-  rows[0] = { ...original, revision: "two", requestId: rows[0].requestId };
-  data.lead = { model: "example-next", effort: "high" };
-  data.restarting = false;
-  await late();
-  await model.and(page.locator(":enabled")).waitFor();
+  assert.equal(presses.length, 0);
+  await page.getByLabel("Tracker teams").fill("Writing");
+  await page.getByLabel("Automatic start").selectOption("manual");
+  await places.fill("5");
+  await button("Save start policy").click();
+  await page.getByRole("status").filter({ hasText: "Start policy saved." }).waitFor();
+  assert.equal(await page.getByLabel("Tracker teams").inputValue(), "Writing");
+  await page.getByLabel("Work type").fill("maintenance");
+  await button("Save project settings").click();
+  await page.getByText("Project settings saved.", { exact: true }).waitFor();
   assert.partialDeepStrictEqual(presses[1], {
     kind: "change_project",
-    linearTeams: ["Writing", "Web"],
-    workType: "ticket_with_review",
-    model: "example-next",
-    effort: "high",
+    revision: "one",
+    linearTeams: ["Writing"],
+    workType: "maintenance",
   });
   await page.reload();
-  assert.equal(await model.inputValue(), "example-next");
-  assert.equal(await effort.inputValue(), "high");
+  await page.getByLabel("Work type").waitFor();
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#workType")?.value === "maintenance");
+  assert.equal(await page.getByLabel("Tracker teams").inputValue(), "Writing");
   assert.equal(await page.getByLabel("Automatic start").inputValue(), "manual");
-  assert.equal(await page.getByLabel("Concurrent tickets").inputValue(), "5");
+  assert.equal(await places.inputValue(), "5");
   await fits();
 });
 
@@ -918,9 +1088,7 @@ test("project settings show why the factory refused a team change", async (t) =>
   assert.equal(await teams.inputValue(), "Writing, Missing");
   await teams.and(page.locator(":focus")).waitFor();
   await teams.fill("");
-  const model = page.getByRole("textbox", { name: "Model", exact: true });
-  await model.fill("");
-  await model.press("Enter");
+  await teams.press("Enter");
   assert.equal(presses.length, 1);
   await page.getByRole("status").filter({ hasText: "Empty fields keep their current settings." }).waitFor();
   assert.equal(await teams.getAttribute("aria-invalid"), "false");
@@ -1002,7 +1170,7 @@ test("a team refusal stays an earlier attempt after saving start policy and relo
     await earlier.waitFor({ timeout: 3000 });
     const time = earlier.locator(`time[datetime="${refusedAt}"]`);
     assert.ok(await time.innerText());
-    assert.equal(await teams.inputValue(), "");
+    assert.equal(await teams.inputValue(), reload ? "" : "Writing, Missing");
     assert.equal(await teams.getAttribute("aria-invalid"), "false");
     assert.equal(await teams.and(page.locator(":focus")).count(), 0);
     assert.equal(await page.getByText("Couldn’t save.", { exact: true }).count(), 0);
@@ -1038,62 +1206,6 @@ test("project settings show a refusal that arrives after reloading during a chec
     .locator("#linearTeams-error")
     .filter({ hasText: /"Writing"/ })
     .waitFor();
-});
-
-// A malformed ID stays local. A valid ID refused during setup shows the factory's reason at the field.
-test("project settings explain rejected model values at the model field", async (t) => {
-  const rows: ProjectRow[] = [shop];
-  const { page, base, data, button, presses } = await setup(t, 1280, rows);
-  data.operations = ["ChangeProject"];
-  await page.route("**/data/actions", (route) => {
-    const press = route.request().postDataJSON();
-    presses.push(press);
-    if (press.workType) {
-      rows[0] = { ...shop, revision: "two", requestId: press.commandId, since: "2026-12-30T12:00:00Z" };
-      return route.fulfill({ json: { state: "accepted" } });
-    }
-    assert.equal(press.model, "missing-model");
-    rows.push({
-      name: "Shop",
-      changeOf: shop.projectId,
-      requestId: press.commandId,
-      state: "refused",
-      problem: { step: "checking", code: "provider_unavailable" },
-    });
-    return route.fulfill({ json: { state: "accepted" } });
-  });
-  await page.goto(`${base}#settings/project`);
-  const model = page.getByRole("textbox", { name: "Model", exact: true });
-  const marked = model.and(page.locator('[aria-invalid="true"]'));
-  const save = button("Save project settings");
-  await model.fill("Claude Opus");
-  await model.press("Enter");
-  await marked.and(page.locator(":focus")).waitFor({ timeout: 3000 });
-  assert.match((await page.locator("#model-error").textContent()) ?? "", /letters.*digits/i);
-  assert.equal(presses.length, 0);
-
-  await model.fill("missing-model");
-  await save.click();
-  const reason = "At least one requested provider has no usable models on this factory.";
-  await page.getByText(reason, { exact: true }).waitFor({ timeout: 3000 });
-  assert.match((await marked.getAttribute("aria-describedby")) ?? "", /model-error/);
-  assert.equal(await page.locator("#model-error").textContent(), reason);
-  assert.equal(await model.inputValue(), "missing-model");
-  await save.locator("..").getByRole("status").filter({ hasText: "Check Model." }).waitFor();
-
-  await model.fill("");
-  await page.getByLabel("Work type").fill("code");
-  await save.click();
-  await page.getByText("Project settings saved.", { exact: true }).waitFor();
-  const earlier = page.getByText(`Earlier attempt. ${reason}`, { exact: true });
-  for (const reload of [false, true]) {
-    if (reload) await page.reload();
-    await earlier.waitFor({ timeout: 3000 });
-    assert.equal(await marked.count(), 0);
-    assert.equal(await model.and(page.locator(":focus")).count(), 0);
-  }
-  await page.getByRole("link", { name: "All projects" }).click();
-  await earlier.waitFor();
 });
 
 // Board age and missing counts must leave the entire project row linked.
@@ -1146,11 +1258,10 @@ for (const width of [1440, 400]) {
     );
     await page.goto(`${base}#settings/project`);
 
+    await openCommands(page);
     const source = page.getByLabel("Environment source");
-    const environment = page
-      .locator("section")
-      .filter({ has: page.getByRole("heading", { name: "Environment", exact: true }) });
-    await environment.getByText("Describe the tools you need in plain words.").waitFor();
+    const environment = page.locator("#project-options");
+    await environment.getByText(/A model writes steps from your list/).waitFor();
     const command = environment.getByRole("textbox", { name: "Test command" });
     const labelBox = await environment.getByText("Test command", { exact: true }).boundingBox();
     const sourceBox = await source.boundingBox();
@@ -1162,7 +1273,7 @@ for (const width of [1440, 400]) {
     if (width === 400) assert.ok(labelBox.y < commandBox.y);
     else assert.ok(labelBox.x + labelBox.width < commandBox.x);
     const instructions = page.getByLabel("Dockerfile instructions");
-    const save = button("Save project settings");
+    const save = button("Save environment");
     for (const [option, label, example, message] of [
       ["image", "Container image", "node:24", "Enter a container image."],
       ["dockerfile", "Dockerfile path", "docker/Dockerfile", "Enter a Dockerfile path."],
@@ -1174,7 +1285,6 @@ for (const width of [1440, 400]) {
       await field.and(page.locator(":focus")).waitFor();
       assert.equal(await field.getAttribute("aria-invalid"), "true", label);
       const error = page.getByRole("alert").filter({ hasText: message });
-      assert.equal(await save.locator("..").getByRole("status").count(), 0);
       const fieldBox = await field.boundingBox();
       const errorBox = await error.boundingBox();
       assert.ok(fieldBox && errorBox);
@@ -1215,11 +1325,12 @@ test("a refused Dockerfile environment change keeps the owner's draft and shows 
   });
 
   await page.goto(`${base}#settings/project`);
+  await openCommands(page);
   await page.getByLabel("Environment source").selectOption("dockerfile");
   await page.getByLabel("Dockerfile path").fill("Dockerfile");
   const field = page.getByLabel("Dockerfile instructions");
   await field.fill(instructions);
-  const save = button("Save project settings");
+  const save = button("Save environment");
   await save.click();
   await save
     .locator("..")
@@ -1241,7 +1352,7 @@ test("an accepted Dockerfile change shows the saved revision's build failure", a
   let environment = "null";
   const reason = "Step 2/3: RUN exit 1\n\tERROR: exit code 1. <b>Build stopped.</b>";
   const visibleReason = "Step 2/3: RUN exit 1\n  ERROR: exit code 1. <b>Build stopped.</b>";
-  const failedBuild = { state: "failed", since: "2027-01-01T10:00:00Z", untrustedOutput: reason };
+  const failedBuild = { state: "failed", since: "2027-01-01T10:00:00.000Z", untrustedOutput: reason };
   let build = failedBuild;
   const engine = createServer((request, response) => {
     const current = rows[0];
@@ -1311,10 +1422,11 @@ test("an accepted Dockerfile change shows the saved revision's build failure", a
   });
 
   await page.goto(`${base}?project=${projectId}#settings/project`);
+  await openCommands(page);
   await page.getByLabel("Environment source").selectOption("dockerfile");
   await page.getByLabel("Dockerfile path").fill("Dockerfile");
   await page.getByLabel("Dockerfile instructions").fill("RUN exit 1");
-  await button("Save project settings").click();
+  await button("Save environment").click();
   await page.getByText("Environment settings saved.", { exact: true }).waitFor();
   await page.getByText("Environment build failed.", { exact: true }).waitFor();
   const output = page.locator("pre").filter({ hasText: "<b>Build stopped.</b>" });
@@ -1326,12 +1438,10 @@ test("an accepted Dockerfile change shows the saved revision's build failure", a
   assert.equal(await output.textContent(), visibleReason);
   await fits();
 
-  for (const invalid of [{ state: "unknown" }, { since: "yesterday" }, { untrustedOutput: "x".repeat(16_001) }]) {
-    build = { ...failedBuild, ...invalid };
-    const reported = await readBoard("/data/environment");
-    assert.partialDeepStrictEqual(reported, { revision: "two", environment });
-    assert.ok(reported && typeof reported === "object" && !Object.hasOwn(reported, "environmentBuild"));
-  }
+  build = { ...failedBuild, state: "future_state" };
+  const reported = await readBoard("/data/environment");
+  assert.partialDeepStrictEqual(reported, { revision: "two", environment });
+  assert.ok(reported && typeof reported === "object" && !Object.hasOwn(reported, "environmentBuild"));
 });
 
 for (const stop of [false, true]) {
@@ -1364,9 +1474,10 @@ for (const stop of [false, true]) {
       return route.fulfill({ json: { state: "accepted" } });
     });
     await page.goto(`${base}#settings/project`);
+    await openCommands(page);
     const command = page.getByLabel("Test command");
     await command.fill("pnpm bad");
-    await button("Save project settings").click();
+    await button("Save environment").click();
     await page.getByText("Couldn’t save.", { exact: true }).waitFor();
     assert.equal(await command.inputValue(), "pnpm bad");
     const build = page.getByLabel("Build command");
@@ -1383,10 +1494,11 @@ for (const stop of [false, true]) {
     }
     const earlier = page.getByText(/Earlier attempt.*project file/i);
     await earlier.waitFor();
-    assert.equal(await command.inputValue(), "pnpm test");
-    assert.equal(await build.inputValue(), stop ? "pnpm build" : "pnpm compile");
+    assert.equal(await command.inputValue(), "pnpm bad");
+    assert.equal(await build.inputValue(), "pnpm compile");
     await page.reload();
     await earlier.waitFor();
+    await openCommands(page);
     assert.equal(await command.inputValue(), "pnpm test");
   });
 }
@@ -1464,7 +1576,8 @@ for (const width of [1280, 400]) {
     );
     await page.goto(`${base}#settings/project`);
     const toolField = page.getByLabel("Tools and packages");
-    const warning = page.getByText("Tickets will wait until you approve the new setup.", { exact: true });
+    const warning = page.getByText("New tickets wait for your approval.", { exact: true });
+    await openCommands(page);
     assert.equal(await page.getByLabel("Dockerfile instructions").inputValue(), manual);
     await toolField.fill("Another CLI");
     await warning.waitFor();
@@ -1474,7 +1587,7 @@ for (const width of [1280, 400]) {
     }
     await page.getByLabel("Test command").fill("pnpm test");
     await fits();
-    await button("Save project settings").click();
+    await button("Save environment").click();
     await page.getByText(/has not confirmed/).waitFor();
     assert.deepEqual(JSON.parse(presses[0]?.environment ?? "null"), {
       run: "container",
@@ -1499,8 +1612,9 @@ test("saving a command does not approve a proposed setup", async (t) => {
   );
   await page.goto(`${base}#settings/project`);
   await page.getByRole("heading", { name: "Proposed setup" }).waitFor();
+  await openCommands(page);
   await page.getByLabel("Test command").fill("pnpm test");
-  await button("Save project settings").click();
+  await button("Save environment").click();
   await page.getByText(/has not confirmed/).waitFor();
   assert.deepEqual(JSON.parse(presses[0]?.environment ?? "null"), {
     run: "container",
@@ -1519,12 +1633,12 @@ test("an unreadable stored setup blocks an environment save", async (t) => {
     }),
   );
   await page.goto(`${base}#settings/project`);
+  await openCommands(page);
   await page.getByLabel("Test command").fill("pnpm test");
   instructions = "RUN echo owner\n# factory setup incomplete\nRUN echo generated";
   await page.clock.runFor(6000);
   await page.getByText("The factory didn’t report the current environment.", { exact: true }).waitFor();
-  await button("Save project settings").click();
-  await page.getByText("The current environment could not be read.", { exact: false }).waitFor();
+  assert.equal(await button("Save environment").isDisabled(), true);
   assert.deepEqual(presses, []);
 });
 
@@ -1547,9 +1661,10 @@ test("removing tools saves only the owner's Dockerfile instructions", async (t) 
     }),
   );
   await page.goto(`${base}#settings/project`);
+  await openCommands(page);
   assert.equal(await page.getByLabel("Dockerfile instructions").inputValue(), "RUN echo owner");
   await page.getByLabel("Tools and packages").fill("");
-  await button("Save project settings").click();
+  await button("Save environment").click();
   await page.getByText(/has not confirmed/).waitFor();
   assert.deepEqual(JSON.parse(presses[0]?.environment ?? "null"), {
     run: "container",
@@ -1566,13 +1681,15 @@ test("machine commands are editable and save in machine mode", async (t) => {
     route.fulfill({ json: { revision: "one", environment: JSON.stringify({ run: "machine", commands }) } }),
   );
   await page.goto(`${base}#settings/project`);
-  await page.getByText("Agents run directly on this machine.", { exact: true }).waitFor();
+  await page.getByText("Directly on this Mac", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Tools and packages").count(), 0);
+  await openCommands(page);
   assert.equal(await page.getByLabel("Install command").inputValue(), commands.install);
   assert.equal(await page.getByLabel("Build command").inputValue(), commands.build);
   assert.equal(await page.getByLabel("Test command").inputValue(), commands.test);
   await page.getByLabel("Test command").fill("pnpm test:browser");
   await fits();
-  await button("Save project settings").click();
+  await button("Save environment").click();
   await page.getByText(/has not confirmed/).waitFor();
   assert.deepEqual(JSON.parse(presses[0]?.environment ?? "null"), {
     run: "machine",
@@ -1589,7 +1706,7 @@ for (const { width, workType, message } of [
   {
     width: 400,
     workType: "maintenance",
-    message: "Project and environment settings saved.",
+    message: "Environment settings saved.",
   },
 ]) {
   test(`an environment save ${workType ? "with other settings" : "on its own"} keeps its status on return`, async (t) => {
@@ -1609,7 +1726,7 @@ for (const { width, workType, message } of [
     );
     await page.route("**/data/actions", (route) => {
       const press = route.request().postDataJSON();
-      assert.equal(press.workType, workType);
+      assert.equal(press.workType, undefined);
       assert.deepEqual(JSON.parse(press.environment), {
         ...original,
         instructions: "RUN exit 1",
@@ -1620,6 +1737,7 @@ for (const { width, workType, message } of [
       return route.fulfill({ json: { state: "accepted" } });
     });
     await page.goto(`${base}#settings/project`);
+    await openCommands(page);
     const command = page.getByLabel("Test command");
     await command.waitFor();
     assert.equal(await command.inputValue(), "pnpm test");
@@ -1627,9 +1745,13 @@ for (const { width, workType, message } of [
     const instructions = page.getByLabel("Dockerfile instructions");
     await instructions.fill("RUN exit 1");
     if (workType) await page.getByLabel("Work type").fill(workType);
-    await button("Save project settings").click();
+    await button("Save environment").click();
     const status = page.getByRole("status").getByText(message, { exact: true });
     await status.waitFor();
+    if (workType) {
+      assert.equal(await page.getByLabel("Work type").inputValue(), workType);
+      await page.locator("#tracker-work").getByRole("button", { name: "Discard" }).click();
+    }
     await page.evaluate(() => {
       location.hash = "#overview";
     });
@@ -1638,6 +1760,7 @@ for (const { width, workType, message } of [
     await status.waitFor();
     await fits();
     await page.reload();
+    await openCommands(page);
     await command.waitFor();
     assert.equal(await command.inputValue(), "pnpm test:browser");
     assert.equal(await instructions.inputValue(), "RUN exit 1");

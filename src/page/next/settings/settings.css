@@ -1,3 +1,207 @@
+.projectSettings {
+  --settings-pad: 20px;
+  --settings-label: 144px;
+  --settings-gap: 20px;
+  gap: 24px;
+  max-width: 1144px;
+}
+.settingsCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+}
+.settingsLoading {
+  gap: inherit;
+}
+.projectSettingsHeading {
+  min-height: var(--control);
+}
+.settingsIndex nav {
+  padding-top: 8px;
+}
+/* The model list can grow without moving the card footer or the cards below it. */
+#models {
+  block-size: 368px;
+}
+#models > :is(h2, footer) {
+  flex-shrink: 0;
+}
+.settingsModelContent {
+  flex: 1;
+  min-block-size: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.settingsModelContent:focus-visible {
+  outline-offset: -3px;
+}
+/* The other cold placeholders share minimum sizes with the cards they replace. */
+#ticket-starts {
+  min-block-size: 368px;
+}
+#project-options {
+  min-block-size: 470px;
+}
+#tracker-work {
+  min-block-size: 416px;
+}
+@media (max-width: 760px) {
+  #models {
+    block-size: 592px;
+  }
+  #ticket-starts {
+    min-block-size: 632px;
+  }
+  #project-options {
+    min-block-size: 704px;
+  }
+  #tracker-work {
+    min-block-size: 696px;
+  }
+}
+.settingsCard > h2 {
+  display: flex;
+  align-items: center;
+  min-height: 55px;
+  padding-inline: var(--settings-pad);
+  border-bottom: 1px solid var(--border);
+}
+.settingsCard .setting,
+.settingsNote,
+.settingStatus {
+  padding: 8px var(--settings-pad);
+}
+.settingsCard .settingGrid {
+  display: grid;
+  grid-template-columns: var(--settings-label) minmax(0, 1fr);
+  gap: var(--settings-gap);
+  align-items: start;
+}
+.settingsCard .settingGrid > :first-child {
+  padding-top: 6px;
+}
+.settingsCard .settingGrid :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: var(--control);
+}
+.settingsField {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.settingsCard p.small {
+  max-width: 420px;
+}
+.settingsCard textarea[name="tools"] {
+  min-height: 80px;
+}
+.settingsCard .modelPair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: start;
+}
+.modelEffort {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 124px;
+  gap: 12px;
+}
+.settingsFooter {
+  margin-block-start: auto;
+  border-top: 1px solid var(--border);
+  padding: 12px var(--settings-pad);
+}
+.settingsFooter > p {
+  min-block-size: 3em;
+}
+.settingsSave > .skeleton {
+  width: 88px;
+}
+.environmentAdvanced > summary {
+  cursor: pointer;
+}
+.settingsSave {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  min-height: 36px;
+}
+.settingsMessage {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  flex: 1;
+  min-width: 0;
+}
+.settingsSave .primary {
+  min-width: 88px;
+}
+.settingStatus {
+  min-height: 36px;
+}
+@media (max-width: 1000px) {
+  .projectSettings {
+    --settings-pad: 16px;
+    --settings-label: 120px;
+    --settings-gap: 16px;
+  }
+  .modelEffort {
+    grid-template-columns: auto 96px;
+    gap: 8px;
+  }
+}
+@media (max-width: 760px) {
+  .projectSettings {
+    gap: 20px;
+  }
+  .settingsCard :is(input, select, textarea) {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .settingsSave,
+  .settingStatus {
+    min-height: 44px;
+  }
+  .settingsSave {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+  }
+  .settingsMessage {
+    grid-column: 1 / -1;
+    min-height: 100px;
+  }
+  .settingsSave button {
+    grid-column: 2;
+  }
+  .settingsSave .primary {
+    grid-column: 3;
+  }
+}
+@media (max-width: 620px) {
+  .projectSettings {
+    gap: 16px;
+  }
+  .settingsCard > h2 {
+    min-height: 49px;
+  }
+  .settingsCard .settingGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .settingsCard .modelPair {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .modelEffort {
+    grid-row: 2;
+  }
+}
 .factory ul.rows {
   list-style: none;
   padding: 0;
@@ -106,12 +310,28 @@
   font-size: var(--text-body);
   font-weight: var(--semibold);
 }
-.projectSettings dl {
+.settingsCard dl {
   margin: 0;
   display: grid;
-  grid-template-columns: minmax(160px, 24%) 1fr;
-  gap: 12px;
+  grid-template-columns: var(--settings-label) minmax(0, 1fr);
+  column-gap: var(--settings-gap);
+  row-gap: 8px;
+  padding: 8px var(--settings-pad);
   align-items: baseline;
+}
+.settingsCard > h3,
+.settingsCard > p,
+.settingsCard :where(#starts) > p {
+  padding-inline: var(--settings-pad);
+}
+.settingsCard > p:last-child {
+  padding-block-end: 8px;
+}
+@media (max-width: 620px) {
+  .settingsCard dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
 }
 .projectSettings dt {
   color: var(--muted);
@@ -119,25 +339,14 @@
 .projectSettings dd {
   margin: 0;
 }
-.projectSummary > section {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-}
-.projectSettings input[type="number"] {
-  width: 10ch;
-}
-.projectSettings input[name="linearTeams"] {
-  width: 31ch;
-}
 .environmentSettings > .stack {
   align-items: stretch;
 }
 .environmentControl {
   display: grid;
   gap: 6px;
-  width: 31ch;
-  max-width: 100%;
+  width: 100%;
+  min-width: 0;
 }
 .environmentControl textarea,
 .environmentControl input {
@@ -155,6 +364,8 @@
   min-height: var(--control);
   box-shadow: 0 1px 2px #1a1b2910;
   resize: vertical;
+  field-sizing: content;
+  max-height: 42vh;
 }
 .environmentOutput {
   margin: 0;
@@ -175,10 +386,6 @@
   }
   .environmentControl {
     width: 100%;
-  }
-  .projectSettings dl {
-    grid-template-columns: 1fr;
-    gap: 4px;
   }
   .projectSettings .setting,
   .projectSettings .setting form {

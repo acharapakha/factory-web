@@ -60,6 +60,7 @@ interface Props {
   readFailed: boolean;
   invalidSource: boolean;
   approveSetup: () => void;
+  approvalBlocked: boolean;
   change: <K extends keyof EnvironmentDraft>(field: K, value: NonNullable<EnvironmentDraft[K]>) => void;
 }
 
@@ -72,6 +73,7 @@ export function Environment({
   readFailed,
   invalidSource,
   approveSetup,
+  approvalBlocked,
   change,
 }: Props) {
   function field(name: TextField, rows?: number) {
@@ -82,26 +84,32 @@ export function Environment({
       id,
       name,
       value: values[name],
-      disabled,
+      disabled: disabled || current === undefined,
       form: "project-options",
       "aria-invalid": !!error,
       "aria-describedby": error ? `${id}-error` : help,
     };
     return (
-      <div className="row wrap setting" key={name}>
+      <div className="setting settingGrid" key={name}>
         <div className="grow">
           <label htmlFor={id}>
             <strong>{labels[name]}</strong>
           </label>
           {help && (
             <p className="small" id={help}>
-              Describe the tools you need in plain words.
+              A model writes steps from your list. The factory builds and tests a sandbox. New tickets wait for your
+              approval.
             </p>
           )}
         </div>
         <div className="environmentControl">
           {rows ? (
-            <textarea {...props} rows={rows} onChange={(event) => change(name, event.currentTarget.value)} />
+            <textarea
+              {...props}
+              placeholder={name === "tools" ? "For example, “Python 3.12 and pytest”." : undefined}
+              rows={rows}
+              onChange={(event) => change(name, event.currentTarget.value)}
+            />
           ) : (
             <input
               {...props}
@@ -127,82 +135,94 @@ export function Environment({
     .map(writeUnseen)
     .join("\n");
   return (
-    <section>
-      <div className="section">
-        <h2>Environment</h2>
-      </div>
-      <div className="surface rows environmentSettings">
-        <div className="setting stack">
-          <p>
-            Changes apply to new tickets after the project restarts. The factory prepares the environment when a ticket
-            starts.
-            {!build && " For build failures, check that ticket in the factory terminal or check the runner log."}
+    <div className="environmentSettings">
+      <div className="setting settingGrid">
+        <strong>Where agents run</strong>
+        <div className="settingsField">
+          <span>
+            {current === undefined ? "Unknown" : current?.run === "machine" ? "Directly on this Mac" : "Sandbox"}
+          </span>
+          <p className="small">
+            {current?.run === "machine"
+              ? "Agents use tools installed on this Mac. Only one ticket can run at a time."
+              : current !== undefined
+                ? "Agents use an isolated container."
+                : "The factory didn’t report the environment."}
           </p>
-          {build && <p role="status">{buildLabels[build.state]}</p>}
-          {buildOutput && <pre className="environmentOutput">{buildOutput}</pre>}
-          {current === undefined && <p>The factory didn’t report the current environment.</p>}
-          {current === null && <p>No project environment is set.</p>}
-          {current !== undefined && readFailed && <p>Environment controls wait for a fresh answer from the factory.</p>}
-          {(!canChange || current === undefined) && (
+        </div>
+      </div>
+      <div className="setting stack">
+        <p>
+          Changes apply to new tickets after the project restarts. The factory prepares the environment when a ticket
+          starts.
+          {!build && " For build failures, check that ticket in the factory terminal or check the runner log."}
+        </p>
+        {build && <p role="status">{buildLabels[build.state]}</p>}
+        {buildOutput && <pre className="environmentOutput">{buildOutput}</pre>}
+        {current === undefined && <p>The factory didn’t report the current environment.</p>}
+        {current === null && <p>No project environment is set.</p>}
+        {current !== undefined && readFailed && <p>Environment controls wait for a fresh answer from the factory.</p>}
+        {(!canChange || current === undefined) && (
+          <p>
+            Check the project file or use <code>project change</code> in the factory terminal.
+          </p>
+        )}
+      </div>
+      {current?.proposedInstructions && (
+        <section className="setting stack" aria-labelledby="setup-proposal">
+          <h3 id="setup-proposal">Proposed setup</h3>
+          <p>Tickets wait until you approve the proposed setup.</p>
+          <pre className="environmentOutput">{preview}</pre>
+          {canChange ? (
+            <div>
+              <button type="button" disabled={disabled || approvalBlocked} onClick={approveSetup}>
+                Approve setup
+              </button>
+            </div>
+          ) : (
             <p>
-              Check the project file or use <code>project change</code> in the factory terminal.
+              Approve this setup with <code>project change --approve-setup</code> in the factory terminal.
             </p>
           )}
-        </div>
-        {current?.proposedInstructions && (
-          <section className="setting stack" aria-labelledby="setup-proposal">
-            <h3 id="setup-proposal">Proposed setup</h3>
-            <p>Tickets wait until you approve the proposed setup.</p>
-            <pre className="environmentOutput">{preview}</pre>
-            {canChange ? (
-              <div>
-                <button type="button" disabled={disabled} onClick={approveSetup}>
-                  Approve setup
-                </button>
+        </section>
+      )}
+      {current?.run !== "machine" && field("tools", 3)}
+      {current !== undefined && (
+        <details className="environmentAdvanced">
+          <summary className="setting">
+            {current?.run === "machine" ? "Project commands" : "Sandbox source and commands"}
+          </summary>
+          {current?.run !== "machine" && (
+            <>
+              <div className="setting settingGrid">
+                <label className="grow" htmlFor="environment-source">
+                  <strong>Environment source</strong>
+                </label>
+                <select
+                  id="environment-source"
+                  className="environmentControl"
+                  value={values.source}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    const source = SOURCES.find((name) => name === value) ?? "";
+                    change("source", source);
+                  }}
+                >
+                  <option value="">Factory default</option>
+                  <option value="image">Image</option>
+                  <option value="dockerfile">Dockerfile</option>
+                  <option value="devcontainer">Dev container</option>
+                </select>
               </div>
-            ) : (
-              <p>
-                Approve this setup with <code>project change --approve-setup</code> in the factory terminal.
-              </p>
-            )}
-          </section>
-        )}
-        {current?.run === "machine" && <p className="setting">Agents run directly on this machine.</p>}
-        {current !== undefined && current?.run !== "machine" && (
-          <>
-            <div className="row wrap setting">
-              <label className="grow" htmlFor="environment-source">
-                <strong>Environment source</strong>
-              </label>
-              <select
-                id="environment-source"
-                className="environmentControl"
-                value={values.source}
-                disabled={disabled}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  const source = SOURCES.find((name) => name === value) ?? "";
-                  change("source", source);
-                }}
-              >
-                <option value="">Factory default</option>
-                <option value="image">Image</option>
-                <option value="dockerfile">Dockerfile</option>
-                <option value="devcontainer">Dev container</option>
-              </select>
-            </div>
-            {values.source && field(values.source)}
-            {values.source === "dockerfile" && field("instructions", 3)}
-            {field("tools", 3)}
-          </>
-        )}
-        {current !== undefined && (
-          <>
-            <p className="setting small">Leave a command blank to use the factory default.</p>
-            {STEPS.map((step) => field(step, values[step].includes("\n") ? 3 : 1))}
-          </>
-        )}
-      </div>
-    </section>
+              {values.source && field(values.source)}
+              {values.source === "dockerfile" && field("instructions", 3)}
+            </>
+          )}
+          <p className="setting small">Leave a command blank to use the factory default.</p>
+          {STEPS.map((step) => field(step, 1))}
+        </details>
+      )}
+    </div>
   );
 }

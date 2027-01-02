@@ -71,6 +71,8 @@ export type ControlProject = {
   readonly projectId: string;
   readonly revision: string;
 };
+export type ModelSelection = { provider: string; model: string; effort: string }[];
+
 export type ChangeProject = {
   readonly kind: "change_project";
   readonly projectId: string;
@@ -78,6 +80,7 @@ export type ChangeProject = {
   readonly linearTeams?: string[];
   readonly model?: string;
   readonly effort?: string;
+  readonly modelSelection?: ModelSelection | null;
   readonly workType?: string;
   readonly environment?: string;
 };
@@ -166,6 +169,27 @@ const text = (value: unknown): value is string =>
 const typed = (value: unknown): value is string => typeof value === "string" && value.length <= TEXT_LIMIT;
 const maybe = (check: (value: unknown) => boolean) => (value: unknown) => value === undefined || check(value);
 
+function modelSelection(value: unknown): boolean {
+  if (value === null) return true;
+  if (!Array.isArray(value) || value.length < 1 || value.length > 32) return false;
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (
+      !entry ||
+      typeof entry !== "object" ||
+      Object.keys(entry).length !== 3 ||
+      !id(entry.provider) ||
+      !id(entry.model) ||
+      !id(entry.effort)
+    )
+      return false;
+    const key = `${entry.provider}/${entry.model}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+
 function ownFiles(value: unknown): boolean {
   return (
     Array.isArray(value) &&
@@ -217,6 +241,7 @@ const FIELDS: Readonly<Record<Action["kind"], Readonly<Record<string, (value: un
     linearTeams: maybe((v) => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(typed)),
     model: maybe(id),
     effort: maybe(id),
+    modelSelection: maybe(modelSelection),
     workType: maybe(id),
     environment: maybe(isEnvironmentChange),
   },
@@ -565,7 +590,8 @@ export function boardActions(login: { readonly baseUrl: string; readonly token: 
       }
       case "change_project": {
         const { kind: _, projectId: __, revision: expectedRevision, ...payload } = action;
-        if (Object.keys(payload).length === 0) throw new Refused("invalid_request");
+        const fields = Object.keys(payload).length;
+        if (!fields || (payload.modelSelection !== undefined && fields !== 1)) throw new Refused("invalid_request");
         const command = {
           commandId,
           schemaId: "urn:factory:projects:ChangeProjectCommand:1",

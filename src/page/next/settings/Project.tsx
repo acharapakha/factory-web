@@ -62,13 +62,16 @@ export function Project({ projects, controller, snapshot, current: shown, state 
     );
   }, [controller, revision, snapshot.at]);
   const matchingEnvironment = environment?.revision === revision ? environment : undefined;
-  const reported = matchingEnvironment?.environment;
+  const reported = environment?.environment;
   const currentEnvironment: ReportedEnvironment | null | undefined = reported ? JSON.parse(reported) : undefined;
-  const waitingForSetup = !!currentEnvironment?.proposedInstructions;
+  const waitingForSetup = !!matchingEnvironment && !!currentEnvironment?.proposedInstructions;
   const name = row?.name ?? ((list || listLate) && current ? current : "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
   const waiting = !list && !listLate;
+  const loadingSettings =
+    !request &&
+    (connection.state === "loading" || (!list && !snapshot.problem) || (!!revision && !!snapshot.at && !environment));
   const noList = !list && listLate ? unreadableList : undefined;
   const missing = waiting ? (
     <Skeleton />
@@ -131,7 +134,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   return (
     <div className={board && !fresh ? "projectSettings stack old" : "projectSettings stack"} {...place}>
       {back}
-      <div className="row wrap">
+      <div className="row wrap projectSettingsHeading">
         <h2 ref={heading} tabIndex={-1}>
           Project settings
         </h2>
@@ -147,23 +150,98 @@ export function Project({ projects, controller, snapshot, current: shown, state 
       </div>
       {row && !pending && (row.state !== "ready" || row.problem) && <p>{words.projectText(row, closed)}</p>}
       <ListStatus {...{ projects, snapshot, now }} />
-      {current && (
-        <Options
-          key={current}
-          projectId={current}
-          board={board}
-          rows={list?.state === "listed" ? list.rows : []}
-          row={row}
-          currentEnvironment={currentEnvironment}
-          environmentBuild={matchingEnvironment?.environmentBuild}
-          environmentReadFailed={!!environment?.readFailed}
-          projects={projects}
-          request={request}
-          fresh={fresh}
-          blocked={!!blocked || pending || !!previous}
-          changing={!!changing}
-        />
-      )}
+      <details className="settingsIndex">
+        <summary>Sections</summary>
+        <nav className="row wrap" aria-label="Settings sections">
+          {(
+            [
+              ["models", "Models and effort"],
+              ["ticket-starts", "Ticket starts"],
+              ["project-options", "Environment"],
+              ["tracker-work", "Tracker and work"],
+              ["setup", "Project details"],
+            ] as const
+          ).map(([id, label]) => (
+            <button type="button" key={id} onClick={() => document.getElementById(id)?.scrollIntoView()}>
+              {label}
+            </button>
+          ))}
+        </nav>
+      </details>
+      <Options
+        key={current}
+        projectId={current}
+        loading={loadingSettings}
+        trackerFacts={
+          <section
+            className={
+              queue.queue?.projectId === current && queue.readAt === undefined && !queue.failed && fresh
+                ? "stack old"
+                : "stack"
+            }
+            id="tracker"
+            tabIndex={-1}
+          >
+            <dl>
+              <dt>Status</dt>
+              <dd>
+                {!late && !queue.queue && !queue.failed ? (
+                  <Skeleton />
+                ) : syncReason ? (
+                  unknownFact(sync, syncReason)
+                ) : (
+                  sync
+                )}
+              </dd>
+              {(source || queue.failed) && (
+                <>
+                  <dt>Tickets</dt>
+                  <dd className="row wrap">
+                    <button
+                      type="button"
+                      aria-disabled={syncDisabled}
+                      onClick={syncDisabled ? undefined : controller.refreshQueue}
+                    >
+                      {busy ? "Syncing…" : queue.failed ? "Retry" : "Sync now"}
+                    </button>
+                    {later && !busy && <span>Try again at {clock(later)}</span>}
+                  </dd>
+                </>
+              )}
+            </dl>
+          </section>
+        }
+        startFacts={
+          <section className="stack" id="starts" ref={startsSection} tabIndex={-1}>
+            {fresh && !admission && <p id="missingStarts">{unreported}</p>}
+            <dl>
+              <dt>Tickets</dt>
+              <dd>
+                {admission ? (showsPolicy ? `${admission.activeItemIds.length} open` : capacity(admission)) : unknown}
+              </dd>
+              {!showsPolicy && (
+                <>
+                  <dt>Mode</dt>
+                  <dd>{admission ? policy(admission) : unknown}</dd>
+                </>
+              )}
+              <dt>Status</dt>
+              <dd>{waitingForSetup ? "Waiting for setup approval" : board || checking ? status : unknown}</dd>
+            </dl>
+          </section>
+        }
+        board={board}
+        rows={list?.state === "listed" ? list.rows : []}
+        row={row}
+        currentEnvironment={currentEnvironment}
+        environmentBuild={matchingEnvironment?.environmentBuild}
+        environmentReadFailed={!matchingEnvironment || !!environment?.readFailed}
+        projects={projects}
+        request={request}
+        fresh={fresh}
+        blocked={!!blocked || pending || !!previous}
+        changing={!!changing}
+      />
       {fresh && board ? (
         <div className="row wrap">
           <p className="small">Board updated at {when(board.asOf, now)}</p>
@@ -191,95 +269,37 @@ export function Project({ projects, controller, snapshot, current: shown, state 
         </Notice>
       )}
       <ControlResult {...{ projects, snapshot, heading }} />
-      <div className="surface rows projectSummary">
-        <section className="stack" id="setup" tabIndex={-1}>
-          <h2>Setup</h2>
-          <dl>
-            <dt>Repository</dt>
-            <dd>
-              {url ? (
-                <a className="purple" href={url}>
-                  {repository}
-                </a>
-              ) : (
-                (repository ?? missing)
-              )}
-            </dd>
-            <dt>{linearTeam ? "Linear team at addition" : "Linear team"}</dt>
-            <dd>{linearTeam ?? missing}</dd>
-          </dl>
-          {setup && (
-            <>
-              <h3>When it was added</h3>
-              <dl>
-                <dt>Kind of work</dt>
-                <dd>{setup.workType}</dd>
-                <dt>Base branch</dt>
-                <dd>{setup.baseBranch}</dd>
-              </dl>
-              <p className="muted" title="The project list doesn't include agent order.">
-                The factory doesn't tell the board the order of its agents.
-              </p>
-            </>
-          )}
-        </section>
-        <section
-          className={
-            queue.queue?.projectId === current && queue.readAt === undefined && !queue.failed && fresh
-              ? "stack old"
-              : "stack"
-          }
-          id="tracker"
-          tabIndex={-1}
-        >
-          <h2>Tracker</h2>
-          <dl>
-            <dt>Status</dt>
-            <dd>
-              {!late && !queue.queue && !queue.failed ? (
-                <Skeleton />
-              ) : syncReason ? (
-                unknownFact(sync, syncReason)
-              ) : (
-                sync
-              )}
-            </dd>
-            {(source || queue.failed) && (
-              <>
-                <dt>Tickets</dt>
-                <dd className="row wrap">
-                  <button
-                    type="button"
-                    aria-disabled={syncDisabled}
-                    onClick={syncDisabled ? undefined : controller.refreshQueue}
-                  >
-                    {busy ? "Syncing…" : queue.failed ? "Retry" : "Sync now"}
-                  </button>
-                  {later && !busy && <span>Try again at {clock(later)}</span>}
-                </dd>
-              </>
+      <section className="surface settingsCard" id="setup" tabIndex={-1}>
+        <h2>Setup</h2>
+        <dl>
+          <dt>Repository</dt>
+          <dd>
+            {url ? (
+              <a className="purple" href={url}>
+                {repository}
+              </a>
+            ) : (
+              (repository ?? missing)
             )}
-          </dl>
-        </section>
-        <section className="stack" id="starts" ref={startsSection} tabIndex={-1}>
-          <h2>Starts</h2>
-          {fresh && !admission && <p id="missingStarts">{unreported}</p>}
-          <dl>
-            <dt>Tickets</dt>
-            <dd>
-              {admission ? (showsPolicy ? `${admission.activeItemIds.length} open` : capacity(admission)) : unknown}
-            </dd>
-            {!showsPolicy && (
-              <>
-                <dt>Mode</dt>
-                <dd>{admission ? policy(admission) : unknown}</dd>
-              </>
-            )}
-            <dt>Status</dt>
-            <dd>{waitingForSetup ? "Waiting for setup approval" : board || checking ? status : unknown}</dd>
-          </dl>
-        </section>
-      </div>
+          </dd>
+          <dt>{linearTeam ? "Linear team at addition" : "Linear team"}</dt>
+          <dd>{linearTeam ?? missing}</dd>
+        </dl>
+        {setup && (
+          <>
+            <h3>When it was added</h3>
+            <dl>
+              <dt>Kind of work</dt>
+              <dd>{setup.workType}</dd>
+              <dt>Base branch</dt>
+              <dd>{setup.baseBranch}</dd>
+            </dl>
+            <p className="muted" title="The project list doesn't include agent order.">
+              The factory doesn't tell the board the order of its agents.
+            </p>
+          </>
+        )}
+      </section>
       {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}
       {action && (
         <section

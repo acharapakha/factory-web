@@ -431,6 +431,13 @@ for (const width of [1280, 400]) {
     const before = await read();
     const numbers = await menu.textContent();
     assert.match(numbers ?? "", /Inbox1/);
+    const startMode = main.getByLabel("Automatic start", { exact: true });
+    const limit = main.getByLabel("Concurrent tickets", { exact: true });
+    await open("#settings/project");
+    assert.equal(await startMode.inputValue(), "auto");
+    assert.equal(await limit.inputValue(), "3");
+    await open("#agents");
+    await seen(main.getByText("Keep export fast").first());
     factory.away = "no_answer";
     for (let second = 0; second < 60; second += 5) {
       if (second === 30) factory.away = "offline";
@@ -468,11 +475,18 @@ for (const width of [1280, 400]) {
     await seen(main.getByText("Keep export fast").first());
     await seen(main.getByRole("button", { name: "Refresh" }));
     await usable();
-    for (const hash of [...Object.keys(pages), "#overview?all=1", "#analytics", "#settings", "#settings/project"]) {
+    for (const hash of [...Object.keys(pages), "#overview?all=1", "#analytics", "#settings"]) {
       await open(hash);
       await page.waitForTimeout(300);
       const text = (await page.locator("body").innerText()).replace("Cancelled\nUnknown\n", "");
       assert.doesNotMatch(text, /unknown/i, hash);
     }
+    await open("#settings/project");
+    // Previously read values stay visible. Settings this factory never reported are explicitly unknown.
+    assert.equal(await startMode.inputValue(), "auto");
+    assert.equal(await limit.inputValue(), "3");
+    await seen(main.getByText("1 open · 3 places", { exact: true }));
+    await seen(main.getByText("Models couldn’t be read. The current model settings are kept."));
+    await seen(main.getByText("The factory didn’t report the current environment."));
   });
 }
