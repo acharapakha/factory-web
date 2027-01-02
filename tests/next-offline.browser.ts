@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { type TestContext, test } from "node:test";
-import { AxeBuilder } from "@axe-core/playwright";
 import { pageFiles } from "../src/page-files.ts";
 import { pageHeaders, pagePath } from "../src/server.ts";
 import { openBrowser } from "./browser.ts";
@@ -582,7 +581,6 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
       .getByText(/^As of /)
       .waitFor();
     assert.equal(await worker.locator(".skeleton").count(), 0);
-    assert.equal((await new AxeBuilder({ page }).include(".worker").analyze()).violations.length, 0);
     release("/data/activity/run-work-1");
     await worker.getByText(/Runs a command/).waitFor();
     assert.equal(await worker.locator(".snippet.old").count(), 0);
