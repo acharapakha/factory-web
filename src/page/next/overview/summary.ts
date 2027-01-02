@@ -330,7 +330,7 @@ export function overviewGroups(
     doneMore: done.length - doneShown.length,
     attentionCount: data.total === COMING ? COMING : data.total === "?" ? "?" : String(attention.length),
     progressCount: data.active === "?" ? "?" : String(progress.length),
-    nextUpCount: queueCount(queueTotal, queueTotal === 0),
+    nextUpCount: queueCount(queueTotal, nextUp.length === 0),
     blockedCount: queueCount(blocked.length, blocked.length === 0),
     takenOverCount: String(takenOver.length),
     doneCount: String(done.length),

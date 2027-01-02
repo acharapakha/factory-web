@@ -90,7 +90,7 @@ test("Overview, Board and List show the same six groups, counts, recent signal a
   const { page, address } = await setup(t);
   const expectedGroups = ["Needs you", "In progress", "Next up", "Waits for another ticket", "Taken over", "Done"];
   const expectedCounts = ["1", "2", "2", "1", "1", "3"];
-  const fullText = "All places are taken. These tickets start by themselves as soon as a place is free.";
+  const fullText = "All places are taken. Ready tickets start by themselves as soon as a place is free.";
   const outsideText = "The work goes on outside the factory.";
 
   for (const width of [1280, 400]) {

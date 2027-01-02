@@ -656,7 +656,7 @@ test("Overview shares the six canonical groups, counts, queue preview and full-c
   assert.equal(groups.nextUpMore, 1);
   assert.equal(
     groups.fullNotice,
-    "All places are taken. These tickets start by themselves as soon as a place is free.",
+    "All places are taken. Ready tickets start by themselves as soon as a place is free.",
   );
   assert.equal(groups.takenOver[0]?.card?.says, "The work goes on outside the factory.");
 });

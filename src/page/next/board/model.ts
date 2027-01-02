@@ -129,7 +129,7 @@ export function startOf(...args: Parameters<typeof startButton>) {
   return button && !button.disabled ? button.action : undefined;
 }
 
-export const FULL_PLACES_NOTICE = "All places are taken. These tickets start by themselves as soon as a place is free.";
+export const FULL_PLACES_NOTICE = "All places are taken. Ready tickets start by themselves as soon as a place is free.";
 
 /** Explains once under Next up when ready tickets wait only for a free place. */
 export function nextUpNotice(

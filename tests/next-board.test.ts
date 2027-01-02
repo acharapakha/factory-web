@@ -302,7 +302,7 @@ test("Next up explains when all places are taken in automatic mode and keeps man
   const { rows, coverage } = lanesOf(autoFull, current, BASE_NOW, true);
   assert.equal(
     nextUpNotice(autoFull, rows, true),
-    "All places are taken. These tickets start by themselves as soon as a place is free.",
+    "All places are taken. Ready tickets start by themselves as soon as a place is free.",
   );
   const readyRow = rows.find((r) => r.key === key);
   assert.ok(readyRow);

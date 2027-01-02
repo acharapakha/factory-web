@@ -90,14 +90,12 @@ export default function BoardPage({ board, data, base, state, controller, pendin
   const hasTakeovers = rows.some(({ lane }) => lane === "taken_over");
   const columns = laneOrder;
   const chosenLane = columns.find((l) => l === choices.lane);
-  const fullNotice =
-    matches.some((r) => r.group === "ready") &&
-    nextUpNotice(
-      board,
-      rows.filter((r) => !r.folded),
-      fresh,
-      paused,
-    );
+  const fullNotice = nextUpNotice(
+    board,
+    rows.filter((r) => !r.folded),
+    fresh,
+    paused,
+  );
   const countOf = (l: Lane) => pages[l].total + (l === "queue" ? folded.length : 0);
   const search = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
