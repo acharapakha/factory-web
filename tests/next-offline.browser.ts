@@ -77,7 +77,16 @@ async function open(t: TestContext, width: number, research = false) {
         state: "listed",
         defaultProjectId: "proj-1",
         rows: [
-          { projectId: "proj-1", name: "Shop", state: "ready", revision: "project-revision" },
+          {
+            projectId: "proj-1",
+            name: "Shop",
+            state: "ready",
+            revision: "project-revision",
+            modelChoices: {
+              models: [{ id: "example", name: "Example", provider: "demo", efforts: ["medium"] }],
+              providerProblems: [],
+            },
+          },
           { projectId: "proj-2", name: "Studio", state: "ready", revision: "project-revision" },
         ],
       });
@@ -360,8 +369,9 @@ test("an installed update waits while project settings contain an unsaved edit",
   await page.getByText("Last ticket").first().waitFor();
   await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
   await page.goto(`${board.address}#settings/project`);
-  const model = page.getByRole("textbox", { name: "Model", exact: true });
-  await model.fill("new-model");
+  await page.getByRole("combobox", { name: "Add model" }).selectOption("demo/example");
+  const effort = page.getByRole("combobox", { name: "Effort for Example" });
+  await effort.waitFor();
   await board.upgrade();
   await page.evaluate(async () => {
     const changed = new Promise((resolve) =>
@@ -371,7 +381,7 @@ test("an installed update waits while project settings contain an unsaved edit",
     await changed;
   });
   await page.waitForTimeout(1400);
-  assert.equal(await model.inputValue(), "new-model");
+  assert.equal(await effort.inputValue(), "medium");
   const next = await page.context().newPage();
   await next.goto(board.address);
   assert.equal(await next.locator('meta[name="test-version"]').getAttribute("content"), "second");
