@@ -9,7 +9,7 @@ import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { type AutomatedWait, type HeldItem, type RunRow, WORKING } from "../../runs.ts";
 import { isLate } from "../../silence.ts";
-import { type Card, capacity, itemOf } from "../../view.ts";
+import { type Card, capacity, clock, itemOf } from "../../view.ts";
 import { count, type Summary } from "../overview/summary.ts";
 import { starts } from "../settings/facts.ts";
 import { type RunAction, RunButtons, RunDialog } from "../ticket/Dock.tsx";
@@ -35,14 +35,31 @@ interface Props {
   activity: Map<string, Live>;
 }
 
+function seedActivity(activity: Map<string, Live>, controller: BoardController, runs: Props["data"]["runs"]) {
+  let added = false;
+  for (const { runId } of runs.running) {
+    if (activity.has(runId)) continue;
+    const saved = controller.keptActivity?.(runId);
+    if (saved?.runId === runId) {
+      activity.set(runId, { state: "read", activity: saved, old: true });
+      added = true;
+    }
+  }
+  return added;
+}
+
 function useActivity({ controller, data: { runs, fresh }, covered, activity }: Props) {
-  const [answers, publish] = useState<ReadonlyMap<string, Live>>(() => new Map(activity));
+  const [answers, publish] = useState<ReadonlyMap<string, Live>>(() => {
+    seedActivity(activity, controller, runs);
+    return new Map(activity);
+  });
   // When the whole factory is away, the page has to know it at once.
   const follow = useMemo(
     () => activityList(controller.readActivity, publish, undefined, controller.refresh, activity),
     [controller, activity],
   );
   useLayoutEffect(() => {
+    if (seedActivity(activity, controller, runs)) publish(new Map(activity));
     const ids = runs.running.map((run) => run.runId);
     function update() {
       follow(ids, covered || document.hidden || !fresh);
@@ -50,7 +67,7 @@ function useActivity({ controller, data: { runs, fresh }, covered, activity }: P
     update();
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
-  }, [runs, fresh, covered, follow]);
+  }, [activity, controller, runs, fresh, covered, follow]);
   useLayoutEffect(() => () => follow([...activity.keys()], true), [follow, activity]);
   return useMemo(() => (fresh ? answers : asRead(answers)), [answers, fresh]);
 }
@@ -140,9 +157,21 @@ function Worker({
       </div>
       <div
         id={`${info}-activity`}
-        className={signal.state === "old" || live?.state === "unreadable" ? "snippet unavailable" : "snippet"}
+        className={
+          live?.state === "unreadable" ? "snippet unavailable" : signal.state === "old" ? "snippet old" : "snippet"
+        }
       >
-        {activityText(live) ?? <Skeleton />}
+        {(() => {
+          const text = activityText(live);
+          return text ? (
+            <>
+              <span>{text}</span>
+              {signal.state === "old" && <p className="small">As of {clock(signal.asOf)}</p>}
+            </>
+          ) : (
+            <Skeleton />
+          );
+        })()}
       </div>
       <div className="row wrap">
         {board.operations?.includes("StopWork") && WORKING.includes(current) && (

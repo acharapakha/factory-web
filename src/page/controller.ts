@@ -83,6 +83,8 @@ export interface QueueState {
   readonly queue?: TicketQueue;
   /** When the factory was asked, independently of the tracker timestamp. */
   readonly readAt?: number;
+  /** When the saved tracker status was read, before this page gets a live answer. */
+  readonly savedAt?: string;
   /** From when on the tracker can be asked again, after a question that came too early. */
   readonly refreshFrom?: string | undefined;
   /** The board's own server, or the factory behind it, gave no answer to the last question. */
@@ -155,7 +157,9 @@ export interface BoardController {
     query: { kind: K },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
+  keptActivity?(runId: string): ReadValues["activity"] | undefined;
   keptResearch?(itemId: string): ReadValues["research"] | undefined;
+  keptRunActions?(runId: string): { readonly value: ReadValues["run-actions"]; readonly at: string } | undefined;
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
@@ -273,6 +277,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let numbersViews = 0;
   /** The last answers of pages that were left. Whoever comes back while the factory is away finds them again. */
   let left: { readonly queue?: QueueState; readonly numbers?: Numbers } = {};
+  const runActions = new Map<string, { readonly value: ReadValues["run-actions"]; readonly at: string }>();
   let projects: ProjectList | undefined;
 
   let queueOpen = false;
@@ -374,7 +379,20 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     let cancelled = false;
     void pending.result.then((answer) => {
       if (cancelled) return;
-      if (answer.ok) return receive(answer);
+      if (answer.ok) {
+        if (query.kind === "run-actions") {
+          const { canOpen, attachCommand, attachHidden } = answer.value as ReadValues["run-actions"];
+          runActions.set(query.id, {
+            value: {
+              canOpen,
+              ...(attachCommand?.trim() && { attachCommand: " " }),
+              ...(attachHidden && { attachHidden }),
+            },
+            at: answer.at,
+          });
+        }
+        return receive(answer);
+      }
       const { problem } = answer;
       const other = query.kind === "board" ? query.projectId : undefined;
       if (isRefusal(problem)) {
@@ -422,6 +440,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     source.forget?.();
     if (problem === "signed_out") return reset("signed_out");
     left = {};
+    runActions.clear();
     // What was asked for before the refusal is thrown away, too.
     for (const cancel of listReads) cancel();
     if (query) {
@@ -497,6 +516,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     connection = { state: "loading" };
     silentSince = undefined;
     left = {};
+    runActions.clear();
     refusedOthers.clear();
     stopReceipts();
     presses = withoutRead(presses);
@@ -611,6 +631,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const readAt = clock.now();
     cancelQueue = read({ kind: "queue", askNow }, (result) => {
       cancelQueue = undefined;
+      const { savedAt: _, ...previousQueue } = queueState;
       queueState = result.ok
         ? {
             queue: result.value,
@@ -620,11 +641,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
             refreshing: false,
           }
         : {
-            ...queueState,
+            ...previousQueue,
             failed: true,
             refreshing: false,
           };
-      if (result.ok) left = { ...left, queue: queueState };
+      if (result.ok || left.queue?.readAt === undefined) left = { ...left, queue: queueState };
       // The queue alone can fail. When the whole factory is away, the page has to know it at once.
       if (!result.ok && connection.state === "shown" && silentSince === undefined) pollBoardSoon();
       if (queuePending && visible) {
@@ -690,9 +711,11 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (saved)
         left = {
           ...left,
-          queue: { queue: saved.value, readAt: Date.parse(saved.at), failed: true, refreshing: false },
+          queue: { queue: saved.value, savedAt: saved.at, failed: false, refreshing: false },
         };
-      queueState = left.queue ? { ...left.queue, failed: failed || left.queue.failed } : EMPTY_QUEUE;
+      queueState = left.queue
+        ? { ...left.queue, failed: (left.queue.readAt !== undefined && failed) || left.queue.failed }
+        : EMPTY_QUEUE;
       pollQueue(false);
     } else if (!wantQueue && queueActive) {
       queueActive = false;
@@ -1067,7 +1090,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       notify();
     },
     readDetail: read,
+    keptActivity: (runId) => source.kept?.({ kind: "activity", runId })?.value,
     keptResearch: (id) => source.kept?.({ kind: "research", id })?.value,
+    keptRunActions: (id) => {
+      const kept = runActions.get(id) ?? source.kept?.({ kind: "run-actions", id });
+      return kept && { value: kept.value, at: kept.at };
+    },
     readActivity(runId, receive) {
       return listRead({ kind: "activity", runId }, receive);
     },

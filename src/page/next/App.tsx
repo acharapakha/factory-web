@@ -47,7 +47,7 @@ const views = {
   overview: undefined,
   settings: lazyView(() => import("./settings/Factory.tsx")),
 };
-const Ticket = lazy(() => import("./ticket/Ticket.tsx"));
+const ticketView = lazyView(() => import("./ticket/Ticket.tsx"));
 const Update = lazy(() => import("./shell/Update.tsx"));
 
 function wantsQueue({ page, target, missing }: ReturnType<typeof current>, connection: BoardSnapshot["connection"]) {
@@ -65,10 +65,12 @@ function wantsQueue({ page, target, missing }: ReturnType<typeof current>, conne
 
 export async function prepareView(controller: BoardController) {
   const route = current();
+  controller.setItemId(route.target?.name);
   const { connection } = controller.getSnapshot();
   controller.setQueueOpen(wantsQueue(route, connection));
-  const { page } = route;
-  if (connection.state === "shown") await views[page.choices.all === "1" ? "all" : page.page]?.prepare();
+  const { page, target } = route;
+  if (connection.state === "shown")
+    await Promise.all([views[page.choices.all === "1" ? "all" : page.page]?.prepare(), target && ticketView.prepare()]);
 }
 
 /**
@@ -547,7 +549,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
           >
             <TicketDialog full={full} outline={ticketOutline}>
               {board && data && itemId ? (
-                <Ticket
+                <ticketView.Component
                   rows={data.rows}
                   inbox={data}
                   key={JSON.stringify([current, itemId])}

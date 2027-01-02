@@ -98,6 +98,12 @@ test("board starts require fresh answers, open starts and a free press", () => {
 test("only an eligible failed or cancelled attempt may restart", () => {
   const failed = { ...board, items: [itemRow("last", key, "Test a change", "failed")] };
   assert.deepEqual(start(failed), action);
+  const noTracker = { projectId: board.projectId, asking: false } as typeof queue;
+  assert.equal(start(failed, { queue: noTracker, failed: false, refreshing: false } as typeof current), undefined);
+  assert.deepEqual(
+    start(failed, { queue: noTracker, readAt: BASE_NOW, failed: false, refreshing: false } as typeof current),
+    action,
+  );
   const cancelled = { ...board, items: [itemRow("last", key, "Test a change", "cancelled")] };
   assert.deepEqual(start(cancelled), action);
   assert.equal(start({ ...board, items: [itemRow("closed", key, "Finished", "closed")] }), undefined);

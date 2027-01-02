@@ -96,7 +96,7 @@ export function startWarning(row: LaneRow, board: Board, queue: BoardSnapshot["q
 
 function queueAllows(board: Board, queue: BoardSnapshot["queue"], coverage: Lanes["coverage"]) {
   const tracker = trackerOf(board, queue);
-  return coverage.queue?.current ?? !!(tracker && !tracker.source && !queue.failed);
+  return coverage.queue?.current ?? !!(tracker && !tracker.source && queue.readAt !== undefined && !queue.failed);
 }
 
 export function canStart(row: LaneRow, board: Board, queue: BoardSnapshot["queue"], coverage: Lanes["coverage"]) {

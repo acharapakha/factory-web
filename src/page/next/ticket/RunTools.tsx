@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import type { BoardController } from "../../controller.ts";
+import { clock } from "../../view.ts";
 import { useDetail } from "../ui/detail.ts";
 
 function selectCommand(field: HTMLInputElement | null) {
@@ -57,18 +58,23 @@ interface Props {
   itemId: string;
   runId: string;
   asOf: string;
+  fresh: boolean;
   reason?: string | undefined;
   betweenTurns: boolean;
 }
 
-export function RunTools({ label, controller, itemId, runId, asOf, reason, betweenTurns }: Props) {
+export function RunTools({ label, controller, itemId, runId, asOf, fresh, reason, betweenTurns }: Props) {
   const id = useId();
-  const actions = useDetail(controller, "run-actions", runId, asOf);
-  const describedBy = reason ? id : undefined;
+  const [kept] = useState(() => controller.keptRunActions?.(runId));
+  const live = useDetail(controller, "run-actions", runId, asOf, kept !== undefined);
+  const actions = live === undefined ? kept?.value : live;
+  const pending = live === undefined;
+  const old = pending && kept !== undefined && fresh;
+  const describedBy = reason || old ? id : undefined;
   const [opening, setOpening] = useState(false);
   const [message, show] = useState<string>();
   async function open() {
-    if (!actions?.canOpen || opening || reason) return;
+    if (!live?.canOpen || opening || reason) return;
     setOpening(true);
     show(undefined);
     const answer = await controller.actImmediate({ kind: "open_folder", itemId, runId });
@@ -79,22 +85,23 @@ export function RunTools({ label, controller, itemId, runId, asOf, reason, betwe
       show(answer.reason ?? "The factory refused to open the folder.");
     } else show("Couldn’t confirm whether the folder opened.");
   }
-  const command = actions?.attachCommand?.trim() ? actions.attachCommand : undefined;
-  if (!betweenTurns && !command && !actions?.attachHidden && !actions?.canOpen && !message && !opening)
+  const command = live?.attachCommand?.trim() ? live.attachCommand : undefined;
+  const hasAttach = command !== undefined || !!actions?.attachCommand;
+  if (!betweenTurns && !hasAttach && !actions?.attachHidden && !actions?.canOpen && !message && !opening)
     return <strong>{label}</strong>;
   return (
     // biome-ignore lint/a11y/useSemanticElements: the agent line accepts phrasing content only, so no fieldset
-    <span role="group" aria-label={label} className="runTools">
+    <span role="group" aria-label={label} className={old ? "runTools old" : "runTools"}>
       <span className="row wrap">
         <strong>{label}</strong>
-        {(command || betweenTurns) && (
+        {(hasAttach || betweenTurns) && (
           <CopyCommand key={command} command={command} name="attach command" describedBy={describedBy} />
         )}
         {(actions?.canOpen || betweenTurns) && (
           <button
             type="button"
             aria-disabled={opening}
-            disabled={!!reason}
+            disabled={!!reason || pending}
             aria-describedby={describedBy}
             onClick={open}
           >
@@ -103,6 +110,11 @@ export function RunTools({ label, controller, itemId, runId, asOf, reason, betwe
         )}
       </span>
       {reason && <span id={id}>{reason}</span>}
+      {old && (
+        <span className="small" id={reason ? undefined : id}>
+          As of {clock(kept.at)}
+        </span>
+      )}
       {actions?.attachHidden && <span>The board can’t show the attach command without changing it.</span>}
       <span role="status">{message}</span>
     </span>

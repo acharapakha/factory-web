@@ -75,6 +75,7 @@ export default function Ticket(props: Props) {
         itemId={itemId}
         runId={runId}
         asOf={board.asOf}
+        fresh={fresh}
         reason={reason}
         betweenTurns={runPhase === "idle"}
       />
