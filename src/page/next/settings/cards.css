@@ -1,0 +1,299 @@
+/* The cards of the project settings, shared with their loading picture. */
+.projectSettings {
+  --settings-pad: 20px;
+  --settings-label: 144px;
+  --settings-gap: 20px;
+  --settings-between: 24px;
+  --effort: 124px;
+  --pair-gap: 12px;
+  --index: 196px;
+  --index-gap: 36px;
+  /* As wide as a model's name, so that every field ends on the same line. */
+  --short: calc(100% - var(--control) - var(--effort) - 46px - 3 * var(--pair-gap));
+  gap: 12px;
+  max-width: 1144px;
+}
+.projectSettings .link {
+  margin-left: -8px;
+}
+.projectSettings .settingsFacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  min-height: var(--line-sm);
+}
+.settingsFacts > * {
+  min-height: var(--line-sm);
+}
+.projectSettingsHeading {
+  min-height: var(--control);
+}
+.settingsColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--index);
+  gap: var(--index-gap);
+  align-items: start;
+  margin-top: 12px;
+}
+.projectSettings > :not(.settingsColumns, dialog) {
+  margin-right: calc(var(--index) + var(--index-gap));
+}
+.settingsCards {
+  display: grid;
+  gap: var(--settings-between);
+}
+.settingsIndex {
+  position: sticky;
+  top: 28px;
+  gap: 0;
+}
+.settingsIndex > .small {
+  padding: 0 12px 8px;
+  font-weight: var(--medium);
+}
+.settingsIndex button.plain {
+  justify-content: start;
+  text-align: left;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-left: 2px solid var(--border);
+  border-radius: 0;
+  color: var(--muted);
+}
+.settingsSections,
+.settingsSections > .choices:not(:popover-open) {
+  display: none;
+}
+.settingsSections .choices button {
+  justify-content: start;
+}
+.settingsCard,
+.settingLine {
+  scroll-margin: 20px;
+}
+.settingsCard,
+.projectSettings dl {
+  margin: 0;
+}
+.settingsCard > h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 55px;
+  padding-inline: var(--settings-pad);
+  border-bottom: 1px solid var(--faint);
+}
+.settingsCard > h2 > .small {
+  margin-left: auto;
+  font-weight: var(--regular);
+  letter-spacing: normal;
+  text-align: right;
+}
+.settingsCard > h2:last-child,
+.settingsFold:has([aria-expanded="false"]) {
+  border-bottom: 0;
+}
+.settingsFields {
+  display: grid;
+  gap: 16px;
+  padding: var(--settings-pad);
+}
+.settingLine,
+.settingsFooter {
+  display: grid;
+  grid-template-columns: var(--settings-label) minmax(0, 1fr);
+  gap: 6px var(--settings-gap);
+  align-items: start;
+}
+.settingLine > label,
+.settingLabel {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+  font-weight: var(--medium);
+}
+.settingLabel > h3 {
+  margin: 0;
+  font: inherit;
+}
+.settingField {
+  display: grid;
+  gap: 4px;
+  grid-column: 2;
+}
+.settingField > p,
+.settingsMessage {
+  max-width: 420px;
+}
+.settingField > .settingInk {
+  margin-top: 8px;
+  color: var(--ink);
+}
+.settingAction {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+}
+.settingValue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: var(--control);
+}
+.settingField > :is(input, .choice) {
+  width: var(--short);
+}
+.modelFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px var(--effort) var(--control);
+  gap: var(--pair-gap);
+  align-items: center;
+}
+.modelEffort {
+  text-align: right;
+  color: var(--muted);
+}
+.settingsLoading .skeleton.control {
+  width: 100%;
+  background: var(--faint);
+}
+.settingsLoading .settingField > .skeleton.control {
+  width: var(--short);
+}
+.settingsLoading .toolsLoading {
+  height: 80px;
+}
+.settingsLoading .toolsLoading > .skeleton.control {
+  height: 100%;
+}
+.settingsLoading .settingsSave > .skeleton.control {
+  width: 88px;
+}
+.settingsFooter {
+  padding: 12px var(--settings-pad);
+  border-top: 1px solid var(--faint);
+}
+.settingsSave {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  grid-column: 2;
+  min-height: 36px;
+}
+.settingsMessage {
+  flex: 1;
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.settingsSave > .primary {
+  width: 88px;
+}
+@media (max-width: 1240px) {
+  .settingsColumns {
+    display: block;
+  }
+  .projectSettings > :not(.settingsColumns, dialog) {
+    margin-right: 0;
+  }
+  .settingsIndex {
+    display: none;
+  }
+  .settingsSections {
+    display: inline-flex;
+  }
+}
+@media (max-width: 1000px) {
+  .projectSettings {
+    --settings-pad: 16px;
+    --settings-label: 128px;
+    --settings-gap: 16px;
+    --effort: 112px;
+    --pair-gap: 8px;
+  }
+}
+@media (max-width: 760px) {
+  .projectSettings {
+    --settings-between: 20px;
+    --short: 100%;
+  }
+}
+@media (max-width: 620px) {
+  .projectSettings {
+    --settings-between: 16px;
+  }
+  .settingsFacts > span {
+    flex-basis: 100%;
+  }
+  .settingsCard > h2 {
+    min-height: 49px;
+  }
+  .settingsLoading > #tracker-work > h2 {
+    align-items: start;
+    min-height: 62px;
+    padding-block: 10px;
+  }
+  .settingLine,
+  .settingsFooter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settingLine > label,
+  .settingLabel {
+    min-height: 0;
+  }
+  .settingValue {
+    min-height: 22px;
+  }
+  .settingField,
+  .settingsSave {
+    grid-column: 1;
+  }
+  .settingField:has(> .modelFields) {
+    grid-template-columns: minmax(0, 1fr) 108px var(--control);
+    gap: 6px 8px;
+  }
+  .modelFields {
+    display: contents;
+  }
+  .modelFields > :first-child {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+  .modelFields > button {
+    grid-area: 1 / 3;
+  }
+  .settingField:has(> .modelFields) > p {
+    grid-area: 2 / 1 / 3 / 4;
+  }
+  .modelFields > .modelEffort {
+    grid-area: 3 / 1;
+    align-self: center;
+    text-align: left;
+    color: inherit;
+    font-weight: var(--medium);
+  }
+  .modelFields > .modelEffort + * {
+    grid-area: 3 / 2 / 4 / 4;
+  }
+  .settingsSave {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    min-height: var(--control);
+  }
+  .settingsSave > :is(.primary, .skeleton.control) {
+    grid-column: 3;
+  }
+  .settingsSave:has(> .settingsTickets) > .settingsMessage {
+    grid-column: 1 / -1;
+  }
+  .settingsSave > .settingsTickets {
+    justify-self: start;
+    padding-inline: 0;
+  }
+  .settingsSections > button {
+    min-width: var(--control);
+  }
+  .settingsSections > button > span {
+    display: none;
+  }
+}

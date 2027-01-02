@@ -16,6 +16,7 @@ const paths = {
   arrow: "M4 12h16m-6-6 6 6-6 6",
   logout: "M10 4H4v16h6 M9 12h12m-5-5 5 5-5 5",
   close: "M6 6l12 12M6 18 18 6",
+  plus: "M5 12h14M12 5v14",
   check: "M4 12l5 5L20 6",
   shield: "M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M12 8v4m0 4h.01",
   approve: "M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M8 12l3 3 5-6",

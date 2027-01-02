@@ -431,8 +431,8 @@ for (const width of [1280, 400]) {
     const before = await read();
     const numbers = await menu.textContent();
     assert.match(numbers ?? "", /Inbox1/);
-    const startMode = main.getByLabel("Automatic start", { exact: true });
-    const limit = main.getByLabel("Concurrent tickets", { exact: true });
+    const startMode = main.getByLabel("Start mode", { exact: true });
+    const limit = main.getByLabel("Open ticket limit", { exact: true });
     await open("#settings/project");
     assert.equal(await startMode.inputValue(), "auto");
     assert.equal(await limit.inputValue(), "3");
@@ -486,7 +486,8 @@ for (const width of [1280, 400]) {
     assert.equal(await startMode.inputValue(), "auto");
     assert.equal(await limit.inputValue(), "3");
     await seen(main.getByText("1 open · 3 places", { exact: true }));
-    await seen(main.getByText("Models couldn’t be read. The current model settings are kept."));
+    await seen(main.getByText("Models couldn’t be read.", { exact: true }));
+    await seen(main.getByText("The current model settings are kept.", { exact: true }));
     await seen(main.getByText("The factory didn’t report the current environment."));
   });
 }

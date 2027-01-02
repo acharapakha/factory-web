@@ -94,6 +94,16 @@ export function settingsRefusalText(row: ProjectRow) {
 
 export const policy = ({ mode }: Admission) => (mode === "auto" ? "Automatic" : "Manual");
 
+const WORK_TYPES: Readonly<Record<string, string>> = {
+  ticket_with_review: "With agent review",
+  ticket_without_validation: "Without agent review",
+};
+/** The factory lists no work types, so a project's own stay beside the two that come with every factory. */
+export const workTypes = (...own: (string | undefined)[]) => [
+  ...new Set([...Object.keys(WORK_TYPES), ...own.flatMap((type) => type || [])]),
+];
+export const workTypeName = (type: string) => WORK_TYPES[type] ?? type;
+
 export function github(repository: string) {
   const path = /^(?:https:\/\/github\.com\/)?([a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+)$/i.exec(repository)?.[1];
   if (path && !/\/\.{1,2}$/.test(path)) return `https://github.com/${path}`;

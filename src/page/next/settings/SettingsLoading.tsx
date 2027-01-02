@@ -1,0 +1,207 @@
+import { type ReactNode, useId } from "react";
+import { Icon } from "../ui/Icon.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
+import { jump, Line, usePhone } from "./Line.tsx";
+import "./cards.css";
+
+export const TIMING = {
+  models: "On save, the factory restarts the project for the next ticket.",
+  starts: "Applies the next time a ticket starts.",
+  project: "For the next ticket. The factory restarts the project automatically.",
+};
+
+export const TOOLS = {
+  example: "For example, “Python 3.12 and pytest”.",
+  steps:
+    "A model writes steps from your list. The factory builds and tests them. New tickets wait until you approve the steps, shown above.",
+};
+
+const sections = [
+  ["models", "Models and effort"],
+  ["ticket-starts", "Ticket starts"],
+  ["project-options", "Environment"],
+  ["tracker-work", "Tracker and work"],
+  ["setup", "Project details"],
+] as const;
+
+const links = (after?: () => void) =>
+  sections.map(([id, label]) => (
+    <button
+      type="button"
+      className="plain"
+      key={id}
+      onClick={() => {
+        after?.();
+        jump(id);
+      }}
+    >
+      {label}
+    </button>
+  ));
+
+/** Beside the cards where there is room for it. Narrower pages have SectionsMenu. */
+export function SectionsIndex() {
+  return (
+    <nav className="settingsIndex" aria-label="On this page">
+      <span className="small">On this page</span>
+      {links()}
+    </nav>
+  );
+}
+
+export function SectionsMenu() {
+  const id = useId();
+  return (
+    <span className="pick settingsSections">
+      <button type="button" popoverTarget={id} aria-label="Sections">
+        <Icon name="list" />
+        <span>Sections</span>
+      </button>
+      <nav id={id} popover="auto" className="choices" aria-label="Settings sections">
+        {links(() => document.getElementById(id)?.hidePopover())}
+      </nav>
+    </span>
+  );
+}
+
+const control = <Skeleton shape="control" />;
+const add = (
+  <div className="settingAction">
+    <Skeleton />
+  </div>
+);
+const help = (
+  <p className="small">
+    <Skeleton />
+  </p>
+);
+
+function Card({
+  id,
+  title,
+  timing,
+  folded,
+  children,
+}: {
+  id: string;
+  title: string;
+  timing: string;
+  folded?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section className="surface settingsCard" id={id} aria-hidden="true">
+      <h2>{title}</h2>
+      {!folded && (
+        <>
+          <div className="settingsFields">{children}</div>
+          <footer className="settingsFooter">
+            <div className="settingsSave">
+              <div className="settingsMessage small">{timing}</div>
+              {control}
+            </div>
+          </footer>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The cards at their usual size, with the titles that are known before the first answer. */
+export function CardsLoading({ models = 2, teams = 1 }: { models?: number | undefined; teams?: number | undefined }) {
+  const phone = usePhone();
+  return (
+    <div className="settingsCards settingsLoading" role="status" aria-label="Loading project settings">
+      <Card id="models" title="Models and effort" timing={TIMING.models}>
+        {Array.from({ length: models }, (_, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed slots with no identity beyond position
+          <Line key={index} label={`Model ${index + 1}`}>
+            <div className="modelFields">
+              {control}
+              <span className="modelEffort">Effort</span>
+              {control}
+            </div>
+            {help}
+          </Line>
+        ))}
+        <Line>{add}</Line>
+      </Card>
+      <Card id="ticket-starts" title="Ticket starts" timing={TIMING.starts} folded={phone}>
+        <Line label="Start mode">
+          {control}
+          {help}
+        </Line>
+        <Line label="Open ticket limit">
+          {control}
+          {help}
+        </Line>
+      </Card>
+      <Card id="project-options" title="Environment" timing={TIMING.project}>
+        <Line label="Where agents run">
+          <div className="settingValue">
+            <Skeleton />
+          </div>
+          {help}
+        </Line>
+        <Line label="Sandbox build">
+          <div className="settingValue">
+            <Skeleton />
+          </div>
+          {help}
+        </Line>
+        <Line label="Tools and packages">
+          <div className="toolsLoading">{control}</div>
+          <p className="small">{TOOLS.example}</p>
+          <p className="small settingInk">{TOOLS.steps}</p>
+        </Line>
+        <Line>{add}</Line>
+      </Card>
+      <Card id="tracker-work" title="Tracker and work" timing={TIMING.project} folded={phone}>
+        <Line label="Sync">
+          <div className="settingValue">
+            <Skeleton />
+          </div>
+        </Line>
+        {Array.from({ length: teams }, (_, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed slots with no identity beyond position
+          <Line key={index} label={index ? `Team ${index + 1}` : "Tracker teams"}>
+            {control}
+          </Line>
+        ))}
+        <Line>{add}</Line>
+        <Line label="Work type">
+          {control}
+          {help}
+        </Line>
+      </Card>
+    </div>
+  );
+}
+
+/** The outline of the page while its program is on the way. */
+export function SettingsLoading() {
+  return (
+    <div className="projectSettings stack">
+      <div>
+        <span className="link">
+          <Icon name="back" />
+          All projects
+        </span>
+      </div>
+      <div className="row wrap projectSettingsHeading">
+        <h2>Project settings</h2>
+        <Skeleton />
+      </div>
+      <div className="settingsFacts small">
+        <Skeleton />
+        <span>
+          <Skeleton />
+        </span>
+      </div>
+      <div className="settingsColumns">
+        <CardsLoading />
+        <SectionsIndex />
+      </div>
+    </div>
+  );
+}
