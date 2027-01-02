@@ -10,9 +10,10 @@ import {scenarioSource} from "./scenario-source.ts";
 import {itemRow,openApproval,sampleBoard,sampleApprovalDetail} from "../../tests/examples.ts";
 const params = new URLSearchParams(location.search);
 const now = Date.now();
-const projectId = params.get("project") ?? "proj-1";
+// Another project opens inside the page, so each board names the one of the address when it is asked.
+const current = () => new URLSearchParams(location.search).get("project") ?? "proj-1";
 const projects = {state:"listed",rows:Array.from({length:10},(_,i)=>({projectId:"proj-"+(i+1),name:"Project "+(i+1),state:"ready"}))};
-const board = {...sampleBoard({asOf:new Date(now).toISOString()}),projectId};
+const board = {...sampleBoard({asOf:new Date(now).toISOString()}),projectId:current()};
 board.items.push(itemRow("second","TICKET-12","Second assignment","running",{stageId:"implement",phase:"in_turn"}));
 const source = scenarioSource({
  now,
@@ -29,7 +30,11 @@ window.change = mode=>{
  if(mode==="partial")source.update({board:{...board,items:[],approvals:null,allApprovals:false,asOf:new Date().toISOString()}});
  if(mode==="refused")source.update({board:{ok:false,problem:"login_refused"}});
 };
-export const liveSource=()=>source;
+export const liveSource=()=>({...source,async read(q,signal){
+ const projectId=q.projectId??current();
+ const answer=await source.read(q,signal);
+ return q.kind==="board"&&answer.ok?{...answer,value:{...answer.value,projectId}}:answer;
+}});
 `;
 
 async function change(page: Page, mode: string) {
@@ -45,8 +50,8 @@ async function usable(page: Page) {
   );
 }
 
-// Why: navigating to another project replaces the document and closing a nested dialog must restore its opener.
-test("the board keeps project and appearance across documents and returns focus through nested navigation", {
+// Why: another project opens with the same appearance, and closing a nested dialog must restore its opener.
+test("the board keeps project and appearance across projects and returns focus through nested navigation", {
   timeout: 120_000,
 }, async (t) => {
   const address = await scenarioPage(t, SOURCE);

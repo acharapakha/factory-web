@@ -282,8 +282,8 @@ test("a stopped project starts no ticket, and after a refused list only the list
   await page.locator(".entryRow").first().waitFor();
 });
 
-// Why: a new project can have an item of the same ID. Only a new document can discard all the old reads.
-test("the board shows one project with its name, and another one only as a page of its own", async (t) => {
+// Why: a new project can have an item of the same ID. Nothing read of one may stand or be asked under the other.
+test("the board shows one project with its name, and another one alone inside the same page", async (t) => {
   const { page, signIn, address, board } = await opened(t, "projects");
   await page.goto(`${address}#ticket/item-1/0`);
   const first = page.waitForRequest((r) => r.headers()["x-board-project"] === SHOP);
@@ -308,12 +308,10 @@ test("the board shows one project with its name, and another one only as a page 
   await page.getByRole("heading", { name: "notes", exact: true, level: 1 }).waitFor();
   await page.getByRole("link", { name: "All projects" }).click();
   const docs = page.locator("aside").getByRole("link", { name: "docs", exact: true });
-  const navigation = page.waitForRequest(
-    (r) => r.isNavigationRequest() && new URL(r.url()).search === `?project=${DOCS}`,
-  );
+  await page.evaluate(() => Object.assign(window, { samePage: true }));
   await docs.press("Enter");
-  await navigation;
   await page.getByRole("button", { name: "Project · docs" }).waitFor();
+  assert.ok(await page.evaluate(() => "samePage" in window));
   const requests: string[] = [];
   page.on("request", (r) => {
     if (new URL(r.url()).pathname.startsWith("/data/")) requests.push(r.headers()["x-board-project"] ?? "");
