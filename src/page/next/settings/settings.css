@@ -26,16 +26,27 @@
   border-color: currentColor;
   color: light-dark(#b8293e, #ff97a6);
 }
-.addition [role="status"]:empty {
+.addition [role="status"]:empty,
+#own-settings-panel:empty {
   display: none;
+}
+.ownSection {
+  margin: 27px 0 12px;
+}
+.ownSection:first-child {
+  margin-top: 0;
 }
 @media (max-width: 760px) {
   .projectEntry .grow {
     flex-basis: 100%;
   }
   .projectSettings .pad,
-  .factory .pad {
+  .factory .pad,
+  .ownSection {
     padding: 14px;
+  }
+  .ownSection:not(:first-child) {
+    margin-top: 21px;
   }
   .factory .welcome {
     padding-block: 42px;

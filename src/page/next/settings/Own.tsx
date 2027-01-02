@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Outcome, OwnAction } from "../../../actions.ts";
 import type { BoardController } from "../../controller.ts";
 import { newId } from "../../ids.ts";
@@ -13,12 +13,30 @@ type List = Extract<OwnList, { variant: "listed" }>;
 type Entry = List["entries"][number];
 type Editor = "instruction" | "skill" | Entry;
 
+interface InstructionDraft {
+  readonly name: string;
+  readonly why: string;
+  readonly instruction: string;
+}
+
+const EMPTY_DRAFT: InstructionDraft = { name: "", why: "", instruction: "" };
+let instructionDraft = EMPTY_DRAFT;
+const watchedControllers = new WeakSet<BoardController>();
+
 export default function Own({ controller }: { controller: BoardController }) {
   const [list, setList] = useState<OwnList>();
   const [attempt, retry] = useState(0);
   const [editor, edit] = useState<Editor>();
   const [notice, setNotice] = useState("");
   const heading = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (watchedControllers.has(controller)) return;
+    watchedControllers.add(controller);
+    controller.subscribe(() => {
+      if (controller.getSnapshot().connection.state === "signed_out") instructionDraft = EMPTY_DRAFT;
+    });
+  }, [controller]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a retry or finished change requests a new list
   useEffect(
@@ -42,7 +60,7 @@ export default function Own({ controller }: { controller: BoardController }) {
   }
 
   return (
-    <div className="surface pad stack own">
+    <div className="stack own">
       <p>These entries apply to all projects. Changes take effect on the next agent run.</p>
       <div className="row wrap" ref={heading} tabIndex={-1}>
         {list?.variant === "listed" && (
@@ -130,11 +148,17 @@ function OwnEditor({
   close: (result?: "done" | "unchanged") => void;
 }) {
   const entry = typeof editor === "string" ? undefined : editor;
-  const [name, setName] = useState("");
+  const isInstruction = editor === "instruction";
+  const [name, setName] = useState(() => (isInstruction ? instructionDraft.name : ""));
+  const [hasDraft, setHasDraft] = useState(
+    () => isInstruction && Boolean(instructionDraft.name || instructionDraft.why || instructionDraft.instruction),
+  );
   const [files, setFiles] = useState<{ file: File; id: string }[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
+  const whyInput = useRef<HTMLInputElement>(null);
+  const instructionInput = useRef<HTMLTextAreaElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
   const entryKind = editor === "skill" ? "skill" : "instruction";
   const entries = list?.variant === "listed" ? list.entries : undefined;
@@ -144,6 +168,19 @@ function OwnEditor({
     entries &&
     !entries.some((item) => item.kind === entry.kind && item.name === entry.name && item.commit === entry.commit);
   const blocked = sending || !entries || staleUndo;
+
+  function changeDraft(patch: Partial<InstructionDraft>) {
+    if (patch.name !== undefined) setName(patch.name);
+    if (!isInstruction) return;
+    instructionDraft = { ...instructionDraft, ...patch };
+    setHasDraft(Boolean(instructionDraft.name || instructionDraft.why || instructionDraft.instruction));
+  }
+
+  useLayoutEffect(() => {
+    if (!isInstruction) return;
+    if (whyInput.current) whyInput.current.value = instructionDraft.why;
+    if (instructionInput.current) instructionInput.current.value = instructionDraft.instruction;
+  }, [isInstruction]);
 
   useEffect(() => {
     nameInput.current?.focus();
@@ -181,7 +218,10 @@ function OwnEditor({
         action = { kind: "add_own", entryKind, name, why, files: content };
       }
       const answer = await send(action);
-      if (answer.state === "done") return close(answer.already ? "unchanged" : "done");
+      if (answer.state === "done") {
+        if (isInstruction) instructionDraft = EMPTY_DRAFT;
+        return close(answer.already ? "unchanged" : "done");
+      }
       if (answer.state === "refused") {
         setError(
           answer.reason ??
@@ -215,14 +255,32 @@ function OwnEditor({
             <>
               <label>
                 Name{" "}
-                <input ref={nameInput} value={name} onChange={(event) => setName(event.currentTarget.value)} required />
+                <input
+                  ref={nameInput}
+                  value={name}
+                  onChange={(event) => changeDraft({ name: event.currentTarget.value })}
+                  required
+                />
               </label>
               <label>
-                Reason <input name="why" required />
+                Reason{" "}
+                <input
+                  ref={whyInput}
+                  name="why"
+                  onChange={(event) => changeDraft({ why: event.currentTarget.value })}
+                  required
+                />
               </label>
               {editor === "instruction" ? (
                 <label>
-                  Instruction text <textarea name="instruction" rows={6} required />
+                  Instruction text{" "}
+                  <textarea
+                    ref={instructionInput}
+                    name="instruction"
+                    rows={6}
+                    onChange={(event) => changeDraft({ instruction: event.currentTarget.value })}
+                    required
+                  />
                 </label>
               ) : (
                 <>
@@ -246,8 +304,11 @@ function OwnEditor({
                 </>
               )}
               {replacing ? (
-                <label key={name}>
-                  <input type="checkbox" required /> Replace the existing {entryKind} named {name}.
+                <label className="ownCheck" key={name}>
+                  <input type="checkbox" required />
+                  <span>
+                    Replace the existing {entryKind} named {name}.
+                  </span>
                 </label>
               ) : (
                 <p className="small">Saving replaces any {entryKind} with the same name.</p>
@@ -274,6 +335,23 @@ function OwnEditor({
           <button type="submit" className="primary" aria-disabled={blocked}>
             {sending ? "Saving…" : entry ? "Undo last change" : "Save"}
           </button>
+          {hasDraft && (
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => {
+                instructionDraft = EMPTY_DRAFT;
+                setName("");
+                if (whyInput.current) whyInput.current.value = "";
+                if (instructionInput.current) instructionInput.current.value = "";
+                setHasDraft(false);
+                setError("");
+                nameInput.current?.focus();
+              }}
+            >
+              Discard draft
+            </button>
+          )}
           <button type="button" disabled={sending} onClick={() => close()}>
             Cancel
           </button>

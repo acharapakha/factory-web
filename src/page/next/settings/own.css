@@ -1,3 +1,6 @@
+dialog:has(.ownForm) {
+  overflow: auto;
+}
 .own .rows {
   list-style: none;
   padding: 0;
@@ -18,4 +21,22 @@
   display: block;
   width: 100%;
   margin-block-start: 7px;
+}
+.ownForm textarea {
+  max-width: 100%;
+  resize: vertical;
+}
+.ownCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.ownForm input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  box-shadow: none;
 }

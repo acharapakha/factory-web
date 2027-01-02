@@ -214,8 +214,8 @@ function List(props: Props) {
           </div>
         </>
       )}
-      <section aria-labelledby="own-settings">
-        <h2 className="section">
+      <section className="surface pad stack ownSection" aria-labelledby="own-settings">
+        <h2 className="row">
           <button
             id="own-settings"
             type="button"
@@ -229,7 +229,7 @@ function List(props: Props) {
         <div id="own-settings-panel">
           {ownOpen && (
             <PageBoundary address="own">
-              <Suspense fallback={<Skeleton shape="panel" />}>
+              <Suspense fallback={<Skeleton shape="bars" />}>
                 <Own controller={props.controller} />
               </Suspense>
             </PageBoundary>
