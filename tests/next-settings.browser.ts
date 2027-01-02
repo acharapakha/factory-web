@@ -69,6 +69,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     unavailable: "",
     missing: false,
     docsWork: false,
+    open: [] as string[],
     restarting: false,
     operations: [] as string[],
     admission: undefined as { mode: string; maxOpen: number } | undefined,
@@ -120,7 +121,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
           ? undefined
           : {
               maxOpen: projectId === "shop" ? 3 : 8,
-              activeItemIds: work ? ["one", "two"] : [],
+              activeItemIds: work ? ["one", "two"] : data.open,
               mode: projectId === "shop" ? "auto" : "manual",
               draining: projectId === "docs",
               ...data.admission,
@@ -256,8 +257,9 @@ for (const width of [1440, 400]) {
 
   // The loading picture is the page to come: the same cards at the same place, as many rows as on the last visit.
   test(`cold project settings keep their card edges at ${width}px`, async (t) => {
-    const rowWith = (models: number, teams: string[]): ProjectRow => ({
+    const rowWith = (models: number, teams: string[], waiting = false): ProjectRow => ({
       ...shop,
+      ...(waiting && { modelPoolWaiting: true }),
       settings: {
         allowedTeamIds: { current: { value: teams, source: "file" } },
         workType: { current: { value: "ticket_with_review", source: "file" } },
@@ -269,6 +271,7 @@ for (const width of [1440, 400]) {
           provider: "demo",
           efforts: ["medium", "high"],
           ...(index < models && { selectedEffort: "medium" }),
+          ...(waiting && index < models + 1 && { waitingEffort: "high" }),
         })),
         providerProblems: [],
       },
@@ -326,16 +329,19 @@ for (const width of [1440, 400]) {
     try {
       await page.goto(`${base}#settings/project`);
       await loadsInPlace();
-      for (const [models, teams] of [
-        [0, ["writing"]],
-        [1, ["writing", "pages", "studio"]],
-        [5, ["writing"]],
+      for (const [models, teams, held] of [
+        [0, ["writing"], false],
+        [1, ["writing", "pages", "studio"], false],
+        [5, ["writing"], false],
+        // Open tickets hold a chosen model back and add their link to the footers.
+        [4, ["writing"], true],
       ] as const) {
         // One visit to learn how many rows there are, and the next one to use it.
-        rows[0] = rowWith(models, [...teams]);
+        rows[0] = rowWith(models, [...teams], held);
+        data.open = held ? ["one", "two"] : [];
         await page.reload();
         await page.locator("form#models").waitFor();
-        assert.equal(await page.getByRole("combobox", { name: /^Effort for/ }).count(), models);
+        assert.equal(await page.getByRole("combobox", { name: /^Effort for/ }).count(), held ? models + 1 : models);
         program = Promise.withResolvers();
         list = Promise.withResolvers();
         environment = Promise.withResolvers();

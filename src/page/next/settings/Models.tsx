@@ -76,7 +76,7 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
         </Line>
       )}
       {current && (
-        <Line label="In use now">
+        <Line label="In use now" id="models-in-use">
           <div className="settingValue">
             {current
               .map(

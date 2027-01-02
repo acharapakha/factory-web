@@ -567,9 +567,12 @@ export function Options({
   const rowsKnown = !loading && !!catalog && !!row?.settings;
   const modelRows = baseline.length;
   const teamRows = currentTeams.length;
+  const openRow = count ? 1 : 0;
   useEffect(() => {
-    if (rowsKnown) rememberRows({ models: modelRows, teams: teamRows });
-  }, [rowsKnown, modelRows, teamRows]);
+    if (!rowsKnown) return;
+    const inUse = waiting ? (document.getElementById("models-in-use")?.getBoundingClientRect().height ?? 0) : 0;
+    rememberRows({ models: modelRows, teams: teamRows, open: openRow, inUse });
+  }, [rowsKnown, modelRows, teamRows, openRow, waiting]);
   if (loading) return <CardsLoading />;
   return (
     <>

@@ -14,7 +14,7 @@ export const TIMING = {
 export const TOOLS = {
   example: "For example, “Python 3.12 and pytest”.",
   steps:
-    "A model writes steps from your list. The factory builds and tests them. New tickets wait until you approve the steps, which appear above.",
+    "A model writes steps from your list. The factory builds and tests a sandbox. New tickets wait for your approval.",
 };
 
 const sections = [
@@ -82,12 +82,15 @@ function Card({
   title,
   timing,
   folded,
+  open,
   children,
 }: {
   id: string;
   title: string;
   timing: string;
   folded?: boolean;
+  /** Open tickets hold the save, and their link stands in the footer. */
+  open?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -98,7 +101,12 @@ function Card({
           <div className="settingsFields">{children}</div>
           <footer className="settingsFooter">
             <div className="settingsSave">
-              <div className="settingsMessage small">{timing}</div>
+              <div className="settingsMessage small">{open ? <Skeleton /> : timing}</div>
+              {open && (
+                <span className="settingsTickets">
+                  <Skeleton />
+                </span>
+              )}
               {control}
             </div>
           </footer>
@@ -111,10 +119,11 @@ function Card({
 /** The cards at the size of the last visit, with the titles that are known before the first answer. */
 export function CardsLoading() {
   const phone = usePhone();
-  const [{ models, teams }] = useState(lastRows);
+  const [{ models, teams, open, inUse }] = useState(lastRows);
   return (
     <div className="settingsCards settingsLoading" role="status" aria-label="Loading project settings">
       <Card id="models" title="Models and effort" timing={TIMING.models}>
+        {inUse > 0 && <div style={{ height: inUse }} />}
         {!models && (
           <Line label="Selection">
             <div className="settingValue">
@@ -146,7 +155,7 @@ export function CardsLoading() {
           {help}
         </Line>
       </Card>
-      <Card id="project-options" title="Environment" timing={TIMING.project}>
+      <Card id="project-options" title="Environment" timing={TIMING.project} open={!!open}>
         <Line label="Where agents run">
           <div className="settingValue">
             <Skeleton />
@@ -166,7 +175,7 @@ export function CardsLoading() {
         </Line>
         <Line>{add}</Line>
       </Card>
-      <Card id="tracker-work" title="Tracker and work" timing={TIMING.project} folded={phone}>
+      <Card id="tracker-work" title="Tracker and work" timing={TIMING.project} folded={phone} open={!!open}>
         <Line label="Sync">
           <div className="settingValue">
             <Skeleton />
