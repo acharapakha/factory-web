@@ -12,6 +12,8 @@ export const TIMING = {
   project: "For the next ticket. The factory restarts the project automatically.",
 };
 
+export const AUTOMATIC = "The factory uses its own model settings for this project.";
+
 export const TOOLS = {
   example: "For example, “Python 3.12 and pytest”.",
   steps:
@@ -130,7 +132,12 @@ export function CardsLoading() {
             <div className="settingValue">
               <Skeleton />
             </div>
-            {canAdd > 0 && help}
+            {canAdd > 0 && (
+              // Takes the room of the words without saying them before the answer.
+              <p className="small" style={{ visibility: "hidden" }}>
+                {AUTOMATIC}
+              </p>
+            )}
           </Line>
         )}
         {Array.from({ length: models }, (_, index) => (

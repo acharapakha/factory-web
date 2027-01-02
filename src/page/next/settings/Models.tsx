@@ -5,6 +5,7 @@ import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Choice, Line } from "./Line.tsx";
+import { AUTOMATIC } from "./SettingsLoading.tsx";
 
 type Catalog = NonNullable<ProjectRow["modelChoices"]>;
 type Model = Catalog["models"][number];
@@ -93,7 +94,7 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
           <div className="settingValue">
             {catalog ? "Automatic" : legacy ? `${legacy.model} · ${effortName(legacy.effort)}` : "Unknown"}
           </div>
-          {catalog && <p className="small">The factory uses its own model settings for this project.</p>}
+          {catalog && <p className="small">{AUTOMATIC}</p>}
         </Line>
       )}
       {selection.map(({ provider, model, effort }, index) => {
@@ -215,7 +216,7 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
               <button
                 type="button"
                 className="plain"
-                title="The factory uses its own model settings for this project."
+                title={AUTOMATIC}
                 disabled={disabled}
                 onClick={() => {
                   flushSync(() => change([]));
