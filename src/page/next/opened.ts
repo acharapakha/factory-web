@@ -15,10 +15,20 @@ function inPage(url: URL) {
   return url.origin === location.origin && url.pathname === location.pathname && url.search !== location.search;
 }
 
+export let mayLeaveSettings = () => true;
+
+export function guardSettingsNavigation(confirmLeave: () => boolean) {
+  mayLeaveSettings = confirmLeave;
+  return () => {
+    mayLeaveSettings = () => true;
+  };
+}
+
 /** Goes to an address of the board. */
 export function go(href: string) {
   const url = new URL(href, location.href);
   if (!inPage(url)) return location.assign(url);
+  if (!mayLeaveSettings()) return;
   history.pushState(null, "", url);
   follow();
 }

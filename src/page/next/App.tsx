@@ -20,7 +20,6 @@ import { isLate } from "../silence.ts";
 import { age, clock, isFresh } from "../view.ts";
 import { LoadingPage, LoadingTab, ticketTabs } from "./Loading.tsx";
 import { boardRoute, closeTicket, current, useNavigation } from "./navigation.ts";
-import { Overview } from "./overview/Overview.tsx";
 import { summary } from "./overview/summary.ts";
 import { entries } from "./shell/entries.ts";
 import { listen } from "./shell/keys.ts";
@@ -35,6 +34,7 @@ import { Icon } from "./ui/Icon.tsx";
 import { lazyView } from "./ui/lazy-view.ts";
 import { LoadingStatus, Skeleton } from "./ui/Skeleton.tsx";
 
+const overviewView = lazyView(() => import("./overview/Overview.tsx"));
 const views = {
   agents: lazyView(() => import("./agents/Agents.tsx")),
   all: lazyView(() => import("./all/AllProjects.tsx")),
@@ -44,8 +44,8 @@ const views = {
     if (current().page.choices.list === "2") await board.prepareGraph();
     return board;
   }),
-  inbox: undefined,
-  overview: undefined,
+  inbox: overviewView,
+  overview: overviewView,
   settings: lazyView(() => import("./settings/Factory.tsx")),
 };
 const ticketView = lazyView(() => import("./ticket/Ticket.tsx"));
@@ -525,13 +525,15 @@ export function App({ controller, projects }: { controller: BoardController; pro
               !global &&
               board &&
               data && (
-                <Overview
-                  key={title}
-                  {...{ data, inbox, controller, board }}
-                  paused={version?.state === "waiting" || version?.state === "due"}
-                  state={{ ...state, numbers: given.numbers }}
-                  base={page}
-                />
+                <Suspense fallback={outline}>
+                  <views.overview.Component
+                    key={title}
+                    {...{ data, inbox, controller, board }}
+                    paused={version?.state === "waiting" || version?.state === "due"}
+                    state={{ ...state, numbers: given.numbers }}
+                    base={page}
+                  />
+                </Suspense>
               )
             )}
           </main>

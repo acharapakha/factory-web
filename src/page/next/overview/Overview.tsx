@@ -13,11 +13,11 @@ import { Count, countReason } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
+import { Results, RunButtons, RunResults } from "./RunResults.tsx";
+import { Section } from "./Section.tsx";
 import { COMING, firstNeeds, type Need, noDeliveries, noneNextUp, overviewGroups, type Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
-const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
-const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
 const Costs = lazy(() => import("./Costs.tsx"));
 const WeekNumbers = lazy(async () => ({ default: (await import("./Costs.tsx")).WeekNumbers }));
 const WeekGaps = lazy(async () => ({ default: (await import("./Costs.tsx")).WeekGaps }));
@@ -30,17 +30,6 @@ function peek(base: ListRoute, name: string, request?: number) {
       ? { name, tab: 2, ...(request > 1 && { place: { request, file: "decide" as const } }) }
       : { name, tab: 0 },
   });
-}
-
-export function Section({ title, count, children }: { title: string; count?: string; children?: ReactNode }) {
-  return (
-    <div className="section">
-      <h2>{title}</h2>
-      {count && <Count value={count} />}
-      <span className="grow" />
-      {children}
-    </div>
-  );
 }
 
 export function AgentLink({ agents, href }: { agents: string; href: string }) {
@@ -242,54 +231,7 @@ export function Decisions({
   );
 }
 
-export function runControls(card: Card, state: BoardSnapshot, controller: BoardController, fresh: boolean) {
-  if (!card.resume && !card.cancel) return null;
-  return (
-    <Suspense
-      fallback={
-        <div className="row wrap">
-          {card.resume && (
-            <button type="button" className="primary" disabled>
-              Resume
-            </button>
-          )}
-          {card.cancel && (
-            <button type="button" className="red" disabled>
-              Cancel run
-            </button>
-          )}
-        </div>
-      }
-    >
-      <RunControls {...{ controller, state, fresh, card }} itemId={card.itemId} />
-    </Suspense>
-  );
-}
-
-export function RunResults({
-  board,
-  state,
-  controller,
-  fresh,
-}: {
-  board: Board;
-  state: BoardSnapshot;
-  controller: BoardController;
-  fresh: boolean;
-}) {
-  if (state.itemId) return null;
-  const results = Object.fromEntries(
-    Object.entries(state.sent).filter(([, p]) => p.action.kind === "resume" || p.action.kind === "cancel"),
-  );
-  return [...new Set(Object.values(results).map((p) => p.about))].map((itemId) => (
-    <Suspense key={itemId} fallback={<Skeleton shape="rows" />}>
-      <strong>{board.items.find((row) => row.status.itemId === itemId)?.ticket.key ?? itemId}</strong>
-      <Results {...{ controller, itemId, fresh }} state={{ ...state, sent: results }} />
-    </Suspense>
-  ));
-}
-
-export function Overview({
+export default function Overview({
   board,
   controller,
   data,
@@ -308,7 +250,7 @@ export function Overview({
 }) {
   const [selected, inspect] = useState<string>();
   const { agents, fresh } = data;
-  const controls = (card: Card) => runControls(card, state, controller, fresh);
+  const controls = (card: Card) => <RunButtons {...{ card, state, controller, fresh }} />;
   const tracker = trackerOf(board, state.queue);
   const groups = overviewGroups(board, state.queue, data, paused);
   function laneEntries(items: readonly LaneRow[], list = false) {

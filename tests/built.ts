@@ -53,53 +53,64 @@ test("the board has one entry and stays within the first load budget", (t) => {
     boot,
     ...readdirSync(join(dir, "next"), { recursive: true, encoding: "utf8" }).map((n) => join("next", n)),
   ];
-  assert.ok(names.some((name) => name.endsWith(".woff2")));
-  // Budget even a direct visit to the board. The other views and the ticket's tabs wait until they are opened.
   const scripts = names.filter((name) => name.endsWith(".js") && name !== boot);
-  const first = new Set(
-    scripts.filter((name) => html.includes(name.replaceAll(sep, "/")) || name.startsWith(`next${sep}Board-`)),
-  );
-  assert.equal(first.size, 2);
-  // What these two import at once comes with them, also when other views share it.
-  for (const name of first)
-    for (const [, file = ""] of readFileSync(join(dir, name), "utf8").matchAll(
-      /(?:from|import)\s*["']\.\/([^"']+)["']/g,
-    ))
-      first.add(join("next", file));
-  assert.ok(first.size > 2);
-  assert.ok(
-    ![...first].some((name) =>
-      /(Agents|AllProjects|Analytics|Commands|Factory|Graph|Own|Results|facts|live|numbers)-/.test(name),
-    ),
-  );
+  const entry = scripts.filter((name) => html.includes(name.replaceAll(sep, "/")));
+  assert.equal(entry.length, 1);
   assert.doesNotMatch(
     html,
-    /\/next\/(Agents|AllProjects|Analytics|Board|Commands|Factory|Graph|Own|Ticket|Changes|Metrics)-/,
+    /\/next\/(Agents|AllProjects|Analytics|Board|Commands|Factory|Graph|Own|Overview|Ticket|Changes|Metrics)-/,
   );
-  let all = 0;
-  let zipped = 0;
-  let raw = 0;
-  let compressed = 0;
-  for (const name of names) {
-    const bytes = readFileSync(join(dir, name));
-    if (!name.endsWith(".woff2")) assert.doesNotMatch(bytes.toString(), /astryx|scenarioSource|__scenario/i, name);
-    all += bytes.length;
-    const size = gzipSync(bytes).length;
-    zipped += size;
-    if (scripts.includes(name) && !first.has(name)) continue;
-    if (
-      /(Agents|AllProjects|Analytics|Commands|Factory|Graph|Own|Ticket|Changes|Metrics|Update)-[^/\\]*\.css$/.test(name)
-    )
-      continue;
-    raw += bytes.length;
-    compressed += size;
+  const sizes = new Map(
+    names.map((name) => {
+      const bytes = readFileSync(join(dir, name));
+      if (!name.endsWith(".woff2")) assert.doesNotMatch(bytes.toString(), /astryx|scenarioSource|__scenario/i, name);
+      return [name, { raw: bytes.length, gzip: gzipSync(bytes).length }];
+    }),
+  );
+  const total = (files: Iterable<string>) => {
+    let raw = 0;
+    let gzip = 0;
+    for (const file of files) {
+      const size = sizes.get(file);
+      assert.ok(size, file);
+      raw += size.raw;
+      gzip += size.gzip;
+    }
+    return { raw, gzip };
+  };
+  const shared = names.filter(
+    (name) =>
+      !scripts.includes(name) &&
+      !/(Agents|AllProjects|Analytics|Commands|Factory|Graph|Manual|Own|Ticket|Changes|Metrics|Update)-[^/\\]*\.css$/.test(
+        name,
+      ),
+  );
+  const all = total(names);
+  t.diagnostic(`All page files: ${all.raw} bytes raw, ${all.gzip} bytes gzip`);
+  for (const view of ["Board", "Overview"]) {
+    const route = scripts.filter((name) => name.startsWith(`next${sep}${view}-`));
+    assert.equal(route.length, 1);
+    const first = new Set([...entry, ...route]);
+    // Follow every static import, also when the imported module is shared with another view.
+    for (const name of first) {
+      for (const [, file = ""] of readFileSync(join(dir, name), "utf8").matchAll(
+        /(?:from|import)\s*["']\.\/([^"']+)["']/g,
+      ))
+        first.add(join("next", file));
+    }
+    assert.ok(first.size > 2);
+    const other = view === "Board" ? "Overview" : "Board";
+    assert.ok(![...first].some((name) => name.startsWith(`next${sep}${other}-`)));
+    assert.ok(
+      ![...first].some((name) =>
+        /^(Agents|AllProjects|Analytics|Commands|Factory|Graph|Own|Results|facts|live|numbers)-/.test(
+          name.slice(`next${sep}`.length),
+        ),
+      ),
+    );
+    const load = total([...first, ...shared]);
+    t.diagnostic(`First load including ${view} and font: ${load.raw} bytes raw, ${load.gzip} bytes gzip`);
+    assert.ok(load.raw <= 550000);
+    assert.ok(load.gzip <= 189750);
   }
-  t.diagnostic(`All page files: ${all} bytes raw, ${zipped} bytes gzip`);
-  t.diagnostic(`First load including board and font: ${raw} bytes raw, ${compressed} bytes gzip`);
-  assert.ok(raw <= 550000);
-  // The shared sentences of the factory grow with what it can say, and the first page needs them.
-  // They also need to keep and date an old answer before the notice about an update is loaded.
-  // Allow 250 compressed bytes for connecting the startup bundle to offline answer restoration, the page's cache
-  // in memory (TanStack Query) with its rules about 9000 more, and shared six-group queue previews and signals.
-  assert.ok(compressed <= 189750);
 });

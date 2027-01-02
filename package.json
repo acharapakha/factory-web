@@ -23,7 +23,7 @@
     "check:changed": "status=0; for check in lint public-text typecheck test test:scripts build test:build; do pnpm run \"$check\" || status=1; done; if [ \"$status\" -eq 0 ]; then pnpm run test:browser --changed || status=1; fi; exit \"$status\""
   },
   "devDependencies": {
-    "@acharapakha/factory-client": "https://github.com/acharapakha/factory/releases/download/client-v1.7.0/factory-client-1.7.0.tgz",
+    "@acharapakha/factory-client": "https://github.com/acharapakha/factory/releases/download/client-v1.16.0/factory-client-1.16.0.tgz",
     "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.12",
     "@tanstack/react-query": "^5.109.0",

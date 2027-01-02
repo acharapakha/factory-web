@@ -62,9 +62,9 @@ export function Project({ projects, controller, snapshot, current: shown, state 
     );
   }, [controller, revision, snapshot.at]);
   const matchingEnvironment = environment?.revision === revision ? environment : undefined;
-  const reported = matchingEnvironment?.environment;
+  const reported = environment?.environment;
   const currentEnvironment: ReportedEnvironment | null | undefined = reported ? JSON.parse(reported) : undefined;
-  const waitingForSetup = !!currentEnvironment?.proposedInstructions;
+  const waitingForSetup = !!matchingEnvironment && !!currentEnvironment?.proposedInstructions;
   const name = row?.name ?? ((list || listLate) && current ? current : "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
@@ -156,7 +156,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
           row={row}
           currentEnvironment={currentEnvironment}
           environmentBuild={matchingEnvironment?.environmentBuild}
-          environmentReadFailed={!!environment?.readFailed}
+          environmentReadFailed={!matchingEnvironment || !!environment?.readFailed}
           projects={projects}
           request={request}
           fresh={fresh}

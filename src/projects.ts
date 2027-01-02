@@ -9,7 +9,10 @@ type Client = ReturnType<typeof createClient>;
 type Answer = Awaited<ReturnType<Client["listInstanceProjects"]>>;
 /** A project, or a request to add or change one. */
 type Row = Answer["projects"][number];
-export type ProjectRow = Omit<Row, "found" | "environment" | "environmentBuild" | "proposedDevcontainer"> & {
+export type ProjectRow = Omit<
+  Row,
+  "found" | "environment" | "environmentBuild" | "proposedDevcontainer" | "network"
+> & {
   readonly setup?: Pick<NonNullable<Row["found"]>, "model" | "effort" | "workType" | "baseBranch">;
 };
 type Projects =
@@ -112,15 +115,14 @@ export function boardProjects(login: Parameters<typeof boardActions>[0], keepMs:
         return { state: "older", projectIds: [...new Set([login.projectId, ...authorizedChoices])] };
       }
       const { projects: reported, closedBecause, acceptsProjects } = await client.listInstanceProjects(call);
-      // The released client passes this field through before its generated type names it.
-      const projects: readonly (Row & { readonly environmentBuild?: unknown })[] = reported;
+      const projects = reported;
       const closed = closedBecause ?? (acceptsProjects ? undefined : "unknown");
       const list = cut({
         state: "listed" as const,
         defaultProjectId: login.projectId,
         rows: projects.map(
           // Keep private environment text out of the installation-wide list.
-          ({ found, environment: _, environmentBuild: __, proposedDevcontainer: ___, ...row }) => {
+          ({ found, environment: _, environmentBuild: __, proposedDevcontainer: ___, network: ____, ...row }) => {
             if (!found) return row;
             const { model, effort, workType, baseBranch } = found;
             return { ...row, setup: { model, effort, workType, baseBranch } };

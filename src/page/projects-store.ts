@@ -55,6 +55,7 @@ export interface SettingsPress {
   readonly projectId: string;
   readonly outcome?: Outcome;
   readonly savedLabel?: string | undefined;
+  readonly section?: "models" | "environment" | "tracker";
   /** Display only while the project’s settings are being checked or its board is returning. */
   readonly previous?: ProjectRow | undefined;
 }
@@ -423,7 +424,13 @@ export function createProjectsStore(
       const { kind, projectId } = action;
       const commandId = newId();
       onSettingsSaved = onSaved;
-      set({ settings: { kind, projectId, commandId, previous, savedLabel } });
+      const section =
+        action.kind === "change_project"
+          ? ({
+              section: action.modelSelection !== undefined ? "models" : action.environment ? "environment" : "tracker",
+            } as const)
+          : {};
+      set({ settings: { kind, projectId, commandId, previous, savedLabel, ...section } });
       const outcome = await send({ commandId, action });
       const current = now.settings;
       if (
