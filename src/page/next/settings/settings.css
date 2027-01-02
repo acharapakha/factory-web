@@ -6,8 +6,46 @@
   max-width: 1144px;
 }
 .settingsCard {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   margin: 0;
+}
+.settingsLoading {
+  gap: inherit;
+}
+.projectSettingsHeading {
+  min-height: var(--control);
+}
+.settingsIndex nav {
+  padding-top: 8px;
+}
+/* The cold placeholders share these minimum sizes with the cards they replace. */
+#models {
+  min-block-size: 320px;
+}
+#ticket-starts {
+  min-block-size: 368px;
+}
+#project-options {
+  min-block-size: 470px;
+}
+#tracker-work {
+  min-block-size: 416px;
+}
+@media (max-width: 760px) {
+  #models {
+    min-block-size: 592px;
+  }
+  #ticket-starts {
+    min-block-size: 632px;
+  }
+  #project-options {
+    min-block-size: 704px;
+  }
+  #tracker-work {
+    min-block-size: 696px;
+  }
 }
 .settingsCard > h2 {
   display: flex;
@@ -60,8 +98,18 @@
   gap: 12px;
 }
 .settingsFooter {
+  margin-block-start: auto;
   border-top: 1px solid var(--border);
   padding: 12px var(--settings-pad);
+}
+.settingsFooter > p {
+  min-block-size: 3em;
+}
+.settingsSave > .skeleton {
+  width: 88px;
+}
+.environmentAdvanced > summary {
+  cursor: pointer;
 }
 .settingsSave {
   display: flex;
@@ -249,23 +297,34 @@
   font-size: var(--text-body);
   font-weight: var(--semibold);
 }
-.projectSettings dl {
+.settingsCard dl {
   margin: 0;
   display: grid;
-  grid-template-columns: minmax(160px, 24%) 1fr;
-  gap: 12px;
+  grid-template-columns: var(--settings-label) minmax(0, 1fr);
+  column-gap: var(--settings-gap);
+  row-gap: 8px;
+  padding: 8px var(--settings-pad);
   align-items: baseline;
+}
+.settingsCard > h3,
+.settingsCard > p,
+.settingsCard :where(#starts) > p {
+  padding-inline: var(--settings-pad);
+}
+.settingsCard > p:last-child {
+  padding-block-end: 8px;
+}
+@media (max-width: 620px) {
+  .settingsCard dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
 }
 .projectSettings dt {
   color: var(--muted);
 }
 .projectSettings dd {
   margin: 0;
-}
-.projectSummary > section {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
 }
 .environmentSettings > .stack {
   align-items: stretch;
@@ -314,10 +373,6 @@
   }
   .environmentControl {
     width: 100%;
-  }
-  .projectSettings dl {
-    grid-template-columns: 1fr;
-    gap: 4px;
   }
   .projectSettings .setting,
   .projectSettings .setting form {

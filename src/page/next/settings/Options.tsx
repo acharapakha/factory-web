@@ -19,6 +19,7 @@ import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
 import { guardSettingsNavigation } from "../opened.ts";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { Skeleton } from "../ui/Skeleton.tsx";
 import { Environment, type EnvironmentDraft, environmentValues, STEPS } from "./Environment.tsx";
 import { settingsRefusal, settingsRefusalText, undatedChange } from "./facts.ts";
 import { Models, selectedModels } from "./Models.tsx";
@@ -116,6 +117,9 @@ function SaveStatus({ text, tone }: { text: string; tone: "saved" | "error" | "p
 
 interface Props {
   projectId: string;
+  loading: boolean;
+  trackerFacts: ReactNode;
+  startFacts: ReactNode;
   board: Board | undefined;
   rows: readonly ProjectRow[];
   row: ProjectRow | undefined;
@@ -131,6 +135,9 @@ interface Props {
 
 export function Options({
   projectId,
+  loading,
+  trackerFacts,
+  startFacts,
   board,
   rows,
   row,
@@ -153,7 +160,7 @@ export function Options({
   const section = attemptSection ?? request?.section;
   const submittedSection = useRef<typeof section>(undefined);
   const [open, setOpen] = useState(false);
-  const [startsDirty, setStartsDirty] = useState(false);
+  const [startsDraft, setStartsDraft] = useState<{ mode: string; maxOpen: string }>();
   const [draft, setDraft] = useState<Partial<Record<ProjectField, string>>>({});
   const [environmentDraft, setEnvironmentDraft] = useState<EnvironmentDraft>({});
   const [last, remember] = useState<{
@@ -168,6 +175,8 @@ export function Options({
   }, [board]);
   const shown = board ?? (request?.previous ? last : undefined);
   const admission = shown?.admission;
+  const startsDirty =
+    !!startsDraft && (startsDraft.mode !== admission?.mode || startsDraft.maxOpen !== String(admission?.maxOpen));
   const revision = row?.revision;
   const canSet = !!admission && shown?.operations?.includes("SetAdmission");
   const canChange = shown?.operations?.includes("ChangeProject");
@@ -231,7 +240,7 @@ export function Options({
       if (submittedSection.current === "tracker") setDraft({});
       submittedSection.current = undefined;
     }
-    if (savedAdmission) setStartsDirty(false);
+    if (savedAdmission) setStartsDraft(undefined);
   }, [savedCommand, savedAdmission]);
 
   function save(action: SettingsAction, savedLabel?: string) {
@@ -273,6 +282,15 @@ export function Options({
     }
     event.currentTarget.querySelector<HTMLElement>("button[type=submit]")?.focus({ preventScroll: true });
     save({ kind: "set_admission", projectId, mode, maxOpen });
+  }
+
+  function changeStarts(event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
+    const form = event.currentTarget.form;
+    if (!form) return;
+    const values = new FormData(form);
+    const mode = String(values.get("mode") ?? "");
+    const maxOpen = String(values.get("maxOpen") ?? "");
+    setStartsDraft(mode === admission?.mode && maxOpen === String(admission?.maxOpen) ? undefined : { mode, maxOpen });
   }
 
   function saveModels(event: FormEvent<HTMLFormElement>) {
@@ -515,6 +533,38 @@ export function Options({
     </>
   );
   const cannotChange = !editable || disableChange;
+  if (loading)
+    return (
+      <div className="settingsLoading stack" role="status" aria-label="Loading project settings">
+        {[
+          ["models", "Models and effort"],
+          ["ticket-starts", "Ticket starts"],
+          ["project-options", "Environment"],
+          ["tracker-work", "Tracker and work"],
+        ].map(([id, title]) => (
+          <section className="surface settingsCard" id={id} key={id} aria-hidden="true">
+            <h2>{title}</h2>
+            <div className="setting settingGrid">
+              <Skeleton />
+              <Skeleton shape="control" />
+            </div>
+            <div className="setting settingGrid">
+              <Skeleton />
+              <Skeleton shape="control" />
+            </div>
+            <footer className="settingsFooter">
+              <p className="small">
+                <Skeleton />
+              </p>
+              <div className="settingsSave">
+                <div className="settingsMessage" />
+                <Skeleton shape="control" />
+              </div>
+            </footer>
+          </section>
+        ))}
+      </div>
+    );
   return (
     <>
       <form className="surface settingsCard" id="models" onSubmit={saveModels}>
@@ -541,26 +591,16 @@ export function Options({
           modelsDirty ? () => setPicked(undefined) : undefined,
         )}
       </form>
-      <form
-        className="surface settingsCard"
-        id="ticket-starts"
-        onSubmit={saveAdmission}
-        noValidate
-        onChange={(event) => {
-          const values = new FormData(event.currentTarget);
-          setStartsDirty(
-            values.get("mode") !== admission?.mode || String(values.get("maxOpen")) !== String(admission?.maxOpen),
-          );
-        }}
-      >
+      <form className="surface settingsCard" id="ticket-starts" onSubmit={saveAdmission} noValidate>
         <h2>Ticket starts</h2>
-        <label className="setting settingGrid" key={admission?.mode}>
+        <label className="setting settingGrid">
           <strong>Automatic start</strong>
           <span className="settingsField">
             <select
               name="mode"
               aria-label="Automatic start"
-              defaultValue={admission?.mode ?? ""}
+              value={startsDraft?.mode ?? admission?.mode ?? ""}
+              onChange={changeStarts}
               disabled={!canSet || admissionDisabled}
             >
               {!admission && <option value="">Unknown</option>}
@@ -570,14 +610,15 @@ export function Options({
             <span className="small">Ready tickets start when a place opens in Automatic mode.</span>
           </span>
         </label>
-        <label className="setting settingGrid" key={admission?.maxOpen}>
+        <label className="setting settingGrid">
           <strong>Concurrent tickets</strong>
           <span className="settingsField">
             <input
               name="maxOpen"
               aria-label="Concurrent tickets"
               type="number"
-              defaultValue={admission?.maxOpen}
+              value={startsDraft?.maxOpen ?? admission?.maxOpen ?? ""}
+              onChange={changeStarts}
               disabled={!canSet || admissionDisabled}
               aria-invalid={!!admissionError}
               aria-describedby={admissionError ? "places-error" : undefined}
@@ -590,11 +631,18 @@ export function Options({
             )}
           </span>
         </label>
+        {startFacts}
         {footer(
           "Save start policy",
           "Applies the next time a ticket starts. The factory applies it on save.",
           admissionResult || (startsDirty && "Unsaved changes"),
           !canSet || admissionDisabled || !startsDirty,
+          startsDirty
+            ? () => {
+                setStartsDraft(undefined);
+                setAdmissionError("");
+              }
+            : undefined,
         )}
       </form>
       <form
@@ -666,6 +714,7 @@ export function Options({
             </div>
           );
         })}
+        {trackerFacts}
         {footer(
           "Save project settings",
           "For new tickets. The factory restarts the project automatically.",
@@ -686,13 +735,15 @@ export function Options({
               const item = board?.items.find(({ status }) => status.itemId === id);
               return (
                 <li key={id}>
-                  <a href={`#ticket/${encodeURIComponent(id)}/0`}>{item?.ticket.title || item?.ticket.key || id}</a>
+                  <a href={`#ticket/${encodeURIComponent(id)}/0`} target="_blank" rel="noopener">
+                    {item?.ticket.title || item?.ticket.key || id}
+                  </a>
                   {item && <span> · {item.status.status.replaceAll("_", " ")}</span>}
                 </li>
               );
             })}
           </ul>
-          <p>Finish these tickets before saving. Your edits stay here while you wait.</p>
+          <p>Finish these tickets before saving. Open a ticket in a new tab to keep editing here.</p>
           <button
             type="button"
             onClick={() => {

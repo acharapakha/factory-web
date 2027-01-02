@@ -187,38 +187,41 @@ export function Environment({
         </section>
       )}
       {current?.run !== "machine" && field("tools", 3)}
-      {current !== undefined && current?.run !== "machine" && (
-        <>
-          <div className="setting settingGrid">
-            <label className="grow" htmlFor="environment-source">
-              <strong>Environment source</strong>
-            </label>
-            <select
-              id="environment-source"
-              className="environmentControl"
-              value={values.source}
-              disabled={disabled}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                const source = SOURCES.find((name) => name === value) ?? "";
-                change("source", source);
-              }}
-            >
-              <option value="">Factory default</option>
-              <option value="image">Image</option>
-              <option value="dockerfile">Dockerfile</option>
-              <option value="devcontainer">Dev container</option>
-            </select>
-          </div>
-          {values.source && field(values.source)}
-          {values.source === "dockerfile" && field("instructions", 3)}
-        </>
-      )}
       {current !== undefined && (
-        <>
+        <details className="environmentAdvanced">
+          <summary className="setting">
+            {current?.run === "machine" ? "Project commands" : "Sandbox source and commands"}
+          </summary>
+          {current?.run !== "machine" && (
+            <>
+              <div className="setting settingGrid">
+                <label className="grow" htmlFor="environment-source">
+                  <strong>Environment source</strong>
+                </label>
+                <select
+                  id="environment-source"
+                  className="environmentControl"
+                  value={values.source}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    const source = SOURCES.find((name) => name === value) ?? "";
+                    change("source", source);
+                  }}
+                >
+                  <option value="">Factory default</option>
+                  <option value="image">Image</option>
+                  <option value="dockerfile">Dockerfile</option>
+                  <option value="devcontainer">Dev container</option>
+                </select>
+              </div>
+              {values.source && field(values.source)}
+              {values.source === "dockerfile" && field("instructions", 3)}
+            </>
+          )}
           <p className="setting small">Leave a command blank to use the factory default.</p>
           {STEPS.map((step) => field(step, 1))}
-        </>
+        </details>
       )}
     </div>
   );

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { json } from "node:stream/consumers";
 import { type TestContext, test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
-import type { Locator } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import manifest from "../package.json" with { type: "json" };
 import { environmentText } from "../src/environment.ts";
 import { boardProjects, type ProjectList, type ProjectRow } from "../src/projects.ts";
@@ -32,6 +32,8 @@ async function explained(scope: Locator, text: string, reason: string) {
     .hover();
   assert.ok((await scope.ariaSnapshot()).includes(`${text}. ${reason}`));
 }
+
+const openCommands = (page: Page) => page.locator(".environmentAdvanced:not([open]) > summary").click();
 
 // Serve the built assets under pageHeaders and keep the live transport, including its project headers.
 async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
@@ -130,6 +132,21 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
   return { page, late, base: `${address}/`, data, answers, presses, receipts, button, detached, fits };
 }
 
+test("a refreshed start policy keeps the draft until discarded", async (t) => {
+  const { page, base, data } = await setup(t, 1440, [shop]);
+  data.operations = ["SetAdmission"];
+  await page.goto(`${base}#settings/project`);
+  const limit = page.getByLabel("Concurrent tickets");
+  await limit.fill("5");
+  data.admission = { mode: "manual", maxOpen: 4 };
+  await Promise.all([page.waitForResponse("**/data/board"), page.clock.runFor(6000)]);
+  assert.equal(await limit.inputValue(), "5");
+  const starts = page.locator("#ticket-starts");
+  await starts.getByRole("button", { name: "Discard", exact: true }).click();
+  assert.equal(await limit.inputValue(), "4");
+  assert.equal(await page.getByLabel("Automatic start", { exact: true }).inputValue(), "manual");
+});
+
 // Only efforts the factory offers can be selected, and model changes are sent alone.
 test("project models and effort are keyboard choices", async (t) => {
   const rows: ProjectRow[] = [
@@ -173,6 +190,61 @@ test("project models and effort are keyboard choices", async (t) => {
 });
 
 for (const width of [1440, 400]) {
+  test(`cold project settings keep their card edges at ${width}px`, async (t) => {
+    const row: ProjectRow = {
+      ...shop,
+      repository: "acme/shop",
+      modelChoices: {
+        models: [{ id: "example", name: "Example", provider: "demo", efforts: ["medium"], selectedEffort: "medium" }],
+        providerProblems: [],
+      },
+    };
+    const { page, base, data } = await setup(t, width, [row]);
+    data.operations = ["ChangeProject", "SetAdmission"];
+    const list = Promise.withResolvers<void>();
+    const environment = Promise.withResolvers<void>();
+    await page.route("**/data/projects", async (route) => {
+      await list.promise;
+      return route.fulfill({ json: data.list });
+    });
+    await page.route("**/data/environment", async (route) => {
+      await environment.promise;
+      return route.fulfill({ json: { revision: "one", environment: "null" } });
+    });
+    const cards = page.locator(".settingsCard footer");
+    const edges = () =>
+      cards.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const box = node.getBoundingClientRect();
+          return [box.x, box.y + scrollY, box.width];
+        }),
+      );
+    try {
+      await page.goto(`${base}#settings/project`);
+      await page.locator(".settingsCard").first().waitFor();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const before = await edges();
+      assert.equal(before.length, 4);
+      assert.equal(await page.getByText(/Models couldn’t be read/).count(), 0);
+      const waiting = page.waitForRequest("**/data/environment");
+      list.resolve();
+      await waiting;
+      assert.deepEqual(await edges(), before);
+      assert.equal(await page.getByText("The factory didn’t report the current environment.").count(), 0);
+      environment.resolve();
+      await page.getByRole("combobox", { name: "Effort for Example" }).waitFor();
+      await page.getByText("No project environment is set.", { exact: true }).waitFor();
+      assert.deepEqual(await edges(), before);
+      const field = await page.getByLabel("Concurrent tickets").boundingBox();
+      const repository = await page.getByRole("link", { name: "acme/shop" }).boundingBox();
+      assert.ok(field && repository);
+      assert.equal(repository.x, field.x);
+    } finally {
+      list.resolve();
+      environment.resolve();
+    }
+  });
+
   // A held save keeps its draft across editing, an open-ticket check and a cancelled departure.
   test(`settings stay aligned and protect held changes at ${width}px`, async (t) => {
     const { page, base, data, button, presses, fits } = await setup(t, width, [
@@ -745,6 +817,7 @@ test("the project page keeps the last starts with their time and keeps focus aft
   await page.getByText("When it was added").waitFor();
   const starts = page.locator("#starts");
   const facts = starts.locator("dd");
+  await starts.getByText("New starts open", { exact: true }).waitFor();
   assert.deepEqual(await facts.allInnerTexts(), ["0 open · 3 places", "Automatic", "New starts open"]);
   assert.equal(await starts.locator("button, input, select").count(), 0);
   data.unavailable = "shop";
@@ -1137,6 +1210,7 @@ for (const width of [1440, 400]) {
     );
     await page.goto(`${base}#settings/project`);
 
+    await openCommands(page);
     const source = page.getByLabel("Environment source");
     const environment = page.locator("#project-options");
     await environment.getByText(/A model writes steps from your list/).waitFor();
@@ -1203,6 +1277,7 @@ test("a refused Dockerfile environment change keeps the owner's draft and shows 
   });
 
   await page.goto(`${base}#settings/project`);
+  await openCommands(page);
   await page.getByLabel("Environment source").selectOption("dockerfile");
   await page.getByLabel("Dockerfile path").fill("Dockerfile");
   const field = page.getByLabel("Dockerfile instructions");
@@ -1299,6 +1374,7 @@ test("an accepted Dockerfile change shows the saved revision's build failure", a
   });
 
   await page.goto(`${base}?project=${projectId}#settings/project`);
+  await openCommands(page);
   await page.getByLabel("Environment source").selectOption("dockerfile");
   await page.getByLabel("Dockerfile path").fill("Dockerfile");
   await page.getByLabel("Dockerfile instructions").fill("RUN exit 1");
@@ -1350,6 +1426,7 @@ for (const stop of [false, true]) {
       return route.fulfill({ json: { state: "accepted" } });
     });
     await page.goto(`${base}#settings/project`);
+    await openCommands(page);
     const command = page.getByLabel("Test command");
     await command.fill("pnpm bad");
     await button("Save environment").click();
@@ -1373,6 +1450,7 @@ for (const stop of [false, true]) {
     assert.equal(await build.inputValue(), "pnpm compile");
     await page.reload();
     await earlier.waitFor();
+    await openCommands(page);
     assert.equal(await command.inputValue(), "pnpm test");
   });
 }
@@ -1451,6 +1529,7 @@ for (const width of [1280, 400]) {
     await page.goto(`${base}#settings/project`);
     const toolField = page.getByLabel("Tools and packages");
     const warning = page.getByText("New tickets wait for your approval.", { exact: true });
+    await openCommands(page);
     assert.equal(await page.getByLabel("Dockerfile instructions").inputValue(), manual);
     await toolField.fill("Another CLI");
     await warning.waitFor();
@@ -1485,6 +1564,7 @@ test("saving a command does not approve a proposed setup", async (t) => {
   );
   await page.goto(`${base}#settings/project`);
   await page.getByRole("heading", { name: "Proposed setup" }).waitFor();
+  await openCommands(page);
   await page.getByLabel("Test command").fill("pnpm test");
   await button("Save environment").click();
   await page.getByText(/has not confirmed/).waitFor();
@@ -1505,6 +1585,7 @@ test("an unreadable stored setup blocks an environment save", async (t) => {
     }),
   );
   await page.goto(`${base}#settings/project`);
+  await openCommands(page);
   await page.getByLabel("Test command").fill("pnpm test");
   instructions = "RUN echo owner\n# factory setup incomplete\nRUN echo generated";
   await page.clock.runFor(6000);
@@ -1532,6 +1613,7 @@ test("removing tools saves only the owner's Dockerfile instructions", async (t) 
     }),
   );
   await page.goto(`${base}#settings/project`);
+  await openCommands(page);
   assert.equal(await page.getByLabel("Dockerfile instructions").inputValue(), "RUN echo owner");
   await page.getByLabel("Tools and packages").fill("");
   await button("Save environment").click();
@@ -1553,6 +1635,7 @@ test("machine commands are editable and save in machine mode", async (t) => {
   await page.goto(`${base}#settings/project`);
   await page.getByText("Directly on this Mac", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("Tools and packages").count(), 0);
+  await openCommands(page);
   assert.equal(await page.getByLabel("Install command").inputValue(), commands.install);
   assert.equal(await page.getByLabel("Build command").inputValue(), commands.build);
   assert.equal(await page.getByLabel("Test command").inputValue(), commands.test);
@@ -1606,6 +1689,7 @@ for (const { width, workType, message } of [
       return route.fulfill({ json: { state: "accepted" } });
     });
     await page.goto(`${base}#settings/project`);
+    await openCommands(page);
     const command = page.getByLabel("Test command");
     await command.waitFor();
     assert.equal(await command.inputValue(), "pnpm test");
@@ -1628,6 +1712,7 @@ for (const { width, workType, message } of [
     await status.waitFor();
     await fits();
     await page.reload();
+    await openCommands(page);
     await command.waitFor();
     assert.equal(await command.inputValue(), "pnpm test:browser");
     assert.equal(await instructions.inputValue(), "RUN exit 1");
