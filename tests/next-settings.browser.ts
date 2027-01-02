@@ -254,30 +254,36 @@ for (const width of [1440, 400]) {
     assert.equal(await page.getByRole("combobox", { name: /^Effort for/ }).count(), 7);
   });
 
-  // The loading picture is the page to come: the same cards at the same place.
+  // The loading picture is the page to come: the same cards at the same place, as many rows as on the last visit.
   test(`cold project settings keep their card edges at ${width}px`, async (t) => {
-    const row: ProjectRow = {
+    const rowWith = (models: number, teams: string[]): ProjectRow => ({
       ...shop,
       settings: {
-        allowedTeamIds: { current: { value: ["writing"], source: "file" } },
+        allowedTeamIds: { current: { value: teams, source: "file" } },
         workType: { current: { value: "ticket_with_review", source: "file" } },
       },
       modelChoices: {
-        models: ["one", "two"].map((id) => ({
+        models: ["one", "two", "three", "four", "five"].map((id, index) => ({
           id,
           name: id,
           provider: "demo",
           efforts: ["medium", "high"],
-          selectedEffort: "medium",
+          ...(index < models && { selectedEffort: "medium" }),
         })),
         providerProblems: [],
       },
-    };
-    const { page, base, data } = await setup(t, width, [row]);
+    });
+    const rows = [rowWith(2, ["writing"])];
+    const { page, base, data } = await setup(t, width, rows);
     data.operations = ["ChangeProject", "SetAdmission"];
-    const program = Promise.withResolvers<void>();
-    const list = Promise.withResolvers<void>();
-    const environment = Promise.withResolvers<void>();
+    let program = Promise.withResolvers<void>();
+    let list = Promise.withResolvers<void>();
+    let environment = Promise.withResolvers<void>();
+    const answerAll = () => {
+      program.resolve();
+      list.resolve();
+      environment.resolve();
+    };
     await page.route("**/next/Factory-*.js", async (route) => {
       await program.promise;
       return route.fallback();
@@ -297,8 +303,7 @@ for (const width of [1440, 400]) {
           return [node.id, box.x, box.y + scrollY, box.width, box.height];
         }),
       );
-    try {
-      await page.goto(`${base}#settings/project`);
+    const loadsInPlace = async () => {
       await page.locator("#tracker-work").waitFor();
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const before = await edges();
@@ -317,10 +322,28 @@ for (const width of [1440, 400]) {
       environment.resolve();
       await page.locator("form#models").waitFor();
       assert.deepEqual(await edges(), before);
+    };
+    try {
+      await page.goto(`${base}#settings/project`);
+      await loadsInPlace();
+      for (const [models, teams] of [
+        [0, ["writing"]],
+        [1, ["writing", "pages", "studio"]],
+        [5, ["writing"]],
+      ] as const) {
+        // One visit to learn how many rows there are, and the next one to use it.
+        rows[0] = rowWith(models, [...teams]);
+        await page.reload();
+        await page.locator("form#models").waitFor();
+        assert.equal(await page.getByRole("combobox", { name: /^Effort for/ }).count(), models);
+        program = Promise.withResolvers();
+        list = Promise.withResolvers();
+        environment = Promise.withResolvers();
+        await page.reload();
+        await loadsInPlace();
+      }
     } finally {
-      program.resolve();
-      list.resolve();
-      environment.resolve();
+      answerAll();
     }
   });
 

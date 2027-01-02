@@ -4,6 +4,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -24,6 +25,7 @@ import { Environment, type EnvironmentDraft, environmentValues, STEPS } from "./
 import { policy, settingsRefusal, settingsRefusalText, undatedChange, workTypeName, workTypes } from "./facts.ts";
 import { Choice, FoldTitle, jump, Line, usePhone } from "./Line.tsx";
 import { Models, selectedModels } from "./Models.tsx";
+import { rememberRows } from "./rows.ts";
 import { CardsLoading, TIMING } from "./SettingsLoading.tsx";
 import { EarlierAttempt } from "./Status.tsx";
 
@@ -562,8 +564,13 @@ export function Options({
     return unsaved(target === "environment" && warnAboutSetup ? "Unsaved · Approval needed" : undefined);
   }
   const cannotChange = !editable || disableChange;
-  const [cards] = useState({ models: baseline.length || undefined, teams: reportedTeams?.length });
-  if (loading) return <CardsLoading models={cards.models} teams={cards.teams} />;
+  const rowsKnown = !loading && !!catalog && !!row?.settings;
+  const modelRows = baseline.length;
+  const teamRows = currentTeams.length;
+  useEffect(() => {
+    if (rowsKnown) rememberRows({ models: modelRows, teams: teamRows });
+  }, [rowsKnown, modelRows, teamRows]);
+  if (loading) return <CardsLoading />;
   return (
     <>
       <form className="surface settingsCard" id="models" onKeyDown={saveByKey} onSubmit={saveModels}>

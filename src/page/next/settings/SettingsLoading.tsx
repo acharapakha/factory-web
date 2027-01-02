@@ -1,7 +1,8 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
 import { jump, Line, usePhone } from "./Line.tsx";
+import { lastRows } from "./rows.ts";
 import "./cards.css";
 
 export const TIMING = {
@@ -13,7 +14,7 @@ export const TIMING = {
 export const TOOLS = {
   example: "For example, “Python 3.12 and pytest”.",
   steps:
-    "A model writes steps from your list. The factory builds and tests them. New tickets wait until you approve the steps, shown above.",
+    "A model writes steps from your list. The factory builds and tests them. New tickets wait until you approve the steps, which appear above.",
 };
 
 const sections = [
@@ -107,12 +108,21 @@ function Card({
   );
 }
 
-/** The cards at their usual size, with the titles that are known before the first answer. */
-export function CardsLoading({ models = 2, teams = 1 }: { models?: number | undefined; teams?: number | undefined }) {
+/** The cards at the size of the last visit, with the titles that are known before the first answer. */
+export function CardsLoading() {
   const phone = usePhone();
+  const [{ models, teams }] = useState(lastRows);
   return (
     <div className="settingsCards settingsLoading" role="status" aria-label="Loading project settings">
       <Card id="models" title="Models and effort" timing={TIMING.models}>
+        {!models && (
+          <Line label="Selection">
+            <div className="settingValue">
+              <Skeleton />
+            </div>
+            {help}
+          </Line>
+        )}
         {Array.from({ length: models }, (_, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed slots with no identity beyond position
           <Line key={index} label={`Model ${index + 1}`}>
