@@ -97,6 +97,7 @@ export default function BoardPage({ board, data, base, state, controller, pendin
     "attention";
   const search = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
 
   const [asked, ask] = useState<LaneRow>();
   useLayoutEffect(() => {
@@ -232,7 +233,12 @@ export default function BoardPage({ board, data, base, state, controller, pendin
   );
   const tickets = tracker?.answer?.list.tickets;
   const content = (
-    <div className="projectBoard" {...place} onFocusCapture={(e) => select(e.target.closest(".entryRow")?.id)}>
+    <div
+      className={graph ? "projectBoard" : "projectBoard compact"}
+      data-open={toolsOpen || undefined}
+      {...place}
+      onFocusCapture={(e) => select(e.target.closest(".entryRow")?.id)}
+    >
       <div className="row wrap tools" ref={top} tabIndex={-1}>
         <input
           type="search"
@@ -283,6 +289,19 @@ export default function BoardPage({ board, data, base, state, controller, pendin
           {filtered && `${matches.length} of `}
           {rows.length} loaded
         </span>
+        <button
+          type="button"
+          className={filtered ? "toolsToggle selected" : "toolsToggle"}
+          data-command="filter-board"
+          aria-expanded={toolsOpen}
+          onClick={(e) => {
+            setToolsOpen(!toolsOpen);
+            if (!toolsOpen && !e.nativeEvent.isTrusted) requestAnimationFrame(() => search.current?.focus());
+          }}
+        >
+          <Icon name="search" />
+          Filter & sync{filtered && ` · ${matches.length}`}
+        </button>
         <span className="grow" />
         {!graph && pages.list.total > 0 && (
           <span className="small hints">

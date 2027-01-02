@@ -132,6 +132,22 @@ for (const width of [1280, 400]) {
     for (const hash of ["inbox", "board", "agents", "analytics", "settings", "ticket/work/0", "overview?all=1", ""]) {
       await page.goto(`${base}/#${hash}`);
       await seen(notice.getByText(`Version ${NEXT.slice(0, 12)} of the factory is available`));
+      if (width === 400 && hash === "board") {
+        await page.setViewportSize({ width: 400, height: 800 });
+        const firstTicket = page.locator(".entryRow:visible").first();
+        await seen(firstTicket);
+        const boardTop = (await firstTicket.boundingBox())?.y ?? 800;
+        assert.ok(boardTop < 400, `expected board ticket top < 400 with update notice, got ${boardTop}`);
+        await notice.getByText("Details").click();
+        await seen(notice.getByText("Starts are faster"));
+        await notice.getByText("Details").click();
+        await page.getByRole("button", { name: "List", exact: true }).click();
+        await seen(firstTicket);
+        const listTop = (await firstTicket.boundingBox())?.y ?? 800;
+        assert.ok(listTop < 400, `expected list ticket top < 400 with update notice, got ${listTop}`);
+        await usable();
+        await page.setViewportSize({ width: 400, height: 840 });
+      }
     }
     await seen(notice.getByText("Starts are faster"));
     await seen(notice.getByText("Open tickets are interrupted for about a minute and go on afterwards."));
@@ -194,6 +210,12 @@ for (const width of [1280, 400]) {
     });
     await seen(page.getByText("Paused until the factory has updated"));
     assert.equal(await page.getByRole("button", { name: /^Start / }).count(), 0);
+    if (width === 400) {
+      await page.setViewportSize({ width: 400, height: 800 });
+      const top = (await page.locator(".entryRow:visible").first().boundingBox())?.y ?? 800;
+      assert.ok(top < 400, `expected board ticket top < 400 while paused for update, got ${top}`);
+      await page.setViewportSize({ width: 400, height: 840 });
+    }
     await usable();
     factory.version = available;
     factory.answer = { state: "done", version: available };

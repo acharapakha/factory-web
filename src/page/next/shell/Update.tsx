@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { ChooseVersion } from "../../../actions.ts";
 import type { Version } from "../../../new-version.ts";
 import { isVersionOld, type ProjectsSnapshot, type ProjectsStore } from "../../projects-store.ts";
@@ -6,6 +6,13 @@ import { hashOf } from "../../routes.ts";
 import { clock } from "../../view.ts";
 import { IconButton } from "../ui/controls.tsx";
 import "./Update.css";
+
+const narrow = typeof matchMedia === "function" ? matchMedia("(max-width:760px)") : undefined;
+const watchNarrow = (onChange: () => void) => {
+  narrow?.addEventListener("change", onChange);
+  return () => narrow?.removeEventListener("change", onChange);
+};
+const isNarrow = () => narrow?.matches ?? false;
 
 type Choice = ChooseVersion["choice"];
 const LABELS: Readonly<Record<Choice, string>> = {
@@ -47,6 +54,7 @@ export default function Update({
   restarting,
   current,
   wanted,
+  compact = false,
   away,
 }: {
   projects: ProjectsStore;
@@ -57,8 +65,10 @@ export default function Update({
   current: string;
   /** Set when somebody asked for the notice. */
   wanted: RefObject<boolean>;
+  compact?: boolean;
   away: () => void;
 }) {
+  const brief = useSyncExternalStore(watchNarrow, isNarrow, () => false) && compact;
   const { version, versionAt, choosing } = snapshot;
   const box = useRef<HTMLElement>(null);
   const pressed = useRef(false);
@@ -74,7 +84,12 @@ export default function Update({
   });
   if (restarting)
     return (
-      <section className="surface pad update" aria-label="Factory update" ref={box} tabIndex={-1}>
+      <section
+        className={brief ? "surface pad update brief" : "surface pad update"}
+        aria-label="Factory update"
+        ref={box}
+        tabIndex={-1}
+      >
         <strong role="status">The factory is updating and comes back in about a minute.</strong>
       </section>
     );
@@ -82,38 +97,36 @@ export default function Update({
   const { state, changes, waitingFor, sentence, mayChoose } = version;
   const old = isVersionOld(snapshot, now);
   const blocked = old || choosing.state === "sending";
-  const button = (choice: Choice, says?: string) => (
-    <div className="choice">
-      <button
-        type="button"
-        className={choice === "now" ? "primary" : ""}
-        aria-disabled={blocked}
-        aria-describedby={says && `update-${choice}`}
-        onClick={() => {
-          if (blocked) return;
-          pressed.current = true;
-          void projects.choose(choice);
-        }}
-      >
-        {LABELS[choice]}
-      </button>
-      {says && (
-        <p className="small" id={`update-${choice}`}>
-          {says}
-        </p>
-      )}
-    </div>
+  const action = (choice: Choice, says?: string) => (
+    <button
+      type="button"
+      className={choice === "now" ? "primary" : ""}
+      aria-disabled={blocked}
+      aria-describedby={says && `update-${choice}`}
+      onClick={() => {
+        if (blocked) return;
+        pressed.current = true;
+        void projects.choose(choice);
+      }}
+    >
+      {LABELS[choice]}
+    </button>
   );
-  const pick = choosing.state === "none" ? "" : LABELS[choosing.press.action.choice];
-  return (
-    <section className="surface pad stack update" aria-label="Factory update" ref={box} tabIndex={-1}>
-      <div className="row">
-        <strong className="grow" role="status">
-          {titleOf(version)}
-        </strong>
-        {old && versionAt && <span className="small">As of {clock(versionAt)}</span>}
-        <IconButton label="Put away" icon="close" click={away} />
+  const button = (choice: Choice, says?: string) =>
+    brief ? (
+      action(choice, says)
+    ) : (
+      <div className="choice">
+        {action(choice, says)}
+        {says && (
+          <p className="small" id={`update-${choice}`}>
+            {says}
+          </p>
+        )}
       </div>
+    );
+  const notes = (
+    <>
       {(state === "failed" || state === "due") && <p>{sentence}</p>}
       {state === "available" && !!changes?.length && (
         <ul>
@@ -143,12 +156,56 @@ export default function Update({
           {waitingFor.length > 0 && "."}
         </p>
       )}
-      {mayChoose && state !== "updated" && (
+    </>
+  );
+  const hasNotes =
+    state === "failed" || state === "due" || state === "waiting" || (state === "available" && !!changes?.length);
+  const pick = choosing.state === "none" ? "" : LABELS[choosing.press.action.choice];
+  return (
+    <section
+      className={brief ? "surface pad stack update brief" : "surface pad stack update"}
+      aria-label="Factory update"
+      ref={box}
+      tabIndex={-1}
+    >
+      <div className="row">
+        <strong className="grow" role="status">
+          {titleOf(version)}
+        </strong>
+        {old && versionAt && <span className="small">As of {clock(versionAt)}</span>}
+        <IconButton label="Put away" icon="close" click={away} />
+      </div>
+      {!brief && notes}
+      {mayChoose && state !== "updated" ? (
         <div className="updateChoices">
           {state !== "due" && button("now", NOW)}
           {(state === "available" || state === "failed") && button("once-idle", IDLE)}
           {(state === "waiting" || state === "due") && button("cancel")}
+          {brief && (
+            <details className="stack">
+              <summary className="small">Details</summary>
+              {notes}
+              {state !== "due" && (
+                <p className="small" id="update-now">
+                  <b>{LABELS.now}:</b> {NOW}
+                </p>
+              )}
+              {(state === "available" || state === "failed") && (
+                <p className="small" id="update-once-idle">
+                  <b>{LABELS["once-idle"]}:</b> {IDLE}
+                </p>
+              )}
+            </details>
+          )}
         </div>
+      ) : (
+        brief &&
+        hasNotes && (
+          <details className="stack">
+            <summary className="small">Details</summary>
+            {notes}
+          </details>
+        )
       )}
       <div role="status" className="answer">
         {choosing.state === "sending" && `Sending “${pick}”…`}

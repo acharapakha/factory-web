@@ -179,7 +179,8 @@
 .ticketrow:has(a.face:hover) {
   background: var(--soft);
 }
-.laneChoice {
+.laneChoice,
+.toolsToggle {
   display: none;
 }
 @media (max-width: 1210px) {
@@ -213,7 +214,7 @@
   .laneChoice {
     display: block;
     width: 100%;
-    margin-bottom: 14px;
+    margin-bottom: 10px;
   }
   .laneChoice .skeleton.control {
     width: 100%;
@@ -371,5 +372,57 @@
   }
   .projectBoard .tools .plain {
     order: 1;
+  }
+  .compact .toolsToggle {
+    display: inline-flex;
+    order: -1;
+  }
+  .compact .tools > :is(.grow, .switch) {
+    order: -1;
+  }
+  .compact :is(.toolsToggle, .switch button) {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .compact .toolsToggle .skeleton {
+    width: 7em;
+  }
+  .compact .tools .switch .skeleton.control {
+    width: 4.5em;
+  }
+  .compact:not([data-open]) .tools > :not(.toolsToggle, .grow, .switch),
+  .compact:not([data-open]) .admission:not([data-paused]),
+  .compact:not([data-open]) .admission[data-paused] > :not(.paused) {
+    display: none;
+  }
+  .compact :is(.tools, .startAnswers, .laneChoice),
+  .compact:not([data-open]) .admission[data-paused] {
+    margin-bottom: 4px;
+  }
+  .compact .lane h2 {
+    margin-bottom: 2px;
+  }
+  .compact :is(.laneBody, .laneGroup) {
+    gap: 5px;
+  }
+  .compact .startAnswers {
+    height: 136px;
+  }
+  .compact .results > div {
+    padding: 5px 10px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    font-size: var(--text-xs);
+    line-height: 1.25;
+  }
+  .compact .results > div > div {
+    flex-basis: 100%;
+    gap: 4px;
+  }
+  .compact .results :is(button, .button) {
+    font-size: var(--text-xs);
+    padding: 4px 7px;
   }
 }
