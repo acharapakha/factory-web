@@ -11,11 +11,14 @@ interface KeptCommand {
   readonly seen: CommandSeen | undefined;
 }
 
-interface HeldCommand {
-  readonly snapshot: CommandSnapshot;
+interface HeldPanel {
+  readonly snapshot: CommandSnapshot | null | undefined;
   readonly seen: CommandSeen | undefined;
-  readonly at: string;
+  readonly at: string | undefined;
   readonly old: boolean;
+  readonly age: number;
+  readonly hasAnswer: boolean;
+  readonly failed: boolean;
 }
 
 const keptCommands = new WeakMap<BoardController, Map<string, KeptCommand>>();
@@ -50,7 +53,7 @@ export function LatestCommand({
   const [renewed, setRenewed] = useState(() => !saved);
   const [failed, fail] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [held, hold] = useState<HeldCommand>();
+  const [held, hold] = useState<HeldPanel>();
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!active) return;
@@ -140,35 +143,32 @@ export function LatestCommand({
   }, [active, last, old]);
 
   const selected = restricted ? undefined : held;
-  if (selected && last) {
-    if (snapshot?.startedAt === selected.snapshot.startedAt) {
-      let nextSnapshot = selected.snapshot;
-      if (snapshot.end !== selected.snapshot.end || snapshot.idleMs !== selected.snapshot.idleMs) {
-        const { idleMs: _, ...rest } = selected.snapshot;
-        nextSnapshot = {
-          ...rest,
-          end: snapshot.end,
-          ...(snapshot.idleMs !== undefined && { idleMs: snapshot.idleMs }),
-        };
-      }
-      if (
-        nextSnapshot !== selected.snapshot ||
-        selected.at !== last.at ||
-        selected.old !== old ||
-        selected.seen !== current?.seen
-      ) {
-        hold({ snapshot: nextSnapshot, seen: current?.seen, at: last.at, old });
-      }
-    } else if (!selected.old) {
-      hold({ ...selected, old: true });
-    }
-  }
-  const shown = selected?.snapshot ?? snapshot;
-  const canSelect = shown?.view.variant === "visible";
+  const shown = selected ? selected.snapshot : snapshot;
+  const shownSeen = selected ? selected.seen : current?.seen;
+  const shownAt = selected ? selected.at : last?.at;
+  const shownOld = selected ? selected.old : old;
+  const shownAge = selected ? selected.age : age;
+  const shownHasAnswer = selected ? selected.hasAnswer : Boolean(answer);
+  const shownFailed = selected ? selected.failed : failed;
+  const canSelect = !restricted && Boolean(answer || failed);
   const updateSelection = useEffectEvent((keepSelection: boolean) => {
-    if (!keepSelection) hold(undefined);
-    else if (shown?.view.variant === "visible" && last)
-      hold((before) => before ?? { snapshot: shown, seen: current?.seen, at: last.at, old });
+    if (!keepSelection) {
+      setNow(Date.now());
+      hold(undefined);
+    } else if (!restricted) {
+      hold(
+        (before) =>
+          before ?? {
+            snapshot,
+            seen: current?.seen,
+            at: last?.at,
+            old,
+            age,
+            hasAnswer: Boolean(answer),
+            failed,
+          },
+      );
+    }
   });
   useLayoutEffect(() => {
     const box = panel.current;
@@ -194,20 +194,14 @@ export function LatestCommand({
   if (unsupported || (!answer && !failed)) return null;
   return (
     <section ref={panel} className="console commandOutput" aria-label="Latest command">
-      {shown && last && (
-        <Command
-          key={shown.startedAt}
-          snapshot={shown}
-          seen={selected ? selected.seen : current?.seen}
-          at={selected ? selected.at : last.at}
-          old={selected ? selected.old : old}
-        />
+      {shown && shownAt && (
+        <Command key={shown.startedAt} snapshot={shown} seen={shownSeen} at={shownAt} old={shownOld} />
       )}
       {selected && <p>Command display paused while text is selected.</p>}
       {shown === null && <p>No command observed yet.</p>}
-      {shown === undefined && answer && <p>Waiting for the latest command in this turn.</p>}
-      {failed && !last && <p>The latest command couldn’t be read. The page will try again.</p>}
-      {old && <p>Last read {lasted(age)} ago.</p>}
+      {shown === undefined && shownHasAnswer && <p>Waiting for the latest command in this turn.</p>}
+      {shownFailed && !shownHasAnswer && <p>The latest command couldn’t be read. The page will try again.</p>}
+      {shownOld && <p>Last read {lasted(shownAge)} ago.</p>}
     </section>
   );
 }
@@ -239,7 +233,7 @@ function Command({
         <>
           {view.cut && <p>Earlier output was cut.</p>}
           <Lines text={view.lines.join("\n")} />
-          {!outputAge && !view.lines.length && !view.cut && !view.partial && (
+          {!view.lines.length && !view.cut && !view.partial && (
             <p>{end ? "The command printed no output." : "No output yet."}</p>
           )}
           {outputAge && <p className="liveAt">{outputAge}</p>}

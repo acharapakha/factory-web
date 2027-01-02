@@ -151,16 +151,12 @@ export function commandTiming(
   }
   const elapsed = lasted(Date.parse(at) - Date.parse(startedAt));
   const status = old ? `Running for ${elapsed} at last read` : `Running for ${elapsed}`;
-  const currentSeen = seen?.startedAt === startedAt ? seen : undefined;
-  const hasOutput =
-    Boolean(view.variant === "visible" && (view.lines.length || view.cut || view.partial)) ||
-    Boolean(currentSeen?.lines?.length || currentSeen?.cut || currentSeen?.partial);
-  if (view.variant !== "visible" || !hasOutput) {
+  if (view.variant !== "visible" || (!view.lines.length && !view.cut && !view.partial)) {
     return { status, outputAge: undefined };
   }
-  const sinceSeen = currentSeen?.linesAt ? Math.max(0, Date.parse(at) - Date.parse(currentSeen.linesAt)) : 0;
+  const sinceSeen = seen?.linesAt ? Math.max(0, Date.parse(at) - Date.parse(seen.linesAt)) : 0;
   const quietMs = Math.max(sinceSeen, idleMs ?? 0);
-  const outputAge = currentSeen?.watched
+  const outputAge = seen?.watched
     ? old
       ? `Last output ${lasted(quietMs)} before last read.`
       : `Last output ${lasted(quietMs)} ago.`
