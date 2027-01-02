@@ -476,15 +476,16 @@ export function Options({
     : refusedTeam || (section === "tracker" && projectRequest && refusedNow)
       ? "tracker"
       : undefined;
+  // A refused field takes the keyboard itself. Any other refusal is read in the card's footer.
+  const readFooter = refusedCard === "starts" || !refusedTeam;
   useLayoutEffect(() => {
     if (!refusedCard) return;
     const card = document.getElementById(refusedCard === "starts" ? "ticket-starts" : "tracker-work");
     const folded = card?.querySelector('.settingsFold > [aria-expanded="false"]');
     setUnfolded((cards) => ({ ...cards, [refusedCard]: true }));
-    // A refused field takes the keyboard itself. Any other refusal is read in the card's footer.
-    if (folded && (refusedCard === "starts" || !refusedTeam))
+    if (folded && readFooter)
       requestAnimationFrame(() => card?.querySelector<HTMLElement>(".settingsMessage")?.focus());
-  }, [refusedCard, refusedTeam]);
+  }, [refusedCard, readFooter]);
   const refusedField = refusedTeam ? teamId(teamProblem ? teamProblem.index : 0) : undefined;
   const startsOpen = !phone || !!unfolded.starts;
   const trackerOpen = !phone || !!unfolded.tracker;
