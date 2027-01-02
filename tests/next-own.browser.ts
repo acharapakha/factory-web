@@ -29,6 +29,7 @@ async function setup(t: TestContext, width: number) {
   let reads = 0;
   let refuse = false;
   let dropReply = false;
+  let holdNextSave: (() => Promise<void>) | undefined;
   const engine = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, "Bearer test");
     const undo = request.url === "/v1/instance/own/undo";
@@ -47,6 +48,9 @@ async function setup(t: TestContext, width: number) {
       entries.splice(index, 1);
     } else {
       assert.ok(!undo);
+      const wait = holdNextSave;
+      holdNextSave = undefined;
+      if (wait) await wait();
       if (refuse) return send(202, { requestId: input.requestId, answer: { variant: "refused", reason: refusal } });
       saved.push(input);
       const index = entries.findIndex(({ kind, name }) => kind === input.kind && name === input.name);
@@ -118,9 +122,24 @@ async function setup(t: TestContext, width: number) {
   await open();
   return {
     page,
+    base,
     button,
     open,
     saved,
+    holdSave: () => {
+      let entered = () => {};
+      let release = () => {};
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      holdNextSave = () => {
+        entered();
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      };
+      return { started, release: () => release() };
+    },
     dropSaveReply: () => {
       dropReply = true;
     },
@@ -197,6 +216,16 @@ test("owner saves a skill with two files", async (t) => {
     { path: "SKILL.md", content: "---\nname: check-output\ndescription: Check output.\n---\nRead the checklist." },
     { path: "references/checklist.md", content: "Read the output." },
   ]);
+
+  // Skill replacement keeps its existing control sizing and block label layout.
+  await button("Add skill").click();
+  await page.getByLabel("Name", { exact: true }).fill("check-output");
+  const confirm = page.getByRole("checkbox", { name: "Replace the existing skill named check-output." });
+  const confirmStyle = await confirm.evaluate((input) => ({
+    labelDisplay: input.parentElement ? getComputedStyle(input.parentElement).display : "",
+    height: input.getBoundingClientRect().height,
+  }));
+  assert.deepEqual(confirmStyle, { labelDisplay: "block", height: 44 });
 });
 
 // A factory refusal stays beside the save and leaves the draft available for correction.
@@ -397,3 +426,61 @@ for (const width of [400, 1280]) {
     );
   });
 }
+
+// Navigating away and back while an earlier save is still running must not wipe a newer draft when that save finishes.
+test("an earlier pending save does not clear a newer draft typed after same-page navigation", async (t) => {
+  const { page, base, button, open, holdSave, saved } = await setup(t, 1280);
+  await page.route("**/data/projects", (route) =>
+    route.fulfill({
+      json: {
+        state: "listed",
+        defaultProjectId: projectId,
+        rows: [{ projectId, name: "Shop", state: "ready", revision: "one" }],
+      },
+    }),
+  );
+  await page.route("**/data/numbers", (route) =>
+    route.fulfill({ json: { projectId, asOf: new Date().toISOString(), attempts: [], complete: true } }),
+  );
+  await page.goto(`${base}/`);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.waitForURL(`${base}/#settings`);
+  await open();
+
+  const dialog = page.getByRole("dialog");
+  const name = page.getByLabel("Name", { exact: true });
+  const reason = page.getByLabel("Reason", { exact: true });
+  const text = page.getByLabel("Instruction text");
+  const held = holdSave();
+
+  await button("Add instruction").click();
+  await name.fill("first-rule");
+  await reason.fill("Save first rule");
+  await text.fill("First instruction body.");
+  const finished = page.waitForResponse(
+    (response) => response.url().endsWith("/data/actions") && response.status() === 200,
+  );
+  await button("Save").click();
+  await held.started;
+
+  await page.goBack();
+  await page.waitForURL(`${base}/`);
+  await page.goForward();
+  await page.waitForURL(`${base}/#settings`);
+  await open();
+  await button("Add instruction").click();
+  await name.fill("second-rule");
+  await reason.fill("Draft second rule");
+  await text.fill("Newer draft typed before the first save finished.");
+
+  held.release();
+  await finished;
+  assert.equal(saved.length, 1);
+
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await button("Add instruction").click();
+  assert.equal(await name.inputValue(), "second-rule");
+  assert.equal(await reason.inputValue(), "Draft second rule");
+  assert.equal(await text.inputValue(), "Newer draft typed before the first save finished.");
+});

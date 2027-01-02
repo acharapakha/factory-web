@@ -21,6 +21,7 @@ interface InstructionDraft {
 
 const EMPTY_DRAFT: InstructionDraft = { name: "", why: "", instruction: "" };
 let instructionDraft = EMPTY_DRAFT;
+let draftVersion = 0;
 const watchedControllers = new WeakSet<BoardController>();
 
 export default function Own({ controller }: { controller: BoardController }) {
@@ -34,7 +35,10 @@ export default function Own({ controller }: { controller: BoardController }) {
     if (watchedControllers.has(controller)) return;
     watchedControllers.add(controller);
     controller.subscribe(() => {
-      if (controller.getSnapshot().connection.state === "signed_out") instructionDraft = EMPTY_DRAFT;
+      if (controller.getSnapshot().connection.state === "signed_out") {
+        instructionDraft = EMPTY_DRAFT;
+        draftVersion++;
+      }
     });
   }, [controller]);
 
@@ -169,10 +173,15 @@ function OwnEditor({
     !entries.some((item) => item.kind === entry.kind && item.name === entry.name && item.commit === entry.commit);
   const blocked = sending || !entries || staleUndo;
 
-  function changeDraft(patch: Partial<InstructionDraft>) {
-    if (patch.name !== undefined) setName(patch.name);
+  function changeDraft(nextName = name) {
+    setName(nextName);
     if (!isInstruction) return;
-    instructionDraft = { ...instructionDraft, ...patch };
+    draftVersion++;
+    instructionDraft = {
+      name: nextName,
+      why: whyInput.current?.value ?? "",
+      instruction: instructionInput.current?.value ?? "",
+    };
     setHasDraft(Boolean(instructionDraft.name || instructionDraft.why || instructionDraft.instruction));
   }
 
@@ -193,6 +202,7 @@ function OwnEditor({
     event.preventDefault();
     if (blocked) return;
     const fields = new FormData(event.currentTarget);
+    const sentVersion = draftVersion;
     setError("");
     setSending(true);
     let action: OwnAction;
@@ -219,7 +229,10 @@ function OwnEditor({
       }
       const answer = await send(action);
       if (answer.state === "done") {
-        if (isInstruction) instructionDraft = EMPTY_DRAFT;
+        if (isInstruction && draftVersion === sentVersion) {
+          instructionDraft = EMPTY_DRAFT;
+          draftVersion++;
+        }
         return close(answer.already ? "unchanged" : "done");
       }
       if (answer.state === "refused") {
@@ -258,18 +271,13 @@ function OwnEditor({
                 <input
                   ref={nameInput}
                   value={name}
-                  onChange={(event) => changeDraft({ name: event.currentTarget.value })}
+                  onChange={(event) => changeDraft(event.currentTarget.value)}
                   required
                 />
               </label>
               <label>
                 Reason{" "}
-                <input
-                  ref={whyInput}
-                  name="why"
-                  onChange={(event) => changeDraft({ why: event.currentTarget.value })}
-                  required
-                />
+                <input ref={whyInput} name="why" onChange={isInstruction ? () => changeDraft() : undefined} required />
               </label>
               {editor === "instruction" ? (
                 <label>
@@ -278,7 +286,7 @@ function OwnEditor({
                     ref={instructionInput}
                     name="instruction"
                     rows={6}
-                    onChange={(event) => changeDraft({ instruction: event.currentTarget.value })}
+                    onChange={() => changeDraft()}
                     required
                   />
                 </label>
@@ -304,12 +312,18 @@ function OwnEditor({
                 </>
               )}
               {replacing ? (
-                <label className="ownCheck" key={name}>
-                  <input type="checkbox" required />
-                  <span>
-                    Replace the existing {entryKind} named {name}.
-                  </span>
-                </label>
+                isInstruction ? (
+                  <label className="ownCheck" key={name}>
+                    <input type="checkbox" required />
+                    <span>
+                      Replace the existing {entryKind} named {name}.
+                    </span>
+                  </label>
+                ) : (
+                  <label key={name}>
+                    <input type="checkbox" required /> Replace the existing {entryKind} named {name}.
+                  </label>
+                )
               ) : (
                 <p className="small">Saving replaces any {entryKind} with the same name.</p>
               )}
@@ -341,6 +355,7 @@ function OwnEditor({
               disabled={sending}
               onClick={() => {
                 instructionDraft = EMPTY_DRAFT;
+                draftVersion++;
                 setName("");
                 if (whyInput.current) whyInput.current.value = "";
                 if (instructionInput.current) instructionInput.current.value = "";
