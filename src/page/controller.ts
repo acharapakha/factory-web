@@ -32,7 +32,6 @@ import {
   type Problem,
   type ReadQuery,
   type ReadResult,
-  type ReadValues,
   type Refusal,
   refusalIn,
   type SignInResult,
@@ -45,8 +44,14 @@ export type Connection =
   | { readonly state: "loading" }
   | { readonly state: "signed_out"; readonly ended?: true }
   | { readonly state: "failed"; readonly problem: Problem }
-  /** With a problem, the board is the last one that arrived. */
-  | { readonly state: "shown"; readonly board: Board; readonly problem?: Problem; readonly restored?: true };
+  /** With a problem, the board is the last one that arrived. `cached` waits for this page's first answer. */
+  | {
+      readonly state: "shown";
+      readonly board: Board;
+      readonly problem?: Problem;
+      readonly restored?: true;
+      readonly cached?: true;
+    };
 
 /** What an approval asks. While it is not `read`, the controller asks again by itself. */
 export type Asked =
@@ -149,19 +154,17 @@ export interface BoardController {
   setNumbersOpen(open: boolean): void;
   setQueueOpen(open: boolean): void;
   /** A list shares the ticket's transport, deadline and handling of a refused login. */
-  readDetail<K extends "step" | "manual" | "research" | "run-actions" | "run-command" | "chat" | "takeover">(
+  readDetail<K extends "step" | "manual" | "research" | "run-actions" | "chat" | "takeover">(
     query: { kind: K; id: string },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
-  readDetail<K extends "environment" | "own">(
-    query: { kind: K },
-    receive: (result: ReadResult<K, Problem>) => void,
+  readDetail<Q extends Extract<ReadQuery, { kind: "run-command" | "environment" | "own" }>>(
+    query: Q,
+    receive: (result: ReadResult<Q["kind"], Problem>) => void,
   ): Cancel;
-  /** What a ticket's detail said when it was last read in this page. */
-  cachedDetail?<Q extends ReadQuery>(query: Q): ReadValues[Q["kind"]] | undefined;
-  keptActivity?(runId: string): ReadValues["activity"] | undefined;
-  keptResearch?(itemId: string): ReadValues["research"] | undefined;
-  keptRunActions?(runId: string): { readonly value: ReadValues["run-actions"]; readonly at: string } | undefined;
+  /** What was last read in this page or kept for offline use. */
+  cached?: FactorySource["cached"];
+  kept?: FactorySource["kept"];
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
   readProjectQueue?(projectId: string, receive: (result: ReadResult<"queue", Problem>) => void): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
@@ -278,9 +281,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   let cancelNumbers: Cancel | undefined;
   let numbersTimer: TimerHandle | undefined;
   let numbersViews = 0;
-  /** The last answers of pages that were left. Whoever comes back while the factory is away finds them again. */
-  let left: { readonly queue?: QueueState; readonly numbers?: Numbers } = {};
-  const runActions = new Map<string, { readonly value: ReadValues["run-actions"]; readonly at: string }>();
   let projects: ProjectList | undefined;
 
   let queueOpen = false;
@@ -384,20 +384,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     let cancelled = false;
     void pending.result.then((answer) => {
       if (cancelled) return;
-      if (answer.ok) {
-        if (query.kind === "run-actions") {
-          const { canOpen, attachCommand, attachHidden } = answer.value as ReadValues["run-actions"];
-          runActions.set(query.id, {
-            value: {
-              canOpen,
-              ...(attachCommand?.trim() && { attachCommand: " " }),
-              ...(attachHidden && { attachHidden }),
-            },
-            at: answer.at,
-          });
-        }
-        return receive(answer);
-      }
+      if (answer.ok) return receive(answer);
       const { problem } = answer;
       const other = query.kind === "board" || query.kind === "queue" ? query.projectId : undefined;
       if (isRefusal(problem)) {
@@ -459,8 +446,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   function throwAway(problem: Refusal, query?: ReadQuery) {
     source.forget?.();
     if (problem === "signed_out") return reset("signed_out");
-    left = {};
-    runActions.clear();
     // What was asked for before the refusal is thrown away, too.
     for (const cancel of listReads) cancel();
     if (query) {
@@ -535,8 +520,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     clearBoardPoll();
     connection = { state: "loading" };
     silentSince = undefined;
-    left = {};
-    runActions.clear();
     refusedOthers.clear();
     stopReceipts();
     presses = withoutRead(presses);
@@ -630,10 +613,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const next = clock.now() + NUMBERS_EVERY_MS;
     cancelNumbers = read({ kind: "numbers" }, (result) => {
       cancelNumbers = undefined;
-      if (result.ok) left = { ...left, numbers: result.value };
-      countedState = left.numbers
-        ? { state: "read", numbers: left.numbers, failed: !result.ok }
-        : { state: "unreadable" };
+      const last = result.ok ? result.value : countedState.state === "read" ? countedState.numbers : undefined;
+      countedState = last ? { state: "read", numbers: last, failed: !result.ok } : { state: "unreadable" };
       numbersTimer = clock.setTimeout(pollNumbers, next - clock.now());
       notify();
     });
@@ -651,7 +632,6 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const readAt = clock.now();
     cancelQueue = read({ kind: "queue", askNow }, (result) => {
       cancelQueue = undefined;
-      const { savedAt: _, ...previousQueue } = queueState;
       queueState = result.ok
         ? {
             queue: result.value,
@@ -661,11 +641,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
             refreshing: false,
           }
         : {
-            ...previousQueue,
+            ...queueState,
             failed: true,
             refreshing: false,
           };
-      if (result.ok || left.queue?.readAt === undefined) left = { ...left, queue: queueState };
       // The queue alone can fail. When the whole factory is away, the page has to know it at once.
       if (!result.ok && connection.state === "shown" && silentSince === undefined) pollBoardSoon();
       if (queuePending && visible) {
@@ -712,10 +691,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     if (wantNumbers !== (countedState.state !== "closed")) {
       if (!wantNumbers) countedState = { state: "closed" };
       else {
-        const saved = left.numbers === undefined ? source.kept?.({ kind: "numbers" })?.value : undefined;
-        if (saved) left = { ...left, numbers: saved };
-        countedState = left.numbers
-          ? { state: "read", numbers: left.numbers, failed: failed || !!saved }
+        const cached = source.cached?.({ kind: "numbers" });
+        const saved = cached ?? source.kept?.({ kind: "numbers" });
+        countedState = saved
+          ? { state: "read", numbers: saved.value, failed: failed || (cached ? cached.failed : true) }
           : { state: "loading" };
       }
       pollNumbers();
@@ -727,14 +706,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       (board !== undefined || (queueWhileLoading && connection.state === "loading" && source.hasSession?.() !== false));
     if (wantQueue && !queueActive) {
       queueActive = true;
-      const saved = left.queue === undefined ? source.kept?.({ kind: "queue", askNow: false }) : undefined;
-      if (saved)
-        left = {
-          ...left,
-          queue: { queue: saved.value, savedAt: saved.at, failed: false, refreshing: false },
-        };
-      queueState = left.queue
-        ? { ...left.queue, failed: (left.queue.readAt !== undefined && failed) || left.queue.failed }
+      const cached = source.cached?.({ kind: "queue", askNow: false });
+      const saved = cached ?? source.kept?.({ kind: "queue", askNow: false });
+      queueState = saved
+        ? { queue: saved.value, savedAt: saved.at, failed: cached ? failed || cached.failed : false, refreshing: false }
         : EMPTY_QUEUE;
       pollQueue(false);
     } else if (!wantQueue && queueActive) {
@@ -765,7 +740,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     const recovered = restoredTicket && !restored;
     restoredTicket = restored;
     if (another || recovered) {
-      if (anotherItem) runHistory = undefined;
+      if (anotherItem) {
+        const cached = validItem ? source.cached?.({ kind: "run-history", id: validItem }) : undefined;
+        runHistory = cached ? { ...cached, ...(cached.failed && { old: true }) } : undefined;
+      }
       stopRunHistory();
       // Each step can begin a new review, so what an earlier one said does not stay.
       cancelReview?.();
@@ -804,7 +782,13 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       liveRun = itemView?.run;
       liveOver = false;
       liveIsOld();
-      liveState = { state: liveRun === undefined ? "none" : "loading" };
+      const saved = liveRun === undefined ? undefined : source.kept?.({ kind: "activity", runId: liveRun })?.value;
+      liveState =
+        liveRun === undefined
+          ? { state: "none" }
+          : saved?.runId === liveRun
+            ? { state: "read", activity: saved, old: true }
+            : { state: "loading" };
       pollLive();
     }
 
@@ -826,11 +810,16 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (!existing) {
         // The digest covers what was read, so the last answer about the same request stands until the new one comes.
         const { approvalId, scopeDigest, decidable } = approval;
-        const last = [true, false]
-          .map((whole) => ({ whole, detail: source.cached?.({ kind: "approval", approvalId, whole })?.value }))
-          .find(
-            ({ detail }) => detail?.pending && detail.scopeDigest === scopeDigest && detail.decidable === decidable,
-          );
+        const check = (whole: boolean) => {
+          const detail = source.cached?.({ kind: "approval", approvalId, whole })?.value;
+          return detail?.pending &&
+            detail.scopeDigest === scopeDigest &&
+            detail.decidable === decidable &&
+            detail.change.state !== "unreadable"
+            ? { whole, detail }
+            : undefined;
+        };
+        const last = check(true) ?? check(false);
         const task: ApprovalTask = {
           approvalId,
           scopeDigest,
@@ -1026,14 +1015,12 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       unsubscribeChanges = source.changes(onHint);
       // Back on a project, its last answer in memory stands there at once. An answer saved for offline use is old.
       const cached = source.cached?.({ kind: "board" });
-      const saved = cached ? undefined : source.kept?.({ kind: "board" });
-      if (cached && connection.state === "loading") {
-        connection = { state: "shown", board: cached.value, ...(cached.failed && { problem: "no_answer" }) };
-        if (cached.failed) silentSince = now;
-      }
+      const saved = cached ?? source.kept?.({ kind: "board" });
       if (saved && connection.state === "loading") {
-        connection = { state: "shown", board: saved.value, problem: "offline", restored: true };
-        silentSince = now;
+        connection = cached
+          ? { state: "shown", board: cached.value, cached: true, ...(cached.failed && { problem: "no_answer" }) }
+          : { state: "shown", board: saved.value, problem: "offline", restored: true };
+        if (!cached || cached.failed) silentSince = now;
       }
       scheduleTick();
       pollBoard();
@@ -1082,7 +1069,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       if (started && queueActive) pollQueue(true);
     },
     act(action, about) {
-      if (connection.state !== "shown" || connection.restored) return;
+      if (connection.state !== "shown" || connection.restored || connection.cached) return;
       const before = presses[actionKey(action)];
       if (before && (isOpen(before) || isStarted(before))) return;
       const press = { commandId: newCommandId(), action };
@@ -1123,13 +1110,8 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       notify();
     },
     readDetail: read,
-    cachedDetail: (query) => source.cached?.(query)?.value,
-    keptActivity: (runId) => source.kept?.({ kind: "activity", runId })?.value,
-    keptResearch: (id) => source.kept?.({ kind: "research", id })?.value,
-    keptRunActions: (id) => {
-      const kept = runActions.get(id) ?? source.kept?.({ kind: "run-actions", id });
-      return kept && { value: kept.value, at: kept.at };
-    },
+    cached: source.cached,
+    kept: source.kept,
     readActivity(runId, receive) {
       return listRead({ kind: "activity", runId }, receive);
     },

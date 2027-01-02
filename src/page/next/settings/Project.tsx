@@ -69,7 +69,12 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   const previous = !list || checking ? request?.previous : undefined;
   const row = previous ?? listed;
   const revision = row?.revision;
-  const [environment, setEnvironment] = useState<ProjectEnvironmentRead & { readFailed?: boolean }>();
+  const [environment, setEnvironment] = useState<
+    (ProjectEnvironmentRead & { readFailed?: boolean; cached?: boolean }) | undefined
+  >(() => {
+    const cached = controller.cached?.({ kind: "environment" })?.value;
+    return cached && { ...cached, cached: true };
+  });
   useEffect(() => {
     if (!revision || !snapshot.at) return;
     // The engine can publish a proposal without changing the project's revision.
@@ -292,6 +297,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
             currentEnvironment={currentEnvironment}
             environmentBuild={matchingEnvironment?.environmentBuild}
             environmentReadFailed={!matchingEnvironment || !!environment?.readFailed}
+            environmentPending={!!environment?.cached}
             projects={projects}
             request={request}
             fresh={fresh}

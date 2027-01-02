@@ -102,9 +102,10 @@ function Choose({ brief, revision, controller, itemId, fresh, state }: Controls 
 
 function ResultPanel(props: Props) {
   const { board, controller, itemId, status, state } = props;
-  const [kept] = useState(() => controller.keptResearch?.(itemId));
   const sensitive = board.items.some((row) => row.status.itemId === itemId && row.ticket.labels?.sensitive);
-  const saved = sensitive ? undefined : kept;
+  const [saved] = useState(
+    () => (sensitive ? controller.cached : controller.kept)?.({ kind: "research", id: itemId })?.value,
+  );
   const live = useDetail(controller, "research", itemId, board.asOf, saved !== undefined);
   const detail = live === undefined ? saved : live;
   if (detail === undefined) return <Skeleton shape="panel" />;

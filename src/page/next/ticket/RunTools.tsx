@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { BoardController } from "../../controller.ts";
 import { clock } from "../../view.ts";
-import { useDetail } from "../ui/detail.ts";
+import { keptRunActions, useDetail } from "../ui/detail.ts";
 
 function selectCommand(field: HTMLInputElement | null) {
   field?.focus();
@@ -65,7 +65,7 @@ interface Props {
 
 export function RunTools({ label, controller, itemId, runId, asOf, fresh, reason, betweenTurns }: Props) {
   const id = useId();
-  const [kept] = useState(() => controller.keptRunActions?.(runId));
+  const [kept] = useState(() => keptRunActions(controller, runId));
   const live = useDetail(controller, "run-actions", runId, asOf, kept !== undefined);
   const actions = live === undefined ? kept?.value : live;
   const pending = live === undefined;

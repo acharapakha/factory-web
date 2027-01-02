@@ -26,7 +26,6 @@ export default function Live({ live, controller }: { live: LiveState; controller
         key={runKey}
         controller={controller}
         runId={runId}
-        runKey={runKey}
         turn={turn}
         active={!RUN_OVER.includes(phase)}
       />

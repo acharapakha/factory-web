@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { attemptCost, counted, endWord, numbersAreOld } from "../../numbers.ts";
 import { dateOf } from "../../periods.ts";
@@ -198,7 +198,7 @@ export default function Analytics({
   state: BoardSnapshot;
   page: ListRoute;
 }) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     controller.setNumbersOpen(true);
     return () => controller.setNumbersOpen(false);
   }, [controller]);

@@ -17,9 +17,9 @@ export function useDetail<K extends "step" | "manual" | "research" | "run-action
   asOf: string,
   keepWaiting = false,
 ) {
-  // These begin with what was last read in this page. What else carries a press waits for its present revision.
+  // A conversation begins with what was last read in this page. What carries a press waits for its present revision.
   const [detail, set] = useState<ReadValues[K] | undefined>(() =>
-    (kind === "chat" || kind === "research") && !keepWaiting ? controller.cachedDetail?.({ kind, id }) : undefined,
+    kind === "chat" && !keepWaiting ? controller.cached?.({ kind, id })?.value : undefined,
   );
   const [failed, fail] = useState(false);
   const renew = useRef<(asOf: string) => void>(undefined);
@@ -44,4 +44,19 @@ export function useDetail<K extends "step" | "manual" | "research" | "run-action
   useEffect(() => renew.current?.(asOf), [asOf]);
   const waitingForFirstAnswer = keepWaiting && detail === undefined;
   return failed && !waitingForFirstAnswer && !isAway(controller.getSnapshot()) ? null : detail;
+}
+
+/** Recalls which run tools were offered without keeping the attach command text. */
+export function keptRunActions(controller: Pick<BoardController, "kept">, id: string) {
+  const kept = controller.kept?.({ kind: "run-actions", id });
+  if (!kept) return undefined;
+  const { canOpen, attachCommand, attachHidden } = kept.value;
+  return {
+    value: {
+      canOpen,
+      ...((attachCommand === " " || attachCommand?.trim()) && { attachCommand: " " }),
+      ...(attachHidden && { attachHidden }),
+    },
+    at: kept.at,
+  };
 }

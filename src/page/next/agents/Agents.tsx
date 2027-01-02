@@ -7,6 +7,7 @@ import { lasted } from "../../live.ts";
 import { stageName } from "../../path.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
+import { withoutSaid } from "../../run-state.ts";
 import { type AutomatedWait, type HeldItem, type RunRow, WORKING } from "../../runs.ts";
 import { isLate } from "../../silence.ts";
 import { type Card, capacity, clock, itemOf } from "../../view.ts";
@@ -31,24 +32,23 @@ interface Props {
   snapshot: ProjectsSnapshot;
   covered: boolean;
   name: string;
-  /** What the agents did when it was last read. It outlives this page. */
-  activity: Map<string, Live>;
 }
 
 function seedActivity(activity: Map<string, Live>, controller: BoardController, runs: Props["data"]["runs"]) {
   let added = false;
   for (const { runId } of runs.running) {
     if (activity.has(runId)) continue;
-    const saved = controller.keptActivity?.(runId);
+    const saved = controller.kept?.({ kind: "activity", runId })?.value;
     if (saved?.runId === runId) {
-      activity.set(runId, { state: "read", activity: saved, old: true });
+      activity.set(runId, { state: "read", activity: withoutSaid(saved), old: true });
       added = true;
     }
   }
   return added;
 }
 
-function useActivity({ controller, data: { runs, fresh }, covered, activity }: Props) {
+function useActivity({ controller, data: { runs, fresh }, covered }: Props) {
+  const [activity] = useState(() => new Map<string, Live>());
   const [answers, publish] = useState<ReadonlyMap<string, Live>>(() => {
     seedActivity(activity, controller, runs);
     return new Map(activity);

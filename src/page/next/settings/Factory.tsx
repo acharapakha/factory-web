@@ -39,7 +39,6 @@ export interface ProjectProps {
 interface Props extends ProjectProps {
   first: boolean;
   choices: Options;
-  kept: Map<string, Answer>;
   section: "projects" | "project" | undefined;
 }
 

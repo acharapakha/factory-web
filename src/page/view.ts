@@ -509,8 +509,10 @@ const byNeed = (a: OpenApproval, b: OpenApproval) =>
 
 /** An answer older than this no longer says how it is now. */
 const FRESH_MS = 60_000;
-export const isFresh = ({ board, problem }: { readonly board: Board; readonly problem?: unknown }, now: number) =>
-  problem === undefined && now - Date.parse(board.asOf) < FRESH_MS;
+export const isFresh = (
+  { board, problem, cached }: { readonly board: Board; readonly problem?: unknown; readonly cached?: boolean },
+  now: number,
+) => problem === undefined && !cached && now - Date.parse(board.asOf) < FRESH_MS;
 
 /** Whether this page can't tell the state of the work, also when a question or a request stands for it. */
 export const untold = (row: Row, now: number): boolean => stateOf(row, now, 0, false) === "unknown";

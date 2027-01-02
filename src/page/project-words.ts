@@ -81,6 +81,7 @@ interface Listed {
   readonly list?: ProjectList;
   readonly at?: string;
   readonly problem?: unknown;
+  readonly cached?: boolean;
 }
 /** The first millisecond when the list is old. */
 export const oldAt = (at: string) => Date.parse(at) + OLD_MS + 1;
@@ -88,7 +89,7 @@ export const isOld = ({ list, at, problem }: Listed, now: number): boolean =>
   list !== undefined && (problem !== undefined || (at !== undefined && now >= oldAt(at)));
 /** Why nothing about any project can be sent now. */
 export function unready(listed: Listed, now: number): "old" | "closed" | undefined {
-  if (isOld(listed, now) || listed.list?.state !== "listed") return "old";
+  if (listed.cached || isOld(listed, now) || listed.list?.state !== "listed") return "old";
   return listed.list.closedBecause === undefined ? undefined : "closed";
 }
 /** Why the list no longer says what a question was about. Undefined while its answer may be sent. */

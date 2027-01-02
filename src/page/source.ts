@@ -21,6 +21,7 @@ import type {
   Visits,
 } from "../reads.ts";
 import type { RunActions } from "../run-actions.ts";
+import type { CommandReply, CommandSeen } from "./next/ticket/output.ts";
 import type { OfflineActivity } from "./offline-program.ts";
 
 /** `offline`: the board's own server does not answer. `no_project`: the page's address names one that isn't there. */
@@ -41,16 +42,13 @@ export type ReadQuery =
   | { readonly kind: "board"; readonly projectId?: string; readonly retry?: boolean }
   | { readonly kind: "approval"; readonly approvalId: string; readonly whole?: boolean }
   | {
-      readonly kind:
-        | "step"
-        | "manual"
-        | "research"
-        | "run-actions"
-        | "run-command"
-        | "chat"
-        | "run-history"
-        | "takeover";
+      readonly kind: "step" | "manual" | "research" | "run-actions" | "chat" | "run-history" | "takeover";
       readonly id: string;
+    }
+  | {
+      readonly kind: "run-command";
+      readonly id: string;
+      readonly observe?: (before: CommandSeen | undefined, value: CommandReply, at: string) => CommandSeen;
     }
   | { readonly kind: "usage"; readonly itemId: string }
   | { readonly kind: "talk"; readonly itemId: string }
@@ -107,7 +105,9 @@ export interface FactorySource {
   /** The last answer in the page's memory, as it arrived. `failed`: no usable one came when it was asked for again. */
   cached?<Q extends ReadQuery>(
     query: Q,
-  ): (Extract<ReadResult<Q["kind"]>, { ok: true }> & { readonly failed: boolean }) | undefined;
+  ):
+    | (Extract<ReadResult<Q["kind"]>, { ok: true }> & { readonly failed: boolean; readonly seen?: CommandSeen })
+    | undefined;
   /** What the address names from now on, and the project that stands for. Null: the one of the settings. */
   open?(named: string | null, project: string | null): void;
   prepareOffline?(activity: () => OfflineActivity): Promise<void>;

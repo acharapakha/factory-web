@@ -153,6 +153,16 @@ test("a refreshed start policy keeps the draft until discarded", async (t) => {
   await starts.getByRole("button", { name: "Discard", exact: true }).click();
   assert.equal(await limit.inputValue(), "4");
   assert.equal(await page.getByLabel("Start mode", { exact: true }).inputValue(), "manual");
+
+  // Typing back the displayed value still keeps what was typed if another tab changes the policy before the next poll.
+  await limit.fill("6");
+  await limit.fill("4");
+  assert.equal(await starts.getByRole("button", { name: "Discard", exact: true }).count(), 0);
+  data.admission = { mode: "manual", maxOpen: 5 };
+  await Promise.all([page.waitForResponse("**/data/board"), page.clock.runFor(6000)]);
+  assert.equal(await limit.inputValue(), "4");
+  await starts.getByRole("button", { name: "Discard", exact: true }).click();
+  assert.equal(await limit.inputValue(), "5");
 });
 
 for (const width of [1440, 400]) {

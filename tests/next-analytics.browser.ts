@@ -87,7 +87,7 @@ test("analytics opens exact chart contributors and returns to them from the tick
   assert.deepEqual(reads, ["proj-1"]);
   await page.getByRole("link", { name: "Analytics", exact: true }).click();
   await page.getByRole("button", { name: "50% faster" }).waitFor();
-  assert.deepEqual(reads, ["proj-1", "proj-1"]);
+  assert.deepEqual(reads, ["proj-1"]);
   await page.getByRole("button", { name: "Tickets delivered 1", exact: true }).click();
   assert.equal((await ids()).length, 7);
   await page.keyboard.press("Escape");

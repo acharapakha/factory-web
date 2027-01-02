@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Board } from "../../../reads.ts";
 import { PullRequest } from "../../parts.tsx";
 import { clock } from "../../view.ts";
@@ -12,7 +13,9 @@ export default function Handoff({
   itemId,
   at,
 }: Controls & { board: Board; at?: string | undefined }) {
-  const handoff = useDetail(controller, "takeover", itemId, board.asOf);
+  const [saved] = useState(() => controller.cached?.({ kind: "takeover", id: itemId })?.value);
+  const live = useDetail(controller, "takeover", itemId, board.asOf, saved !== undefined);
+  const handoff = live === undefined ? saved : live;
   const details = handoff?.details;
   const actor = details?.actor ?? board.takeoverActors?.[itemId];
   const when = details?.at ?? at;

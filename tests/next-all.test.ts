@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import type { Outcome } from "../src/actions.ts";
 import type { Version } from "../src/new-version.ts";
+import { cachedSource } from "../src/page/cache.ts";
 import { createBoardController } from "../src/page/controller.ts";
 import { liveSource } from "../src/page/live-source.ts";
 import { type Answer, together, unopened, watchBoards } from "../src/page/next/all/boards.ts";
@@ -297,8 +298,10 @@ async function paged(t: TestContext, state: "waiting" | "updating" = "waiting") 
       return { ok: true, value: { state: "listed", rows, version }, at: new Date().toISOString() };
     },
   });
-  const controller = createBoardController(source, clock);
-  const projects = createProjectsStore(source, controller);
+  const cache = cachedSource(source, "proj-1", (problem) => controller.refused(problem));
+  t.after(() => cache.forget?.());
+  const controller = createBoardController(cache, clock);
+  const projects = createProjectsStore(cache, controller);
   const settle = async () => {
     await clock.tick(0);
     // The store has timers of its own.
@@ -307,19 +310,30 @@ async function paged(t: TestContext, state: "waiting" | "updating" = "waiting") 
   controller.start();
   projects.run("page");
   await settle();
-  const { follow, retry } = watchBoards(controller.readProject, () => {}, clock, projects.kept);
+  const kept = new Map<string, Answer>();
+  const { follow, retry } = watchBoards(controller.readProject, () => {}, clock, kept);
   t.after(() => {
     follow([], true);
     projects.run("off");
     controller.stop();
   });
-  // As in the page, only the projects of the list are asked for.
-  const followList = () => follow(projects.getSnapshot().list ? ["second"] : []);
+  // As in the page, only the projects of the list are asked for, and a refusal empties what the view held.
+  const followList = () => {
+    const { list } = projects.getSnapshot();
+    if (!list) kept.clear();
+    follow(list ? ["second"] : []);
+  };
   t.after(projects.subscribe(followList));
   followList();
   await settle();
-  const everything = () => JSON.stringify([controller.getSnapshot(), projects.getSnapshot(), [...projects.kept]]);
-  return { clock, page, controller, projects, retry, settle, everything };
+  const everything = () =>
+    JSON.stringify([
+      controller.getSnapshot(),
+      projects.getSnapshot(),
+      [...kept],
+      cache.cached({ kind: "board", projectId: "second" }),
+    ]);
+  return { clock, page, controller, projects, kept, retry, settle, everything };
 }
 const ofAll = [/"title":"Working"/, /Home/, /Secret/, /TICKET-12/, /TICKET-13/, /"projectId":"second"/];
 
@@ -367,14 +381,14 @@ for (const [who, hears] of Object.entries(refusals))
 
 // Why: each refusal takes everything away, so a project that stays refused would make the page flicker for good.
 test("after a refusal all that can be read comes back, and what stays refused is asked for again a minute later", async (t) => {
-  const { clock, page, controller, projects, retry, settle, everything } = await paged(t);
+  const { clock, page, controller, kept, retry, settle, everything } = await paged(t);
   let refused = true;
   page.instead = (q) =>
     refused && q.kind === "board" && q.projectId ? { ok: false, problem: "login_refused" } : undefined;
   await clock.tick(5_000);
   await settle();
   assert.match(everything(), /"title":"Working".*Home/);
-  assert.equal(projects.kept.get("second")?.board, undefined);
+  assert.equal(kept.get("second")?.board, undefined);
   const asked = () => page.asked.filter((each) => each === "board of second").length;
   const before = asked();
   for (let ms = 0; ms < 50_000; ms += 5_000) {
@@ -382,11 +396,11 @@ test("after a refusal all that can be read comes back, and what stays refused is
     assert.equal(controller.getSnapshot().connection.state, "shown");
   }
   assert.equal(asked(), before);
-  assert.deepEqual(projects.kept.get("second"), { since: 0 }, "it is said to be unavailable at once");
+  assert.deepEqual(kept.get("second"), { since: 0 }, "it is said to be unavailable at once");
   refused = false;
   await clock.tick(10_000);
   await settle();
-  assert.equal(projects.kept.get("second")?.board, other);
+  assert.equal(kept.get("second")?.board, other);
   retry("second");
 });
 
