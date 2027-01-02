@@ -176,10 +176,11 @@ for (const width of [1440, 400]) {
       },
     ];
     const { page, base, data, button, presses } = await setup(t, width, rows);
-    data.operations = ["ChangeProject"];
+    data.operations = ["ChangeProject", "SetAdmission"];
     await page.route("**/data/actions", (route) => {
       const press = route.request().postDataJSON();
       presses.push(press);
+      if (press.kind === "set_admission") return route.fulfill({ json: { state: "refused", code: "forbidden" } });
       rows.push({
         name: "Shop",
         changeOf: shop.projectId,
@@ -225,6 +226,15 @@ for (const width of [1440, 400]) {
         { provider: "demo", model: "example", effort: "high" },
       ],
     });
+    // Saving another card leaves the refusal as it is.
+    await unfold(page);
+    await page.getByLabel("Open ticket limit").fill("5");
+    await button("Save start policy").press("Enter");
+    await page
+      .locator("#ticket-starts .settingsMessage")
+      .getByText(/start policy|factory/i)
+      .waitFor();
+    assert.match(await page.locator("#models .settingsMessage").innerText(), /^Couldn’t save\. At least one requested/);
     // No chosen model is cut off, and removing one leaves the keyboard at the next step.
     assert.ok(
       await page.locator("#models").evaluate((card) => {
@@ -1228,7 +1238,7 @@ test("a phone keeps a chosen work type in sight and opens the card for its refus
     { ...shop, settings: { ...settings, workType: { ...settings.workType, next: "own_checks" } } },
   ];
   const { page, base, data, button, late, fits } = await setup(t, 400, rows);
-  data.operations = ["ChangeProject"];
+  data.operations = ["ChangeProject", "SetAdmission"];
   const answer = Promise.withResolvers<void>();
   const sent: Record<string, string>[] = [];
   await page.route("**/data/actions", async (route) => {
@@ -1265,6 +1275,22 @@ test("a phone keeps a chosen work type in sight and opens the card for its refus
   await page.locator("#tracker-work").getByText("Couldn’t save.").waitFor();
   await page.locator("#tracker-work .settingsMessage:focus").waitFor();
   assert.equal(await page.locator("#models").getByText("Couldn’t save.").count(), 0);
+
+  // The refusal of another card takes neither the words nor the keyboard of this one.
+  const limit = page.getByLabel("Open ticket limit");
+  await limit.fill("5");
+  const startsAnswer = Promise.withResolvers<void>();
+  await page.unroute("**/data/actions");
+  await page.route("**/data/actions", async (route) => {
+    await startsAnswer.promise;
+    return route.fulfill({ json: { state: "refused", code: "forbidden" } });
+  });
+  await limit.press("Enter");
+  const starts = page.locator("#ticket-starts");
+  await starts.getByText("Saving start policy…").waitFor();
+  await starts.locator(".settingsFold button").click();
+  startsAnswer.resolve();
+  await starts.locator(".settingsMessage:focus").waitFor();
   assert.equal(await fold.getAttribute("aria-expanded"), "true");
   assert.deepEqual(
     sent.map(({ workType }) => workType),

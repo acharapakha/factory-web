@@ -467,27 +467,30 @@ export function Options({
     if (answered[card] && unfolded[card] === undefined) setUnfolded({ ...unfolded, [card]: true });
   // An answer can arrive after its card was folded. A refusal opens the card again.
   const refusedNow = outcome?.state === "refused" || !!refused;
-  const refusedCard =
-    request?.kind === "set_admission" && outcome?.state === "refused"
+  // An earlier refusal of the other card stays where it is.
+  const startsRequest = request?.kind === "set_admission";
+  const refusedCard = startsRequest
+    ? outcome?.state === "refused"
       ? "starts"
-      : refusedTeam || (section === "tracker" && projectRequest && refusedNow)
-        ? "tracker"
-        : undefined;
+      : undefined
+    : refusedTeam || (section === "tracker" && projectRequest && refusedNow)
+      ? "tracker"
+      : undefined;
   useLayoutEffect(() => {
     if (!refusedCard) return;
     const card = document.getElementById(refusedCard === "starts" ? "ticket-starts" : "tracker-work");
     const folded = card?.querySelector('.settingsFold > [aria-expanded="false"]');
     setUnfolded((cards) => ({ ...cards, [refusedCard]: true }));
     // A refused field takes the keyboard itself. Any other refusal is read in the card's footer.
-    if (folded && !refusedTeam)
+    if (folded && (refusedCard === "starts" || !refusedTeam))
       requestAnimationFrame(() => card?.querySelector<HTMLElement>(".settingsMessage")?.focus());
   }, [refusedCard, refusedTeam]);
   const refusedField = refusedTeam ? teamId(teamProblem ? teamProblem.index : 0) : undefined;
   const startsOpen = !phone || !!unfolded.starts;
   const trackerOpen = !phone || !!unfolded.tracker;
   useLayoutEffect(() => {
-    if (refusedField && trackerOpen && !disableChange) document.getElementById(refusedField)?.focus();
-  }, [refusedField, trackerOpen, disableChange]);
+    if (refusedField && !startsRequest && trackerOpen && !disableChange) document.getElementById(refusedField)?.focus();
+  }, [refusedField, startsRequest, trackerOpen, disableChange]);
   // A card that was saved here shows its own refusal. After a reload, the reason tells which card it was.
   const modelProblem =
     (!section || section === "models") &&
@@ -500,7 +503,7 @@ export function Options({
     ownModelError ||
     (modelRefused &&
       [
-        result,
+        startsRequest ? changeStatus : result,
         refused?.problem?.missingRoles?.length && `Choose a model for ${refused.problem.missingRoles.join(", ")}.`,
       ]
         .filter(Boolean)
