@@ -34,6 +34,9 @@ export default function Own({ controller }: { controller: BoardController }) {
   useEffect(() => {
     if (watchedControllers.has(controller)) return;
     watchedControllers.add(controller);
+    // A draft ends with the project that it was typed under, and so before another session.
+    instructionDraft = EMPTY_DRAFT;
+    draftVersion++;
     controller.subscribe(() => {
       if (controller.getSnapshot().connection.state === "signed_out") {
         instructionDraft = EMPTY_DRAFT;

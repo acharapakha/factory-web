@@ -5,6 +5,7 @@ import { hashOf, routeOf } from "../../routes.ts";
 import { type Command, shortcutsFor } from "../../shortcuts.ts";
 import { isFresh, itemOf } from "../../view.ts";
 import { navigate } from "../navigation.ts";
+import { go } from "../opened.ts";
 import { summary } from "../overview/summary.ts";
 import { type Glyph, Icon } from "../ui/Icon.tsx";
 import { type here, pageName } from "./keys.ts";
@@ -104,7 +105,7 @@ function menu(place: Place) {
         label: `${label} settings`,
         icon: "settings",
         href: href.href,
-        run: () => location.assign(href),
+        run: () => go(href.href),
       });
     } else if (page && a.getAttribute("href")?.startsWith("#"))
       all.push({

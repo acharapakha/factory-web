@@ -21,7 +21,7 @@ You install the board through the engine, in a checkout of it:
 pnpm factory:board install
 ```
 
-It starts with the factory, at `http://factory.localhost:8093`. Overview opens at `/`. The board (`#board`) and inbox (`#inbox`) keep their filters in the address. Choose All projects in Overview, Inbox or Agents to see work across the factory.
+It starts with the factory, at `http://factory.localhost:8093`. Overview opens at `/`. The board (`#board`) and inbox (`#inbox`) keep their filters in the address. Choose All projects in Overview, Inbox or Agents to see work across the factory. Another project opens inside the page, which shows what it last read of that project at once while it asks anew.
 
 Settings (`#settings`) lists projects in the factory’s order. Each row opens the project’s settings and shows its own open tickets, waiting count and start policy. Retry asks just that project again. System settings holds the browser theme and board version. Old `#system` and `#/projects` links still open Settings.
 

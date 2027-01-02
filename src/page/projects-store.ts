@@ -106,7 +106,7 @@ const restartOf = ({ version, updating, problem, versionUnread }: ProjectsSnapsh
     : { toldAt: updating, begun: version?.state === "updating" || (problem !== undefined && versionUnread === true) };
 
 export function createProjectsStore(
-  source: Pick<FactorySource, "read" | "act" | "kept" | "hasSession">,
+  source: Pick<FactorySource, "read" | "act" | "kept" | "cached" | "hasSession">,
   board: Hearer,
 ) {
   let onSettingsSaved: (() => void) | undefined;
@@ -385,7 +385,14 @@ export function createProjectsStore(
       mode = next;
       if (mode !== "page") clear(mode === "refused");
       else if (!now.list) {
-        const saved = source.kept?.(PROJECTS);
+        const cached = source.cached?.(PROJECTS);
+        const saved = cached ? undefined : source.kept?.(PROJECTS);
+        // The list in memory stands as it was read. One saved for offline use is old.
+        if (cached && cached.value.state !== "unread") {
+          const { version: _, ...list } = cached.value;
+          set({ list, at: cached.at });
+          board.setProjects(list);
+        }
         if (saved && saved.value.state !== "unread") {
           set({ list: saved.value, at: saved.at, problem: "offline", silentSince: Date.now() });
           board.setProjects(saved.value);

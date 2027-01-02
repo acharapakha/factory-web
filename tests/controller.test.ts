@@ -1365,3 +1365,24 @@ test("restored queue and kept run-actions wait for live renewal and clear on ref
   controller.refused("login_refused");
   assert.equal(controller.keptRunActions?.("run-1"), undefined);
 });
+
+// Why: coming back to a ticket must not hide a change that was just read. Only the same request is known by its digest.
+test("an approval begins with its last answer only while the digest is the same", async () => {
+  for (const scopeDigest of [DIGEST_A, DIGEST_B]) {
+    const scenario = scenarioSource({
+      initial: { board: sampleBoard() },
+      now: BASE_NOW,
+      intercept: (query) => (query.kind === "approval" ? new Promise(() => {}) : Promise.resolve(undefined)),
+    });
+    const value = sampleApprovalDetail({ scopeDigest });
+    const cached = (query: { kind: string }) =>
+      query.kind === "approval" ? { ok: true, value, at: "before", failed: false } : undefined;
+    const controller = createBoardController({ ...scenario, cached: cached as never }, fakeClock());
+    controller.setItemId("item-2");
+    controller.start();
+    await flush();
+    const [asked] = Object.values(controller.getSnapshot().approvals);
+    assert.equal(asked?.state, scopeDigest === DIGEST_A ? "read" : "loading");
+    controller.stop();
+  }
+});

@@ -26,13 +26,14 @@ test("only three pages keep All projects and none can open a ticket in that scop
 // Why: even if a named read finishes first, the server's default must still choose the project of a press.
 test("another board uses its own header without selecting a project", async (t) => {
   const headers: (string | null)[] = [];
+  let answers: string | undefined;
   Object.defineProperty(globalThis, "location", { value: { search: "" }, configurable: true });
   t.after(() => Reflect.deleteProperty(globalThis, "location"));
   t.mock.getter(globalThis, "localStorage", () => ({ getItem: () => null }));
   t.mock.method(globalThis, "fetch", async (_path: string, init: RequestInit) => {
     const id = new Headers(init.headers).get("X-Board-Project");
     headers.push(id);
-    return Response.json({ projectId: id ?? "home" });
+    return Response.json({ projectId: answers ?? id ?? "home" });
   });
   const source = liveSource();
   const signal = new AbortController().signal;
@@ -41,6 +42,9 @@ test("another board uses its own header without selecting a project", async (t) 
   await source.read({ kind: "board", projectId: "third" }, signal);
   await source.read({ kind: "board" }, signal);
   assert.deepEqual(headers, ["other", null, "third", "home"]);
+  // Another project's board is no answer, so it is neither shown nor saved for offline use.
+  answers = "second";
+  assert.deepEqual(await source.read({ kind: "board" }, signal), { ok: false, problem: "no_answer" });
 });
 
 // Why: the page may throw away what it kept only when it learns that the project itself is gone.

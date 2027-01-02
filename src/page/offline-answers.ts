@@ -265,6 +265,12 @@ export function offlineSession(named: string | null, sessionKey: () => string, a
         if (item === undefined || cacheableItems.has(item)) keepAnswer(scope, query, project, value, at);
       };
     },
+    /** The page shows this project from now on. What is kept of the last one stays under its name. */
+    open(next: string | null) {
+      named = next;
+      generation++;
+      cacheableItems.clear();
+    },
     forget() {
       generation++;
       cacheableItems.clear();

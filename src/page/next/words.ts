@@ -6,6 +6,7 @@ export const words = createDrafts();
 export const stopped = createStopped();
 
 // A press is noted as it begins, before its draft can change. Its receipt can arrive long after the ticket closed.
+// Returns what stops following, once the page shows another project.
 export function followDrafts(controller: BoardController) {
   let project: string | undefined;
   let before: BoardSnapshot["sent"] = {};
@@ -18,7 +19,7 @@ export function followDrafts(controller: BoardController) {
     clearStopped();
   }
   window.addEventListener("pagehide", clear);
-  controller.subscribe(() => {
+  const stop = controller.subscribe(() => {
     const { connection, sent } = controller.getSnapshot();
     if (connection.state === "loading" || (connection.state === "failed" && connection.problem === "login_refused")) {
       // The board hides its forms until it is read again. Keep drafts tied to the last shown project.
@@ -37,4 +38,9 @@ export function followDrafts(controller: BoardController) {
       else if (outcome.state === "done") words.confirmed(commandId);
     }
   });
+  return () => {
+    stop();
+    window.removeEventListener("pagehide", clear);
+    clear();
+  };
 }
