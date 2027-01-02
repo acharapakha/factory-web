@@ -237,6 +237,10 @@
     display: block;
     padding: 10px 12px;
   }
+  .projectBoard .ticketrow > .small {
+    display: block;
+    text-align: left;
+  }
   .ticketrow .face {
     display: grid;
     grid-template-columns: auto 1fr auto auto;

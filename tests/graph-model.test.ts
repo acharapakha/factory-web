@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Board, TicketQueue } from "../src/page/client.ts";
 import { lanesOf } from "../src/page/lanes.ts";
-import { type Graph, graphOf } from "../src/page/next/graph/model.ts";
+import { focusOrder, type Graph, graphOf } from "../src/page/next/graph/model.ts";
 import { BASE_NOW, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
 type Ticket = NonNullable<TicketQueue["answer"]>["list"]["tickets"][number];
@@ -216,4 +216,23 @@ test("a delivered ticket that search or filters leave is there though nothing wa
   );
   assert.deepEqual(states(graphOf(rows, undefined)), {});
   assert.deepEqual(states(graphOf(rows, undefined, rows)), { "EX-1": "delivered" });
+});
+
+// Why: when not all cards fit at once, the initial view starts at work needing action or currently running before backlog.
+test("focusOrder puts owner decisions and active work ahead of failures, ready tickets, blocked work and deliveries", () => {
+  const result = graph(
+    [ticket("EX-2", ["EX-1", "EX-9"]), ticket("EX-3"), ticket("EX-4")],
+    [
+      itemRow("done", "EX-1", "Done", "closed"),
+      itemRow("fail", "EX-4", "Failed", "failed"),
+      itemRow("wait", "EX-5", "Waiting", "running", { stageId: "review" }),
+      running("run", "EX-6"),
+      running("ask", "EX-7"),
+    ],
+    { approvals: [openApproval({ itemId: "ask" })] },
+  );
+  assert.deepEqual(
+    focusOrder(result.nodes).map(({ key }) => key),
+    ["EX-7", "EX-6", "EX-5", "EX-4", "EX-3", "EX-2", "EX-1", "EX-9"],
+  );
 });

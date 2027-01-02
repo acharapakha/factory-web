@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   fit,
+  focus,
+  inView,
   MAX_SCALE,
   MIN_SCALE,
   move,
@@ -145,4 +147,29 @@ test("from below the smallest scale a zoom goes in, and not out or back up at on
   const at = { x: 400, y: 300 };
   assert.deepEqual(zoom(far, 0.8, at), far);
   assert.equal(zoom(far, 1.25, at).scale, 0.0625);
+});
+
+// Why: on a narrow screen the graph opens at full card size on the tickets that matter first instead of shrinking all cards unreadably.
+test("focus keeps scale 1 on the first card and nearby ones that fit, and counts wholly visible cards", () => {
+  const phone = { width: 366, height: 420 };
+  const card = (x: number, y: number) => ({ x, y, width: 280, height: 116 });
+  const small = [card(0, 0), card(0, 136)];
+  assert.deepEqual(focus(small, phone, 24), fit({ x: 0, y: 0, width: 280, height: 252 }, phone, 24));
+  assert.equal(inView(small, focus(small, phone, 24), phone), 2);
+
+  // First card is at the bottom right; a distant high-priority card is skipped while a neighbour above fits.
+  const first = card(1500, 680);
+  const distant = card(0, 0);
+  const neighbour = card(1500, 544);
+  const more = Array.from({ length: 30 }, (_, i) => card((i % 5) * 300, Math.floor(i / 5) * 136));
+  const places = [first, distant, neighbour, ...more];
+  const view = focus(places, phone, 24);
+  assert.equal(view.scale, 1);
+  near(toScreen(view, { x: 1500, y: 544 }), { x: 43, y: 84 });
+  near(toScreen(view, { x: 1780, y: 796 }), { x: 323, y: 336 });
+  assert.equal(inView(places, view, phone), 2);
+
+  const all = fit({ x: 0, y: 0, width: 1780, height: 796 }, phone, 24);
+  assert.ok(all.scale < 0.25);
+  assert.equal(inView(places, all, phone), places.length);
 });

@@ -1,13 +1,13 @@
 // The tickets of the board as cards with arrows on a canvas that can be moved and zoomed.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LaneRow } from "../../lanes.ts";
 import { segmentsOf } from "../../segments.ts";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { type Colors, draw, type PlacedCard } from "./draw.ts";
 import { type Layout, layoutOf } from "./layout.ts";
-import { type Graph, graphOf } from "./model.ts";
-import { fit, move, type Point, toGraph, type View, wheel, zoom } from "./view.ts";
+import { focusOrder, type Graph, graphOf } from "./model.ts";
+import { bounds, fit, focus, inView, move, type Point, type Size, toGraph, type View, wheel, zoom } from "./view.ts";
 import "./graph.css";
 
 /** Around the graph when everything is in view. */
@@ -25,34 +25,28 @@ const LEGEND = {
 
 interface Scene {
   readonly cards: readonly PlacedCard[];
+  readonly priority: readonly (Point & Size)[];
   readonly lines: Layout["lines"];
   readonly edges: Graph["edges"];
   readonly places: Layout["places"];
   readonly sought: string;
-  /** Nothing more is awaited, so the arrows are all there will be. */
-  readonly complete: boolean;
   /** All that shows, as text, to tell whether anything changed. */
   readonly drawn: string;
 }
 
 /** The parts of the graph on a canvas element. It draws at most once a frame, and only when asked to. */
-function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement) {
+function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement, onCount: (shown: number | undefined) => void) {
   let scene: Scene | undefined;
   let colors: Colors | undefined;
   let view: View | undefined;
-  /** Until then the whole graph stays in view, as the arrows may still be on their way. */
-  let settled = false;
+  let mode: "open" | "all" | "placed" = "open";
   let frame = 0;
+  let reported: number | undefined;
 
+  const phone = () => matchMedia("(max-width:760px)").matches;
   const screen = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
-  function fitted(): View {
-    const places = [...(scene?.places.values() ?? [])];
-    const x = Math.min(...places.map((p) => p.x));
-    const y = Math.min(...places.map((p) => p.y));
-    const width = Math.max(...places.map((p) => p.x + p.width)) - x;
-    const height = Math.max(...places.map((p) => p.y + p.height)) - y;
-    return fit(places.length ? { x, y, width, height } : { x: 0, y: 0, width: 0, height: 0 }, screen(), MARGIN);
-  }
+  const fitted = (): View => fit(bounds([...(scene?.places.values() ?? [])]), screen(), MARGIN);
+  const initial = (): View => (phone() ? focus(scene?.priority ?? [], screen(), MARGIN) : fitted());
   /** A canvas takes no `var()` and no `light-dark()`, so the browser resolves them first. */
   function readColors(): Colors {
     const resolved = (name: string) => {
@@ -89,8 +83,8 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     colors ??= readColors();
-    if (!settled) view = fitted();
-    settled ||= scene.complete && scene.places.size > 0;
+    if (mode === "open") view = initial();
+    else if (mode === "all") view = fitted();
     const { places, edges, cards } = scene;
     const lines = scene.lines.flatMap(({ edge, path }, i) => {
       const to = places.get(edge.to);
@@ -100,26 +94,35 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement) {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, size.width, size.height);
     draw(ctx, { cards, lines, view: view as View, screen: size, colors });
+    const count = phone() ? inView(cards, view as View, size) : cards.length;
+    const next = count < cards.length ? count : undefined;
+    if (next !== reported) {
+      reported = next;
+      onCount(next);
+    }
   }
   const schedule = () => {
     frame ||= requestAnimationFrame(paint);
   };
-  /** A change by the owner. From then on the view stays where it was put. */
+  /** A move or zoom by the owner. From then on the view stays where it was put. */
   function change(next: (view: View) => View) {
     if (!view) return;
-    view = next(view);
-    settled = true;
+    const updated = next(view);
+    if (updated.scale === view.scale && updated.offset.x === view.offset.x && updated.offset.y === view.offset.y)
+      return;
+    view = updated;
+    mode = "placed";
     schedule();
   }
   return {
     schedule,
     change,
     screen,
-    /** A new answer that says the same draws nothing. New search or filters bring everything into view. */
+    /** A new answer that says the same draws nothing. New search or filters open a fresh view. */
     show(next: Scene) {
       const changed = next.drawn !== scene?.drawn;
       // The view may be far from where the cards now are.
-      if (next.sought !== scene?.sought) settled = false;
+      if (next.sought !== scene?.sought) mode = "open";
       scene = next;
       if (changed) schedule();
     },
@@ -127,7 +130,10 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement) {
       colors = undefined;
       schedule();
     },
-    fitAll: () => change(fitted),
+    fitAll() {
+      mode = "all";
+      schedule();
+    },
     zoomBy(factor: number) {
       const { width, height } = screen();
       change((view) => zoom(view, factor, { x: width / 2, y: height / 2 }));
@@ -245,8 +251,10 @@ export default function GraphView({
         }
       : [];
   });
+  const priority = focusOrder(nodes).flatMap(({ key }) => places.get(key) ?? []);
   const drawn = JSON.stringify([sought, cards, edges, answered]);
 
+  const [shownCount, setShownCount] = useState<number>();
   const canvas = useRef<HTMLCanvasElement>(null);
   const legend = useRef<HTMLUListElement>(null);
   const graph = useRef<ReturnType<typeof canvasOf>>(null);
@@ -259,7 +267,7 @@ export default function GraphView({
 
   useEffect(() => {
     const element = canvas.current as HTMLCanvasElement;
-    const made = canvasOf(element, legend.current as HTMLUListElement);
+    const made = canvasOf(element, legend.current as HTMLUListElement, setShownCount);
     graph.current = made;
     const unlisten = listen(element, made, (at) => {
       const key = made.cardAt(at);
@@ -277,7 +285,7 @@ export default function GraphView({
       made.stop();
     };
   }, []);
-  useEffect(() => graph.current?.show({ cards, lines, edges, places, complete: answered, sought, drawn }));
+  useEffect(() => graph.current?.show({ cards, priority, lines, edges, places, sought, drawn }));
 
   return (
     <div className="graph">
@@ -291,6 +299,11 @@ export default function GraphView({
           ))}
         </ul>
         <span className="grow" />
+        {shownCount !== undefined && shownCount < cards.length && (
+          <span className="small" role="status">
+            {shownCount} of {cards.length} shown
+          </span>
+        )}
         <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => graph.current?.zoomBy(STEP)}>
           +
         </button>

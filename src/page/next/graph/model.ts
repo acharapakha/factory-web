@@ -77,6 +77,22 @@ function stateOf({ group, tracker, agentWork, record }: LaneRow, blocked: boolea
  * The arrows and circles are still those of all tickets. A delivered ticket is there if it is among them, or if an open
  * ticket waits for it.
  */
+function focusRank({ state, row }: GraphNode): number {
+  if (state === "owner") return 0;
+  if (state === "working") return 1;
+  if (row?.lane === "progress") return 2;
+  if (state === "failed") return 3;
+  if (state === "ready") return 4;
+  if (state === "taken_over" || row?.group === "was_ready" || row?.tracker?.state === "look") return 5;
+  if (row && state !== "delivered") return 6;
+  return 7;
+}
+
+/** Nodes ordered so active decisions and running work come ahead of the queue and finished dependencies. */
+export function focusOrder(nodes: readonly GraphNode[]): readonly GraphNode[] {
+  return nodes.toSorted((a, b) => focusRank(a) - focusRank(b));
+}
+
 export function graphOf(
   rows: readonly LaneRow[],
   tickets: readonly Ticket[] | undefined,
