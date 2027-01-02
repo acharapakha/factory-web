@@ -44,6 +44,18 @@ if(params.has("foldedQueue")){
  q.answer.list.tickets=params.has("started")?[{...ready,key:"failed",state:"started"}]:[];
 }
 if(params.has("many"))q.answer.list.tickets=Array.from({length:60},(_,i)=>({...ready,key:"task"+i,title:"A long "+ "word".repeat(45)+i}));
+if(params.has("linked")){
+ board.approvals=[openApproval({itemId:"pause"})];
+ const chain=Array.from({length:8},(_,i)=>({...blocked,key:"chain"+i,title:"Chain step "+i,ready:i===0,
+   dependsOn:i?[{key:"chain"+(i-1),state:"open"},...(i===7?[{key:params.has("chainOnly")?"working":"paused",state:"open"}]:[])]:[]}));
+ q.answer.list.tickets=params.has("chainOnly")?chain:[
+   ready,
+   {...blocked,title:"Follow-up work",dependsOn:[{key:"working",state:"open"}]},
+   ...chain,
+   ...Array.from({length:12},(_,i)=>({...ready,key:"loose"+i,title:"Separate work "+i}))
+ ];
+}
+if(params.has("unlinked"))q.answer.list.tickets=[ready,{...ready,key:"extra",title:"Another task"}];
 if(params.has("circle"))q.answer.list.tickets.push(
  {...blocked,key:"cycle-a",ready:false,dependsOn:[{key:"cycle-b",state:"open"}]},
  {...blocked,key:"cycle-b",ready:false,dependsOn:[{key:"cycle-a",state:"open"}]}
@@ -959,4 +971,176 @@ test("at 400 pixels a graph of more than 30 tickets opens with text at least 12 
     all.size.width,
   );
   assert.deepEqual((await readDrawn()).transform, placed);
+});
+
+// Why: a dependency graph opens on connected tickets without side clipping at 400 pixels and with readable titles at 1280 pixels.
+test("a dependency graph opens on two whole connected cards with their line at 400 pixels and readable titles at 1280 pixels", async (t) => {
+  const { page, button, url } = await setup(t);
+  type Drawn = {
+    texts: { text: string; height: number; x: number; y: number }[];
+    cards: { x: number; y: number; right: number; bottom: number }[];
+    lines: { fromX: number; fromY: number; toX: number; toY: number }[];
+    size: { width: number; height: number };
+  };
+  await page.addInitScript(() => {
+    let current: Drawn = { texts: [], cards: [], lines: [], size: { width: 0, height: 0 } };
+    (window as unknown as { drawnGraph: () => Drawn }).drawnGraph = () => current;
+    const paths = new WeakMap<Path2D, string>();
+    const OriginalPath2D = window.Path2D;
+    window.Path2D = class extends OriginalPath2D {
+      constructor(...args: ConstructorParameters<typeof OriginalPath2D>) {
+        super(...args);
+        if (typeof args[0] === "string") paths.set(this, args[0]);
+      }
+    };
+    const clearRect = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas.closest(".graphArea"))
+        current = {
+          texts: [],
+          cards: [],
+          lines: [],
+          size: { width: this.canvas.clientWidth, height: this.canvas.clientHeight },
+        };
+      return clearRect.apply(this, args);
+    };
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      if (this.canvas.closest(".graphArea")) {
+        const m = this.getTransform();
+        const ratio = devicePixelRatio || 1;
+        const px = Number(/(\d+(?:\.\d+)?)px/.exec(this.font)?.[1]);
+        current.texts.push({
+          text: String(text),
+          height: px * (m.a / ratio),
+          x: (x * m.a + m.e) / ratio,
+          y: (y * m.d + m.f) / ratio,
+        });
+      }
+      return fillText.call(this, text, x, y, maxWidth);
+    };
+    const roundRect = CanvasRenderingContext2D.prototype.roundRect;
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, radii) {
+      if (this.canvas.closest(".graphArea")) {
+        const m = this.getTransform();
+        const ratio = devicePixelRatio || 1;
+        const left = (x * m.a + m.e) / ratio;
+        const top = (y * m.d + m.f) / ratio;
+        current.cards.push({
+          x: left,
+          y: top,
+          right: left + (w * m.a) / ratio,
+          bottom: top + (h * m.d) / ratio,
+        });
+      }
+      return roundRect.call(this, x, y, w, h, radii);
+    };
+    const stroke = CanvasRenderingContext2D.prototype.stroke;
+    CanvasRenderingContext2D.prototype.stroke = function (...args: [Path2D?]) {
+      const [path] = args;
+      if (path && this.canvas.closest(".graphArea")) {
+        const coords = paths
+          .get(path)
+          ?.match(/-?\d+(?:\.\d+)?/g)
+          ?.map(Number);
+        if (coords && coords.length >= 4) {
+          const m = this.getTransform();
+          const ratio = devicePixelRatio || 1;
+          const [sx = 0, sy = 0] = coords;
+          const ex = coords.at(-2) ?? 0;
+          const ey = coords.at(-1) ?? 0;
+          current.lines.push({
+            fromX: (sx * m.a + m.e) / ratio,
+            fromY: (sy * m.d + m.f) / ratio,
+            toX: (ex * m.a + m.e) / ratio,
+            toY: (ey * m.d + m.f) / ratio,
+          });
+        }
+      }
+      return stroke.apply(this, args as [Path2D]);
+    };
+  });
+  const readDrawn = () => page.evaluate(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph());
+
+  await page.setViewportSize({ width: 400, height: 840 });
+  await page.goto(`${url}?linked#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().texts.length > 0);
+  const phone = await readDrawn();
+  const whole = phone.cards.filter(
+    (c) => c.x >= 0 && c.y >= 0 && c.right <= phone.size.width && c.bottom <= phone.size.height,
+  );
+  const connected = phone.lines.find((line) => {
+    const inside =
+      line.fromX >= 0 &&
+      line.toX <= phone.size.width &&
+      line.fromY >= 0 &&
+      line.fromY <= phone.size.height &&
+      line.toY >= 0 &&
+      line.toY <= phone.size.height;
+    if (!inside) return false;
+    const fromCard = whole.find(
+      (c) => Math.abs(c.right - line.fromX) < 1 && Math.abs((c.y + c.bottom) / 2 - line.fromY) < 1,
+    );
+    const toCard = whole.find((c) => Math.abs(c.x - line.toX) < 1 && Math.abs((c.y + c.bottom) / 2 - line.toY) < 1);
+    return Boolean(
+      fromCard &&
+        toCard &&
+        phone.texts.some((t) => t.text === "working" && t.x >= fromCard.x && t.x <= fromCard.right) &&
+        phone.texts.some((t) => t.text === "dependent" && t.x >= toCard.x && t.x <= toCard.right),
+    );
+  });
+  assert.ok(connected, "expected two whole connected cards and the dependency line between them at 400 pixels");
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto(`${url}?linked&w=1280#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().texts.length > 0);
+  const desktop = await readDrawn();
+  const titles = desktop.texts.filter(({ text }) =>
+    ["Review a change", "Follow-up work", "Chain step 0", "Chain step 1"].includes(text),
+  );
+  assert.ok(titles.length >= 2, "expected card titles to be drawn at 1280 pixels");
+  assert.ok(desktop.texts.every(({ height }) => height >= 12));
+  assert.equal(
+    await page
+      .locator(".graph")
+      .getByText(/of \d+ shown/)
+      .count(),
+    0,
+  );
+  await button("Show everything").click();
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 25);
+
+  // A working ticket blocking only the end of an eight-column chain still opens with readable desktop titles.
+  await page.goto(`${url}?linked&chainOnly&w=1280#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().texts.length > 0);
+  const chainDesktop = await readDrawn();
+  assert.ok(
+    chainDesktop.texts.some(({ text }) => text === "Review a change") &&
+      chainDesktop.texts.some(({ text }) => text === "Chain step 0"),
+  );
+  assert.ok(chainDesktop.texts.every(({ height }) => height >= 12));
+
+  // Unlinked boards keep scale 1 on a 320 px phone and add no shown-count status when dragged on desktop.
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.goto(`${url}?unlinked&w=320#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().texts.length > 0);
+  assert.ok((await readDrawn()).texts.every(({ height }) => height >= 12));
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto(`${url}?unlinked&w=1280#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 5);
+  const area = await page.locator(".graphArea canvas").boundingBox();
+  assert.ok(area);
+  await page.mouse.move(area.x + 200, area.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(area.x - 700, area.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length < 5);
+  assert.equal(
+    await page
+      .locator(".graph")
+      .getByText(/of \d+ shown/)
+      .count(),
+    0,
+  );
 });

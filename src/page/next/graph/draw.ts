@@ -1,7 +1,7 @@
 // Draws the placed cards and arrows of the graph on a canvas. The caller brings all colours.
 import type { PartState } from "../../path.ts";
 import type { StatusPresentation } from "../../view.ts";
-import { type Point, type Size, toScreen, type View } from "./view.ts";
+import { type Point, READABLE, type Size, toScreen, type View } from "./view.ts";
 
 /** A card at its place in the graph. */
 export interface PlacedCard extends Point, Size {
@@ -29,8 +29,6 @@ export interface Colors {
   readonly tones: Readonly<Record<StatusPresentation["tone"], { readonly ink: string; readonly tint: string }>>;
 }
 
-/** Below this scale the text of a card is too small to read. */
-const READABLE = 0.45;
 const FONT = "Inter, sans-serif";
 const STRIPE = 4;
 const PADDING = 12;
