@@ -13,7 +13,7 @@ import { onOpened } from "./opened.ts";
 import { followDrafts, words } from "./words.ts";
 
 const named = () => new URLSearchParams(location.search).get("project");
-const source = cachedSource(liveSource(), named());
+const source = cachedSource(liveSource(), named(), (problem) => shown.controller.refused(problem));
 
 /** Everything of the project that the page shows. Another project gets its own, and only the cache outlives them. */
 function begin() {

@@ -90,6 +90,8 @@ export function liveSource(): FactorySource {
       const value = await response.json();
       signal.throwIfAborted();
       if (key !== sessionKey()) return { ok: false, problem: "signed_out" };
+      const project = ("projectId" in query && query.projectId) || asked;
+      if (query.kind === "board" && project && value.projectId !== project) return { ok: false, problem: "no_answer" };
       const at = new Date().toISOString();
       remember?.(value, at);
       // An answer for a project that the page has left names no project of the page.

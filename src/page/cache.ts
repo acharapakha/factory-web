@@ -2,7 +2,7 @@
 // one project is given to another, and an answer that comes after a switch lands with its own project.
 import { type Query, QueryClient } from "@tanstack/react-query";
 import { lostParts } from "./silence.ts";
-import { type ChangeHint, type FactorySource, isRefusal, type ReadQuery, type ReadResult } from "./source.ts";
+import { type FactorySource, isRefusal, type ReadQuery, type ReadResult, type Refusal } from "./source.ts";
 
 /** Live output, the queue, numbers, settings and receipts keep their own way of reading. */
 type Cached = Exclude<
@@ -89,8 +89,15 @@ export interface CachedSource extends FactorySource {
   cached: NonNullable<FactorySource["cached"]>;
 }
 
-/** Puts the cache in front of a source. Sign-out, a new sign-in or any refusal empties it. */
-export function cachedSource(inner: FactorySource, named: string | null): CachedSource {
+/**
+ * Puts the cache in front of a source. Sign-out, a new sign-in or any refusal empties it. `refused` hears of a refusal
+ * that nobody waits for since a switch. It counts for the project on the page, too.
+ */
+export function cachedSource(
+  inner: FactorySource,
+  named: string | null,
+  refused?: (problem: Refusal) => void,
+): CachedSource {
   // The board's server can be on this machine, so it is asked also while the browser says that it is offline. A question
   // that waited for the network would also leave late, for the project that is open by then.
   const client = new QueryClient({
@@ -106,7 +113,6 @@ export function cachedSource(inner: FactorySource, named: string | null): Cached
     query.kind === "projects" ? "" : ("projectId" in query && query.projectId) || named || home;
   /** Goes up whenever the cache is emptied. What was asked before belongs to a session that may have ended. */
   let session = 0;
-  let hear: ((hint: ChangeHint) => void) | undefined;
   function empty() {
     session++;
     client.clear();
@@ -145,11 +151,8 @@ export function cachedSource(inner: FactorySource, named: string | null): Cached
       queryFn: async ({ signal: given }): Promise<Entry> => {
         const answer = await inner.read(query, AbortSignal.any([given, AbortSignal.timeout(ASK_WITHIN_MS)]));
         if (!answer.ok) {
-          // Nobody waits for it since the switch, but it counts for the project on the page, which is asked at once.
-          if (isRefusal(answer.problem) && before.session === session && !(asked && waiting.get(asked))) {
-            empty();
-            hear?.("all");
-          }
+          if (isRefusal(answer.problem) && before.session === session && !(asked && waiting.get(asked)))
+            refused?.(answer.problem);
           throw new Passed(answer);
         }
         if (query.kind === "board") {
@@ -221,7 +224,6 @@ export function cachedSource(inner: FactorySource, named: string | null): Cached
       return ended;
     },
     changes(onHint) {
-      hear = onHint;
       return inner.changes((hint) => {
         if (hint === "signed_out") empty();
         else presses++;

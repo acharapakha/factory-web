@@ -5,7 +5,7 @@ import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
 
 // Every answer takes `slow` ms and names the project that the address named when it was asked. While `hold` is
-// set, boards of that project, or of `all`, wait until `release()`.
+// set, boards of that project, or with `all` every answer, wait until `release()`.
 const SOURCE = `
 import {scenarioSource} from "./scenario-source.ts";
 import {itemRow,sampleBoard} from "../../tests/examples.ts";
@@ -20,12 +20,13 @@ const board=projectId=>({...sampleBoard({asOf:new Date().toISOString(),approvals
  items:[itemRow("item-"+projectId,"TICKET-12",titles[projectId],"running",{phase:"in_turn",stageId:"implement"})]});
 const source=scenarioSource({now:Date.now(),signInCode:"FIRST-CODE",initial:{board:board("alpha"),projects:{state:"listed",rows}},
  intercept:async q=>{
+  if(window.hold==="all")await new Promise(done=>held.push(done));
   if(q.kind==="chat"){await wait(window.slow);return {ok:true,value:{state:"idle",turns:[{id:"t",question:["Why "+q.id+"?"],answer:["Because."],sources:[]}]},at:new Date().toISOString()};}
   if(q.kind==="projects"&&source.hasSession())return {ok:true,value:{state:"listed",rows},at:new Date().toISOString()};
   if(q.kind!=="board")return;
   const projectId=q.projectId??new URLSearchParams(location.search).get("project");
   const refused=window.refused===projectId;
-  if(window.hold===projectId||window.hold==="all")await new Promise(done=>held.push(done));
+  if(window.hold===projectId)await new Promise(done=>held.push(done));
   else await wait(window.slow);
   if(!source.hasSession())return;
   if(refused)return {ok:false,problem:"login_refused"};
@@ -138,7 +139,8 @@ test("a late refusal empties the memory of every project", async (t) => {
   const asked = await boards(page);
   await page.evaluate(() => {
     const world = window as unknown as World;
-    world.refused = world.hold = undefined;
+    world.refused = undefined;
+    world.hold = "beta";
     world.release();
   });
   // The project on the page is asked at once whether the login still counts.
@@ -146,8 +148,13 @@ test("a late refusal empties the memory of every project", async (t) => {
     (n) => (window as unknown as World).reads.filter((q) => q.kind === "board").length > n,
     asked,
   );
+  assert.doesNotMatch(await page.locator("body").innerText(), /work/);
+  await page.evaluate(() => {
+    const world = window as unknown as World;
+    world.hold = "alpha";
+    world.release();
+  });
   await main.getByText("Beta work").waitFor();
-  await page.evaluate(() => Object.assign(window, { hold: "alpha" }));
   await choose(page, "Beta", "Alpha");
   assert.doesNotMatch(await main.innerText(), /work/);
 });
@@ -205,8 +212,8 @@ test("signing out leaves nothing of what was read", async (t) => {
     await page[move]();
     await page.waitForFunction(() => (window as unknown as World).held() > 0);
     assert.doesNotMatch(await text(), /Alpha|Beta/);
-    await page.evaluate(() => (window as unknown as World).release());
-    await page.getByLabel("One-time code").waitFor();
   }
+  await page.evaluate(() => (window as unknown as World).release());
+  await page.getByLabel("One-time code").waitFor();
   assert.ok(await samePage(page));
 });

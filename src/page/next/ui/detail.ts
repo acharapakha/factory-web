@@ -17,9 +17,9 @@ export function useDetail<K extends "step" | "manual" | "research" | "run-action
   asOf: string,
   keepWaiting = false,
 ) {
-  // A panel with a saved answer shows that one with its time. Any other begins with the last one of this page.
+  // A conversation begins with what was last read in this page. What carries a press waits for the present revision.
   const [detail, set] = useState<ReadValues[K] | undefined>(() =>
-    keepWaiting ? undefined : controller.cachedDetail?.({ kind, id }),
+    kind === "chat" ? controller.cachedDetail?.({ kind, id }) : undefined,
   );
   const [failed, fail] = useState(false);
   const renew = useRef<(asOf: string) => void>(undefined);
