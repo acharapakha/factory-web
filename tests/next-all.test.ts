@@ -523,6 +523,41 @@ test("together aggregates queued, blocked, taken-over and done tickets across pr
   assert.equal(mixed.progressCount, "1");
 });
 
+// Why: the owner looks here for what comes next, so failures of other projects must not push it out of the preview.
+test("a ticket that can start next comes before the failed attempts of other projects", () => {
+  const queue = sampleQueue();
+  assert.ok(queue.answer);
+  const [ready] = queue.answer.list.tickets;
+  assert.ok(ready);
+  const ids = ["one", "two", "three", "four", "five", "six"];
+  const answers = new Map<string, Answer>(
+    ids.map((id) => {
+      const failed = id === "six" ? [] : [itemRow("work", "TICKET-12", "Failed", "failed")];
+      const ticket = id === "six" ? ready : { ...ready, key: "TICKET-12" };
+      const answer = { ...queue.answer, list: { ...queue.answer?.list, tickets: [ticket] } };
+      return [
+        id,
+        {
+          board: { ...board, projectId: id, items: failed, approvals: [] },
+          queue: {
+            queue: { ...queue, projectId: id, answer } as typeof queue,
+            readAt: BASE_NOW,
+            failed: false,
+            refreshing: false,
+          },
+        },
+      ];
+    }),
+  );
+  const projects = ids.map((id) => ({ id, name: id, href: `/?project=${id}` }));
+  const { nextUpCount, nextUpShown } = together(projects, answers, BASE_NOW, false);
+  assert.equal(nextUpCount, "6");
+  assert.deepEqual(
+    nextUpShown.map(({ project, row }) => [project.id, row.group]),
+    [["six", "ready"], ...ids.slice(0, 4).map((id) => [id, "failed"])],
+  );
+});
+
 // Why: silence keeps the last answer, also after another page was open.
 test("a project's last board outlives its page and a silence", async () => {
   const clock = fakeClock();

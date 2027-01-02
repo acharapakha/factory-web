@@ -278,6 +278,12 @@ export function summary(board: Board, now: number, fresh: boolean, oldest = fals
 
 export type Summary = ReturnType<typeof summary>;
 
+/** Tickets that can start next come before earlier attempts, so that a short preview always names one. */
+export function readyFirst<T>(entries: readonly T[], rowOf: (entry: T) => LaneRow): T[] {
+  const later = (entry: T) => !["ready", "was_ready"].includes(rowOf(entry).group);
+  return entries.toSorted((a, b) => Number(later(a)) - Number(later(b)));
+}
+
 /** Canonical groups and counts shared with Board and List. */
 export function overviewGroups(
   board: Board,
@@ -291,8 +297,7 @@ export function overviewGroups(
   const of = (lane: LaneRow["lane"]) => rows.filter((r) => r.lane === lane);
   const attention = of("attention");
   const progress = of("progress");
-  const isReady = (r: LaneRow) => r.group === "ready" || r.group === "was_ready";
-  const nextUp = of("queue").toSorted((a, b) => Number(!isReady(a)) - Number(!isReady(b)));
+  const nextUp = readyFirst(of("queue"), (r) => r);
   const blocked = of("blocked");
   const takenOver = of("taken_over");
   const done = all.delivered;

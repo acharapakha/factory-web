@@ -16,7 +16,7 @@ import { isLate, lostParts } from "../../silence.ts";
 import { isRefusal } from "../../source.ts";
 import { isFresh } from "../../view.ts";
 import { FULL_PLACES_NOTICE } from "../board/model.ts";
-import { COMING, OVERVIEW_LIMIT, overviewGroups, summary } from "../overview/summary.ts";
+import { COMING, OVERVIEW_LIMIT, overviewGroups, readyFirst, summary } from "../overview/summary.ts";
 
 export interface Answer {
   /** The last one that arrived. */
@@ -241,7 +241,7 @@ export function together(
         groups[key].map((row): ProjectLaneRow => ({ project, row, rows: groups.rows })),
       ),
     );
-  const nextUpAll = rowsOf("nextUp");
+  const nextUpAll = readyFirst(rowsOf("nextUp"), ({ row }) => row);
   const blockedAll = rowsOf("blocked");
   const takenOverAll = rowsOf("takenOver");
   const doneAll = rowsOf("done");
