@@ -359,12 +359,45 @@
   box-shadow: 0 -3px 0 -1px var(--purple);
 }
 .week {
+  position: relative;
   margin-top: 24px;
   padding: 12px 16px;
-  gap: 8px 20px;
 }
 .week:hover {
   background: var(--soft);
+}
+.week > .row {
+  gap: 8px 20px;
+}
+.week > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.week > a:focus-visible {
+  outline: none;
+}
+.week:has(> a:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.week details,
+.week time {
+  position: relative;
+  z-index: 1;
+}
+.week details {
+  width: fit-content;
+  font-size: var(--text-xs);
+  line-height: var(--line-xs);
+}
+.week summary {
+  cursor: pointer;
+  color: var(--purple);
+  font-weight: var(--medium);
+}
+.week details p {
+  margin-top: 4px;
 }
 
 /* The longest text has two lines. They have their place while the costs are read. */
@@ -406,9 +439,15 @@
   justify-items: start;
   text-align: left;
 }
+.week:has(details) .cost {
+  min-height: 2lh;
+}
 @media (max-width: 760px) {
   .week .cost {
     min-height: 4lh;
+  }
+  .week:has(details) .cost {
+    min-height: 3lh;
   }
 }
 .pending {

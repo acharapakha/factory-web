@@ -34,6 +34,17 @@ export function WeekNumbers({ state: { numbers, now } }: { state: BoardSnapshot 
   );
 }
 
+export function WeekGaps({ state: { numbers } }: { state: BoardSnapshot }) {
+  const answer = numbers.state === "read" ? numbers.numbers : undefined;
+  const gaps = useMemo(() => answer && weekFigures(answer).gaps, [answer]);
+  return gaps ? (
+    <details>
+      <summary>Some attempts are excluded</summary>
+      <p>{gaps}</p>
+    </details>
+  ) : null;
+}
+
 /** Reasons for partial numbers stand last, so nothing moves when they arrive. */
 export function CostNote({ state: { numbers, now }, itemIds }: { state: BoardSnapshot; itemIds: readonly string[] }) {
   const answer = numbers.state === "read" ? numbers.numbers : undefined;
@@ -43,7 +54,6 @@ export function CostNote({ state: { numbers, now }, itemIds }: { state: BoardSna
     ? [
         rows && numbersAreOld(numbers, now) && "Costs out of date",
         (rows || week?.atMost) && costNote(answer, itemIds, week?.atMost),
-        week?.gaps && `7 days · ${week.gaps}`,
       ].filter(Boolean)
     : rows && numbers.state === "unreadable" && ["Can’t read prices"];
   return text && text.length > 0 ? <p className="muted small">{text.join(" · ")}</p> : null;

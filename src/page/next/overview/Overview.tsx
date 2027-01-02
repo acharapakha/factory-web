@@ -18,6 +18,7 @@ const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.t
 const Results = lazy(async () => ({ default: (await import("../ui/Results.tsx")).Results }));
 const Costs = lazy(() => import("./Costs.tsx"));
 const WeekNumbers = lazy(async () => ({ default: (await import("./Costs.tsx")).WeekNumbers }));
+const WeekGaps = lazy(async () => ({ default: (await import("./Costs.tsx")).WeekGaps }));
 const CostNote = lazy(async () => ({ default: (await import("./Costs.tsx")).CostNote }));
 const Manual = lazy(() => import("./Manual.tsx"));
 function peek(base: ListRoute, name: string, request?: number) {
@@ -359,18 +360,23 @@ export function Overview({
               {attempts(unknown)}
             </>
           )}
-          <a className="row wrap surface week" href="#analytics?range=7&interval=day">
-            <strong>7 days</strong>
-            <span className="grow" />
-            <span className="purple">
-              Analytics <Icon name="arrow" size={14} />
-            </span>
-            <span className="cost">
-              <Suspense fallback={<Skeleton />}>
-                <WeekNumbers state={state} />
-              </Suspense>
-            </span>
-          </a>
+          <div className="surface week">
+            <a className="row wrap" href="#analytics?range=7&interval=day">
+              <strong>7 days</strong>
+              <span className="grow" />
+              <span className="purple">
+                Analytics <Icon name="arrow" size={14} />
+              </span>
+              <span className="cost">
+                <Suspense fallback={<Skeleton />}>
+                  <WeekNumbers state={state} />
+                </Suspense>
+              </span>
+            </a>
+            <Suspense>
+              <WeekGaps state={state} />
+            </Suspense>
+          </div>
           {data.failed.length > 0 && (
             <>
               <Section title="Failed today" />
