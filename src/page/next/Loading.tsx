@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { laneOrder } from "../lanes.ts";
 import type { Tab } from "../routes.ts";
 import { names } from "./board/model.ts";
@@ -6,19 +7,17 @@ import { Section } from "./overview/Section.tsx";
 import { Skeleton } from "./ui/Skeleton.tsx";
 import "./board/board.css";
 
+const SettingsLoading = lazy(() =>
+  import("./settings/SettingsLoading.tsx").then((page) => ({ default: page.SettingsLoading })),
+);
+
 // The same outline while waiting for the board and while opening a lazy page.
 export function LoadingPage({ page: { page, choices, section } }: { page: ListRoute }) {
   if (page === "settings")
     return section === "project" ? (
-      <div className="stack">
-        <Skeleton shape="bars" count={6} />
-        {["Setup", "Tracker", "Starts"].map((title) => (
-          <section className="surface pad stack" key={title}>
-            <h2>{title}</h2>
-            <Skeleton shape="bars" count={3} />
-          </section>
-        ))}
-      </div>
+      <Suspense>
+        <SettingsLoading />
+      </Suspense>
     ) : (
       <>
         <Section title="Appearance" />

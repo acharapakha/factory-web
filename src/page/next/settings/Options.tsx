@@ -1,8 +1,8 @@
 import { reasonText } from "@acharapakha/factory-client/words";
 import {
   type ChangeEvent,
-  type ComponentProps,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
   useLayoutEffect,
   useRef,
@@ -20,10 +20,11 @@ import { clock } from "../../view.ts";
 import { guardSettingsNavigation } from "../opened.ts";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { Skeleton } from "../ui/Skeleton.tsx";
 import { Environment, type EnvironmentDraft, environmentValues, STEPS } from "./Environment.tsx";
-import { settingsRefusal, settingsRefusalText, undatedChange } from "./facts.ts";
+import { policy, settingsRefusal, settingsRefusalText, undatedChange, workTypeName, workTypes } from "./facts.ts";
+import { Choice, FoldTitle, jump, Line, usePhone } from "./Line.tsx";
 import { Models, selectedModels } from "./Models.tsx";
+import { CardsLoading, TIMING } from "./SettingsLoading.tsx";
 import { EarlierAttempt } from "./Status.tsx";
 
 function protectSettings(sections: string) {
@@ -49,36 +50,17 @@ function protectSettings(sections: string) {
   };
 }
 
-const FIELD_LABELS = { linearTeams: "Tracker teams", workType: "Work type" };
-type ProjectField = keyof typeof FIELD_LABELS;
-const IDS = ["workType"] as const;
-// Match the server's ID check so a malformed value can be explained at the field before sending.
-const SETTING_ID = /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,127}$/;
-
-function SettingInput({
-  field,
-  problem,
-  ...props
-}: ComponentProps<"input"> & { field: ProjectField; problem: string | undefined }) {
-  const errorId = `${field}-error`;
-  const description = [props["aria-describedby"], problem && errorId].filter(Boolean).join(" ");
-  return (
-    <div className="stack">
-      <input
-        {...props}
-        name={field}
-        aria-label={FIELD_LABELS[field]}
-        aria-invalid={!!problem}
-        aria-describedby={description || undefined}
-      />
-      {problem && (
-        <span className="small red" id={errorId} role="alert">
-          {problem}
-        </span>
-      )}
-    </div>
-  );
+interface TrackerDraft {
+  readonly teams?: readonly string[];
+  readonly workType?: string;
 }
+/** Ctrl or Cmd + Enter presses the card's own Save, so a locked Save stays locked. */
+function saveByKey(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.repeat) return;
+  event.preventDefault();
+  event.currentTarget.querySelector<HTMLElement>("button[type=submit]")?.click();
+}
+const teamId = (index: number) => (index ? `linearTeams-${index}` : "linearTeams");
 
 function refusal(code: string, recovery?: string) {
   const why = recovery && reasonText(recovery);
@@ -120,7 +102,6 @@ interface Props {
   projectId: string;
   loading: boolean;
   trackerFacts: ReactNode;
-  startFacts: ReactNode;
   board: Board | undefined;
   rows: readonly ProjectRow[];
   row: ProjectRow | undefined;
@@ -138,7 +119,6 @@ export function Options({
   projectId,
   loading,
   trackerFacts,
-  startFacts,
   board,
   rows,
   row,
@@ -154,7 +134,9 @@ export function Options({
   const [admissionError, setAdmissionError] = useState("");
   const [projectError, setProjectError] = useState("");
   const [environmentError, setEnvironmentError] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<ProjectField, string>>>({});
+  const [teamError, setTeamError] = useState<{ index: number; text: string }>();
+  const phone = usePhone();
+  const [unfolded, setUnfolded] = useState<{ starts?: boolean; tracker?: boolean }>({});
   const [picked, setPicked] = useState<ModelSelection>();
   const [lastCatalog, setLastCatalog] = useState<ProjectRow["modelChoices"]>();
   const [attemptSection, setSection] = useState<"models" | "environment" | "tracker">();
@@ -162,7 +144,7 @@ export function Options({
   const submittedSection = useRef<typeof section>(undefined);
   const [open, setOpen] = useState(false);
   const [startsDraft, setStartsDraft] = useState<{ mode: string; maxOpen: string }>();
-  const [draft, setDraft] = useState<Partial<Record<ProjectField, string>>>({});
+  const [draft, setDraft] = useState<TrackerDraft>({});
   const [environmentDraft, setEnvironmentDraft] = useState<EnvironmentDraft>({});
   const [last, remember] = useState<{
     admission: Board["admission"];
@@ -244,11 +226,11 @@ export function Options({
     if (savedAdmission) setStartsDraft(undefined);
   }, [savedCommand, savedAdmission]);
 
-  function save(action: SettingsAction, savedLabel?: string) {
+  function save(action: SettingsAction, form: HTMLFormElement | null, savedLabel?: string) {
     if (busy || changing) return;
     setAdmissionError("");
     setProjectError("");
-    setFieldErrors({});
+    setTeamError(undefined);
     setEnvironmentError(false);
     let previous: ProjectRow | undefined;
     if (action.kind === "change_project") {
@@ -266,6 +248,8 @@ export function Options({
       submittedSection.current =
         action.modelSelection !== undefined ? "models" : action.environment ? "environment" : "tracker";
     }
+    // The fields are locked until the answer. Save keeps the keyboard in this card.
+    form?.querySelector<HTMLElement>("button[type=submit]")?.focus({ preventScroll: true });
     void projects.saveSettings(action, previous, savedLabel, onSaved);
     return true;
   }
@@ -281,8 +265,7 @@ export function Options({
       event.currentTarget.querySelector<HTMLElement>("[name=maxOpen]")?.focus();
       return;
     }
-    event.currentTarget.querySelector<HTMLElement>("button[type=submit]")?.focus({ preventScroll: true });
-    save({ kind: "set_admission", projectId, mode, maxOpen });
+    save({ kind: "set_admission", projectId, mode, maxOpen }, event.currentTarget);
   }
 
   function changeStarts(event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
@@ -315,6 +298,7 @@ export function Options({
     }
     save(
       { kind: "change_project", projectId, revision, modelSelection: selection.length ? selection : null },
+      event.currentTarget,
       "Model selection saved.",
     );
   }
@@ -323,22 +307,20 @@ export function Options({
     event.preventDefault();
     if (disableChange || held || !editable || !revision) return;
     setSection(target);
-    const teams = target === "tracker" ? draft.linearTeams?.trim() : undefined;
-    const linearTeams = teams ? teams.split(",").map((team) => team.trim()) : undefined;
-    const workType = target === "tracker" ? draft.workType?.trim() : undefined;
-    const ids = { workType };
-    const errors: Partial<Record<ProjectField, string>> = {};
-    for (const field of IDS) {
-      if (ids[field] && !SETTING_ID.test(ids[field])) {
-        errors[field] =
-          "Use 1 to 128 characters. Start with a letter or digit and use only letters, digits, or . _ : ~ -";
+    const linearTeams = target === "tracker" ? draft.teams?.map((team) => team.trim()) : undefined;
+    const workType = target === "tracker" ? draft.workType : undefined;
+    if (linearTeams) {
+      const empty = linearTeams.indexOf("");
+      const index = empty < 0 ? linearTeams.findIndex((team, at) => linearTeams.indexOf(team) < at) : empty;
+      if (index >= 0) {
+        setProjectError("");
+        setTeamError({
+          index,
+          text: empty < 0 ? "This team is already in the list." : "Enter a team name or remove this line.",
+        });
+        document.getElementById(teamId(index))?.focus();
+        return;
       }
-    }
-    if (
-      linearTeams &&
-      (linearTeams.length > 20 || linearTeams.some((team) => !team) || new Set(linearTeams).size !== linearTeams.length)
-    ) {
-      errors.linearTeams = "Enter up to 20 distinct team names or keys, separated by commas.";
     }
     let replacement: string | undefined;
     if (target === "environment" && environmentDirty) {
@@ -383,14 +365,7 @@ export function Options({
         return;
       }
     }
-    if (Object.keys(errors).length || (!teams && !workType && !replacement)) {
-      setFieldErrors(errors);
-      const first = Object.keys(errors)[0];
-      setProjectError(first ? "" : "Empty fields keep their current settings. Enter a new value to save.");
-      const field = first && event.currentTarget.elements.namedItem(first);
-      if (field instanceof HTMLElement) field.focus();
-      return;
-    }
+    if (!linearTeams && !workType && !replacement) return;
     save(
       {
         kind: "change_project",
@@ -400,21 +375,25 @@ export function Options({
         ...(workType && { workType }),
         ...(replacement && { environment: replacement }),
       },
+      event.currentTarget,
       replacement ? "Environment settings saved." : undefined,
     );
   }
 
-  function approveSetup() {
-    const proposal = current?.proposedInstructions;
-    if (!proposal || !revision || !editable || disableChange || held || environmentDirty || environmentReadFailed)
-      return;
+  function approveSetup(proposal: string) {
+    if (!revision || !editable || disableChange || held || environmentDirty || environmentReadFailed) return;
     const environment = JSON.stringify({ approveSetup: proposal });
     if (new TextEncoder().encode(JSON.stringify(environment)).length > 112 * 1024) {
       setProjectError("The proposed setup is too large to approve from the board. Approve it in the factory terminal.");
       return;
     }
     setSection("environment");
-    save({ kind: "change_project", projectId, revision, environment }, "Setup approved.");
+    const form = document.querySelector<HTMLFormElement>("#project-options");
+    save({ kind: "change_project", projectId, revision, environment }, form, "Setup approved.");
+    // The question gives the keyboard back to its button, which is locked or gone by then.
+    requestAnimationFrame(() =>
+      form?.querySelector<HTMLElement>("button[type=submit]")?.focus({ preventScroll: true }),
+    );
   }
 
   const admissionDisabled = !fresh || busy || changing;
@@ -435,63 +414,121 @@ export function Options({
               ? "Saved · The factory restarts the project when tickets finish."
               : changeStatus;
   const admissionResult = admissionError
-    ? "Check Concurrent tickets."
+    ? "Check Open ticket limit."
     : request?.kind === "set_admission"
       ? result
       : undefined;
-  const problems = { ...fieldErrors };
-  if (!projectError && !Object.keys(problems).length && refused?.problem) {
-    switch (refused.problem.code) {
-      case "team_not_found":
-      case "team_ambiguous":
-      case "team_in_use":
-        problems.linearTeams = settingsRefusalText(refused);
-        break;
-    }
+  const reportedTeams = row?.settings?.teams?.current.map(({ id, name }) => name ?? id);
+  const currentTeams = reportedTeams ?? row?.settings?.allowedTeamIds.current.value ?? [""];
+  const teams = draft.teams ?? currentTeams;
+  // The factory has no list of the tracker's teams. These are the ones that it named for this project.
+  const knownTeams = [
+    ...new Set([
+      ...(reportedTeams ?? []),
+      ...(row?.settings?.teams?.next ?? []).map(({ id, name }) => name ?? id),
+      ...(row?.linearTeam ? [row.linearTeam] : []),
+    ]),
+  ].filter((team) => !teams.includes(team));
+  const settings = row?.settings;
+  /** Values of the project file that differ from those in use. */
+  const inFile = [
+    (settings?.teams?.next?.map(({ id, name }) => name ?? id) ?? settings?.allowedTeamIds.next)?.join(", "),
+    settings?.workType.next && workTypeName(settings.workType.next),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  function setTeams(next: readonly string[]) {
+    const { teams: _, ...rest } = draft;
+    setTeamError(undefined);
+    setDraft(JSON.stringify(next) === JSON.stringify(currentTeams) ? rest : { ...rest, teams: next });
   }
-
-  function draftInput(field: ProjectField, initial = "") {
-    return {
-      value: draft[field] ?? initial,
-      onChange: (event: ChangeEvent<HTMLInputElement>) => {
-        const { value } = event.currentTarget;
-        setDraft((draft) => ({ ...draft, [field]: value }));
-      },
-    };
+  const currentWork = row?.settings?.workType.current.value ?? "";
+  const work = draft.workType ?? currentWork;
+  function setWork(next: string) {
+    const { workType: _, ...rest } = draft;
+    setDraft(next === currentWork ? rest : { ...rest, workType: next });
   }
+  const refusedTeam =
+    !projectError &&
+    !teamError &&
+    refused?.problem &&
+    ["team_not_found", "team_ambiguous", "team_in_use"].includes(refused.problem.code);
+  const named = teams.findIndex((team) => team.trim() === refused?.problem?.subject);
+  const added = teams.findIndex((team) => !currentTeams.includes(team));
+  const teamProblem =
+    teamError ?? (refusedTeam && { index: Math.max(0, named < 0 ? added : named), text: settingsRefusalText(refused) });
 
-  const refusedField = refused && problems.linearTeams ? "linearTeams" : undefined;
+  // A card with an answer of its own never hides it in its fold.
+  const answered = {
+    starts: !!admissionResult,
+    tracker: !!refusedTeam || (section === "tracker" && !!projectRequest),
+  };
+  for (const card of ["starts", "tracker"] as const)
+    if (answered[card] && unfolded[card] === undefined) setUnfolded({ ...unfolded, [card]: true });
+  // An answer can arrive after its card was folded. A refusal opens the card again.
+  const refusedNow = outcome?.state === "refused" || !!refused;
+  // An earlier refusal of the other card stays where it is.
+  const startsRequest = request?.kind === "set_admission";
+  const refusedCard = startsRequest
+    ? outcome?.state === "refused"
+      ? "starts"
+      : undefined
+    : refusedTeam || (section === "tracker" && projectRequest && refusedNow)
+      ? "tracker"
+      : undefined;
+  // A refused field takes the keyboard itself. Any other refusal is read in the card's footer.
+  const readFooter = refusedCard === "starts" || !refusedTeam;
   useLayoutEffect(() => {
-    if (refusedField && !disableChange) document.getElementById(refusedField)?.focus();
-  }, [refusedField, disableChange]);
+    if (!refusedCard) return;
+    const card = document.getElementById(refusedCard === "starts" ? "ticket-starts" : "tracker-work");
+    const folded = card?.querySelector('.settingsFold > [aria-expanded="false"]');
+    setUnfolded((cards) => ({ ...cards, [refusedCard]: true }));
+    if (folded && readFooter)
+      requestAnimationFrame(() => card?.querySelector<HTMLElement>(".settingsMessage")?.focus());
+  }, [refusedCard, readFooter]);
+  const refusedField = refusedTeam ? teamId(teamProblem ? teamProblem.index : 0) : undefined;
+  const startsOpen = !phone || !!unfolded.starts;
+  const trackerOpen = !phone || !!unfolded.tracker;
+  useLayoutEffect(() => {
+    if (refusedField && !startsRequest && trackerOpen && !disableChange) document.getElementById(refusedField)?.focus();
+  }, [refusedField, startsRequest, trackerOpen, disableChange]);
+  // A card that was saved here shows its own refusal. After a reload, the reason tells which card it was.
   const modelProblem =
+    (!section || section === "models") &&
     refused?.problem &&
     (refused.problem.missingRoles || ["provider_unavailable", "custom_profiles"].includes(refused.problem.code));
+  const ownModelError = section === "models" ? projectError : "";
+  const modelRefused =
+    !ownModelError && ((section === "models" && outcome?.state === "refused" && projectRequest) || !!modelProblem);
   const modelError =
-    (section === "models" && projectError) ||
-    ((section === "models" && outcome?.state === "refused" && projectRequest) || modelProblem
-      ? [
-          result,
-          refused?.problem?.missingRoles?.length && `Choose a model for ${refused.problem.missingRoles.join(", ")}.`,
-        ]
-          .filter(Boolean)
-          .join(" ")
-      : undefined);
+    ownModelError ||
+    (modelRefused &&
+      [
+        startsRequest ? changeStatus : result,
+        refused?.problem?.missingRoles?.length && `Choose a model for ${refused.problem.missingRoles.join(", ")}.`,
+      ]
+        .filter(Boolean)
+        .join(" "));
   const modelStatus = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (modelError) modelStatus.current?.focus();
   }, [modelError]);
 
-  function footer(title: string, timing: string, message: ReactNode, disabled: boolean, discard?: () => void) {
+  const heldReason = held ? (count ? "Finish open tickets before saving." : "Open ticket count unknown.") : undefined;
+  function footer(title: string, message: ReactNode, disabled: boolean, discard?: () => void, tickets?: boolean) {
     return (
       <footer className="settingsFooter">
-        <p className="small">{timing}</p>
         <div className="settingsSave">
-          <div className="settingsMessage" role="status">
+          <div className="settingsMessage small" role="status" tabIndex={-1}>
             {message}
           </div>
+          {tickets && !!count && (
+            <button type="button" className="plain settingsTickets" onClick={() => setOpen(true)}>
+              View {count} open {count === 1 ? "ticket" : "tickets"}
+            </button>
+          )}
           {discard && (
-            <button type="button" disabled={!!busy} onClick={discard}>
+            <button type="button" className="plain" disabled={!!busy} onClick={discard}>
               Discard
             </button>
           )}
@@ -502,191 +539,199 @@ export function Options({
       </footer>
     );
   }
-
-  const heldMessage =
-    held &&
-    (count ? (
-      <span>
-        Finish open tickets before saving.{" "}
-        <button type="button" onClick={() => setOpen(true)}>
-          View {count} open {count === 1 ? "ticket" : "tickets"}
-        </button>
-      </span>
-    ) : (
-      <span>Open ticket count unknown.</span>
-    ));
-  const status = (target: typeof section, dirty: boolean) => (
-    <>
-      {target !== "models" && heldMessage}
-      {section === target &&
-        (target !== "models" || !modelError) &&
-        (projectError ||
-          (projectRequest &&
-            result &&
-            (outcome?.state === "refused" || refused ? (
-              <span>
-                <strong>Couldn’t save. </strong>
-                {result}
-              </span>
-            ) : (
-              <span>{result}</span>
-            ))) ||
-          undefined)}
-      {dirty && <span>Unsaved changes</span>}
-    </>
+  const failed = (text: ReactNode) => (
+    <span className="red">
+      <strong>Couldn’t save. </strong>
+      {text}
+    </span>
   );
+  const unsaved = (text = "Unsaved changes") => <span className="orange">{text}</span>;
+  const answer = (text: ReactNode, good: boolean) => <span className={good ? "green" : undefined}>{text}</span>;
+  /** One line at a time: what went wrong, what was saved, what waits, or when a change applies. */
+  function status(target: NonNullable<typeof section>, dirty: boolean, timing: string) {
+    if (section === target) {
+      if (projectError) return <span className="red">{projectError}</span>;
+      if (projectRequest && result) {
+        if (outcome?.state === "refused" || refused) return failed(refusedTeam ? "Check the teams." : result);
+        if (!saved || !dirty) return answer(result, !!saved);
+      }
+    }
+    if (heldReason && target !== "models")
+      return dirty ? unsaved(count ? "Unsaved · Finish open tickets to save." : `Unsaved · ${heldReason}`) : heldReason;
+    if (!dirty) return timing;
+    return unsaved(target === "environment" && warnAboutSetup ? "Unsaved · Approval needed" : undefined);
+  }
   const cannotChange = !editable || disableChange;
-  if (loading)
-    return (
-      <div className="settingsLoading stack" role="status" aria-label="Loading project settings">
-        {[
-          ["models", "Models and effort"],
-          ["ticket-starts", "Ticket starts"],
-          ["project-options", "Environment"],
-          ["tracker-work", "Tracker and work"],
-        ].map(([id, title]) => (
-          <section className="surface settingsCard" id={id} key={id} aria-hidden="true">
-            <h2>{title}</h2>
-            <div className="setting settingGrid">
-              <Skeleton />
-              <Skeleton shape="control" />
-            </div>
-            <div className="setting settingGrid">
-              <Skeleton />
-              <Skeleton shape="control" />
-            </div>
-            <footer className="settingsFooter">
-              <p className="small">
-                <Skeleton />
-              </p>
-              <div className="settingsSave">
-                <div className="settingsMessage" />
-                <Skeleton shape="control" />
-              </div>
-            </footer>
-          </section>
-        ))}
-      </div>
-    );
+  const [cards] = useState({ models: baseline.length || undefined, teams: reportedTeams?.length });
+  if (loading) return <CardsLoading models={cards.models} teams={cards.teams} />;
   return (
     <>
-      <form className="surface settingsCard" id="models" onSubmit={saveModels}>
-        <h2>Models and effort</h2>
-        <div className="settingStatus small" id="model-list-status" role="status" tabIndex={-1} ref={modelStatus}>
-          {modelError ||
-            (!catalog
-              ? "Models couldn’t be read. The current model settings are kept."
-              : catalog.checkedAt
-                ? `Checked at ${clock(catalog.checkedAt)}`
-                : "Model check time unknown.")}
-        </div>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep the scroll region keyboard-accessible when its controls are disabled */}
-        <section className="settingsModelContent" aria-label="Model choices" tabIndex={0}>
+      <form className="surface settingsCard" id="models" onKeyDown={saveByKey} onSubmit={saveModels}>
+        <h2 tabIndex={-1}>
+          Models and effort
+          {catalog?.checkedAt && <span className="small">Checked at {clock(catalog.checkedAt)}</span>}
+        </h2>
+        <div className="settingsFields">
           <Models
             catalog={catalog}
             selection={selection}
             current={waiting ? selectedModels(catalog, false) : undefined}
             legacy={lead}
             disabled={cannotChange || !catalog}
-            problem={modelError}
             change={(next) => {
               if (section === "models") setProjectError("");
               setPicked(next);
             }}
           />
-        </section>
+        </div>
         {footer(
           "Save models and effort",
-          count
-            ? "On save, the factory restarts the project when open tickets finish."
-            : "On save, the factory restarts the project for the next ticket.",
-          status("models", modelsDirty),
+          modelError ? (
+            <div className="red" tabIndex={-1} ref={modelStatus}>
+              {modelRefused && <strong>Couldn’t save. </strong>}
+              <span>{modelError}</span>
+            </div>
+          ) : (
+            status(
+              "models",
+              modelsDirty,
+              count ? "On save, the factory restarts the project when open tickets finish." : TIMING.models,
+            )
+          ),
           cannotChange || !catalog || !modelsDirty,
-          modelsDirty ? () => setPicked(undefined) : undefined,
-        )}
-      </form>
-      <form className="surface settingsCard" id="ticket-starts" onSubmit={saveAdmission} noValidate>
-        <h2>Ticket starts</h2>
-        <label className="setting settingGrid">
-          <strong>Automatic start</strong>
-          <span className="settingsField">
-            <select
-              name="mode"
-              aria-label="Automatic start"
-              value={startsDraft?.mode ?? admission?.mode ?? ""}
-              onChange={changeStarts}
-              disabled={!canSet || admissionDisabled}
-            >
-              {!admission && <option value="">Unknown</option>}
-              <option value="auto">Automatic</option>
-              <option value="manual">Manual</option>
-            </select>
-            <span className="small">Ready tickets start when a place opens in Automatic mode.</span>
-          </span>
-        </label>
-        <label className="setting settingGrid">
-          <strong>Concurrent tickets</strong>
-          <span className="settingsField">
-            <input
-              name="maxOpen"
-              aria-label="Concurrent tickets"
-              type="number"
-              value={startsDraft?.maxOpen ?? admission?.maxOpen ?? ""}
-              onChange={changeStarts}
-              disabled={!canSet || admissionDisabled}
-              aria-invalid={!!admissionError}
-              aria-describedby={admissionError ? "places-error" : undefined}
-            />
-            <span className="small">Includes tickets waiting for review.</span>
-            {admissionError && (
-              <span id="places-error" className="small red" role="alert">
-                {admissionError}
-              </span>
-            )}
-          </span>
-        </label>
-        {startFacts}
-        {footer(
-          "Save start policy",
-          "Applies the next time a ticket starts. The factory applies it on save.",
-          admissionResult || (startsDirty && "Unsaved changes"),
-          !canSet || admissionDisabled || !startsDirty,
-          startsDirty
+          modelsDirty
             ? () => {
-                setStartsDraft(undefined);
-                setAdmissionError("");
+                if (section === "models") setProjectError("");
+                setPicked(undefined);
               }
             : undefined,
         )}
       </form>
       <form
         className="surface settingsCard"
+        id="ticket-starts"
+        onKeyDown={saveByKey}
+        onSubmit={saveAdmission}
+        noValidate
+      >
+        {phone ? (
+          <FoldTitle
+            title="Ticket starts"
+            summary={
+              startsDirty
+                ? "Unsaved changes"
+                : admission
+                  ? `${policy(admission)} · Limit ${admission.maxOpen}`
+                  : "Unknown"
+            }
+            open={startsOpen}
+            controls="ticket-starts-fields"
+            toggle={() => setUnfolded({ ...unfolded, starts: !startsOpen })}
+          />
+        ) : (
+          <h2 tabIndex={-1}>Ticket starts</h2>
+        )}
+        <div id="ticket-starts-fields" hidden={!startsOpen}>
+          <div className="settingsFields">
+            <Line label="Start mode" htmlFor="start-mode">
+              <Choice
+                id="start-mode"
+                name="mode"
+                aria-describedby="start-mode-help"
+                value={startsDraft?.mode ?? admission?.mode ?? ""}
+                onChange={changeStarts}
+                disabled={!canSet || admissionDisabled}
+              >
+                {!admission && <option value="">Unknown</option>}
+                <option value="auto">Automatic</option>
+                <option value="manual">Manual</option>
+              </Choice>
+              <p className="small" id="start-mode-help">
+                {(startsDraft?.mode ?? admission?.mode) === "manual"
+                  ? "You start each ready ticket on the board."
+                  : "Ready tickets start when a place opens."}
+              </p>
+            </Line>
+            <Line label="Open ticket limit" htmlFor="open-limit">
+              <input
+                id="open-limit"
+                name="maxOpen"
+                type="number"
+                value={startsDraft?.maxOpen ?? admission?.maxOpen ?? ""}
+                onChange={changeStarts}
+                disabled={!canSet || admissionDisabled}
+                aria-invalid={!!admissionError}
+                aria-describedby={admissionError ? "places-error" : "open-limit-help"}
+              />
+              {admissionError && (
+                <span id="places-error" className="small red" role="alert">
+                  {admissionError}
+                </span>
+              )}
+              <p className="small" id="open-limit-help">
+                {current?.run === "machine"
+                  ? "Only one ticket can run directly on this Mac."
+                  : "Includes tickets waiting for review."}
+              </p>
+            </Line>
+          </div>
+          {footer(
+            "Save start policy",
+            admissionError || (request?.kind === "set_admission" && outcome?.state === "refused") ? (
+              <span className="red">{admissionResult}</span>
+            ) : startsDirty && (outcome?.state === "done" || !admissionResult) ? (
+              unsaved()
+            ) : admissionResult ? (
+              answer(admissionResult, outcome?.state === "done")
+            ) : (
+              TIMING.starts
+            ),
+            !canSet || admissionDisabled || !startsDirty,
+            startsDirty
+              ? () => {
+                  setStartsDraft(undefined);
+                  setAdmissionError("");
+                }
+              : undefined,
+          )}
+        </div>
+      </form>
+      <form
+        className="surface settingsCard"
         id="project-options"
+        onKeyDown={saveByKey}
         onSubmit={(event) => saveProject(event, "environment")}
       >
-        <h2>Environment</h2>
-        <Environment
-          current={current}
-          build={environmentBuild}
-          values={values}
-          disabled={cannotChange || environmentReadFailed}
-          canChange={!!canChange}
-          readFailed={environmentReadFailed}
-          invalidSource={environmentError}
-          approveSetup={approveSetup}
-          approvalBlocked={held || environmentDirty}
-          change={(field, value) => {
-            if (field === "source" || field === values.source) setEnvironmentError(false);
-            setEnvironmentDraft((draft) => ({ ...draft, [field]: value }));
-          }}
-        />
+        <h2 tabIndex={-1}>Environment</h2>
+        <div className="settingsFields">
+          <Environment
+            name={row?.name ?? "this project"}
+            current={current}
+            build={environmentBuild}
+            values={values}
+            disabled={cannotChange || environmentReadFailed}
+            canChange={!!canChange}
+            readFailed={environmentReadFailed}
+            invalidSource={environmentError}
+            approveSetup={approveSetup}
+            approvalBlocked={
+              environmentDirty
+                ? "Discard your edits to approve the saved request."
+                : count
+                  ? "Finish open tickets before approving."
+                  : held
+                    ? "Open ticket count unknown."
+                    : undefined
+            }
+            change={(field, value) => {
+              if (field === "source" || field === values.source) setEnvironmentError(false);
+              setEnvironmentDraft((draft) => ({ ...draft, [field]: value }));
+            }}
+          />
+        </div>
         {footer(
           "Save environment",
-          "For the next ticket. The factory restarts the project automatically.",
-          <>
-            {status("environment", environmentDirty)}
-            {warnAboutSetup && <span>New tickets wait for your approval.</span>}
-          </>,
+          status("environment", environmentDirty, TIMING.project),
           cannotChange || held || current === undefined || environmentReadFailed || !environmentDirty,
           environmentDirty
             ? () => {
@@ -694,79 +739,191 @@ export function Options({
                 setEnvironmentError(false);
               }
             : undefined,
+          true,
         )}
       </form>
-      <form className="surface settingsCard" id="tracker-work" onSubmit={(event) => saveProject(event, "tracker")}>
-        <h2>Tracker and work</h2>
-        {(["linearTeams", "workType"] as const).map((field) => {
-          const value =
-            field === "linearTeams"
-              ? (row?.settings?.teams?.current.map(({ id, name }) => name ?? id).join(", ") ??
-                row?.settings?.allowedTeamIds.current.value.join(", "))
-              : row?.settings?.workType.current.value;
-          return (
-            <div className="setting settingGrid" key={field}>
-              <label htmlFor={field}>
-                <strong>{FIELD_LABELS[field]}</strong>
-              </label>
-              <div className="settingsField">
-                <SettingInput
-                  field={field}
-                  id={field}
-                  {...draftInput(field, value)}
-                  problem={problems[field]}
-                  aria-describedby={`${field}-help`}
-                  disabled={cannotChange}
-                />
-                <p className="small" id={`${field}-help`}>
-                  {field === "linearTeams"
-                    ? "Enter the full list of teams that supply tickets, separated by commas."
-                    : "Choose the workflow for new tickets using its work type ID."}{" "}
-                  {!value && "Current value unknown."}
-                </p>
-              </div>
-            </div>
-          );
-        })}
-        {trackerFacts}
-        {footer(
-          "Save project settings",
-          "For new tickets. The factory restarts the project automatically.",
-          status("tracker", trackerDirty),
-          cannotChange || held || !trackerDirty,
-          trackerDirty
-            ? () => {
-                setDraft({});
-                setFieldErrors({});
-              }
-            : undefined,
+      <form
+        className="surface settingsCard"
+        id="tracker-work"
+        onKeyDown={saveByKey}
+        onSubmit={(event) => saveProject(event, "tracker")}
+      >
+        {phone ? (
+          <FoldTitle
+            title="Tracker and work"
+            summary={
+              trackerDirty
+                ? "Unsaved changes"
+                : row?.settings
+                  ? `${currentTeams.join(", ")} · ${workTypeName(currentWork)}`
+                  : "Unknown"
+            }
+            open={trackerOpen}
+            controls="tracker-work-fields"
+            toggle={() => setUnfolded({ ...unfolded, tracker: !trackerOpen })}
+          />
+        ) : (
+          <h2 tabIndex={-1}>Tracker and work</h2>
         )}
+        <div id="tracker-work-fields" hidden={!trackerOpen}>
+          <div className="settingsFields">
+            {trackerFacts}
+            {inFile && (
+              <Line label="In the project file">
+                <div className="settingValue">{inFile}</div>
+                <p className="small">Not in use yet. Stop the project, then start it again to use it.</p>
+                <div>
+                  <button type="button" onClick={() => jump(`entry-${projectId}`)}>
+                    Project controls
+                  </button>
+                </div>
+              </Line>
+            )}
+            {teams.map((team, index) => {
+              const id = teamId(index);
+              const problem = teamProblem && teamProblem.index === index ? teamProblem.text : undefined;
+              const note = index
+                ? undefined
+                : row?.settings
+                  ? row.settings.teams?.notice
+                  : "Current teams unknown. Enter every team that supplies tickets.";
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: an edited name keeps its line
+                <Line key={index} label={index ? `Team ${index + 1}` : "Tracker teams"} htmlFor={id}>
+                  <div className="teamFields">
+                    <input
+                      id={id}
+                      value={team}
+                      list="known-teams"
+                      autoComplete="off"
+                      disabled={cannotChange}
+                      aria-invalid={!!problem}
+                      aria-describedby={problem ? "linearTeams-error" : note && "linearTeams-help"}
+                      onChange={(event) => {
+                        const { value } = event.currentTarget;
+                        setTeams(teams.map((old, position) => (position === index ? value : old)));
+                      }}
+                    />
+                    {teams.length > 1 && (
+                      <button
+                        type="button"
+                        className="plain square"
+                        aria-label={`Remove ${team || "empty team"}`}
+                        title={`Remove ${team || "empty team"}`}
+                        disabled={cannotChange}
+                        onClick={() => {
+                          flushSync(() => setTeams(teams.filter((_, position) => position !== index)));
+                          document.getElementById("add-team")?.focus();
+                        }}
+                      >
+                        <Icon name="close" size={17} />
+                      </button>
+                    )}
+                  </div>
+                  {problem && (
+                    <span className="small red" id="linearTeams-error" role="alert">
+                      {problem}
+                    </span>
+                  )}
+                  {note && (
+                    <p className="small" id="linearTeams-help">
+                      {note}
+                    </p>
+                  )}
+                </Line>
+              );
+            })}
+            <datalist id="known-teams">
+              {knownTeams.map((team) => (
+                <option key={team} value={team} />
+              ))}
+            </datalist>
+            <Line>
+              <span className="settingAdd">
+                <Icon name="plus" />
+                <button
+                  type="button"
+                  id="add-team"
+                  disabled={cannotChange || teams.length >= 20}
+                  onClick={() => {
+                    flushSync(() => setTeams([...teams, ""]));
+                    document.getElementById(teamId(teams.length))?.focus();
+                  }}
+                >
+                  Add team
+                </button>
+              </span>
+            </Line>
+            <Line label="Work type" htmlFor="workType">
+              <Choice
+                id="workType"
+                value={work}
+                disabled={cannotChange}
+                aria-describedby="workType-help"
+                onChange={(event) => setWork(event.currentTarget.value)}
+              >
+                {!currentWork && (
+                  <option value="" disabled>
+                    Unknown
+                  </option>
+                )}
+                {workTypes(currentWork, row?.settings?.workType.next, work).map((type) => (
+                  <option key={type} value={type}>
+                    {workTypeName(type)}
+                  </option>
+                ))}
+              </Choice>
+              <p className="small" id="workType-help">
+                Choose whether a second agent reviews changes.
+              </p>
+            </Line>
+          </div>
+          {footer(
+            "Save project settings",
+            teamError ? <span className="red">Check the teams.</span> : status("tracker", trackerDirty, TIMING.project),
+            cannotChange || held || !trackerDirty,
+            trackerDirty
+              ? () => {
+                  setDraft({});
+                  setTeamError(undefined);
+                }
+              : undefined,
+            true,
+          )}
+        </div>
       </form>
       {open && (
         <Dialog title="Open tickets" close={() => setOpen(false)}>
-          <ul>
-            {admission?.activeItemIds.map((id) => {
-              const item = board?.items.find(({ status }) => status.itemId === id);
-              return (
-                <li key={id}>
-                  <a href={`#ticket/${encodeURIComponent(id)}/0`} target="_blank" rel="noopener">
-                    {item?.ticket.title || item?.ticket.key || id}
-                  </a>
-                  {item && <span> · {item.status.status.replaceAll("_", " ")}</span>}
-                </li>
-              );
-            })}
-          </ul>
-          <p>Finish these tickets before saving. Open a ticket in a new tab to keep editing here.</p>
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              document.getElementById("ticket-starts")?.scrollIntoView();
-            }}
-          >
-            Ticket starts
-          </button>
+          <div className="stack">
+            <ul>
+              {admission?.activeItemIds.map((id) => {
+                const item = board?.items.find(({ status }) => status.itemId === id);
+                return (
+                  <li key={id}>
+                    <a href={`#ticket/${encodeURIComponent(id)}/0`} target="_blank" rel="noopener">
+                      {item?.ticket.title || item?.ticket.key || id}
+                    </a>
+                    {item && <span> · {item.status.status.replaceAll("_", " ")}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+            <p>
+              To prevent new starts, set Start mode to Manual and save in Ticket starts. When these tickets finish,
+              return to save your edits. They stay in this tab, and a ticket opens in a new one.
+            </p>
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  jump("ticket-starts");
+                }}
+              >
+                Ticket starts
+              </button>
+            </div>
+          </div>
         </Dialog>
       )}
       {attempt?.earlier && <EarlierAttempt row={attempt.row} />}

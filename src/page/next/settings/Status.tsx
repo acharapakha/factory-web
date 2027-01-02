@@ -69,7 +69,7 @@ export function Pill({
   const label = pending
     ? "Refreshing…"
     : waiting
-      ? "Waiting for setup approval"
+      ? "Waiting for setup"
       : row
         ? words.projectLook(row.state)
         : "State unavailable";

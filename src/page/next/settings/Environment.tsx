@@ -1,5 +1,13 @@
+import { useState } from "react";
 import type { EnvironmentBuild, EnvironmentSettings, ReportedEnvironment } from "../../../environment.ts";
+import { clock } from "../../view.ts";
 import { writeUnseen } from "../../visible-text.ts";
+import { Dialog } from "../ui/controls.tsx";
+import { Icon } from "../ui/Icon.tsx";
+import { Choice, Line } from "./Line.tsx";
+import { TOOLS } from "./SettingsLoading.tsx";
+
+const MACHINE = "Directly on this Mac";
 
 export const SOURCES = ["image", "dockerfile", "devcontainer"] as const;
 export const STEPS = ["install", "build", "test"] as const;
@@ -44,14 +52,44 @@ export function environmentValues(current: EnvironmentSettings | null | undefine
   };
 }
 
-const buildLabels: Record<EnvironmentBuild["state"], string> = {
-  not_built: "Environment has yet to build.",
-  building: "Environment build in progress.",
-  built: "Environment build succeeded.",
-  failed: "Environment build failed.",
+const ADVICE = {
+  tools: "Correct the tools and save again.",
+  source: "Correct the sandbox source and save again.",
+  both: "Correct the tools or the sandbox source and save again.",
+  machine: "Correct the project commands and save again.",
 };
 
+/** What the owner can change after a failed build. */
+export function buildAdvice(current: EnvironmentSettings | null | undefined) {
+  if (current?.run === "machine") return ADVICE.machine;
+  const source = current?.instructions || SOURCES.some((name) => current?.[name]);
+  return current?.tools ? (source ? ADVICE.both : ADVICE.tools) : ADVICE.source;
+}
+
+function buildState(current: ReportedEnvironment | null, build: EnvironmentBuild | undefined) {
+  if (!current) return ["grey", "Nothing set", "New tickets use the factory’s default sandbox."];
+  if (current.proposedInstructions)
+    return [
+      "orange",
+      "Needs approval",
+      `${build?.state === "built" ? "Test passed. " : ""}Review the steps. New tickets wait for your approval.`,
+    ];
+  switch (build?.state) {
+    case "not_built":
+      return ["orange", "Not built yet", "The factory builds and tests it before the next ticket starts."];
+    case "building":
+      return ["orange", "Building", "The factory tests it. Open tickets keep their setup."];
+    case "built":
+      return ["green", "Ready", `Built at ${clock(build.since)}. Open tickets keep their setup.`];
+    case "failed":
+      return ["red", "Build failed", buildAdvice(current)];
+    default:
+      return ["grey", "Unknown", "The factory didn’t report a build."];
+  }
+}
+
 interface Props {
+  name: string;
   current: ReportedEnvironment | null | undefined;
   build: EnvironmentBuild | undefined;
   values: ReturnType<typeof environmentValues>;
@@ -59,12 +97,14 @@ interface Props {
   canChange: boolean;
   readFailed: boolean;
   invalidSource: boolean;
-  approveSetup: () => void;
-  approvalBlocked: boolean;
+  approveSetup: (proposal: string) => void;
+  /** Why the proposed setup can't be approved now. */
+  approvalBlocked: string | undefined;
   change: <K extends keyof EnvironmentDraft>(field: K, value: NonNullable<EnvironmentDraft[K]>) => void;
 }
 
 export function Environment({
+  name: project,
   current,
   build,
   values,
@@ -76,10 +116,11 @@ export function Environment({
   approvalBlocked,
   change,
 }: Props) {
-  function field(name: TextField, rows?: number) {
+  /** The steps that the owner is asked about. Others can take their place while the question is open. */
+  const [asked, ask] = useState<string>();
+  function field(name: TextField, rows?: number, help?: string) {
     const id = `environment-${name}`;
     const error = invalidSource && values.source === name ? sourceErrors[values.source] : undefined;
-    const help = name === "tools" ? `${id}-help` : undefined;
     const props = {
       id,
       name,
@@ -87,45 +128,40 @@ export function Environment({
       disabled: disabled || current === undefined,
       form: "project-options",
       "aria-invalid": !!error,
-      "aria-describedby": error ? `${id}-error` : help,
+      "aria-describedby":
+        [error && `${id}-error`, help && `${id}-help`, name === "tools" && `${id}-steps`].filter(Boolean).join(" ") ||
+        undefined,
     };
     return (
-      <div className="setting settingGrid" key={name}>
-        <div className="grow">
-          <label htmlFor={id}>
-            <strong>{labels[name]}</strong>
-          </label>
-          {help && (
-            <p className="small" id={help}>
-              A model writes steps from your list. The factory builds and tests a sandbox. New tickets wait for your
-              approval.
-            </p>
-          )}
-        </div>
-        <div className="environmentControl">
-          {rows ? (
-            <textarea
-              {...props}
-              placeholder={name === "tools" ? "For example, “Python 3.12 and pytest”." : undefined}
-              rows={rows}
-              onChange={(event) => change(name, event.currentTarget.value)}
-            />
-          ) : (
-            <input
-              {...props}
-              placeholder={values.source === name ? examples[values.source] : undefined}
-              onChange={(event) => change(name, event.currentTarget.value)}
-            />
-          )}
-          {error && (
-            <span className="small red" id={`${id}-error`} role="alert">
-              {error}
-            </span>
-          )}
-        </div>
-      </div>
+      <Line label={labels[name]} htmlFor={id} key={name}>
+        {rows ? (
+          <textarea {...props} rows={rows} onChange={(event) => change(name, event.currentTarget.value)} />
+        ) : (
+          <input
+            {...props}
+            placeholder={values.source === name ? examples[values.source] : undefined}
+            onChange={(event) => change(name, event.currentTarget.value)}
+          />
+        )}
+        {error && (
+          <span className="small red" id={`${id}-error`} role="alert">
+            {error}
+          </span>
+        )}
+        {help && (
+          <p className="small" id={`${id}-help`}>
+            {help}
+          </p>
+        )}
+        {name === "tools" && (
+          <p className="small settingInk" id={`${id}-steps`}>
+            {TOOLS.steps}
+          </p>
+        )}
+      </Line>
     );
   }
+  const machine = current?.run === "machine";
   const buildOutput = build?.outputLines?.join("\n");
   // A literal escape must stay distinguishable from a character written out by the preview.
   const proposal = current?.proposedInstructions;
@@ -134,95 +170,137 @@ export function Environment({
     .split("\n")
     .map(writeUnseen)
     .join("\n");
+  const [tone, state, advice] = buildState(current ?? null, build);
   return (
-    <div className="environmentSettings">
-      <div className="setting settingGrid">
-        <strong>Where agents run</strong>
-        <div className="settingsField">
-          <span>
-            {current === undefined ? "Unknown" : current?.run === "machine" ? "Directly on this Mac" : "Sandbox"}
-          </span>
-          <p className="small">
-            {current?.run === "machine"
-              ? "Agents use tools installed on this Mac. Only one ticket can run at a time."
-              : current !== undefined
-                ? "Agents use an isolated container."
-                : "The factory didn’t report the environment."}
-          </p>
-        </div>
-      </div>
-      <div className="setting stack">
-        <p>
-          Changes apply to new tickets after the project restarts. The factory prepares the environment when a ticket
-          starts.
-          {!build && " For build failures, check that ticket in the factory terminal or check the runner log."}
+    <>
+      <Line label="Where agents run">
+        <div className="settingValue">{current === undefined ? "Unknown" : machine ? MACHINE : "Sandbox"}</div>
+        <p className="small">
+          {machine
+            ? "Agents use tools installed on this Mac. Only one ticket can run at a time."
+            : current !== undefined
+              ? "Agents use an isolated container."
+              : "The factory didn’t report the current environment."}
         </p>
-        {build && <p role="status">{buildLabels[build.state]}</p>}
-        {buildOutput && <pre className="environmentOutput">{buildOutput}</pre>}
-        {current === undefined && <p>The factory didn’t report the current environment.</p>}
-        {current === null && <p>No project environment is set.</p>}
-        {current !== undefined && readFailed && <p>Environment controls wait for a fresh answer from the factory.</p>}
+        {current !== undefined && readFailed && (
+          <p className="small">Environment controls wait for a fresh answer from the factory.</p>
+        )}
         {(!canChange || current === undefined) && (
-          <p>
+          <p className="small">
             Check the project file or use <code>project change</code> in the factory terminal.
           </p>
         )}
-      </div>
-      {current?.proposedInstructions && (
-        <section className="setting stack" aria-labelledby="setup-proposal">
-          <h3 id="setup-proposal">Proposed setup</h3>
-          <p>Tickets wait until you approve the proposed setup.</p>
+      </Line>
+      {current !== undefined && (!machine || build) && (
+        <Line label={machine ? "Environment build" : "Sandbox build"}>
+          <div className="settingValue" role="status">
+            <span className={`pill ${tone}`}>
+              <i />
+              {state}
+            </span>
+          </div>
+          <p className="small">{advice}</p>
+        </Line>
+      )}
+      {buildOutput && (
+        <Line label="Build output">
+          <pre className="environmentOutput">{buildOutput}</pre>
+        </Line>
+      )}
+      {proposal && (
+        <Line label={<h3>Proposed setup</h3>} id="setup-proposal" tabIndex={-1}>
           <pre className="environmentOutput">{preview}</pre>
           {canChange ? (
-            <div>
-              <button type="button" disabled={disabled || approvalBlocked} onClick={approveSetup}>
-                Approve setup
-              </button>
-            </div>
+            <>
+              <p className="small" id="approve-help">
+                {approvalBlocked ?? "Check the steps and versions, then approve them for the next ticket."}
+              </p>
+              <div>
+                <button
+                  type="button"
+                  className="primary"
+                  aria-describedby="approve-help"
+                  disabled={disabled || !!approvalBlocked}
+                  onClick={() => ask(proposal)}
+                >
+                  Approve setup
+                </button>
+              </div>
+            </>
           ) : (
-            <p>
+            <p className="small">
               Approve this setup with <code>project change --approve-setup</code> in the factory terminal.
             </p>
           )}
-        </section>
+        </Line>
       )}
-      {current?.run !== "machine" && field("tools", 3)}
+      {!machine && field("tools", 3, TOOLS.example)}
       {current !== undefined && (
         <details className="environmentAdvanced">
-          <summary className="setting">
-            {current?.run === "machine" ? "Project commands" : "Sandbox source and commands"}
+          <summary>
+            <Icon name="right" />
+            {machine ? "Project commands" : "Sandbox source and commands"}
           </summary>
-          {current?.run !== "machine" && (
+          {!machine && (
             <>
-              <div className="setting settingGrid">
-                <label className="grow" htmlFor="environment-source">
-                  <strong>Environment source</strong>
-                </label>
-                <select
+              <Line label="Sandbox source" htmlFor="environment-source">
+                <Choice
                   id="environment-source"
-                  className="environmentControl"
                   value={values.source}
                   disabled={disabled}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
-                    const source = SOURCES.find((name) => name === value) ?? "";
-                    change("source", source);
+                    change("source", SOURCES.find((name) => name === value) ?? "");
                   }}
                 >
                   <option value="">Factory default</option>
-                  <option value="image">Image</option>
+                  <option value="image">Container image</option>
                   <option value="dockerfile">Dockerfile</option>
                   <option value="devcontainer">Dev container</option>
-                </select>
-              </div>
+                </Choice>
+              </Line>
               {values.source && field(values.source)}
               {values.source === "dockerfile" && field("instructions", 3)}
             </>
           )}
-          <p className="setting small">Leave a command blank to use the factory default.</p>
-          {STEPS.map((step) => field(step, 1))}
+          {STEPS.map((step) =>
+            field(step, 1, step === "install" ? "Leave a command blank to use the factory default." : undefined),
+          )}
         </details>
       )}
-    </div>
+      {asked && (
+        <Dialog
+          title={proposal === asked ? `Approve this setup for ${project}?` : "The proposed setup changed"}
+          close={() => ask(undefined)}
+        >
+          <div className="stack">
+            <p>
+              {proposal === asked
+                ? "The factory restarts the project automatically. The next ticket uses these steps, and new tickets can start. Check the versions before approving."
+                : "Close this and review the current steps."}
+            </p>
+            <div className="row wrap">
+              <span className="grow" />
+              <button type="button" onClick={() => ask(undefined)}>
+                {proposal === asked ? "Cancel" : "OK"}
+              </button>
+              {proposal === asked && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={disabled || !!approvalBlocked}
+                  onClick={() => {
+                    ask(undefined);
+                    approveSetup(asked);
+                  }}
+                >
+                  Approve setup
+                </button>
+              )}
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }

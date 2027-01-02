@@ -1,5 +1,5 @@
 import * as words from "@acharapakha/factory-client/words";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ProjectEnvironmentRead, ReportedEnvironment } from "../../../environment.ts";
 import { useKeptPlace } from "../../kept-place.ts";
 import { PROBLEMS } from "../../parts.tsx";
@@ -12,6 +12,7 @@ import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
 import { address } from "./Addition.tsx";
+import { buildAdvice } from "./Environment.tsx";
 import type { ProjectProps } from "./Factory.tsx";
 import {
   github,
@@ -23,9 +24,24 @@ import {
   unreadableList,
   unreported,
   when,
+  workTypeName,
 } from "./facts.ts";
+import { FoldTitle, jump, Line } from "./Line.tsx";
 import { Options } from "./Options.tsx";
+import { SectionsIndex, SectionsMenu } from "./SettingsLoading.tsx";
 import { ControlResult, ListStatus, Pill, startStatus, unknownFact } from "./Status.tsx";
+
+function Fact({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
+  return (
+    <div className="settingLine">
+      <dt className="settingLabel">{label}</dt>
+      <dd className="settingField">
+        <div className="settingValue">{children}</div>
+        {note && <p className="small">{note}</p>}
+      </dd>
+    </div>
+  );
+}
 
 const focus = (node: HTMLElement | null) => node?.focus();
 
@@ -65,6 +81,9 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   const reported = environment?.environment;
   const currentEnvironment: ReportedEnvironment | null | undefined = reported ? JSON.parse(reported) : undefined;
   const waitingForSetup = !!matchingEnvironment && !!currentEnvironment?.proposedInstructions;
+  const buildFailed = matchingEnvironment?.environmentBuild?.state === "failed" && !waitingForSetup;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [lifecycle, setLifecycle] = useState<boolean>();
   const name = row?.name ?? ((list || listLate) && current ? current : "Project");
   const { repository, linearTeam, setup } = row ?? {};
   const url = repository && github(repository);
@@ -82,6 +101,8 @@ export function Project({ projects, controller, snapshot, current: shown, state 
   );
   const action = row && controlOf(row);
   const verb = action?.kind === "stop_project" ? "Stop project" : "Start project";
+  // A stopped project waits for this one press, so it is in sight.
+  const lifecycleOpen = lifecycle ?? action?.kind === "start_project";
   const stops = control.state === "asking" && control.action.kind === "stop_project";
   const sending = control.state === "sending" && control.press.action.projectId === current;
   const closed = list?.state === "listed" ? list.closedBecause : undefined;
@@ -142,124 +163,55 @@ export function Project({ projects, controller, snapshot, current: shown, state 
           <Pill old={old || !list} row={listed ?? row} pending={pending} waitingForSetup={waitingForSetup} />
         )}
         <span className="grow" />
+        <SectionsMenu />
         {current && (!row || canOpen(row)) && (
           <a id="openProject" className="button" href={address(current)}>
             Open
           </a>
         )}
       </div>
-      {row && !pending && (row.state !== "ready" || row.problem) && <p>{words.projectText(row, closed)}</p>}
-      <ListStatus {...{ projects, snapshot, now }} />
-      <details className="settingsIndex">
-        <summary>Sections</summary>
-        <nav className="row wrap" aria-label="Settings sections">
-          {(
-            [
-              ["models", "Models and effort"],
-              ["ticket-starts", "Ticket starts"],
-              ["project-options", "Environment"],
-              ["tracker-work", "Tracker and work"],
-              ["setup", "Project details"],
-            ] as const
-          ).map(([id, label]) => (
-            <button type="button" key={id} onClick={() => document.getElementById(id)?.scrollIntoView()}>
-              {label}
-            </button>
-          ))}
-        </nav>
-      </details>
-      <Options
-        key={current}
-        projectId={current}
-        loading={loadingSettings}
-        trackerFacts={
-          <section
-            className={
-              queue.queue?.projectId === current && queue.readAt === undefined && !queue.failed && fresh
-                ? "stack old"
-                : "stack"
-            }
-            id="tracker"
-            tabIndex={-1}
-          >
-            <dl>
-              <dt>Status</dt>
-              <dd>
-                {!late && !queue.queue && !queue.failed ? (
-                  <Skeleton />
-                ) : syncReason ? (
-                  unknownFact(sync, syncReason)
-                ) : (
-                  sync
-                )}
-              </dd>
-              {(source || queue.failed) && (
-                <>
-                  <dt>Tickets</dt>
-                  <dd className="row wrap">
-                    <button
-                      type="button"
-                      aria-disabled={syncDisabled}
-                      onClick={syncDisabled ? undefined : controller.refreshQueue}
-                    >
-                      {busy ? "Syncing…" : queue.failed ? "Retry" : "Sync now"}
-                    </button>
-                    {later && !busy && <span>Try again at {clock(later)}</span>}
-                  </dd>
-                </>
-              )}
-            </dl>
-          </section>
-        }
-        startFacts={
-          <section className="stack" id="starts" ref={startsSection} tabIndex={-1}>
-            {fresh && !admission && <p id="missingStarts">{unreported}</p>}
-            <dl>
-              <dt>Tickets</dt>
-              <dd>
-                {admission ? (showsPolicy ? `${admission.activeItemIds.length} open` : capacity(admission)) : unknown}
-              </dd>
-              {!showsPolicy && (
-                <>
-                  <dt>Mode</dt>
-                  <dd>{admission ? policy(admission) : unknown}</dd>
-                </>
-              )}
-              <dt>Status</dt>
-              <dd>{waitingForSetup ? "Waiting for setup approval" : board || checking ? status : unknown}</dd>
-            </dl>
-          </section>
-        }
-        board={board}
-        rows={list?.state === "listed" ? list.rows : []}
-        row={row}
-        currentEnvironment={currentEnvironment}
-        environmentBuild={matchingEnvironment?.environmentBuild}
-        environmentReadFailed={!matchingEnvironment || !!environment?.readFailed}
-        projects={projects}
-        request={request}
-        fresh={fresh}
-        blocked={!!blocked || pending || !!previous}
-        changing={!!changing}
-      />
-      {fresh && board ? (
-        <div className="row wrap">
-          <p className="small">Board updated at {when(board.asOf, now)}</p>
-          {!admission && (
-            <button
-              type="button"
-              id="retryStarts"
-              aria-describedby="missingStarts"
-              onClick={controller.retryBoard}
-              {...retryStarts}
-            >
-              Retry
-            </button>
-          )}
-        </div>
-      ) : !late ? (
-        <p className="small">{board ? `As of ${clock(board.asOf)}.` : <Skeleton />}</p>
-      ) : (
+      <div className="settingsFacts small">
+        <section id="starts" ref={startsSection} tabIndex={-1} aria-label="Ticket starts now">
+          {fresh && !admission && <p id="missingStarts">{unreported}</p>}
+          <dl>
+            <dt className="visuallyHidden">Tickets</dt>
+            <dd>
+              {admission
+                ? showsPolicy
+                  ? `${admission.activeItemIds.length} open ${admission.activeItemIds.length === 1 ? "ticket" : "tickets"}`
+                  : capacity(admission)
+                : unknown}
+            </dd>
+            {!showsPolicy && (
+              <>
+                <dt className="visuallyHidden">Mode</dt>
+                <dd>{admission ? policy(admission) : unknown}</dd>
+              </>
+            )}
+            <dt className="visuallyHidden">Status</dt>
+            <dd>{waitingForSetup ? "New tickets wait for approval" : board || checking ? status : unknown}</dd>
+          </dl>
+        </section>
+        {fresh && board ? (
+          <>
+            <span>Board updated at {when(board.asOf, now)}</span>
+            {!admission && (
+              <button
+                type="button"
+                id="retryStarts"
+                aria-describedby="missingStarts"
+                onClick={controller.retryBoard}
+                {...retryStarts}
+              >
+                Retry
+              </button>
+            )}
+          </>
+        ) : (
+          !late && <span>{board ? `As of ${clock(board.asOf)}.` : <Skeleton />}</span>
+        )}
+      </div>
+      {late && !(fresh && board) && (
         <Notice>
           {"problem" in connection && connection.problem && PROBLEMS[connection.problem]}{" "}
           {board && `Old board answer from ${when(board.asOf, now)}.`}
@@ -268,68 +220,161 @@ export function Project({ projects, controller, snapshot, current: shown, state 
           </button>
         </Notice>
       )}
-      <ControlResult {...{ projects, snapshot, heading }} />
-      <section className="surface settingsCard" id="setup" tabIndex={-1}>
-        <h2>Setup</h2>
-        <dl>
-          <dt>Repository</dt>
-          <dd>
-            {url ? (
-              <a className="purple" href={url}>
-                {repository}
-              </a>
-            ) : (
-              (repository ?? missing)
-            )}
-          </dd>
-          <dt>{linearTeam ? "Linear team at addition" : "Linear team"}</dt>
-          <dd>{linearTeam ?? missing}</dd>
-        </dl>
-        {setup && (
-          <>
-            <h3>When it was added</h3>
-            <dl>
-              <dt>Kind of work</dt>
-              <dd>{setup.workType}</dd>
-              <dt>Base branch</dt>
-              <dd>{setup.baseBranch}</dd>
-            </dl>
-            <p className="muted" title="The project list doesn't include agent order.">
-              The factory doesn't tell the board the order of its agents.
+      {row && !pending && (row.state !== "ready" || row.problem) && <p>{words.projectText(row, closed)}</p>}
+      <ListStatus {...{ projects, snapshot, now }} />
+      {!loadingSettings && (waitingForSetup || buildFailed) && (
+        <div className={`warning row wrap settingsNotice${buildFailed ? " failed" : ""}`} role="status">
+          <div className="grow">
+            <strong>
+              {buildFailed
+                ? `${currentEnvironment?.run === "machine" ? "Environment" : "Sandbox"} build failed.`
+                : "Setup needs approval."}
+            </strong>
+            <p className="small">
+              {buildFailed ? buildAdvice(currentEnvironment) : "Review the steps to allow new tickets."}
             </p>
-          </>
-        )}
-      </section>
-      {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}
-      {action && (
-        <section
-          className="surface pad stack lifecycle"
-          id={`entry-${current}`}
-          tabIndex={-1}
-          ref={sending ? focus : undefined}
-        >
-          <h2>{verb}</h2>
-          <p>
-            {action.kind === "stop_project"
-              ? "The project stays readable but starts no tickets until you start it again."
-              : "The project's programs start and tickets can start again."}
-          </p>
-          {closed && <Notice>{words.projectClosed(closed)}</Notice>}
-          <div>
-            <button
-              type="button"
-              key={action.revision}
-              disabled={
-                !!blocked || pending || !!previous || !!changing || !(canAsk(control) || control.state === "asking")
-              }
-              aria-label={`${verb} ${name}`}
-              onClick={() => projects.ask(action, name)}
-            >
-              {sending ? "Sending…" : verb}
-            </button>
           </div>
-        </section>
+          <button type="button" onClick={() => jump(buildFailed ? "project-options" : "setup-proposal")}>
+            {buildFailed ? "View setup" : "Review setup"}
+          </button>
+        </div>
       )}
+      <div className="settingsColumns">
+        <div className="settingsCards">
+          <Options
+            key={current}
+            projectId={current}
+            loading={loadingSettings}
+            trackerFacts={
+              <section
+                className={
+                  queue.queue?.projectId === current && queue.readAt === undefined && !queue.failed && fresh
+                    ? "old"
+                    : undefined
+                }
+                id="tracker"
+                aria-label="Tracker"
+                tabIndex={-1}
+              >
+                <dl>
+                  <div className="settingLine">
+                    <dt className="settingLabel">Sync</dt>
+                    <dd className="settingField">
+                      <div className="settingValue">
+                        <span className="grow">
+                          {!late && !queue.queue && !queue.failed ? (
+                            <Skeleton />
+                          ) : syncReason ? (
+                            unknownFact(sync, syncReason)
+                          ) : (
+                            sync
+                          )}
+                        </span>
+                        {later && !busy && <span className="small">Try again at {clock(later)}</span>}
+                        {(source || queue.failed) && (
+                          <button
+                            type="button"
+                            aria-disabled={syncDisabled}
+                            onClick={syncDisabled ? undefined : controller.refreshQueue}
+                          >
+                            {busy ? "Syncing…" : queue.failed ? "Retry" : "Sync now"}
+                          </button>
+                        )}
+                      </div>
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            }
+            board={board}
+            rows={list?.state === "listed" ? list.rows : []}
+            row={row}
+            currentEnvironment={currentEnvironment}
+            environmentBuild={matchingEnvironment?.environmentBuild}
+            environmentReadFailed={!matchingEnvironment || !!environment?.readFailed}
+            projects={projects}
+            request={request}
+            fresh={fresh}
+            blocked={!!blocked || pending || !!previous}
+            changing={!!changing}
+          />
+          <ControlResult {...{ projects, snapshot, heading }} />
+          <section className="surface settingsCard" id="setup" tabIndex={-1}>
+            <FoldTitle
+              title="Project details"
+              summary={[repository?.split("/").at(-1), setup?.baseBranch].filter(Boolean).join(" · ")}
+              open={detailsOpen}
+              controls="setup-fields"
+              toggle={() => setDetailsOpen(!detailsOpen)}
+            />
+            <dl className="settingsFields" id="setup-fields" hidden={!detailsOpen}>
+              <Fact label="Repository">
+                {url ? (
+                  <a className="purple" href={url}>
+                    {repository}
+                  </a>
+                ) : (
+                  (repository ?? missing)
+                )}
+              </Fact>
+              <Fact label={linearTeam ? "Initial team" : "Linear team"}>{linearTeam ?? missing}</Fact>
+              {setup && (
+                <>
+                  <Fact label="Base branch">{setup.baseBranch}</Fact>
+                  <Fact label="Initial work type" note="From when the project was added.">
+                    {workTypeName(setup.workType)}
+                  </Fact>
+                </>
+              )}
+            </dl>
+          </section>
+          {list?.state === "listed" && hasNoControl(list) && <Notice>{NO_CONTROL}</Notice>}
+          {action && (
+            <section
+              className="surface settingsCard lifecycle"
+              id={`entry-${current}`}
+              tabIndex={-1}
+              ref={sending ? focus : undefined}
+            >
+              <FoldTitle
+                title={verb}
+                summary={row && words.projectLook(row.state)}
+                open={lifecycleOpen}
+                controls="lifecycle-fields"
+                toggle={() => setLifecycle(!lifecycleOpen)}
+              />
+              <div className="settingsFields" id="lifecycle-fields" hidden={!lifecycleOpen}>
+                <Line label="Ticket starts">
+                  <div>
+                    <button
+                      type="button"
+                      key={action.revision}
+                      disabled={
+                        !!blocked ||
+                        pending ||
+                        !!previous ||
+                        !!changing ||
+                        !(canAsk(control) || control.state === "asking")
+                      }
+                      aria-label={`${verb} ${name}`}
+                      onClick={() => projects.ask(action, name)}
+                    >
+                      {sending ? "Sending…" : verb}
+                    </button>
+                  </div>
+                  <p className="small">
+                    {action.kind === "stop_project"
+                      ? "No new tickets start. You can still read the project and start it again."
+                      : "The project’s programs start and tickets can start again."}
+                  </p>
+                  {closed && <Notice>{words.projectClosed(closed)}</Notice>}
+                </Line>
+              </div>
+            </section>
+          )}
+        </div>
+        <SectionsIndex />
+      </div>
       {control.state === "asking" && (
         <Dialog title={stops ? "Stop this project?" : "Start this project?"} close={() => projects.answer(false)}>
           <div className="stack">

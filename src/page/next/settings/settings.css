@@ -1,205 +1,168 @@
-.projectSettings {
-  --settings-pad: 20px;
-  --settings-label: 144px;
-  --settings-gap: 20px;
-  gap: 24px;
-  max-width: 1144px;
+.settingsCard > [hidden] {
+  display: none;
 }
-.settingsCard {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  margin: 0;
+.settingsCard :is(input, select, textarea) {
+  width: 100%;
+  font-size: var(--text-body);
+  line-height: var(--line-body);
+  font-weight: var(--regular);
 }
-.settingsLoading {
-  gap: inherit;
+.choice {
+  position: relative;
+  display: block;
 }
-.projectSettingsHeading {
-  min-height: var(--control);
+.choice > select {
+  appearance: none;
+  padding-right: 32px;
+  text-overflow: ellipsis;
 }
-.settingsIndex nav {
-  padding-top: 8px;
+.choice > svg {
+  position: absolute;
+  right: 10px;
+  top: calc(50% - 8px);
+  pointer-events: none;
+  color: var(--muted);
 }
-/* The model list can grow without moving the card footer or the cards below it. */
-#models {
-  block-size: 368px;
-}
-#models > :is(h2, footer) {
-  flex-shrink: 0;
-}
-.settingsModelContent {
-  flex: 1;
-  min-block-size: 0;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-.settingsModelContent:focus-visible {
-  outline-offset: -3px;
-}
-/* The other cold placeholders share minimum sizes with the cards they replace. */
-#ticket-starts {
-  min-block-size: 368px;
-}
-#project-options {
-  min-block-size: 470px;
-}
-#tracker-work {
-  min-block-size: 416px;
-}
-@media (max-width: 760px) {
-  #models {
-    block-size: 592px;
-  }
-  #ticket-starts {
-    min-block-size: 632px;
-  }
-  #project-options {
-    min-block-size: 704px;
-  }
-  #tracker-work {
-    min-block-size: 696px;
-  }
-}
-.settingsCard > h2 {
+/* A control that only adds looks like the action that it is. */
+.settingAdd {
+  position: relative;
   display: flex;
   align-items: center;
-  min-height: 55px;
-  padding-inline: var(--settings-pad);
-  border-bottom: 1px solid var(--border);
+  justify-self: start;
+  max-width: 100%;
+  color: light-dark(#6441cd, #c1abff);
 }
-.settingsCard .setting,
-.settingsNote,
-.settingStatus {
-  padding: 8px var(--settings-pad);
+.settingAdd > svg {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
 }
-.settingsCard .settingGrid {
-  display: grid;
-  grid-template-columns: var(--settings-label) minmax(0, 1fr);
-  gap: var(--settings-gap);
-  align-items: start;
-}
-.settingsCard .settingGrid > :first-child {
-  padding-top: 6px;
-}
-.settingsCard .settingGrid :is(input, select, textarea) {
-  width: 100%;
-  min-width: 0;
-  height: auto;
+.settingsCard .settingAdd > :is(select, button) {
+  appearance: none;
+  field-sizing: content;
+  width: auto;
   min-height: var(--control);
+  padding: 4px 8px 4px 24px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-weight: var(--medium);
 }
-.settingsField {
+.settingAdd > :is(select, button):hover:enabled {
+  text-decoration: underline;
+}
+.settingAdd option {
+  color: var(--ink);
+  background: var(--surface);
+}
+.settingAdd:has(> :disabled) {
+  color: var(--muted);
+}
+.settingAdd + button {
+  color: var(--muted);
+}
+.teamFields {
   display: grid;
-  gap: 4px;
-  min-width: 0;
+  grid-template-columns: var(--short) 1fr var(--control);
+  align-items: center;
 }
-.settingsCard p.small {
-  max-width: 420px;
+.teamFields > button {
+  grid-column: 3;
+}
+.settingsCard .square {
+  width: var(--control);
+  height: var(--control);
+}
+.settingsCard .settingsTickets {
+  color: light-dark(#6441cd, #c1abff);
+}
+.settingsNotice {
+  margin-bottom: 0;
+  padding-inline: calc(1px + var(--settings-pad));
+}
+.settingsNotice p {
+  color: inherit;
+}
+.settingsNotice.failed {
+  color: light-dark(#ad2037, #ff97a6);
+  background: light-dark(#ffeaeb, #492734);
+}
+.settingsNotice button {
+  color: var(--ink);
+}
+.settingsFacts dl {
+  display: flex;
+  flex-wrap: wrap;
+}
+.settingsFacts dd:not(:last-child)::after {
+  content: "·";
+  margin-inline: 6px;
+}
+.environmentAdvanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: var(--control);
+  margin-left: calc(var(--settings-label) + var(--settings-gap));
+  font-weight: var(--medium);
+  color: light-dark(#6441cd, #c1abff);
+  cursor: pointer;
+  list-style: none;
+}
+.environmentAdvanced > summary::-webkit-details-marker {
+  display: none;
+}
+.environmentAdvanced[open] {
+  display: grid;
+  gap: 16px;
+}
+.environmentAdvanced::details-content {
+  display: grid;
+  gap: 16px;
+}
+.settingsCard textarea {
+  color: inherit;
+  letter-spacing: inherit;
+  font-family: inherit;
+  background: var(--surface);
+  border: 1px solid light-dark(#dcdfe6, #474d60);
+  border-radius: var(--radius-md);
+  padding: 5px 11px;
+  min-height: var(--control);
+  box-shadow: 0 1px 2px #1a1b2910;
+  resize: vertical;
+  field-sizing: content;
+  max-height: 42vh;
 }
 .settingsCard textarea[name="tools"] {
   min-height: 80px;
 }
-.settingsCard .modelPair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 12px;
-  align-items: start;
-}
-.modelEffort {
-  display: grid;
-  align-items: center;
-  grid-template-columns: auto 124px;
-  gap: 12px;
-}
-.settingsFooter {
-  margin-block-start: auto;
-  border-top: 1px solid var(--border);
-  padding: 12px var(--settings-pad);
-}
-.settingsFooter > p {
-  min-block-size: 3em;
-}
-.settingsSave > .skeleton {
-  width: 88px;
-}
-.environmentAdvanced > summary {
-  cursor: pointer;
-}
-.settingsSave {
-  display: flex;
-  align-items: end;
-  gap: 8px;
-  min-height: 36px;
-}
-.settingsMessage {
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  flex: 1;
-  min-width: 0;
-}
-.settingsSave .primary {
-  min-width: 88px;
-}
-.settingStatus {
-  min-height: 36px;
-}
-@media (max-width: 1000px) {
-  .projectSettings {
-    --settings-pad: 16px;
-    --settings-label: 120px;
-    --settings-gap: 16px;
-  }
-  .modelEffort {
-    grid-template-columns: auto 96px;
-    gap: 8px;
-  }
+.environmentOutput {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  font-size: var(--text-sm);
+  line-height: var(--line-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 760px) {
-  .projectSettings {
-    gap: 20px;
-  }
   .settingsCard :is(input, select, textarea) {
     font-size: 16px;
     line-height: 22px;
   }
-  .settingsSave,
-  .settingStatus {
-    min-height: 44px;
+  .settingsCard .settingAdd > button {
+    font-size: 16px;
   }
-  .settingsSave {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-  }
-  .settingsMessage {
-    grid-column: 1 / -1;
-    min-height: 100px;
-  }
-  .settingsSave button {
-    grid-column: 2;
-  }
-  .settingsSave .primary {
-    grid-column: 3;
+  .teamFields {
+    grid-template-columns: minmax(0, 1fr) 8px var(--control);
   }
 }
 @media (max-width: 620px) {
-  .projectSettings {
-    gap: 16px;
-  }
-  .settingsCard > h2 {
-    min-height: 49px;
-  }
-  .settingsCard .settingGrid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
-  .settingsCard .modelPair {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
-  }
-  .modelEffort {
-    grid-row: 2;
+  .environmentAdvanced > summary {
+    margin-left: 0;
   }
 }
 .factory ul.rows {
@@ -244,7 +207,6 @@
   .projectEntry .grow {
     flex-basis: 100%;
   }
-  .projectSettings .pad,
   .factory .pad,
   .ownSection {
     padding: 14px;
@@ -302,102 +264,65 @@
 .section h2[tabindex="-1"]:focus {
   outline: none;
 }
-.projectSettings .link {
-  margin-left: -8px;
-}
-.projectSettings h3 {
-  margin: 0;
-  font-size: var(--text-body);
-  font-weight: var(--semibold);
-}
-.settingsCard dl {
-  margin: 0;
-  display: grid;
-  grid-template-columns: var(--settings-label) minmax(0, 1fr);
-  column-gap: var(--settings-gap);
-  row-gap: 8px;
-  padding: 8px var(--settings-pad);
-  align-items: baseline;
-}
-.settingsCard > h3,
-.settingsCard > p,
-.settingsCard :where(#starts) > p {
-  padding-inline: var(--settings-pad);
-}
-.settingsCard > p:last-child {
-  padding-block-end: 8px;
-}
-@media (max-width: 620px) {
-  .settingsCard dl {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
-}
-.projectSettings dt {
-  color: var(--muted);
-}
 .projectSettings dd {
   margin: 0;
 }
-.environmentSettings > .stack {
-  align-items: stretch;
-}
-.environmentControl {
-  display: grid;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-}
-.environmentControl textarea,
-.environmentControl input {
-  width: 100%;
-  min-width: 0;
-}
-.environmentControl textarea {
+.settingsFold > button {
+  flex: 1;
+  max-width: none;
+  justify-content: start;
+  gap: 12px;
+  min-height: inherit;
+  margin-inline: calc(-1 * var(--settings-pad));
+  padding-inline: var(--settings-pad);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  box-shadow: none;
   font: inherit;
-  color: inherit;
   letter-spacing: inherit;
-  background: var(--surface);
-  border: 1px solid light-dark(#dcdfe6, #474d60);
-  border-radius: var(--radius-md);
-  padding: 4px 11px;
-  min-height: var(--control);
-  box-shadow: 0 1px 2px #1a1b2910;
-  resize: vertical;
-  field-sizing: content;
-  max-height: 42vh;
+  text-align: left;
 }
-.environmentOutput {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.settingsFold > button > .small {
+  margin-left: auto;
+  font-weight: var(--regular);
+  letter-spacing: normal;
+  text-align: right;
 }
-.environmentSettings > .small {
-  display: block;
-  font-size: var(--text-sm);
-  line-height: var(--line-sm);
+.settingsFold > button > svg {
+  color: var(--muted);
 }
-.projectSettings .lifecycle {
-  margin-top: 16px;
+.settingsFold > [aria-expanded="true"] > svg {
+  margin-left: auto;
 }
-@media (max-width: 760px) {
-  .projectSettings {
-    --text-sm: var(--text-body);
+.settingsFold > button:focus-visible {
+  outline-offset: -3px;
+}
+.settingsSave > button:disabled,
+.settingsSave > .primary[aria-disabled="true"] {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--soft);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.environmentAdvanced[open] > summary > svg {
+  transform: rotate(90deg);
+}
+@media (max-width: 620px) {
+  /* Teams can need the whole line, so they stand below the title. */
+  #tracker-work > .settingsFold > button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+    padding-block: 10px;
   }
-  .environmentControl {
-    width: 100%;
+  #tracker-work > .settingsFold > button > .small {
+    grid-area: 2 / 1;
+    margin: 0;
+    text-align: left;
   }
-  .projectSettings .setting,
-  .projectSettings .setting form {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .projectSettings .setting input,
-  .projectSettings .setting select {
-    width: 100%;
-    min-width: 0;
-  }
-  .projectSettings dd + dt {
-    margin-top: 8px;
+  #tracker-work > .settingsFold [aria-expanded="false"] svg {
+    grid-area: 1 / 2 / 3 / 3;
   }
 }

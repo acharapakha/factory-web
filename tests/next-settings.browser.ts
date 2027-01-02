@@ -33,6 +33,13 @@ async function explained(scope: Locator, text: string, reason: string) {
   assert.ok((await scope.ariaSnapshot()).includes(`${text}. ${reason}`));
 }
 
+/** Opens the folded cards: two on a phone, and the two that start folded everywhere. */
+async function unfold(page: Page) {
+  await page.locator("form#models").waitFor();
+  const folded = page.locator('.settingsFold > [aria-expanded="false"]');
+  while (await folded.count()) await folded.first().click();
+}
+
 const openCommands = (page: Page) => page.locator(".environmentAdvanced:not([open]) > summary").click();
 
 // Serve the built assets under pageHeaders and keep the live transport, including its project headers.
@@ -136,7 +143,7 @@ test("a refreshed start policy keeps the draft until discarded", async (t) => {
   const { page, base, data } = await setup(t, 1440, [shop]);
   data.operations = ["SetAdmission"];
   await page.goto(`${base}#settings/project`);
-  const limit = page.getByLabel("Concurrent tickets");
+  const limit = page.getByLabel("Open ticket limit");
   await limit.fill("5");
   data.admission = { mode: "manual", maxOpen: 4 };
   await Promise.all([page.waitForResponse("**/data/board"), page.clock.runFor(6000)]);
@@ -144,12 +151,12 @@ test("a refreshed start policy keeps the draft until discarded", async (t) => {
   const starts = page.locator("#ticket-starts");
   await starts.getByRole("button", { name: "Discard", exact: true }).click();
   assert.equal(await limit.inputValue(), "4");
-  assert.equal(await page.getByLabel("Automatic start", { exact: true }).inputValue(), "manual");
+  assert.equal(await page.getByLabel("Start mode", { exact: true }).inputValue(), "manual");
 });
 
 for (const width of [1440, 400]) {
   // Model changes use the offered efforts and keep refusal feedback visible on long lists.
-  test(`project models and effort are keyboard choices at ${width}px`, async (t) => {
+  test(`project models and effort come from the factory’s list at ${width}px`, async (t) => {
     const rows: ProjectRow[] = [
       {
         ...shop,
@@ -169,10 +176,11 @@ for (const width of [1440, 400]) {
       },
     ];
     const { page, base, data, button, presses } = await setup(t, width, rows);
-    data.operations = ["ChangeProject"];
+    data.operations = ["ChangeProject", "SetAdmission"];
     await page.route("**/data/actions", (route) => {
       const press = route.request().postDataJSON();
       presses.push(press);
+      if (press.kind === "set_admission") return route.fulfill({ json: { state: "refused", code: "forbidden" } });
       rows.push({
         name: "Shop",
         changeOf: shop.projectId,
@@ -184,10 +192,10 @@ for (const width of [1440, 400]) {
     });
     await page.goto(`${base}#settings/project`);
     const model = page.getByRole("combobox", { name: "Add model" });
-    await model.press("End");
+    await model.selectOption("demo/example");
     const effort = page.getByRole("combobox", { name: "Effort for Example" });
     assert.deepEqual(await effort.locator("option").allTextContents(), ["Medium", "High"]);
-    await effort.press("End");
+    await effort.selectOption("High");
     await button("Save models and effort").press("Enter");
     const reason = page.getByText("At least one requested provider has no usable models on this factory.", {
       exact: true,
@@ -218,71 +226,99 @@ for (const width of [1440, 400]) {
         { provider: "demo", model: "example", effort: "high" },
       ],
     });
+    // Saving another card leaves the refusal as it is.
+    await unfold(page);
+    await page.getByLabel("Open ticket limit").fill("5");
+    await button("Save start policy").press("Enter");
+    await page
+      .locator("#ticket-starts .settingsMessage")
+      .getByText(/start policy|factory/i)
+      .waitFor();
+    assert.match(await page.locator("#models .settingsMessage").innerText(), /^Couldn’t save\. At least one requested/);
+    // No chosen model is cut off, and removing one leaves the keyboard at the next step.
+    assert.ok(
+      await page.locator("#models").evaluate((card) => {
+        const edge = card.getBoundingClientRect().bottom;
+        return (
+          [card, ...card.querySelectorAll("div")].every((node) => node.scrollHeight <= node.clientHeight + 1) &&
+          [...card.querySelectorAll("select")].every((node) => node.getBoundingClientRect().bottom < edge)
+        );
+      }),
+    );
+    // A replacement that lacks the old effort says which one it takes.
+    await button("Remove Chosen 8").click();
+    await page.getByLabel("Model 8", { exact: true }).selectOption("demo/chosen-8");
+    await page.getByRole("status").getByText("Effort changed to Medium").waitFor();
+    await button("Remove Chosen 1").press("Enter");
+    await model.and(page.locator(":focus")).waitFor();
+    assert.equal(await page.getByRole("combobox", { name: /^Effort for/ }).count(), 7);
   });
 
+  // The loading picture is the page to come: the same cards at the same place.
   test(`cold project settings keep their card edges at ${width}px`, async (t) => {
     const row: ProjectRow = {
       ...shop,
-      repository: "acme/shop",
-      modelPoolWaiting: true,
+      settings: {
+        allowedTeamIds: { current: { value: ["writing"], source: "file" } },
+        workType: { current: { value: "ticket_with_review", source: "file" } },
+      },
       modelChoices: {
-        models: Array.from({ length: 32 }, (_, index) => ({
-          id: `example-${index + 1}`,
-          name: `Example ${index + 1}`,
+        models: ["one", "two"].map((id) => ({
+          id,
+          name: id,
           provider: "demo",
           efforts: ["medium", "high"],
           selectedEffort: "medium",
-          waitingEffort: "high",
         })),
         providerProblems: [],
       },
     };
     const { page, base, data } = await setup(t, width, [row]);
     data.operations = ["ChangeProject", "SetAdmission"];
+    const program = Promise.withResolvers<void>();
     const list = Promise.withResolvers<void>();
     const environment = Promise.withResolvers<void>();
+    await page.route("**/next/Factory-*.js", async (route) => {
+      await program.promise;
+      return route.fallback();
+    });
     await page.route("**/data/projects", async (route) => {
       await list.promise;
       return route.fulfill({ json: data.list });
     });
     await page.route("**/data/environment", async (route) => {
       await environment.promise;
-      return route.fulfill({ json: { revision: "one", environment: "null" } });
+      return route.fulfill({ json: { revision: "one", environment: JSON.stringify({ tools: "A CLI" }) } });
     });
-    const cards = page.locator(".settingsCard footer");
     const edges = () =>
-      cards.evaluateAll((nodes) =>
-        nodes.map((node) => {
+      page.locator(".settingsCard").evaluateAll((nodes) =>
+        nodes.slice(0, 4).map((node) => {
           const box = node.getBoundingClientRect();
-          return [box.x, box.y + scrollY, box.width];
+          return [node.id, box.x, box.y + scrollY, box.width, box.height];
         }),
       );
     try {
       await page.goto(`${base}#settings/project`);
-      await page.locator(".settingsCard").first().waitFor();
+      await page.locator("#tracker-work").waitFor();
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const before = await edges();
-      assert.equal(before.length, 4);
-      assert.equal(await page.getByText(/Models couldn’t be read/).count(), 0);
+      assert.deepEqual(
+        before.map(([id]) => id),
+        ["models", "ticket-starts", "project-options", "tracker-work"],
+      );
       const waiting = page.waitForRequest("**/data/environment");
+      program.resolve();
+      await page.locator("#openProject, #setup").first().waitFor();
+      assert.deepEqual(await edges(), before);
       list.resolve();
       await waiting;
       assert.deepEqual(await edges(), before);
-      assert.equal(await page.getByText("The factory didn’t report the current environment.").count(), 0);
+      assert.equal(await page.getByText(/couldn’t be read|didn’t report/).count(), 0);
       environment.resolve();
-      await page.getByText("In use now", { exact: true }).waitFor();
-      const lastEffort = page.getByRole("combobox", { name: "Effort for Example 32", exact: true });
-      assert.equal(await lastEffort.inputValue(), "high");
-      await page.getByText("No project environment is set.", { exact: true }).waitFor();
+      await page.locator("form#models").waitFor();
       assert.deepEqual(await edges(), before);
-      await lastEffort.selectOption("medium");
-      assert.equal(await lastEffort.inputValue(), "medium");
-      assert.deepEqual(await edges(), before);
-      const field = await page.getByLabel("Concurrent tickets").boundingBox();
-      const repository = await page.getByRole("link", { name: "acme/shop" }).boundingBox();
-      assert.ok(field && repository);
-      assert.equal(repository.x, field.x);
     } finally {
+      program.resolve();
       list.resolve();
       environment.resolve();
     }
@@ -305,7 +341,8 @@ for (const width of [1440, 400]) {
     const teams = page.getByLabel("Tracker teams");
     const tools = page.getByLabel("Tools and packages");
     const save = button("Save project settings");
-    await page.getByText("No project environment is set.", { exact: true }).waitFor();
+    await page.getByText("Nothing set", { exact: true }).waitFor();
+    await unfold(page);
     await page.locator("#tracker-work").getByRole("button", { name: "View 2 open tickets" }).waitFor();
     const placement = () =>
       save.evaluate((node) => {
@@ -314,13 +351,9 @@ for (const width of [1440, 400]) {
         return { x: button.x, y: button.y - (card?.y ?? 0), width: button.width };
       });
     const before = await placement();
-    const fields = [
-      page.getByLabel("Add model"),
-      page.getByLabel("Concurrent tickets"),
-      tools,
-      teams,
-      page.getByLabel("Work type"),
-    ];
+    const fields = [page.getByLabel("Start mode"), page.getByLabel("Open ticket limit"), page.getByLabel("Work type")];
+    assert.equal((await tools.boundingBox())?.x, (await fields[0]?.boundingBox())?.x);
+    assert.equal((await teams.boundingBox())?.x, (await fields[0]?.boundingBox())?.x);
     const boxes = await Promise.all(fields.map((field) => field.boundingBox()));
     assert.ok(boxes[0]);
     for (const box of boxes) {
@@ -357,7 +390,9 @@ for (const width of [1440, 400]) {
 
     data.docsWork = false;
     await page.goto(`${base}?project=docs#settings/project`);
+    await unfold(page);
     await teams.fill("Writing");
+    await page.getByText("Unsaved changes", { exact: true }).waitFor();
     const ready = await placement();
     const response = Promise.withResolvers<void>();
     await page.route("**/data/actions", async (route) => {
@@ -420,6 +455,7 @@ test("a failed page or ticket load keeps navigation and never repeats a press", 
         .locator("main")
         .getByRole("link", { name: /^Shop\b/ })
         .click();
+      await unfold(page);
       await button("Stop project Shop").click();
       await button("Stop").click();
       await detached();
@@ -539,6 +575,7 @@ test("a project press stays with its revision and receipt through list changes",
   const { page, base, data, presses, receipts, button, detached, answers } = await setup(t, 1280, rows);
   await page.goto(`${base}?project=docs#settings/project`);
   const stop = button("Stop project Docs");
+  await unfold(page);
   await stop.click();
   await button("Stop").waitFor();
   await page.evaluate(() => {
@@ -547,6 +584,7 @@ test("a project press stays with its revision and receipt through list changes",
   await detached();
   await page.getByText("No active runs").waitFor();
   await page.goBack();
+  await unfold(page);
   await stop.waitFor();
   assert.equal(await page.locator("dialog").count(), 0);
   await stop.click();
@@ -622,6 +660,7 @@ test("project settings can retry a failed first project list read", async (t) =>
   data.failed = false;
   await Promise.all([page.waitForRequest("**/data/projects"), button("Retry project list").click()]);
   await page.getByRole("heading", { name: "Docs", exact: true }).waitFor();
+  await unfold(page);
   assert.ok(await button("Stop project Docs").isEnabled());
 });
 
@@ -674,11 +713,12 @@ test("settings load on demand and the tracker follows the named project, includi
   await detached();
   const main = page.locator("main");
   await main.getByRole("link", { name: /^Shop\b/ }).click();
+  await unfold(page);
   const tracker = main.locator("dd").filter({ hasText: /Linear .*No answer/ });
   const noSync = "The factory didn't report a successful sync.";
   await tracker.getByTitle(noSync).hover();
   assert.ok((await tracker.ariaSnapshot()).includes(`Last sync unknown. ${noSync}`));
-  const setupCard = main.locator("section").filter({ has: page.getByRole("heading", { name: "Setup" }) });
+  const setupCard = main.locator("section").filter({ has: page.getByRole("heading", { name: "Project details" }) });
   assert.deepEqual(await setupCard.locator("dt").allTextContents(), ["Repository", "Linear team"]);
   assert.equal(await setupCard.getByText("The factory doesn't tell the board.", { exact: true }).count(), 2);
   await page.getByText(/New starts open/).waitFor();
@@ -700,6 +740,7 @@ test("settings load on demand and the tracker follows the named project, includi
   await main.getByRole("link", { name: /^Docs\b/ }).click();
   await page.waitForURL(`${base}?project=docs#settings/project`);
   await page.getByText(/New starts closed · Draining/).waitFor();
+  await unfold(page);
   await fits();
   // Why: only an older factory can tell us about starts from the board alone.
   data.failed = true;
@@ -858,11 +899,12 @@ test("the project page keeps the last starts with their time and keeps focus aft
   await page.keyboard.press("Enter");
   await page.waitForURL(`${base}#settings/project`);
   await page.locator("main h2:focus").filter({ hasText: "Project settings" }).waitFor();
+  await unfold(page);
   assert.equal(
     await page.getByRole("link", { name: "acme/shop" }).getAttribute("href"),
     "https://github.com/acme/shop",
   );
-  await page.getByText("When it was added").waitFor();
+  await page.getByText("From when the project was added.").waitFor();
   const starts = page.locator("#starts");
   const facts = starts.locator("dd");
   await starts.getByText("New starts open", { exact: true }).waitFor();
@@ -918,10 +960,11 @@ test("settings keep focus when the list withdraws a control", async (t) => {
   const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   const main = page.locator("main");
   await page.goto(`${base}#settings/project`);
+  await unfold(page);
   await main.getByRole("link", { name: "acme/shop" }).focus();
   rows[0] = shop;
   await refresh();
-  await main.locator("section:focus").filter({ hasText: "Setup" }).waitFor();
+  await main.locator("section:focus").filter({ hasText: "Project details" }).waitFor();
   await main.getByRole("link", { name: "Open", exact: true }).focus();
   rows[0] = { ...shop, state: "starting" };
   await refresh();
@@ -967,6 +1010,7 @@ test("the project can retry an unreadable queue until the factory reports no tra
   await page.route("**/data/queue", (route) => route.abort());
   await page.route("**/data/queue/now", (route) => route.fulfill({ json: { projectId: "shop", asking: false } }));
   await page.goto(`${base}?project=shop#settings/project`);
+  await unfold(page);
   await explained(
     page.locator("main"),
     "Tracker couldn't be read",
@@ -997,37 +1041,38 @@ test("project settings save ticket starts and tracker settings separately", asyn
       settings: {
         allowedTeamIds: { current: { value: ["writing"], source: "change" } },
         teams: { current: [{ id: "writing", name: "Writing" }] },
-        workType: { current: { value: "maintenance", source: "change" } },
+        workType: { current: { value: press.workType, source: "change" } },
       },
     };
     return route.fulfill({ json: { state: "accepted" } });
   });
   await page.goto(`${base}#settings/project`);
-  const places = page.getByLabel("Concurrent tickets");
+  const places = page.getByLabel("Open ticket limit");
+  await unfold(page);
   await places.fill("0");
   await button("Save start policy").click();
   assert.equal(await places.getAttribute("aria-invalid"), "true");
   assert.equal(presses.length, 0);
   await page.getByLabel("Tracker teams").fill("Writing");
-  await page.getByLabel("Automatic start").selectOption("manual");
+  await page.getByLabel("Start mode").selectOption("manual");
   await places.fill("5");
   await button("Save start policy").click();
   await page.getByRole("status").filter({ hasText: "Start policy saved." }).waitFor();
   assert.equal(await page.getByLabel("Tracker teams").inputValue(), "Writing");
-  await page.getByLabel("Work type").fill("maintenance");
+  await page.getByLabel("Work type").selectOption("Without agent review");
   await button("Save project settings").click();
   await page.getByText("Project settings saved.", { exact: true }).waitFor();
   assert.partialDeepStrictEqual(presses[1], {
     kind: "change_project",
     revision: "one",
     linearTeams: ["Writing"],
-    workType: "maintenance",
+    workType: "ticket_without_validation",
   });
   await page.reload();
-  await page.getByLabel("Work type").waitFor();
-  await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#workType")?.value === "maintenance");
+  await unfold(page);
+  assert.equal(await page.getByLabel("Work type").inputValue(), "ticket_without_validation");
   assert.equal(await page.getByLabel("Tracker teams").inputValue(), "Writing");
-  assert.equal(await page.getByLabel("Automatic start").inputValue(), "manual");
+  assert.equal(await page.getByLabel("Start mode").inputValue(), "manual");
   assert.equal(await places.inputValue(), "5");
   await fits();
 });
@@ -1078,20 +1123,22 @@ test("project settings show why the factory refused a team change", async (t) =>
       );
     }),
   );
-  await teamsField.fill("Writing, Missing");
-  await button("Save project settings").click();
+  await teamsField.fill("Writing");
+  await button("Add team").press("Enter");
+  await page.keyboard.type("Missing");
+  await page.keyboard.press("Enter");
   await page
     .locator("#linearTeams-error")
     .filter({ hasText: /"Missing"/ })
     .waitFor();
-  const teams = page.getByLabel("Tracker teams");
-  assert.equal(await teams.inputValue(), "Writing, Missing");
-  await teams.and(page.locator(":focus")).waitFor();
-  await teams.fill("");
-  await teams.press("Enter");
+  const added = page.getByLabel("Team 2");
+  assert.equal(await added.inputValue(), "Missing");
+  await added.and(page.locator(":focus")).waitFor();
+  await added.fill("");
+  await added.press("Enter");
   assert.equal(presses.length, 1);
-  await page.getByRole("status").filter({ hasText: "Empty fields keep their current settings." }).waitFor();
-  assert.equal(await teams.getAttribute("aria-invalid"), "false");
+  await page.locator("#linearTeams-error").filter({ hasText: "Enter a team name or remove this line." }).waitFor();
+  await added.and(page.locator(":focus")).waitFor();
   await page.reload();
   await page
     .locator("#linearTeams-error")
@@ -1103,9 +1150,10 @@ test("project settings show why the factory refused a team change", async (t) =>
     .locator("main")
     .getByRole("link", { name: /^Shop\b/ })
     .click();
-  await page.getByLabel("Work type").fill("code");
+  await page.getByLabel("Work type").selectOption("With agent review");
   await button("Save project settings").click();
   await page.getByRole("status").filter({ hasText: "Project settings saved." }).waitFor();
+  await unfold(page);
   await button("Stop project Shop").click();
   await button("Stop").click();
   const earlier = page.getByText(/Earlier attempt.*"Missing"/);
@@ -1157,11 +1205,12 @@ test("a team refusal stays an earlier attempt after saving start policy and relo
 
   await page.goto(`${base}#settings/project`);
   const teams = page.getByLabel("Tracker teams");
-  await teams.fill("Writing, Missing");
+  await unfold(page);
+  await teams.fill("Missing");
   await button("Save project settings").click();
   await teams.and(page.locator(":focus")).waitFor();
   assert.equal(await teams.getAttribute("aria-invalid"), "true");
-  await page.getByLabel("Automatic start").selectOption("manual");
+  await page.getByLabel("Start mode").selectOption("manual");
   await button("Save start policy").click();
   await page.getByText("Start policy saved.", { exact: true }).waitFor();
   const earlier = page.getByText(/Earlier attempt.*"Missing"/);
@@ -1170,13 +1219,84 @@ test("a team refusal stays an earlier attempt after saving start policy and relo
     await earlier.waitFor({ timeout: 3000 });
     const time = earlier.locator(`time[datetime="${refusedAt}"]`);
     assert.ok(await time.innerText());
-    assert.equal(await teams.inputValue(), reload ? "" : "Writing, Missing");
+    assert.equal(await teams.inputValue(), reload ? "" : "Missing");
     assert.equal(await teams.getAttribute("aria-invalid"), "false");
     assert.equal(await teams.and(page.locator(":focus")).count(), 0);
     assert.equal(await page.getByText("Couldn’t save.", { exact: true }).count(), 0);
-    assert.equal(await page.getByLabel("Automatic start").inputValue(), "manual");
+    assert.equal(await page.getByLabel("Start mode").inputValue(), "manual");
     await fits();
   }
+});
+
+// A choice made from the project file stays what is shown and sent, and a late refusal is never left in a fold.
+test("a phone keeps a chosen work type in sight and opens the card for its refusal", async (t) => {
+  const settings = {
+    allowedTeamIds: { current: { value: ["writing"], source: "file" }, next: ["pages"] },
+    workType: { current: { value: "ticket_with_review", source: "file" } },
+  };
+  const rows: ProjectRow[] = [
+    { ...shop, settings: { ...settings, workType: { ...settings.workType, next: "own_checks" } } },
+  ];
+  const { page, base, data, button, late, fits } = await setup(t, 400, rows);
+  data.operations = ["ChangeProject", "SetAdmission"];
+  const answer = Promise.withResolvers<void>();
+  const sent: Record<string, string>[] = [];
+  await page.route("**/data/actions", async (route) => {
+    const press = route.request().postDataJSON();
+    sent.push(press);
+    await answer.promise;
+    rows.push({
+      name: "Shop",
+      changeOf: shop.projectId,
+      requestId: press.commandId,
+      state: "refused",
+      since: "2026-12-30T11:00:00Z",
+      problem: { step: "checking", code: "provider_unavailable" },
+    });
+    return route.fulfill({ json: { state: "accepted" } });
+  });
+  await page.goto(`${base}#settings/project`);
+  await unfold(page);
+  await page.getByText("pages · own_checks", { exact: true }).waitFor();
+  await button("Project controls").click();
+  await page.locator(".lifecycle :focus").waitFor();
+  const work = page.getByLabel("Work type");
+  await work.selectOption("own_checks");
+  rows[0] = { ...shop, settings };
+  await late();
+  await page.getByText("pages", { exact: true }).waitFor();
+  await page.getByText("pages · own_checks", { exact: true }).waitFor({ state: "detached" });
+  assert.equal(await work.inputValue(), "own_checks");
+  await work.press("Control+Enter");
+  const fold = page.locator("#tracker-work .settingsFold button");
+  await fold.click();
+  assert.equal(await fold.getAttribute("aria-expanded"), "false");
+  answer.resolve();
+  await page.locator("#tracker-work").getByText("Couldn’t save.").waitFor();
+  await page.locator("#tracker-work .settingsMessage:focus").waitFor();
+  assert.equal(await page.locator("#models").getByText("Couldn’t save.").count(), 0);
+
+  // The refusal of another card takes neither the words nor the keyboard of this one.
+  const limit = page.getByLabel("Open ticket limit");
+  await limit.fill("5");
+  const startsAnswer = Promise.withResolvers<void>();
+  await page.unroute("**/data/actions");
+  await page.route("**/data/actions", async (route) => {
+    await startsAnswer.promise;
+    return route.fulfill({ json: { state: "refused", code: "forbidden" } });
+  });
+  await limit.press("Enter");
+  const starts = page.locator("#ticket-starts");
+  await starts.getByText("Saving start policy…").waitFor();
+  await starts.locator(".settingsFold button").click();
+  startsAnswer.resolve();
+  await starts.locator(".settingsMessage:focus").waitFor();
+  assert.equal(await fold.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(
+    sent.map(({ workType }) => workType),
+    ["own_checks"],
+  );
+  await fits();
 });
 
 // Reloading during a change still lets the later refusal replace the checking state.
@@ -1259,16 +1379,16 @@ for (const width of [1440, 400]) {
     await page.goto(`${base}#settings/project`);
 
     await openCommands(page);
-    const source = page.getByLabel("Environment source");
+    const source = page.getByLabel("Sandbox source");
     const environment = page.locator("#project-options");
     await environment.getByText(/A model writes steps from your list/).waitFor();
     const command = environment.getByRole("textbox", { name: "Test command" });
     const labelBox = await environment.getByText("Test command", { exact: true }).boundingBox();
     const sourceBox = await source.boundingBox();
     const commandBox = await command.boundingBox();
-    const introStatus = await environment.getByText("No project environment is set.", { exact: true }).boundingBox();
+    const introStatus = await environment.getByText("Nothing set", { exact: true }).boundingBox();
     assert.ok(labelBox && sourceBox && commandBox && introStatus);
-    assert.equal(introStatus.x, labelBox.x);
+    assert.ok(introStatus.x >= commandBox.x && introStatus.x < commandBox.x + 20);
     assert.equal(commandBox.height, sourceBox.height);
     if (width === 400) assert.ok(labelBox.y < commandBox.y);
     else assert.ok(labelBox.x + labelBox.width < commandBox.x);
@@ -1326,7 +1446,7 @@ test("a refused Dockerfile environment change keeps the owner's draft and shows 
 
   await page.goto(`${base}#settings/project`);
   await openCommands(page);
-  await page.getByLabel("Environment source").selectOption("dockerfile");
+  await page.getByLabel("Sandbox source").selectOption("dockerfile");
   await page.getByLabel("Dockerfile path").fill("Dockerfile");
   const field = page.getByLabel("Dockerfile instructions");
   await field.fill(instructions);
@@ -1423,12 +1543,17 @@ test("an accepted Dockerfile change shows the saved revision's build failure", a
 
   await page.goto(`${base}?project=${projectId}#settings/project`);
   await openCommands(page);
-  await page.getByLabel("Environment source").selectOption("dockerfile");
+  await page.getByLabel("Sandbox source").selectOption("dockerfile");
   await page.getByLabel("Dockerfile path").fill("Dockerfile");
   await page.getByLabel("Dockerfile instructions").fill("RUN exit 1");
   await button("Save environment").click();
   await page.getByText("Environment settings saved.", { exact: true }).waitFor();
-  await page.getByText("Environment build failed.", { exact: true }).waitFor();
+  await page.getByText("Build failed", { exact: true }).waitFor();
+  // The notice at the top says what to change and leads there.
+  await page.getByText("Sandbox build failed.", { exact: true }).waitFor();
+  await page.getByText("Correct the sandbox source and save again.", { exact: true }).first().waitFor();
+  await button("View setup").click();
+  await page.locator("#project-options h2:focus").waitFor();
   const output = page.locator("pre").filter({ hasText: "<b>Build stopped.</b>" });
   assert.equal(await output.textContent(), visibleReason);
   assert.ok(!JSON.stringify(await readBoard("/data/projects")).includes("environmentBuild"));
@@ -1483,12 +1608,13 @@ for (const stop of [false, true]) {
     const build = page.getByLabel("Build command");
     await build.fill("pnpm compile");
 
+    await unfold(page);
     if (stop) {
       await button("Stop project Shop").click();
       await button("Stop").click();
       await button("Start project Shop").waitFor();
     } else {
-      await page.getByLabel("Automatic start").selectOption("manual");
+      await page.getByLabel("Start mode").selectOption("manual");
       await button("Save start policy").click();
       await page.getByText("Start policy saved.", { exact: true }).waitFor();
     }
@@ -1536,7 +1662,7 @@ for (const width of [1280, 400]) {
       return route.fulfill({ json: { state: "accepted" } });
     });
     await page.goto(`${base}#settings/project`);
-    const waiting = page.getByText("Tickets wait until you approve the proposed setup.", { exact: true });
+    const waiting = page.getByText("Setup needs approval.", { exact: true });
     const text = page.locator("pre");
     await waiting.waitFor();
     assert.equal(
@@ -1545,12 +1671,23 @@ for (const width of [1280, 400]) {
     );
     assert.deepEqual(approvals, []);
     await fits();
+    const approve = async () => {
+      await button("Approve setup").click();
+      const question = page.getByRole("dialog", { name: "Approve this setup for Shop?" });
+      await question.getByText(/The next ticket uses these steps/).waitFor();
+      await question.getByRole("button", { name: "Approve setup" }).click();
+    };
+    await button("Review setup").click();
+    await page.locator("#setup-proposal:focus").waitFor();
     await button("Approve setup").click();
+    await page.keyboard.press("Escape");
+    assert.deepEqual(approvals, []);
+    await approve();
     if (width === 400) {
       await text.filter({ hasText: "RUN echo replacement" }).waitFor();
       assert.equal(await text.textContent(), next);
       assert.deepEqual(approvals, [first]);
-      await button("Approve setup").click();
+      await approve();
     }
     await page.getByText("Setup approved.", { exact: true }).waitFor();
     await waiting.waitFor({ state: "detached" });
@@ -1576,7 +1713,7 @@ for (const width of [1280, 400]) {
     );
     await page.goto(`${base}#settings/project`);
     const toolField = page.getByLabel("Tools and packages");
-    const warning = page.getByText("New tickets wait for your approval.", { exact: true });
+    const warning = page.getByText("Unsaved · Approval needed", { exact: true });
     await openCommands(page);
     assert.equal(await page.getByLabel("Dockerfile instructions").inputValue(), manual);
     await toolField.fill("Another CLI");
@@ -1705,7 +1842,7 @@ for (const { width, workType, message } of [
   },
   {
     width: 400,
-    workType: "maintenance",
+    workType: "ticket_without_validation",
     message: "Environment settings saved.",
   },
 ]) {
@@ -1744,7 +1881,10 @@ for (const { width, workType, message } of [
     await command.fill("pnpm test:browser");
     const instructions = page.getByLabel("Dockerfile instructions");
     await instructions.fill("RUN exit 1");
-    if (workType) await page.getByLabel("Work type").fill(workType);
+    if (workType) {
+      await unfold(page);
+      await page.getByLabel("Work type").selectOption(workType);
+    }
     await button("Save environment").click();
     const status = page.getByRole("status").getByText(message, { exact: true });
     await status.waitFor();

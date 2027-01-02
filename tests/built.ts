@@ -81,7 +81,7 @@ test("the board has one entry and stays within the first load budget", (t) => {
   const shared = names.filter(
     (name) =>
       !scripts.includes(name) &&
-      !/(Agents|AllProjects|Analytics|Commands|Factory|Graph|Manual|Own|Ticket|Changes|Metrics|Update)-[^/\\]*\.css$/.test(
+      !/(Agents|AllProjects|Analytics|Commands|Factory|Graph|Manual|Own|Ticket|Changes|Metrics|SettingsLoading|Update)-[^/\\]*\.css$/.test(
         name,
       ),
   );
