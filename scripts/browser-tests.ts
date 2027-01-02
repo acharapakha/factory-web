@@ -9,6 +9,8 @@ export const GROUPS: Readonly<Record<string, readonly string[]>> = {
   tickets: ["next-ticket.browser.ts", "next-agents.browser.ts"],
   board: ["next-board.browser.ts", "next-settings.browser.ts"],
   keys: ["next-keys.browser.ts"],
+  live: ["next-live.browser.ts", "next-run-tools.browser.ts", "next-takeover.browser.ts"],
+  offline: ["next-offline.browser.ts", "next-update.browser.ts", "next-loading.browser.ts"],
 };
 export const PARTS = [...Object.keys(GROUPS), "rest"];
 

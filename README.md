@@ -48,7 +48,7 @@ pnpm run test:build
 
 On Linux the runner uses Chrome when installed and downloads pinned Chromium when needed. On macOS and Windows it uses installed Chrome. The installed-server and browser session suites use a pinned engine checkout and its test API, which gives made-up answers. The runner fetches the checkout and installs its API packages when needed. Set `FACTORY_ENGINE` to reuse a checkout with those packages installed. The engine suites require `pnpm run build` first.
 
-`pnpm test` runs `tests/*.test.ts` without a browser or engine. `pnpm run test:browser` runs all the installed-server and browser suites. CI runs all five parts, `engine`, `tickets`, `board`, `keys` and `rest`. Run one with `pnpm run test:browser <part>`. A new `tests/*.browser.ts` goes into `rest` unless `scripts/browser-tests.ts` names it in another part.
+`pnpm test` runs `tests/*.test.ts` without a browser or engine. `pnpm run test:browser` runs all the installed-server and browser suites. CI runs all seven parts, `engine`, `tickets`, `board`, `keys`, `live`, `offline` and `rest`. Run one with `pnpm run test:browser <part>`. A new `tests/*.browser.ts` goes into `rest` unless `scripts/browser-tests.ts` names it in another part.
 
 ## What comes from the engine
 

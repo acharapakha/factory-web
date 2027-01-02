@@ -389,6 +389,7 @@ test("an installed update waits while project settings contain an unsaved edit",
   await page.locator('meta[name="test-version"][content="second"]').waitFor({ state: "attached" });
 });
 
+// Why: the network already served the newer page while its worker could not be stored. Reloading cannot help there.
 test("a fresh page stays usable when a newer worker cannot be stored", async (t) => {
   const board = await open(t, 1280);
   const { page } = board;
@@ -396,14 +397,21 @@ test("a fresh page stays usable when a newer worker cannot be stored", async (t)
   await page.getByText("Last ticket").first().waitFor();
   await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
   await board.upgrade(true);
-  await page.reload();
-  await page.locator('meta[name="test-version"][content="second"]').waitFor({ state: "attached" });
-  const marker = await page.evaluate(() => {
-    document.title = "Original document";
-    return document.title;
+  let navigations = 0;
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) navigations++;
   });
-  await page.waitForTimeout(1400);
-  assert.equal(await page.title(), marker);
+  // The old worker names its build, and the page asks the network for it before it reloads. That answer decides.
+  const answered = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/" && response.request().resourceType() === "fetch",
+  );
+  await page.reload();
+  await (await answered).finished();
+  await page.locator('meta[name="test-version"][content="second"]').waitFor({ state: "attached" });
+  await page.getByText("Last ticket").first().waitFor();
+  // A reload would follow the answer at once.
+  await page.waitForTimeout(500);
+  assert.equal(navigations, 1);
 });
 
 test("a new installation opens the new shell and sign-out discards the saved program and answers", async (t) => {
