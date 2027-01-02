@@ -17,3 +17,26 @@
 .update .answer:empty {
   display: none;
 }
+.update.brief {
+  padding: 4px 10px;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+.update.brief .updateChoices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.update.brief button:not(.square) {
+  padding-inline: 9px;
+}
+.update.brief summary {
+  cursor: pointer;
+  color: var(--purple);
+  font-weight: var(--medium);
+  padding: 4px;
+}
+.update.brief details[open] {
+  flex-basis: 100%;
+}

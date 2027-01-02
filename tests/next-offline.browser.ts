@@ -200,6 +200,7 @@ test("a switch shows stored project names and reads the queue and list before th
       .getByText(/^As of /)
       .waitFor();
     assert.equal(await page.locator("main .skeleton").count(), 0);
+    if (width === 400) await page.getByRole("button", { name: "Filter & sync" }).click();
     assert.equal(await page.locator(".admission").getByRole("button").isDisabled(), true);
     board.refuseBoard();
     await page.locator("main.alone").waitFor();
@@ -610,7 +611,11 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
     await worker.getByText(/Changes a file/).waitFor();
 
     // Visit Board and open ticket run controls on proj-1.
+    const openTools = async () => {
+      if (width === 400) await page.getByRole("button", { name: "Filter & sync" }).click();
+    };
     await nav("Board");
+    await openTools();
     const sync = page.locator(".admission").getByRole("button", { name: "Sync Linear" });
     const cancel = page.locator(".runActions").getByRole("button", { name: "Cancel run" });
     await sync.waitFor();
@@ -655,6 +660,7 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
 
     // Switch to another project on Board and verify nothing of proj-1 is shown there.
     await page.goto(`${base}/?project=proj-2#board`);
+    await openTools();
     await page.getByText("No readable tracker").waitFor();
     await page.getByRole("button", { name: "Start again EX-3" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Sync Linear" }).count(), 0);
@@ -663,6 +669,7 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
     // Switch back to proj-1 Board with slow board, queue, and Dock chunk.
     hold("/data/board", "/data/queue", "dock");
     await page.goto(`${base}/?project=proj-1#board`);
+    await openTools();
     await sync.waitFor();
     await cancel.waitFor();
     assert.equal(await page.locator("main .skeleton").count(), 0);
@@ -685,6 +692,7 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
     // Returning to no-tracker proj-2 with the queue held must not offer Start again before the live queue answers.
     hold("/data/queue");
     await page.goto(`${base}/?project=proj-2#board`);
+    await openTools();
     await page.getByText("Studio archive").waitFor();
     await page.locator("main:not(.old)").waitFor();
     assert.equal(await page.getByRole("button", { name: "Start again EX-3" }).count(), 0);

@@ -815,6 +815,78 @@ test("the list shows wrapped blocker reasons and circular dependencies at 400 an
   }
 });
 
+// Why: a narrow screen must show work without scrolling past filters and tracker controls first.
+test("at 400 by 800 pixels the first ticket starts above the midpoint on Board and List while controls stay one tap away", async (t) => {
+  const { page, button, url } = await setup(t);
+  await page.setViewportSize({ width: 400, height: 800 });
+  await page.goto(`${url}?partial#board`);
+  const notice = page.locator(".warning");
+  await notice.waitFor();
+  const firstTicket = page.locator(".entryRow:visible").first();
+  await firstTicket.waitFor();
+  const boardBox = await firstTicket.boundingBox();
+  assert.ok(boardBox && boardBox.y > 0 && boardBox.y < 400, `expected board ticket top < 400, got ${boardBox?.y}`);
+
+  await button("List").click();
+  await notice.waitFor();
+  await firstTicket.waitFor();
+  const listBox = await firstTicket.boundingBox();
+  assert.ok(listBox && listBox.y > 0 && listBox.y < 400, `expected list ticket top < 400, got ${listBox?.y}`);
+
+  const toggle = page.getByRole("button", { name: /^Filter & sync/ });
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  const search = page.getByRole("searchbox", { name: "Search tickets" });
+  await search.waitFor();
+  await search.fill("TICKET-12");
+  assert.equal(await page.locator(".ticketrow").count(), 1);
+  await page.getByLabel("State", { exact: true }).selectOption("queue");
+  await page.getByLabel("Priority", { exact: true }).selectOption("urgent");
+  await page.getByRole("button", { name: "Sync Linear" }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  await page.getByRole("button", { name: "Filter & sync · 1" }).waitFor();
+  const filteredBox = await firstTicket.boundingBox();
+  assert.ok(filteredBox && filteredBox.y < 400);
+
+  await page.keyboard.press("/");
+  await page.locator('input[type="search"]:focus').waitFor();
+  await button("Clear filters").click();
+  await toggle.click();
+
+  // An unread start answer above Board or List still leaves the first ticket in the upper half.
+  for (const [query, text] of [
+    ["", "Started."],
+    ["?lost", "Outcome unknown"],
+  ] as const) {
+    await page.goto(`${url}${query}#board?lane=queue`);
+    await button("Start TICKET-12").click();
+    await button("Confirm start").click();
+    await page.locator(".startAnswers").getByText(text).waitFor();
+    const afterStartBoard = await firstTicket.boundingBox();
+    assert.ok(
+      afterStartBoard && afterStartBoard.y > 0 && afterStartBoard.y < 400,
+      `expected board ticket top < 400 with ${text}, got ${afterStartBoard?.y}`,
+    );
+    await button("List").click();
+    await page.locator(".startAnswers").getByText(text).waitFor();
+    const afterStartList = await firstTicket.boundingBox();
+    assert.ok(
+      afterStartList && afterStartList.y > 0 && afterStartList.y < 400,
+      `expected list ticket top < 400 with ${text}, got ${afterStartList?.y}`,
+    );
+  }
+
+  // Desktop keeps every control open without the narrow toggle.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  assert.equal(await toggle.isVisible(), false);
+  assert.equal(await search.isVisible(), true);
+  assert.equal(await page.getByRole("button", { name: "Sync Linear" }).isVisible(), true);
+});
+
 // Why: on a phone a large graph opens at readable text size on active work and shows all cards in one press.
 test("at 400 pixels a graph of more than 30 tickets opens with text at least 12 pixels high and fits all in one press", async (t) => {
   const { page, button, url } = await setup(t);

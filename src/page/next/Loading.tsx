@@ -37,12 +37,15 @@ export function LoadingPage({ page: { page, choices, section } }: { page: ListRo
     );
   if (page === "board")
     return (
-      <div className="projectBoard">
+      <div className={choices.list === "2" ? "projectBoard" : "projectBoard compact"}>
         <div className="row wrap tools">
           <Skeleton shape="control" />
           <Skeleton shape="control" />
           <Skeleton shape="control" />
           <Skeleton />
+          <span className="toolsToggle">
+            <Skeleton shape="control" />
+          </span>
           <span className="grow" />
           <div className="switch">
             <Skeleton shape="control" />

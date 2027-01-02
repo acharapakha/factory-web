@@ -39,7 +39,7 @@ export function Queue({
   const older = coverage.work.older ? olderNotice(board.items.length, coverage.work.openElsewhere) : undefined;
   return (
     <>
-      <div className="row wrap admission small">
+      <div className="row wrap admission small" data-paused={paused || undefined}>
         {a ? (
           <>
             <b>{capacity(a)}</b>
@@ -49,7 +49,7 @@ export function Queue({
         ) : (
           <span>Capacity and start mode unknown</span>
         )}
-        {paused && <b>Paused until the factory has updated</b>}
+        {paused && <b className="paused">Paused until the factory has updated</b>}
         <span>By priority, then oldest first</span>
         <span className="grow" />
         {!queue.queue && !queue.failed ? (
