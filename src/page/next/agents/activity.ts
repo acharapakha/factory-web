@@ -9,6 +9,7 @@ import {
   type TimerHandle,
 } from "../../controller.ts";
 import { liveOf } from "../../live.ts";
+import { withoutSaid } from "../../run-state.ts";
 
 /** Prefer work still under way over earlier calls. Private turn output belongs on the ticket. */
 export function activityText(live: Live | undefined) {
@@ -68,7 +69,7 @@ export function activityList(
         const activity = result.ok && result.value.runId === id ? result.value : undefined;
         if (activity) {
           const left = at + LIVE_OLD_MS - clock.now();
-          const { said: _, ...summary } = activity;
+          const summary = withoutSaid(activity);
           answers.set(id, { state: "read", activity: summary, old: left <= 0 });
           if (left > 0)
             watch.expires = clock.setTimeout(() => {

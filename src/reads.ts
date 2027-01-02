@@ -3,6 +3,7 @@ import { ApiError, createClient } from "@acharapakha/factory-client/sdk";
 import { changeText, type TakeoverActor } from "@acharapakha/factory-client/words";
 import { canTakeOver, type Outcome, outcomeOf } from "./actions.ts";
 import { chatClient } from "./chat.ts";
+import { lastSignalAt } from "./page/run-state.ts";
 import { UNSEEN } from "./page/visible-text.ts";
 import { queueLinks, queueRead } from "./queue-read.ts";
 import { type RunActions, runClient } from "./run-actions.ts";
@@ -205,6 +206,8 @@ export interface ItemUsage {
 export type Activity = Omit<Awaited<ReturnType<Client["getRunActivity"]>>, "projectId" | "attemptId"> & {
   /** What the agent said in this turn. Null when it can't be read, absent outside a turn and with an older factory. */
   readonly said?: Said | null;
+  /** Timestamp of the latest live message when private text was dropped in memory. */
+  readonly lastMessageAt?: string;
 };
 export type LatestCommand =
   { readonly unsupported: true } | Pick<Awaited<ReturnType<Client["getRunCommand"]>>, "turn" | "snapshot">;
@@ -389,11 +392,10 @@ export function agentSignal(
   activity: Activity,
   output?: Pick<RunOutput, "runId" | "turn" | "state" | "messages">,
 ): AgentSignal | undefined {
-  const { runId, turn, phase, freshness, rows, startedAt } = activity;
+  const { runId, turn, phase, freshness } = activity;
   if (phase !== "in_turn" || turn === null || freshness === "finished") return;
-  const last = rows.at(-1);
-  const active = new Date(startedAt === null || !last ? NaN : Date.parse(startedAt) + last.elapsedMs);
   const messages = output?.runId === runId && output.turn === turn && output.state === "text" ? output.messages : [];
+  const active = lastSignalAt(activity, messages);
   const report = messages.reduceRight<AgentSignal["report"]>((found, { at, text, cut }) => {
     if (found) return found;
     const lines = text.split(/\r?\n/);
@@ -407,7 +409,7 @@ export function agentSignal(
   }, undefined);
   return {
     runId,
-    ...(Number.isFinite(active.getTime()) && { lastActiveAt: active.toISOString() }),
+    ...(active !== undefined && { lastActiveAt: new Date(active).toISOString() }),
     ...(freshness === "stale" && { silent: true }),
     ...(report && { report }),
   };

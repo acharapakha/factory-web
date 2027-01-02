@@ -15,13 +15,22 @@
 }
 .lanes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
 }
-@media (min-width: 961px) {
-  .lanes[data-takeovers="true"] {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+@media (min-width: 961px) and (max-width: 1180px) {
+  .lanes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+.listGroup > .section {
+  margin: 16px 0 8px;
+}
+.listGroup:first-of-type > .section {
+  margin-top: 0;
+}
+.listGroup > p {
+  margin: 0 0 8px;
 }
 .lane h2 {
   font-size: var(--text-body);
@@ -35,6 +44,7 @@
   height: 7px;
   border-radius: 50%;
   background: var(--muted);
+  flex-shrink: 0;
 }
 .lane h2 .dot-progress {
   background: light-dark(#417deb, #73acff);
@@ -225,6 +235,13 @@
   .laneBody {
     max-height: 80dvh;
   }
+  .lanes[data-all] .laneBody {
+    max-height: none;
+    overflow: visible;
+  }
+  .lanes[data-all] .laneBody > p {
+    margin: 0;
+  }
   .lane h2 {
     margin-bottom: 4px;
   }
@@ -398,6 +415,25 @@
   .compact :is(.tools, .startAnswers, .laneChoice),
   .compact:not([data-open]) .admission[data-paused] {
     margin-bottom: 4px;
+  }
+  .compact .listGroup > .section {
+    margin: 10px 0 4px;
+  }
+  .compact .listGroup:first-of-type > .section {
+    margin-top: 0;
+  }
+  .compact .listGroup:not(:has(.rows, details)),
+  .compact .lanes[data-all] .lane:not(:has(.laneGroup, details)) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 8px;
+  }
+  .compact .listGroup:not(:has(.rows, details)) > :is(.section, p),
+  .compact .lanes[data-all] .lane:not(:has(.laneGroup, details)) :is(h2, .laneBody) {
+    margin: 2px 0;
+    padding: 0;
   }
   .compact .lane h2 {
     margin-bottom: 2px;

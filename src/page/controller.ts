@@ -163,6 +163,7 @@ export interface BoardController {
   keptResearch?(itemId: string): ReadValues["research"] | undefined;
   keptRunActions?(runId: string): { readonly value: ReadValues["run-actions"]; readonly at: string } | undefined;
   readProject(projectId: string, receive: (result: ReadResult<"board", Problem>) => void, retry?: boolean): Cancel;
+  readProjectQueue?(projectId: string, receive: (result: ReadResult<"queue", Problem>) => void): Cancel;
   readActivity(runId: string, receive: (result: ReadResult<"activity", Problem>) => void): Cancel;
   setProjects(list: ProjectList | undefined): void;
   setRestart(restart: Restart | undefined): void;
@@ -398,7 +399,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
         return receive(answer);
       }
       const { problem } = answer;
-      const other = query.kind === "board" ? query.projectId : undefined;
+      const other = query.kind === "board" || query.kind === "queue" ? query.projectId : undefined;
       if (isRefusal(problem)) {
         if (other !== undefined && problem !== "signed_out")
           refusedOthers.set(other, { problem, until: clock.now() + askAgainMs(restart, clock.now()) });
@@ -418,7 +419,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
   const canList = () =>
     (connection.state === "shown" && itemId === undefined) || (connection.state === "failed" && !refused);
 
-  function listRead<Q extends Extract<ReadQuery, { kind: "board" | "activity" }>>(
+  function listRead<Q extends Extract<ReadQuery, { kind: "board" | "queue" | "activity" }>>(
     query: Q,
     receive: (result: ReadResult<Q["kind"], Problem>) => void,
   ): Cancel {
@@ -434,6 +435,21 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     };
     listReads.add(cancel);
     return cancel;
+  }
+
+  function otherProject<Q extends Extract<ReadQuery, { kind: "board" | "queue" }>>(
+    projectId: string,
+    retry: boolean,
+    receive: (result: ReadResult<Q["kind"], Problem>) => void,
+    query: Q,
+  ): Cancel {
+    const known = refusedOthers.get(projectId);
+    if (known && !retry && clock.now() < known.until && canList()) {
+      const { problem } = known;
+      const timer = clock.setTimeout(() => receive({ ok: false, problem }), 0);
+      return () => clock.clearTimeout(timer);
+    }
+    return listRead(query, receive);
   }
 
   /**
@@ -1117,15 +1133,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
     readActivity(runId, receive) {
       return listRead({ kind: "activity", runId }, receive);
     },
-    readProject(projectId, receive, retry = false) {
-      const known = refusedOthers.get(projectId);
-      if (known && !retry && clock.now() < known.until && canList()) {
-        const { problem } = known;
-        const timer = clock.setTimeout(() => receive({ ok: false, problem }), 0);
-        return () => clock.clearTimeout(timer);
-      }
-      return listRead({ kind: "board", projectId, ...(retry && { retry }) }, receive);
-    },
+    readProject: (projectId, receive, retry = false) =>
+      otherProject(projectId, retry, receive, { kind: "board", projectId, ...(retry && { retry }) }),
+    readProjectQueue: (projectId, receive) =>
+      otherProject(projectId, false, receive, { kind: "queue", askNow: false, projectId }),
     setNumbersOpen(open) {
       numbersViews += open ? 1 : -1;
       syncEffects();

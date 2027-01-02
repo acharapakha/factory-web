@@ -4,10 +4,12 @@ import { stageName } from "../../path.ts";
 import type { ProjectsSnapshot } from "../../projects-store.ts";
 import { hashOf } from "../../routes.ts";
 import { isLate } from "../../silence.ts";
-import { clock, itemOf, looks, unknownTrackerState } from "../../view.ts";
+import { clock, itemOf, unknownTrackerState } from "../../view.ts";
 import { phaseName } from "../agents/phase.ts";
+import { names, rowPresentation } from "../board/model.ts";
+import { Blockers } from "../board/Queue.tsx";
 import { LoadingPage } from "../Loading.tsx";
-import { type ListRoute, overview } from "../navigation.ts";
+import { boardRoute, type ListRoute, overview } from "../navigation.ts";
 import { AgentLink, Decisions, Section } from "../overview/Overview.tsx";
 import { COMING, noDeliveries } from "../overview/summary.ts";
 import { TicketCard } from "../overview/TicketCard.tsx";
@@ -16,7 +18,7 @@ import { Count, countReason } from "../ui/Count.tsx";
 import { Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
-import { type Answer, together, unopened } from "./boards.ts";
+import { type Answer, type ProjectLaneRow, together, unopened } from "./boards.ts";
 import { useBoards } from "./useBoards.ts";
 import "./all.css";
 
@@ -69,7 +71,9 @@ export default function AllProjects(props: Props) {
     snapshot,
     state: { now },
   } = props;
-  const { answers } = useBoards(props);
+  const inbox = page.page === "inbox";
+  const agents = page.page === "agents";
+  const { answers } = useBoards({ ...props, withQueue: !inbox && !agents });
   const silent = isLate(snapshot.silentSince, now);
   const limited = snapshot.list?.state === "older";
   const closed = unopened(snapshot.list);
@@ -78,42 +82,71 @@ export default function AllProjects(props: Props) {
   const all = together([...choices, ...closed], answers, now, limited, page.choices.oldest === "1");
   const { known, needs, gaps } = all;
   const stopping = known.some(({ data }) => rowsOf(data, "stopping").length);
-  const inbox = page.page === "inbox";
-  const agents = page.page === "agents";
 
-  function attempts(kind: "work" | "today" | "unknown" | "failed" | "takenOver", title: string, total?: string) {
-    const list = kind === "today" || kind === "failed";
-    const rows = known.flatMap(({ data, project }) =>
-      data[kind].map((card) => (
+  function projectCards(items: readonly ProjectLaneRow[], list = false) {
+    return (
+      <div className={list ? "surface rows" : "cards"}>
+        {items.map(({ project, row, rows }) => {
+          const data = known.find((p) => p.project.id === project.id)?.data;
+          if (!data) return null;
+          return (
+            <TicketCard
+              key={JSON.stringify([project.id, row.id])}
+              {...{ data, project, list }}
+              card={row.card}
+              work={row.agentWork}
+              ticket={row.key}
+              title={row.title}
+              priority={list ? row.priority : undefined}
+              {...(!row.card && {
+                badge: rowPresentation(row),
+                href: project.url + hashOf({ ...boardRoute, choices: { lane: row.lane } }),
+              })}
+              base={overview}
+            >
+              <Blockers row={row} rows={rows} base={overview} plain />
+            </TicketCard>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function progressSection() {
+    const rows = known.flatMap(({ data, groups, project }) =>
+      groups.progress.map((row) => (
         <TicketCard
-          key={JSON.stringify([project.id, card.itemId])}
-          {...{ card, data, project, list }}
+          key={JSON.stringify([project.id, row.id])}
+          {...{ data, project }}
+          card={row.card}
+          work={row.agentWork}
+          ticket={row.key}
+          title={row.title}
+          {...(!row.card && {
+            badge: rowPresentation(row),
+            href: project.url + hashOf({ ...boardRoute, choices: { lane: row.lane } }),
+          })}
           base={overview}
-        />
+        >
+          <Blockers row={row} rows={groups.rows} base={overview} plain />
+        </TicketCard>
       )),
     );
-    if (!rows.length && !total) return null;
     return (
       <>
-        <Section title={title} {...(total && { count: total })} />
-        {kind === "takenOver" && <Notice>{unknownTrackerState}</Notice>}
+        <Section title={names.progress} count={all.progressCount} />
         {rows.length ? (
-          <div className={list ? "surface rows" : "cards"}>{rows}</div>
+          <div className="cards">{rows}</div>
         ) : (
           <p>
-            {total === COMING ? (
+            {all.progressCount === COMING ? (
               <Skeleton />
-            ) : list ? (
-              noDeliveries(all.deliveriesComplete)
-            ) : total === "0" ? (
+            ) : all.progressCount === "0" ? (
               "No active runs"
             ) : (
               "Active work is unknown."
             )}
           </p>
-        )}
-        {kind === "today" && rows.length > 0 && (
-          <p className="muted small">Costs are unknown here. Open a project to see them.</p>
         )}
       </>
     );
@@ -231,6 +264,7 @@ export default function AllProjects(props: Props) {
           <Decisions
             base={page}
             inbox={inbox}
+            headingCount={inbox ? undefined : all.attentionCount}
             data={{
               needs,
               total: all.total,
@@ -246,11 +280,42 @@ export default function AllProjects(props: Props) {
           {!inbox && (
             <>
               <AgentLink agents={all.agents} href="#agents?all=1" />
-              {attempts("work", "In progress", all.active)}
-              {attempts("unknown", "State unknown")}
-              {attempts("failed", "Failed today")}
-              {attempts("takenOver", looks.taken_over.word)}
-              {attempts("today", "Delivered today", all.deliveries)}
+              {progressSection()}
+              <Section title={names.queue} count={all.nextUpCount} />
+              {all.fullNotice && <p className="muted small">{all.fullNotice}</p>}
+              {all.nextUpShown.length ? (
+                projectCards(all.nextUpShown, true)
+              ) : all.nextUpCount === COMING ? (
+                <Skeleton shape="rows" />
+              ) : (
+                <p>{all.nextUpCount === "0" ? "Nothing queued." : "Queue unavailable."}</p>
+              )}
+              <Section title={names.blocked} count={all.blockedCount} />
+              {all.blockedShown.length ? (
+                projectCards(all.blockedShown, true)
+              ) : all.blockedCount === COMING ? (
+                <Skeleton shape="rows" />
+              ) : (
+                <p>{all.blockedCount === "0" ? "Nothing waiting for another ticket." : "Queue unavailable."}</p>
+              )}
+              <Section title={names.taken_over} count={all.takenOverCount} />
+              {all.takenOverAll.length > 0 ? (
+                <>
+                  <Notice>{unknownTrackerState}</Notice>
+                  {projectCards(all.takenOverAll)}
+                </>
+              ) : (
+                <p>None taken over.</p>
+              )}
+              <Section title={names.delivered} count={all.doneCount} />
+              {all.doneShown.length ? (
+                <>
+                  {projectCards(all.doneShown, true)}
+                  <p className="muted small">Costs are unknown here. Open a project to see them.</p>
+                </>
+              ) : (
+                <p>{noDeliveries(all.deliveriesComplete)}</p>
+              )}
             </>
           )}
         </>

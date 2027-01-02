@@ -5,7 +5,7 @@ import { type Filter, filteredLanes, filterRows } from "../../filters.ts";
 import { isId } from "../../ids.ts";
 import type { Group, Lane, LaneRow, Lanes } from "../../lanes.ts";
 import { busyFor } from "../../presses.ts";
-import { looks, type StatusPresentation, takesStarts } from "../../view.ts";
+import { currentWait, isPaused, looks, type StatusPresentation, takesStarts } from "../../view.ts";
 import type { Need } from "../overview/summary.ts";
 
 /** The ways to see the board's tickets. `list` is what the address says of the choice. */
@@ -23,14 +23,16 @@ export const batchLanes: readonly (Lane | "list")[] = [
   "delivered",
   "list",
   "taken_over",
+  "blocked",
 ];
 export const names = {
-  queue: "Queue",
-  progress: "In progress",
   attention: "Needs you",
-  delivered: "Delivered",
+  progress: "In progress",
+  queue: "Next up",
+  blocked: "Waits for another ticket",
   taken_over: looks.taken_over.word,
-};
+  delivered: "Done",
+} satisfies Record<Lane, string>;
 export const labels: Record<Group, string> = {
   started_problem: "Outside the factory",
   ready: "Ready",
@@ -127,10 +129,35 @@ export function startOf(...args: Parameters<typeof startButton>) {
   return button && !button.disabled ? button.action : undefined;
 }
 
+export const FULL_PLACES_NOTICE = "All places are taken. These tickets start by themselves as soon as a place is free.";
+
+/** Explains once under Next up when ready tickets wait only for a free place. */
+export function nextUpNotice(
+  board: Board,
+  rows: readonly LaneRow[],
+  fresh: boolean,
+  paused = false,
+): string | undefined {
+  const { admission } = board;
+  if (!fresh || paused || !takesStarts(board) || admission?.mode !== "auto") return undefined;
+  if (!rows.some((r) => r.lane === "queue" && r.group === "ready")) return undefined;
+  const active = new Set<string>(admission.activeItemIds);
+  const occupied = rows.filter(
+    (r) =>
+      r.itemId !== undefined &&
+      active.has(r.itemId) &&
+      r.lane === "progress" &&
+      !isPaused(r.card) &&
+      r.record !== undefined &&
+      !currentWait(r.record) &&
+      (r.agentWork?.state === "working" || r.agentWork?.state === "quiet"),
+  ).length;
+  return occupied >= admission.maxOpen ? FULL_PLACES_NOTICE : undefined;
+}
+
 export const statuses = {
   all: "All states",
   ...names,
-  blocked: "Blocked",
   paused: "Paused",
   stopped: "Stopped",
   failed: "Failed",
@@ -164,6 +191,7 @@ export function resultsOf(all: Lanes, choices: Readonly<Record<string, string>>,
       delivered: Number(choices.batch3),
       list: Number(choices.batch4),
       taken_over: Number(choices.batch5),
+      blocked: Number(choices.batch6),
       older: choices.older === "1",
     },
     selected,

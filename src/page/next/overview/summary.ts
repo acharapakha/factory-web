@@ -1,6 +1,8 @@
 import type { TicketAction } from "../../../actions.ts";
 import type { Board, Critical } from "../../../reads.ts";
+import type { QueueState } from "../../controller.ts";
 import { decisionsOf } from "../../decisions.ts";
+import { type LaneRow, lanesOf } from "../../lanes.ts";
 import { openElsewhere } from "../../queue-view.ts";
 import { PREPARING, runsOf } from "../../runs.ts";
 import {
@@ -12,6 +14,9 @@ import {
   viewOf,
   waitingForAgent,
 } from "../../view.ts";
+import { nextUpNotice } from "../board/model.ts";
+
+export const OVERVIEW_LIMIT = 5;
 
 export interface Need {
   id: string;
@@ -272,3 +277,53 @@ export function summary(board: Board, now: number, fresh: boolean, oldest = fals
 }
 
 export type Summary = ReturnType<typeof summary>;
+
+/** Canonical groups and counts shared with Board and List. */
+export function overviewGroups(
+  board: Board,
+  queue: QueueState,
+  data: Pick<Summary, "now" | "fresh" | "active" | "total">,
+  paused = false,
+) {
+  const all = lanesOf(board, queue, data.now, true);
+  const rows = all.rows.filter((r) => !r.folded);
+  const foldedCount = all.rows.length - rows.length;
+  const of = (lane: LaneRow["lane"]) => rows.filter((r) => r.lane === lane);
+  const attention = of("attention");
+  const progress = of("progress");
+  const isReady = (r: LaneRow) => r.group === "ready" || r.group === "was_ready";
+  const nextUp = of("queue").toSorted((a, b) => Number(!isReady(a)) - Number(!isReady(b)));
+  const blocked = of("blocked");
+  const takenOver = of("taken_over");
+  const done = all.delivered;
+  const pending = !queue.queue && !queue.failed;
+  const unread = !all.coverage.queue && (queue.failed || !!queue.queue?.source);
+  const queueTotal = nextUp.length + foldedCount;
+  const queueCount = (n: number, empty: boolean) => (pending && empty ? COMING : unread && empty ? "?" : String(n));
+  const nextUpShown = nextUp.slice(0, OVERVIEW_LIMIT);
+  const blockedShown = blocked.slice(0, OVERVIEW_LIMIT);
+  const doneShown = done.slice(0, OVERVIEW_LIMIT);
+  return {
+    rows,
+    attention,
+    progress,
+    nextUp,
+    nextUpShown,
+    nextUpMore: nextUp.length - nextUpShown.length,
+    blocked,
+    blockedShown,
+    blockedMore: blocked.length - blockedShown.length,
+    takenOver,
+    done,
+    doneShown,
+    doneMore: done.length - doneShown.length,
+    attentionCount: data.total === COMING ? COMING : data.total === "?" ? "?" : String(attention.length),
+    progressCount: data.active === "?" ? "?" : String(progress.length),
+    nextUpCount: queueCount(queueTotal, queueTotal === 0),
+    blockedCount: queueCount(blocked.length, blocked.length === 0),
+    takenOverCount: String(takenOver.length),
+    doneCount: String(done.length),
+    fullNotice: nextUpNotice(board, rows, data.fresh, paused),
+    incompleteQueue: Boolean(all.coverage.queue?.current && !all.coverage.queue.complete),
+  };
+}

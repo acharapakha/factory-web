@@ -7,8 +7,8 @@ import work from "@acharapakha/factory-client/examples/work/WorkList/two-items.j
 import { createClient } from "@acharapakha/factory-client/sdk";
 import type { Board, TicketQueue } from "../src/page/client.ts";
 import type { QueueState } from "../src/page/controller.ts";
-import { type Lane, type LaneRow, type Lanes, lanesOf } from "../src/page/lanes.ts";
-import { startOf } from "../src/page/next/board/model.ts";
+import { type Lane, type LaneRow, type Lanes, laneOrder, lanesOf } from "../src/page/lanes.ts";
+import { names, startOf } from "../src/page/next/board/model.ts";
 import { graphOf } from "../src/page/next/graph/model.ts";
 import { summary } from "../src/page/next/overview/summary.ts";
 import { itemNamed, looks, takesStarts } from "../src/page/view.ts";
@@ -132,6 +132,20 @@ test("taking over an older attempt keeps later attempts in history", () => {
   }
 });
 
+test("lanes stand in the shared six-group order with matching names", () => {
+  assert.deepEqual(
+    laneOrder.map((lane) => [lane, names[lane]]),
+    [
+      ["attention", "Needs you"],
+      ["progress", "In progress"],
+      ["queue", "Next up"],
+      ["blocked", "Waits for another ticket"],
+      ["taken_over", "Taken over"],
+      ["delivered", "Done"],
+    ],
+  );
+});
+
 test("ready work that already runs stands once, and its dependent sees it in progress", () => {
   const board = boardOf([
     itemRow("item-1", "EX-31", "Leave a project", "running", { stageId: "implement", phase: "in_turn" }),
@@ -142,7 +156,7 @@ test("ready work that already runs stands once, and its dependent sees it in pro
   assert.deepEqual([row.itemId, row.state, row.priority], ["item-1", "working", "urgent"]);
   assert.equal(row.tracker, undefined, "a started ticket without a problem has no tracker card");
   const dependent = only(result, "EX-33");
-  assert.deepEqual(place(dependent), ["queue", "blocked"]);
+  assert.deepEqual(place(dependent), ["blocked", "blocked"]);
   assert.equal(dependent.itemId, undefined);
   assert.equal(dependent.card, undefined);
   assert.deepEqual(
@@ -160,7 +174,7 @@ test("a cancelled dependency and a started ticket with a problem keep their expl
     ticket("EX-1", { state: "started", ready: false, dependsOn }),
   ]);
   const result = lanes(boardOf(sampleBoard().items.slice(0, 1)), answered(queue));
-  assert.deepEqual(place(only(result, "EX-40")), ["queue", "blocked"]);
+  assert.deepEqual(place(only(result, "EX-40")), ["blocked", "blocked"]);
   const started = only(result, "EX-41");
   assert.deepEqual(place(started), ["progress", "started_problem"]);
   assert.equal(started.priority, "none");
@@ -170,7 +184,7 @@ test("a cancelled dependency and a started ticket with a problem keep their expl
   assert.deepEqual(rowsOf(result, "EX-42"), [], "the tracker alone doesn't prove that an agent is at work");
 });
 
-test("a tracker-only problem stands in progress before active work", () => {
+test("a tracker-only problem stands in progress before active work and ahead of the queue", () => {
   const dependsOn: Ticket["dependsOn"] = [{ key: "EX-9", state: "cancelled" }];
   const queue = queueWith([ticket("TICKET-12", { state: "started", ready: false, dependsOn }), ticket("EX-50")]);
   const board = boardOf([
@@ -184,10 +198,10 @@ test("a tracker-only problem stands in progress before active work", () => {
   assert.deepEqual(
     result.rows.map(({ key, lane }) => [key, lane]),
     [
-      ["EX-50", "queue"],
       ["EX-2", "progress"],
       ["TICKET-12", "progress"],
       ["EX-1", "progress"],
+      ["EX-50", "queue"],
     ],
   );
   assert.equal(startOf(row, board, { queue: answered(queue), sent: {} }, result.coverage, true), undefined);
@@ -298,7 +312,7 @@ test("an earlier item with a decision remains accessible in history", () => {
   assert.deepEqual([row.itemId, row.lane, row.history[0]?.itemId], ["item-2", "progress", "item-1"]);
 });
 
-test("waiting, working, failed, cancelled, unknown and delivered work are told apart", () => {
+test("waiting, working, failed, cancelled, unknown, taken-over and delivered work stand in canonical order", () => {
   const result = lanes(
     boardOf([
       itemRow("item-1", "EX-1", "a", "closed"),
@@ -308,19 +322,21 @@ test("waiting, working, failed, cancelled, unknown and delivered work are told a
       itemRow("item-5", "EX-5", "e", "running", { stageId: "implement", phase: "in_turn" }),
       itemRow("item-6", "EX-6", "f", "ready", { minutesAgo: 0 }),
       itemRow("item-7", "EX-7", "g", "paused"),
+      itemRow("item-8", "EX-8", "h", "taken_over"),
     ]),
   );
   assert.deepEqual(
     result.rows.map((row) => [row.key, row.lane, row.group, row.state]),
     [
-      ["EX-31", "queue", "ready", undefined],
-      ["EX-33", "queue", "blocked", undefined],
-      ["EX-3", "queue", "cancelled", "cancelled"],
-      ["EX-2", "queue", "unknown", "unknown"],
-      ["EX-4", "queue", "past_failure", "failed"],
       ["EX-6", "progress", "waiting", "waiting"],
       ["EX-7", "progress", "waiting", "waiting"],
       ["EX-5", "progress", "working", "working"],
+      ["EX-31", "queue", "ready", undefined],
+      ["EX-3", "queue", "cancelled", "cancelled"],
+      ["EX-2", "queue", "unknown", "unknown"],
+      ["EX-4", "queue", "past_failure", "failed"],
+      ["EX-33", "blocked", "blocked", undefined],
+      ["EX-8", "taken_over", "taken_over", "taken_over"],
       ["EX-1", "delivered", "delivered", "delivered"],
     ],
   );
@@ -392,4 +408,26 @@ test("the work's coverage counts open items that are not on the board", () => {
   const admission = { mode: "auto", maxOpen: 3, draining: false, activeItemIds: ["item-1", "item-77"] } as const;
   const board = boardOf(sampleBoard().items, { admission: admission as unknown as NonNullable<Board["admission"]> });
   assert.equal(lanes(board).coverage.work.openElsewhere, 1);
+});
+
+// Why: a ticket whose last attempt failed or was cancelled still waits for another ticket when the tracker reports an open dependency.
+test("a failed or cancelled attempt whose ticket now waits on an open dependency stands under blocked", () => {
+  const queue = queueWith([
+    ticket("EX-1", { state: "started" }),
+    ticket("TICKET-12", { ready: false, dependsOn: [{ key: "EX-1", state: "open" }] }),
+    ticket("TICKET-13", { ready: false, dependsOn: [{ key: "EX-1", state: "open" }] }),
+  ]);
+  const board = boardOf([
+    itemRow("run-1", "EX-1", "Blocker", "running", { stageId: "implement", phase: "in_turn" }),
+    itemRow("fail-1", "TICKET-12", "Failed dependent", "failed", { minutesAgo: 5 }),
+    itemRow("cancel-1", "TICKET-13", "Cancelled dependent", "cancelled", { minutesAgo: 5 }),
+  ]);
+  const result = lanes(board, answered(queue));
+  const failedDep = only(result, "TICKET-12");
+  const cancelledDep = only(result, "TICKET-13");
+  assert.deepEqual([failedDep.lane, failedDep.folded], ["blocked", undefined]);
+  assert.equal(failedDep.tracker?.blockers[0]?.key, "EX-1");
+  assert.deepEqual([cancelledDep.lane, cancelledDep.folded], ["blocked", undefined]);
+  assert.equal(result.rows.filter((r) => r.lane === "queue").length, 0);
+  assert.equal(result.rows.filter((r) => r.lane === "blocked").length, 2);
 });

@@ -2,7 +2,10 @@
 
 import type { Activity } from "../reads.ts";
 import type { Live } from "./controller.ts";
+import { isAgentSilent, lastSignalAt, SILENT_AFTER_MS, withLiveSignals } from "./run-state.ts";
 import type { RunRow, Runs } from "./runs.ts";
+
+export { isAgentSilent, lastSignalAt, SILENT_AFTER_MS, withLiveSignals };
 
 /** What the factory says of the last signal. None of the agent's words or actions. */
 interface Answer extends Pick<Activity, "freshness" | "phase" | "turn" | "role" | "asOf"> {
@@ -26,13 +29,10 @@ export interface Agents {
 /** In these a run does no work, whatever an older board says. */
 const OVER = ["stopped", "completed", "failed", "cancelled", "superseded"];
 
-function ageOf({ freshness, turn, startedAt, asOf, rows }: Activity): number | undefined {
-  const last = rows.at(-1);
-  if (freshness === "absent" || freshness === "finished" || turn === null || startedAt === null || !last)
-    return undefined;
-  const age = Date.parse(asOf) - (Date.parse(startedAt) + last.elapsedMs);
-  // A bad date gives NaN, which fails both.
-  return last.elapsedMs >= 0 && age >= 0 ? age : undefined;
+function ageOf(activity: Activity): number | undefined {
+  const last = lastSignalAt(activity);
+  if (last === undefined) return undefined;
+  return Math.max(0, Date.parse(activity.asOf) - last);
 }
 
 export function signalOf(runId: string, live: Live | undefined): Signal {
@@ -45,7 +45,17 @@ export function signalOf(runId: string, live: Live | undefined): Signal {
 }
 
 const isStale = (signal: Signal) =>
-  signal.state === "read" && signal.freshness === "stale" && !OVER.includes(signal.phase);
+  signal.state === "read" &&
+  !OVER.includes(signal.phase) &&
+  isAgentSilent(
+    {
+      silent: signal.freshness === "stale",
+      ...(signal.ageMs !== undefined && {
+        lastActiveAt: new Date(Date.parse(signal.asOf) - signal.ageMs).toISOString(),
+      }),
+    },
+    Date.parse(signal.asOf),
+  );
 
 /** Whether a current answer settles if this agent is stale. */
 const isSettled = (signal: Signal) =>

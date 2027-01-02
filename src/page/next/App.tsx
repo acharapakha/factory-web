@@ -15,6 +15,7 @@ import { PROBLEMS } from "../parts.tsx";
 import { isOld } from "../project-words.ts";
 import type { ProjectsStore } from "../projects-store.ts";
 import { hashOf } from "../routes.ts";
+import { withLiveSignals, withoutSaid } from "../run-state.ts";
 import { isLate } from "../silence.ts";
 import { age, clock, isFresh } from "../view.ts";
 import { LoadingPage, LoadingTab, ticketTabs } from "./Loading.tsx";
@@ -56,10 +57,9 @@ function wantsQueue({ page, target, missing }: ReturnType<typeof current>, conne
     page.section === "project" ||
     !!target ||
     (page.page === "overview" &&
-      page.choices.all !== "1" &&
       !missing &&
       ((connection.state === "loading" && new URLSearchParams(location.search).has("project")) ||
-        (connection.state === "shown" && !!connection.board.items.length)))
+        connection.state === "shown"))
   );
 }
 
@@ -197,7 +197,16 @@ export function App({ controller, projects }: { controller: BoardController; pro
   const [putAway, setPutAway] = usePutAway(version);
   /** The notice was asked for again, so the keyboard goes there as soon as it is loaded. */
   const wanted = useRef(false);
-  const board = connection.state === "shown" ? connection.board : undefined;
+  const rawBoard = connection.state === "shown" ? connection.board : undefined;
+  const freshLive =
+    fresh && state.live.state === "read" && !state.live.old
+      ? ({ state: "read", old: false, activity: withoutSaid(state.live.activity) } as const)
+      : undefined;
+  useLayoutEffect(() => {
+    if (freshLive) activity.set(freshLive.activity.runId, freshLive);
+  }, [activity, freshLive]);
+  const liveSignals = freshLive ? new Map([...activity, [freshLive.activity.runId, freshLive]]) : activity;
+  const board = rawBoard && fresh ? withLiveSignals(rawBoard, liveSignals) : rawBoard;
   // Opening the full ticket closes Analytics. Keep just this attempt for the ticket and the browser title.
   const [opened, keep] = useState<Attempt>();
   const fromList = board && target && page.page === "analytics";
@@ -512,12 +521,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
                 />
               </Suspense>
             ) : (
+              !full &&
               !global &&
               board &&
               data && (
                 <Overview
                   key={title}
                   {...{ data, inbox, controller, board }}
+                  paused={version?.state === "waiting" || version?.state === "due"}
                   state={{ ...state, numbers: given.numbers }}
                   base={page}
                 />

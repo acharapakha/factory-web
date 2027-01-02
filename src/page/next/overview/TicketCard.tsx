@@ -39,6 +39,7 @@ interface Props {
   title?: string | undefined;
   badge?: StatusPresentation;
   priority?: string | undefined;
+  href?: string | undefined;
   children?: ReactNode;
 }
 
@@ -56,6 +57,7 @@ export function TicketCard({
   title,
   badge,
   priority,
+  href,
   children,
 }: Props) {
   const id = useId();
@@ -194,6 +196,7 @@ export function TicketCard({
   const contents = (
     <>
       {face}
+      {list && card?.state === "taken_over" && <span className="agentWork muted">{card.says}</span>}
       {decision && <span className="agentWork">{decision}</span>}
       {wait && !decision && <span className="agentWork wait">{wait}</span>}
       {work && !wait && !(decision && work.state === "idle") && <AgentWorkStatus work={work} />}
@@ -206,11 +209,12 @@ export function TicketCard({
       {project && children}
     </>
   );
-  const link = card && (
+  const destination = card ? (project?.url ?? "") + hashOf({ ...base, peek: { name: card.itemId, tab: 0 } }) : href;
+  const link = destination && (
     <a
       className={board ? "face" : project ? cls : "attempt"}
-      href={(project?.url ?? "") + hashOf({ ...base, peek: { name: card.itemId, tab: 0 } })}
-      aria-describedby={list ? undefined : id}
+      href={destination}
+      aria-describedby={!card || list ? undefined : id}
     >
       {contents}
     </a>

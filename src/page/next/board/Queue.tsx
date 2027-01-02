@@ -93,7 +93,17 @@ export function Queue({
   );
 }
 
-export function Blockers({ row, rows, base }: { row: LaneRow; rows: readonly LaneRow[]; base: ListRoute }) {
+export function Blockers({
+  row,
+  rows,
+  base,
+  plain = false,
+}: {
+  row: LaneRow;
+  rows: readonly LaneRow[];
+  base: ListRoute;
+  plain?: boolean;
+}) {
   const t = row.tracker;
   if (!t || t.state === "ready" || t.state === "was_ready") return null;
   return (
@@ -122,7 +132,7 @@ export function Blockers({ row, rows, base }: { row: LaneRow; rows: readonly Lan
         return (
           <div key={b.key}>
             Blocked by{" "}
-            {target ? (
+            {target && !plain ? (
               <a
                 className="link"
                 href={href}

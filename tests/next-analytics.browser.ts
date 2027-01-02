@@ -262,6 +262,7 @@ for (const width of [1280, 400])
     await page.clock.fastForward(30_000);
     const stale = week.locator("time", { hasText: "Out of date" });
     await stale.waitFor();
+    await stale.scrollIntoViewIfNeeded();
     assert.match((await stale.getAttribute("title")) ?? "", /^As of \d\d:\d\d$/);
     assert.equal(
       await stale.evaluate((el) => {
@@ -289,7 +290,7 @@ for (const width of [1280, 400])
     }));
     board.older = true;
     board.items = [
-      itemRow("open", "TICKET-12", "Open work", "running"),
+      { ...itemRow("open", "TICKET-13", "Open work", "running"), startedAt: board.asOf },
       ...data.attempts.slice(0, 99).map((a) => {
         const item = itemRow(a.itemId, a.ticket, a.title, "closed");
         return { ...item, startedAt: a.startedAt, status: { ...item.status, lastTransitionAt: movedAt } };

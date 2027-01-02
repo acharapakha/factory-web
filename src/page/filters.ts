@@ -3,7 +3,7 @@ import type { Lane, LaneRow, Lanes } from "./lanes.ts";
 import { stageName } from "./path.ts";
 import { isPaused, OVER } from "./view.ts";
 
-type Status = "all" | Lane | "blocked" | "paused" | "stopped" | "failed" | "cancelled" | "unknown";
+type Status = "all" | Lane | "paused" | "stopped" | "failed" | "cancelled" | "unknown";
 export interface Filter {
   readonly query: string;
   readonly status: Status;
@@ -28,6 +28,7 @@ export interface RowPage {
 }
 export interface FilteredLanes {
   readonly queue: RowPage;
+  readonly blocked: RowPage;
   readonly progress: RowPage;
   readonly attention: RowPage;
   /** `more` counts the matches that are folded away while the older deliveries are closed. */
@@ -54,8 +55,6 @@ function hasStatus(row: LaneRow, status: Status): boolean {
   switch (status) {
     case "all":
       return true;
-    case "blocked":
-      return row.tracker !== undefined && (row.tracker.state === "waiting" || row.tracker.blockers.length > 0);
     case "paused":
       return row.record?.status.status === "paused" || isPaused(row.card);
     case "stopped":
@@ -120,6 +119,7 @@ export function filteredLanes(lanes: Lanes, filter: Filter, pages: Pages, select
   const column = (lane: Lane) => pageOf(of(lane), pages[lane], selected);
   return {
     queue: column("queue"),
+    blocked: column("blocked"),
     progress: column("progress"),
     attention: column("attention"),
     delivered: pages.older ? { ...column("delivered"), more: 0 } : recentOf(of("delivered"), selected),

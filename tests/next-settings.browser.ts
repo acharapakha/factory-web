@@ -395,7 +395,7 @@ test("settings load on demand and the tracker follows the named project, includi
   const later = /\/(Costs|model|periods)-/;
   for (const url of loaded.filter((url) => /\.(js|css)$/.test(url) && !later.test(url)))
     assert.ok(html.includes(new URL(url).pathname), url);
-  assert.ok(!loaded.some((url) => url.includes("/Factory-") || url.endsWith("/data/queue")));
+  assert.ok(!loaded.some((url) => url.includes("/Factory-")));
   await page.getByRole("link", { name: "Settings" }).click();
   await page.getByText(/Automatic · New starts open/).waitFor();
   assert.ok(loaded.some((url) => url.includes("/Factory-")));

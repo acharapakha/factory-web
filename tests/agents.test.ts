@@ -27,7 +27,7 @@ const runsWith = (ids: readonly string[], extra: Partial<Runs> = {}): Runs => ({
   ...extra,
 });
 
-/** A turn that begins at 10:00, was last observed `seen` seconds later and is read at 10:01. */
+/** A turn that begins at 10:00, was last observed `seen` seconds later and is read at `asOf`. */
 function activity(runId: string, seen = 20, extra: Partial<Activity> = {}): Activity {
   return sampleActivity([], {
     runId: runId as Activity["runId"],
@@ -46,17 +46,21 @@ const ageOf = (answer: Activity) => {
   return "ageMs" in signal ? signal.ageMs : "omitted";
 };
 
-test("stale signals come first, the longest known silence first and unknown ones after", () => {
+test("only stale signals without a sign of life in the last five minutes count as overdue", () => {
   const live = lives(
     activity("running"),
-    activity("short", 50, { freshness: "stale" }),
+    activity("recent-stale", 20, { freshness: "stale" }),
+    activity("short", 240, { asOf: "2030-01-01T10:10:00Z", freshness: "stale" }),
     activity("unknown-1", 20, { freshness: "stale", startedAt: null }),
-    activity("long", 5, { freshness: "stale" }),
+    activity("long", 60, { asOf: "2030-01-01T10:10:00Z", freshness: "stale" }),
     activity("unknown-2", 20, { freshness: "stale", rows: [] }),
     activity("finished", 1, { freshness: "finished" }),
   );
-  const found = agentsOf(runsWith(["running", "short", "unknown-1", "long", "unknown-2", "finished"]), live);
-  assert.deepEqual(ids(found), ["long", "short", "unknown-1", "unknown-2", "running", "finished"]);
+  const found = agentsOf(
+    runsWith(["running", "recent-stale", "short", "unknown-1", "long", "unknown-2", "finished"]),
+    live,
+  );
+  assert.deepEqual(ids(found), ["long", "short", "unknown-1", "unknown-2", "running", "recent-stale", "finished"]);
   assert.deepEqual(found.stale, { known: 4, complete: true });
 });
 
@@ -125,7 +129,10 @@ test("missing signals, old answers and incomplete work give no all-clear", () =>
     [runsWith(["a", "b"]), absent],
     [runsWith(["a", "b"]), new Map([...fine, ["b", { state: "loading" } as const]])],
     [runsWith(["a", "b"]), new Map([...fine, ["b", read(activity("a"))]])],
-    [runsWith(["a", "b"]), new Map([...fine, ["b", read(activity("b", 5, { freshness: "stale" }), true)]])],
+    [
+      runsWith(["a", "b"]),
+      new Map([...fine, ["b", read(activity("b", 5, { asOf: "2030-01-01T10:10:00Z", freshness: "stale" }), true)]]),
+    ],
   ] as const) {
     const found = agentsOf(runs, live);
     assert.deepEqual(found.stale, { known: 0, complete: false });
@@ -135,7 +142,7 @@ test("missing signals, old answers and incomplete work give no all-clear", () =>
     );
   }
 
-  const stale = lives(activity("a", 5, { freshness: "stale" }));
+  const stale = lives(activity("a", 5, { asOf: "2030-01-01T10:10:00Z", freshness: "stale" }));
   assert.deepEqual(agentsOf(runsWith(["a"], { fresh: false, complete: false }), stale).stale, {
     known: 0,
     complete: false,

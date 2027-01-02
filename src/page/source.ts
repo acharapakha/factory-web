@@ -63,7 +63,7 @@ export type ReadQuery =
   | { readonly kind: "checkpoints"; readonly itemId: string }
   | { readonly kind: "activity"; readonly runId: string }
   | { readonly kind: "numbers" }
-  | { readonly kind: "queue"; readonly askNow: boolean };
+  | { readonly kind: "queue"; readonly askNow: boolean; readonly projectId?: string };
 
 export interface ReadValues {
   readonly board: Board;

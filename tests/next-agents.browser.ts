@@ -17,7 +17,7 @@ const titles=["Keep export fast","Verify the retry limit","Restore the last sele
 "Retry interrupted downloads","Make keyboard focus visible"];
 const activity={};
 function add(id,title,phase,wait){
-  const row=itemRow(id,"TICKET-12",title,"running",{stageId:id==="work1"?"review":"implement",phase});
+  const row=itemRow(id,"TICKET-"+(12+board.items.length),title,"running",{stageId:id==="work1"?"review":"implement",phase});
   if(phase) row.status.tasks.items[0].state="running";
   else row.status.tasks={variant:"known",items:[],omitted:0};
   if(wait) row.progress.waitsFor={kind:wait};
@@ -28,10 +28,11 @@ for(let i=0;i<count;i++){
   const id="work"+i, runId="run-"+id;
   add(id,titles[i],i===3?"provisioning":"in_turn");
   const stale=i===1 || (mode==="ten" && i===9);
+  const startedAt=stale?new Date(now-600000).toISOString():undefined;
   if(i!==2)activity[runId]=i===3?{...noTurn("provisioning"),runId}:sampleActivity(
     stale?[["read_file",1,i===9?5:20]]:[["search",46,49],["edit_file",58]],
-    {runId,role:stale?"reviewer":"writer",turn:i+2,freshness:stale?"stale":"running",
-    said:{state:"shown",messages:[{sequence:1,at,lines:["Private output"]}]}});
+    {runId,...(startedAt&&{startedAt,asOf:at}),role:stale?"reviewer":"writer",turn:i+2,freshness:stale?"stale":"running",
+    said:{state:"shown",messages:[{sequence:1,at:startedAt??at,lines:["Private output"]}]}});
   if(i<2) board.checkpoints.push({runId,now:stale?"Checking the backoff between attempts":"Reading <b>export</b> tests"});
 }
 if(count===4){
@@ -64,7 +65,7 @@ const source=scenarioSource({now,initial:{board,activity,projects:{state:"listed
 });
 window.update=kind=>{
   board=structuredClone(board);
-  if(kind==="silent")activity["run-work2"]=sampleActivity([["search",1,5]],{runId:"run-work2",freshness:"stale"});
+  if(kind==="silent")activity["run-work2"]=sampleActivity([["search",1,5]],{runId:"run-work2",startedAt:new Date(now-600000).toISOString(),asOf:at,freshness:"stale"});
   if(kind==="revision")board.items[0].status.revision="2";
   if(kind==="held")board.items.find(row=>row.status.itemId==="stopped").status.tasks.items[0].run.phase="stopping";
   if(kind==="working"){
@@ -117,7 +118,7 @@ test("Agents opens Live, quotes the checkpoint and confirms the displayed revisi
   await page.getByRole("link", { name: "Agents", exact: true }).click();
   await page.getByText(/Activity unavailable/).waitFor();
   await page.getByText(/Changes a file/).waitFor();
-  await page.getByText("Signal overdue · 40s since signal").waitFor();
+  await page.getByText("Signal overdue · 9m 40s since signal").waitFor();
   const silent = page.locator(".section .pill").getByTitle("Not everything could be read, so there may be more.");
   assert.equal(await silent.innerText(), "unknown");
   const workers = page.locator(".worker");
@@ -197,7 +198,7 @@ test("Agents keeps the question modal and checks the original row and revision",
   const { address, page, presses, closed, update } = await setup(t);
   await page.goto(`${address}/?case=changing#agents`);
   const workers = page.locator(".worker");
-  await workers.first().getByText("Signal overdue · 40s since signal").waitFor();
+  await workers.first().getByText("Signal overdue · 9m 40s since signal").waitFor();
   const writer = workers.filter({ hasText: "Keep export fast" });
   const cancel = writer.getByRole("button", { name: "Cancel run" });
   const modal = page.locator("dialog:modal");
@@ -210,7 +211,7 @@ test("Agents keeps the question modal and checks the original row and revision",
   await cancel.click();
   await modal.getByText(/Unmerged work/).waitFor();
   await update("silent");
-  await workers.first().getByText("Signal overdue · 55s since signal").waitFor();
+  await workers.first().getByText("Signal overdue · 9m 55s since signal").waitFor();
   await modal.getByRole("button", { name: "Cancel run" }).waitFor();
   await update("revision");
   await changed();
@@ -265,8 +266,8 @@ test("Agents bounds activity reads and stops when hidden, stale or left", async 
   };
   await page.goto(`${address}/?case=ten#agents`);
   await page.waitForFunction(() => new Set((window as unknown as Scenario).calls).size === 10);
-  await page.getByText("Signal overdue · 55s since signal").waitFor();
-  await page.getByText("Signal overdue · 40s since signal").waitFor();
+  await page.getByText("Signal overdue · 9m 55s since signal").waitFor();
+  await page.getByText("Signal overdue · 9m 40s since signal").waitFor();
   assert.match(await page.locator(".worker").first().innerText(), /Make keyboard focus visible/);
   assert.ok(await page.evaluate(() => (window as unknown as Scenario).peak <= 6));
   const hide = (value: boolean) =>

@@ -139,24 +139,32 @@ async function setup(t: TestContext) {
   return { page, button, detached, url: `${address}/` };
 }
 
-test("taken-over tickets have their own group on Overview and Board", async (t) => {
-  const { page, url } = await setup(t);
+test("taken-over tickets have their own group on Overview, Board and List and say work goes on outside", async (t) => {
+  const { page, button, url } = await setup(t);
   const notice = page.getByText("The tracker’s state is unknown for taken-over tickets.");
+  const outside = "The work goes on outside the factory.";
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${url}?takeovers&width=${width}`);
     await page.getByRole("heading", { name: "Taken over", exact: true }).waitFor();
     await notice.waitFor();
+    await page.getByText(outside, { exact: true }).waitFor();
     await page.goto(`${url}?takeovers&width=${width}#board?lane=taken_over`);
     const taken = page.getByRole("region", { name: "Taken over", exact: true });
     const ticket = taken.getByText("With the owner");
     await ticket.waitFor();
+    await taken.getByText(outside, { exact: true }).waitFor();
     const progress = page.locator('section[aria-label="In progress"]');
     assert.equal(await progress.getByText("With the owner").count(), 0);
-    await ticket.click();
+    await button("List").click();
+    const listGroup = page.getByRole("region", { name: "Taken over", exact: true });
+    await listGroup.getByText("With the owner").waitFor();
+    await listGroup.getByText(outside, { exact: true }).waitFor();
+    await listGroup.getByText("With the owner").click();
     const details = page.getByRole("dialog");
     await details.getByRole("region", { name: "Takeover handoff" }).waitFor();
     await details.getByText("Taken over", { exact: true }).waitFor();
+    await details.getByText(outside, { exact: true }).waitFor();
     await details.getByText("The tracker’s state is unknown for taken-over tickets.").waitFor();
   }
 });
@@ -168,7 +176,7 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
     await page.setViewportSize({ width, height: 800 });
     const response = await page.goto(url);
     assert.ok(response?.headers()["content-security-policy"]);
-    const ticket = page.locator('main a[href*="peek=active"]');
+    const ticket = page.locator('main a.attempt[href*="peek=active"]');
     await ticket.focus();
     await change(page, "tracker");
     await page.locator(".card > a.link").waitFor();
@@ -205,8 +213,9 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
       ),
       false,
     );
-    assert.equal(await page.locator(".lane:visible").count(), width === 400 ? 1 : 4);
+    assert.equal(await page.locator(".lane:visible").count(), width === 400 ? 1 : 6);
     const lane = page.getByLabel("Lane", { exact: true });
+    if (width === 400) await lane.selectOption("blocked");
     const blocker = page.locator(".blockers a");
     assert.match(await page.locator(".blockers").innerText(), /Cancelled/);
     await blocker.click();
@@ -217,7 +226,7 @@ test("a project opens the board on demand and a peek keeps the layout and visit 
     // Changing lanes can bring a different card under the pointer left by the peek.
     await page.mouse.move(0, 0);
     if (width === 400) await lane.selectOption("delivered");
-    const delivered = page.getByRole("region", { name: "Delivered" });
+    const delivered = page.getByRole("region", { name: "Done" });
     assert.equal(await delivered.locator(".card").count(), 3);
     await button("Show older · 2").click();
     assert.equal(await delivered.locator(".card").count(), 5);
@@ -264,17 +273,17 @@ test("each heading counts the matching cards, including older deliveries and the
     const cards = await lanes.evaluateAll((columns) =>
       columns.map((c) => String(c.querySelectorAll(".entryRow").length)),
     );
-    assert.equal(cards.length, 4);
+    assert.equal(cards.length, 6);
     assert.deepEqual(counts, cards);
-    if (address.includes("partial")) assert.equal(await incomplete.count(), 2);
+    if (address.includes("partial")) assert.equal(await incomplete.count(), 3);
   }
 
   await page.goto(`${url}?partial#board?priority=urgent`);
   await button("Start TICKET-12").waitFor();
-  assert.equal(await incomplete.count(), 4);
+  assert.equal(await incomplete.count(), 6);
 
   await page.goto(`${url}?many#board`);
-  const queueCount = page.getByRole("region", { name: "Queue" }).locator("h2 .count");
+  const queueCount = page.getByRole("region", { name: "Next up" }).locator("h2 .count");
   await button("Show next 50").waitFor();
   assert.equal(await queueCount.textContent(), "61");
   await button("Show next 50").click();
@@ -294,7 +303,7 @@ test("the board shows one current card per ticket with folded history and an unr
     await page.getByRole("region", { name: "Needs you" }).getByText("None loaded").waitFor();
     assert.deepEqual(
       await page.locator(".lane").evaluateAll((lanes) => lanes.map((lane) => lane.getAttribute("aria-label"))),
-      ["Needs you", "Queue", "In progress", "Delivered"],
+      ["Needs you", "In progress", "Next up", "Waits for another ticket", "Taken over", "Done"],
     );
     if (width === 400) await choice.selectOption("delivered");
     const delivered = page.locator('[id="item:closed0"]');
@@ -308,7 +317,7 @@ test("the board shows one current card per ticket with folded history and an unr
     await page.getByRole("heading", { name: "Failed · 1" }).waitFor();
     const folded = page.getByText("Old failures and cancellations · 1");
     await folded.waitFor();
-    for (const lane of ["Queue", "Delivered"])
+    for (const lane of ["Next up", "Done"])
       await page
         .locator(`.lane[aria-label="${lane}"]`)
         .getByText("Older attempts aren't loaded.")
@@ -339,11 +348,13 @@ test("the list keeps fifty rows at a time", async (t) => {
   await button("Previous 50").waitFor();
   assert.equal(await page.locator(".ticketrow").count(), 18);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  // The work under way follows the whole queue.
-  const paused = page.locator(".ticketrow").filter({ hasText: "Waiting for input" });
-  await paused.getByText("Stopped", { exact: true }).waitFor();
+  // Done follows the whole queue, while Needs you and In progress stand on the first page.
+  await page.locator(".ticketrow").filter({ hasText: "Delivery 0" }).getByText("Delivered", { exact: true }).waitFor();
   await button("Previous 50").click();
-  await page.locator(".ticketrow").first().getByText("An earlier attempt", { exact: true }).waitFor();
+  const paused = page.locator(".ticketrow").first();
+  await paused.getByText("Waiting for input", { exact: true }).waitFor();
+  await paused.getByText("Stopped", { exact: true }).waitFor();
+  await page.locator(".ticketrow").nth(2).getByText("An earlier attempt", { exact: true }).waitFor();
   await button("Start task0").waitFor();
 });
 
@@ -529,7 +540,7 @@ test("an unknown state and a decision without a ticket leave empty lanes at zero
     await state.selectOption(filter);
     await lane("Needs you").getByText(decisions).waitFor();
     await progress.getByText(tickets).waitFor();
-    await lane("Delivered").getByText(tickets).waitFor();
+    await lane("Done").getByText(tickets).waitFor();
     assert.equal(await page.getByText(tickets).count(), 2);
   }
   await state.selectOption("all");
@@ -584,10 +595,11 @@ test("J and K move by row and L and H cross empty lanes", async (t) => {
   await change(page, "unknown");
   await page.getByText("Approval (risk unknown)").waitFor();
   for (const [key, id] of [
-    ["j", "ticket:dependent"],
+    ["j", "item:unknown"],
     ["k", "ticket:TICKET-12"],
     ["h", "item:pause"],
     ["l", "item:last"],
+    ["l", "ticket:dependent"],
   ] as const) {
     await page.keyboard.press(key);
     await page.locator(`[id="${id}"]:focus-within`).waitFor();
@@ -597,11 +609,11 @@ test("J and K move by row and L and H cross empty lanes", async (t) => {
 // Why: the only match may be a cancellation, in the fold or on its own.
 test("a cancellation counts once in the queue, folded or on its own", async (t) => {
   const { page, url } = await setup(t);
-  const queue = page.getByRole("region", { name: "Queue" });
+  const queue = page.getByRole("region", { name: "Next up" });
   for (const started of ["", "&started"]) {
     await page.goto(`${url}?foldedQueue${started}#board`);
     await queue.getByText(started ? "Cancelled work" : "Old failures and cancellations · 1").waitFor();
-    await queue.getByRole("heading", { name: "Queue 1 shown", exact: true }).waitFor();
+    await queue.getByRole("heading", { name: "Next up 1 shown", exact: true }).waitFor();
     assert.equal(await queue.locator("p").count(), 0);
     await page.getByLabel("State", { exact: true }).selectOption("cancelled");
     await queue.getByText("Cancelled work").waitFor();

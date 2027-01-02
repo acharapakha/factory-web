@@ -86,9 +86,15 @@ export function LoadingPage({ page: { page, choices, section } }: { page: ListRo
               <div className="pulse">
                 <Skeleton />
               </div>
-              <Section title="In progress" />
+              <Section title={names.progress} />
               <Skeleton shape="cards" count={3} />
-              <Section title="Delivered today" />
+              <Section title={names.queue} />
+              <Skeleton shape="rows" count={2} />
+              <Section title={names.blocked} />
+              <Skeleton shape="rows" />
+              <Section title={names.taken_over} />
+              <Skeleton shape="rows" />
+              <Section title={names.delivered} />
               <Skeleton shape="rows" />
             </>
           )}
@@ -99,8 +105,7 @@ export function LoadingPage({ page: { page, choices, section } }: { page: ListRo
 }
 
 export function LoadingBoard({ choices }: { choices: ListRoute["choices"] }) {
-  const columns = laneOrder.filter((lane) => lane !== "taken_over");
-  const selected = columns.find((lane) => lane === choices.lane) ?? "attention";
+  const selected = laneOrder.find((lane) => lane === choices.lane);
   return choices.list === "1" ? (
     <Skeleton shape="rows" count={4} />
   ) : choices.list === "2" ? (
@@ -110,9 +115,9 @@ export function LoadingBoard({ choices }: { choices: ListRoute["choices"] }) {
       <div className="laneChoice">
         <Skeleton shape="control" />
       </div>
-      <div className="lanes">
-        {columns.map((lane) => (
-          <section className="lane" data-selected={lane === selected} key={lane}>
+      <div className="lanes" data-all={selected === undefined || undefined}>
+        {laneOrder.map((lane) => (
+          <section className="lane" data-selected={selected === undefined || lane === selected} key={lane}>
             <h2 className="row">
               <i className={`dot-${lane}`} />
               {names[lane]}

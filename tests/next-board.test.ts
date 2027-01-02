@@ -5,6 +5,7 @@ import { decisionsOf } from "../src/page/decisions.ts";
 import { lanesOf } from "../src/page/lanes.ts";
 import {
   layouts,
+  nextUpNotice,
   olderNotice,
   resultsOf,
   startOf,
@@ -282,6 +283,73 @@ test("a card waits since its oldest open approval or question", () => {
   const { rows } = decisionsOf(untyped, BASE_NOW, true);
   assert.equal(rows[0]?.kind, "attention");
   assert.equal(waitOf(rows, "asks"), undefined);
+});
+
+// Why: when every place is taken in automatic mode, Next up explains that ready tickets start automatically while manual Start stays available.
+test("Next up explains when all places are taken in automatic mode and keeps manual starts open", () => {
+  const running = itemRow("busy", "EX-1", "Busy work", "running", { stageId: "implement", phase: "in_turn" });
+  const autoAdmission = {
+    mode: "auto" as const,
+    activeItemIds: [running.status.itemId],
+    maxOpen: 1,
+    draining: false,
+  };
+  const autoFull: Board = {
+    ...board,
+    items: [running],
+    admission: autoAdmission,
+  };
+  const { rows, coverage } = lanesOf(autoFull, current, BASE_NOW, true);
+  assert.equal(
+    nextUpNotice(autoFull, rows, true),
+    "All places are taken. These tickets start by themselves as soon as a place is free.",
+  );
+  const readyRow = rows.find((r) => r.key === key);
+  assert.ok(readyRow);
+  assert.deepEqual(startOf(readyRow, autoFull, { queue: current, sent: {} }, coverage, true), action);
+
+  // A free place, manual mode, draining, paused update, stale board or an approval-only open item gives no full-capacity notice.
+  const freePlace: Board = { ...autoFull, admission: { ...autoAdmission, maxOpen: 2 } };
+  assert.equal(nextUpNotice(freePlace, lanesOf(freePlace, current, BASE_NOW, true).rows, true), undefined);
+  const manualFull: Board = { ...autoFull, admission: { ...autoAdmission, mode: "manual" } };
+  assert.equal(nextUpNotice(manualFull, lanesOf(manualFull, current, BASE_NOW, true).rows, true), undefined);
+  const draining: Board = { ...autoFull, admission: { ...autoAdmission, draining: true } };
+  assert.equal(nextUpNotice(draining, lanesOf(draining, current, BASE_NOW, true).rows, true), undefined);
+  assert.equal(nextUpNotice(autoFull, rows, false), undefined);
+  assert.equal(nextUpNotice(autoFull, rows, true, true), undefined);
+  const waitingApproval: Board = {
+    ...autoFull,
+    approvals: [openApproval({ itemId: running.status.itemId })],
+  };
+  assert.equal(nextUpNotice(waitingApproval, lanesOf(waitingApproval, current, BASE_NOW, true).rows, true), undefined);
+
+  // Open items that only wait on checks or a run slot hold no place.
+  const checkOnly = itemRow("checks", "EX-2", "Verify checks", "running", { stageId: "implement" });
+  checkOnly.status.tasks = { variant: "known", items: [], omitted: 0 };
+  checkOnly.progress.waitsFor = { kind: "checks" };
+  const checkAndOneAgent: Board = {
+    ...board,
+    items: [running, checkOnly],
+    admission: {
+      mode: "auto",
+      activeItemIds: [running.status.itemId, checkOnly.status.itemId],
+      maxOpen: 2,
+      draining: false,
+    },
+  };
+  assert.equal(
+    nextUpNotice(checkAndOneAgent, lanesOf(checkAndOneAgent, current, BASE_NOW, true).rows, true),
+    undefined,
+  );
+  const slotWait = itemRow("slot", "EX-3", "Wait for slot", "running", { stageId: "implement" });
+  slotWait.status.tasks = { variant: "known", items: [], omitted: 0 };
+  slotWait.progress.waitsFor = { kind: "run_slot" };
+  const slotOnly: Board = {
+    ...board,
+    items: [slotWait],
+    admission: { mode: "auto", activeItemIds: [slotWait.status.itemId], maxOpen: 1, draining: false },
+  };
+  assert.equal(nextUpNotice(slotOnly, lanesOf(slotOnly, current, BASE_NOW, true).rows, true), undefined);
 });
 
 // Why: a manual step often has no ticket. A warning for it would mark the whole board as incomplete.
