@@ -194,8 +194,16 @@ for (const width of [1440, 400]) {
     const row: ProjectRow = {
       ...shop,
       repository: "acme/shop",
+      modelPoolWaiting: true,
       modelChoices: {
-        models: [{ id: "example", name: "Example", provider: "demo", efforts: ["medium"], selectedEffort: "medium" }],
+        models: Array.from({ length: 32 }, (_, index) => ({
+          id: `example-${index + 1}`,
+          name: `Example ${index + 1}`,
+          provider: "demo",
+          efforts: ["medium", "high"],
+          selectedEffort: "medium",
+          waitingEffort: "high",
+        })),
         providerProblems: [],
       },
     };
@@ -232,8 +240,13 @@ for (const width of [1440, 400]) {
       assert.deepEqual(await edges(), before);
       assert.equal(await page.getByText("The factory didn’t report the current environment.").count(), 0);
       environment.resolve();
-      await page.getByRole("combobox", { name: "Effort for Example" }).waitFor();
+      await page.getByText("In use now", { exact: true }).waitFor();
+      const lastEffort = page.getByRole("combobox", { name: "Effort for Example 32", exact: true });
+      assert.equal(await lastEffort.inputValue(), "high");
       await page.getByText("No project environment is set.", { exact: true }).waitFor();
+      assert.deepEqual(await edges(), before);
+      await lastEffort.selectOption("medium");
+      assert.equal(await lastEffort.inputValue(), "medium");
       assert.deepEqual(await edges(), before);
       const field = await page.getByLabel("Concurrent tickets").boundingBox();
       const repository = await page.getByRole("link", { name: "acme/shop" }).boundingBox();
@@ -293,7 +306,12 @@ for (const width of [1440, 400]) {
     const open = page.locator("#tracker-work").getByRole("button", { name: "View 2 open tickets" });
     await open.click();
     const dialog = page.getByRole("dialog", { name: "Open tickets" });
-    await dialog.getByRole("link", { name: "one", exact: true }).waitFor();
+    const ticket = dialog.getByRole("link", { name: "one", exact: true });
+    const [opened] = await Promise.all([page.waitForEvent("popup", { timeout: 5000 }), ticket.click()]);
+    await opened.waitForURL(`${base}?project=docs#ticket/one/0`);
+    await opened.close();
+    assert.equal(page.url(), `${base}?project=docs#settings/project`);
+    assert.equal(await teams.inputValue(), "Writing");
     await dialog.getByRole("button", { name: "Close" }).click();
     const leave = page.getByRole("link", { name: "All projects" }).first();
     page.once("dialog", (prompt) => {

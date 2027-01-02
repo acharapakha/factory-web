@@ -129,7 +129,16 @@ export function useNavigation(controller: BoardController) {
     function click(e: MouseEvent) {
       const link = e.target instanceof Element ? e.target.closest("a") : null;
       const hash = link?.getAttribute("href");
-      if (!hash?.startsWith("#") || e.defaultPrevented || e.button || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey)
+      if (
+        link?.target === "_blank" ||
+        !hash?.startsWith("#") ||
+        e.defaultPrevented ||
+        e.button ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey ||
+        e.metaKey
+      )
         return;
       e.preventDefault();
       link?.focus({ preventScroll: true });

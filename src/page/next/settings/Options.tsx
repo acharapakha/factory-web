@@ -569,18 +569,21 @@ export function Options({
     <>
       <form className="surface settingsCard" id="models" onSubmit={saveModels}>
         <h2>Models and effort</h2>
-        <Models
-          catalog={catalog}
-          selection={selection}
-          current={waiting ? selectedModels(catalog, false) : undefined}
-          legacy={lead}
-          disabled={cannotChange || !catalog}
-          problem={modelError}
-          change={(next) => {
-            if (section === "models") setProjectError("");
-            setPicked(next);
-          }}
-        />
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep the scroll region keyboard-accessible when its controls are disabled */}
+        <section className="settingsModelContent" aria-label="Model choices" tabIndex={0}>
+          <Models
+            catalog={catalog}
+            selection={selection}
+            current={waiting ? selectedModels(catalog, false) : undefined}
+            legacy={lead}
+            disabled={cannotChange || !catalog}
+            problem={modelError}
+            change={(next) => {
+              if (section === "models") setProjectError("");
+              setPicked(next);
+            }}
+          />
+        </section>
         {footer(
           "Save models and effort",
           count

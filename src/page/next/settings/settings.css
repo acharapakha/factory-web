@@ -20,10 +20,23 @@
 .settingsIndex nav {
   padding-top: 8px;
 }
-/* The cold placeholders share these minimum sizes with the cards they replace. */
+/* The model list can grow without moving the card footer or the cards below it. */
 #models {
-  min-block-size: 320px;
+  block-size: 368px;
 }
+#models > :is(h2, footer) {
+  flex-shrink: 0;
+}
+.settingsModelContent {
+  flex: 1;
+  min-block-size: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.settingsModelContent:focus-visible {
+  outline-offset: -3px;
+}
+/* The other cold placeholders share minimum sizes with the cards they replace. */
 #ticket-starts {
   min-block-size: 368px;
 }
@@ -35,7 +48,7 @@
 }
 @media (max-width: 760px) {
   #models {
-    min-block-size: 592px;
+    block-size: 592px;
   }
   #ticket-starts {
     min-block-size: 632px;
