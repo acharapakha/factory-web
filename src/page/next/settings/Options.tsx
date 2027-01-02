@@ -29,6 +29,12 @@ import { rememberRows } from "./rows.ts";
 import { CardsLoading, TIMING } from "./SettingsLoading.tsx";
 import { EarlierAttempt } from "./Status.tsx";
 
+function currentSource(source: string) {
+  if (source === "file") return "Current value from the project file.";
+  if (source === "change") return "Current value from a saved project change.";
+  return "The factory didn’t report where the current value came from.";
+}
+
 function protectSettings(sections: string) {
   const confirmLeave = () => confirm(`Leave without saving? Your edits to ${sections} will be lost.`);
   const clear = guardSettingsNavigation(confirmLeave);
@@ -432,8 +438,9 @@ export function Options({
     : request?.kind === "set_admission"
       ? result
       : undefined;
-  const reportedTeams = row?.settings?.teams?.current.map(({ id, name }) => name ?? id);
-  const currentTeams = reportedTeams ?? row?.settings?.allowedTeamIds.current.value ?? [""];
+  const settings = row?.settings;
+  const reportedTeams = settings?.teams?.current.map(({ id, name }) => name ?? id);
+  const currentTeams = reportedTeams ?? settings?.allowedTeamIds.current.value ?? [""];
   const teams = draft.teams ?? currentTeams;
   // The factory has no list of the tracker's teams. These are the ones that it named for this project.
   const knownTeams = [
@@ -443,7 +450,6 @@ export function Options({
       ...(row?.linearTeam ? [row.linearTeam] : []),
     ]),
   ].filter((team) => !teams.includes(team));
-  const settings = row?.settings;
   /** Values of the project file that differ from those in use. */
   const inFile = [
     (settings?.teams?.next?.map(({ id, name }) => name ?? id) ?? settings?.allowedTeamIds.next)?.join(", "),
@@ -813,8 +819,10 @@ export function Options({
               const problem = teamProblem && teamProblem.index === index ? teamProblem.text : undefined;
               const note = index
                 ? undefined
-                : row?.settings
-                  ? row.settings.teams?.notice
+                : settings
+                  ? [currentSource(settings.allowedTeamIds.current.source), settings.teams?.notice]
+                      .filter(Boolean)
+                      .join(" ")
                   : "Current teams unknown. Enter every team that supplies tickets.";
               return (
                 // biome-ignore lint/suspicious/noArrayIndexKey: an edited name keeps its line
@@ -903,7 +911,9 @@ export function Options({
                 ))}
               </Choice>
               <p className="small" id="workType-help">
-                Choose whether a second agent reviews changes.
+                {settings
+                  ? currentSource(settings.workType.current.source)
+                  : "Choose whether a second agent reviews changes."}
               </p>
             </Line>
           </div>
