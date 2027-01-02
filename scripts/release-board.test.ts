@@ -7,6 +7,18 @@ import { test } from "node:test";
 
 const script = join(import.meta.dirname, "release-board.ts");
 
+test("main push CI can call release when ci-ok accepted skipped board tests", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const release = workflow.match(/^  release:\n(?:^ +.*\n)+/m)?.[0];
+  assert.ok(release, "CI must have a release job");
+  assert.match(release, /^    needs: ci-ok$/m);
+  assert.match(
+    release,
+    /^    if: >-\n      !cancelled\(\) && needs\.ci-ok\.result == 'success' &&\n      github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'$/m,
+    "The release must use ci-ok directly instead of implicit success across the dependency chain",
+  );
+});
+
 test("release selection compares the board with the published tag and reuses an unpublished version", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "board-release-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -24,7 +36,7 @@ test("release selection compares the board with the published tag and reuses an 
       env: {
         ...process.env,
         GITHUB_OUTPUT: output,
-        GITHUB_EVENT_NAME: "workflow_run",
+        GITHUB_EVENT_NAME: "push",
       },
       input: releases,
       stdio: "pipe",
@@ -49,6 +61,11 @@ test("release selection compares the board with the published tag and reuses an 
   const releases = "v1.10.0\tfalse\nv1.9.9\tfalse\nv1.10.9\ttrue\n";
   assert.equal(select(releases), "");
   assert.equal(JSON.parse(readFileSync(manifest, "utf8")).version, "1.9.9");
+
+  writeFileSync(join(cwd, "tsconfig.json"), "{}\n");
+  commit("Build configuration");
+  assert.equal(select(releases), "state=new\ntag=v1.10.1\nfile=factory-web-1.10.1.tgz\n");
+  git("reset", "--hard", "HEAD^");
 
   writeFileSync(join(cwd, "src/main.ts"), "new board");
   git("add", "src/main.ts");

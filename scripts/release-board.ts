@@ -20,7 +20,7 @@ const releases = readFileSync(0, "utf8")
   );
 const latest = releases.filter((release) => !release.draft).sort((a, b) => byVersion(b.tag, a.tag))[0];
 
-if (!latest && GITHUB_EVENT_NAME === "workflow_run")
+if (!latest && GITHUB_EVENT_NAME !== "workflow_dispatch")
   throw new Error("No board release exists yet. Run the release workflow on green main to publish the first version.");
 
 if (latest) {
@@ -41,6 +41,7 @@ if (latest) {
     "package.json",
     "pnpm-lock.yaml",
     ".nvmrc",
+    "tsconfig.json",
     "scripts/build.ts",
   );
   if (!changed) {
