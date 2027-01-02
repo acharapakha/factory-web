@@ -5,6 +5,7 @@ import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Choice, Line } from "./Line.tsx";
+import { AUTOMATIC } from "./SettingsLoading.tsx";
 
 type Catalog = NonNullable<ProjectRow["modelChoices"]>;
 type Model = Catalog["models"][number];
@@ -89,11 +90,11 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
         </Line>
       )}
       {!selection.length && (
-        <Line label="Selection">
+        <Line label="Selection" id="models-first">
           <div className="settingValue">
             {catalog ? "Automatic" : legacy ? `${legacy.model} · ${effortName(legacy.effort)}` : "Unknown"}
           </div>
-          {catalog && <p className="small">The factory uses its own model settings for this project.</p>}
+          {catalog && <p className="small">{AUTOMATIC}</p>}
         </Line>
       )}
       {selection.map(({ provider, model, effort }, index) => {
@@ -112,7 +113,7 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
         return (
           // A replaced model keeps its line, and with it the keyboard.
           // biome-ignore lint/suspicious/noArrayIndexKey: the line is the identity
-          <Line key={index} label={`Model ${index + 1}`} htmlFor={id}>
+          <Line key={index} label={`Model ${index + 1}`} htmlFor={id} id={index ? undefined : "models-first"}>
             <div className="modelFields">
               <Choice
                 id={id}
@@ -215,7 +216,7 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
               <button
                 type="button"
                 className="plain"
-                title="The factory uses its own model settings for this project."
+                title={AUTOMATIC}
                 disabled={disabled}
                 onClick={() => {
                   flushSync(() => change([]));
