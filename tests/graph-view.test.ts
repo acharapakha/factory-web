@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  bounds,
   fit,
   focus,
   inView,
   MAX_SCALE,
   MIN_SCALE,
   move,
+  openView,
   type Point,
+  type Size,
   toGraph,
   toScreen,
   type View,
@@ -172,4 +175,85 @@ test("focus keeps scale 1 on the first card and nearby ones that fit, and counts
   const all = fit({ x: 0, y: 0, width: 1780, height: 796 }, phone, 24);
   assert.ok(all.scale < 0.25);
   assert.equal(inView(places, all, phone), places.length);
+});
+
+// Why: on a narrow screen with dependencies, opening on an unlinked card or a single column hides the relationship.
+test("openView on a narrow screen frames the highest-priority linked pair and the arrow space between them", () => {
+  const phone = { width: 366, height: 420 };
+  const card = (x: number, y: number): Point & Size => ({ x, y, width: 280, height: 116 });
+  const places = new Map<string, Point & Size>([
+    ["A", card(0, 0)],
+    ["B", card(376, 0)],
+    ["C", card(752, 0)],
+    ["L1", card(300, 500)],
+    ["L2", card(0, 500)],
+    ["L3", card(600, 500)],
+  ]);
+  const edges = [
+    { from: "A", to: "B" },
+    { from: "B", to: "C" },
+    { from: "A", to: "C" },
+  ];
+  const keys = ["L1", "A", "C", "B", "L2", "L3"];
+  const view = openView({ keys, places, edges, screen: phone, margin: 24, narrow: true });
+
+  assert.equal(view.scale, 318 / 656);
+  near(toScreen(view, { x: 0, y: 0 }), { x: 24, y: 210 - 58 * (318 / 656) });
+  near(toScreen(view, { x: 656, y: 116 }), { x: 342, y: 210 + 58 * (318 / 656) });
+  assert.equal(inView([...places.values()], view, phone), 2);
+});
+
+// Why: on a wide screen, large dependency graphs stay at full card size instead of shrinking titles unreadably.
+test("openView on a wide screen keeps scale 1 on linked groups when fitting everything would shrink the cards", () => {
+  const desktop = { width: 991, height: 593 };
+  const card = (x: number, y: number): Point & Size => ({ x, y, width: 280, height: 116 });
+  const places = new Map<string, Point & Size>([
+    ["G1", card(0, 0)],
+    ["G2", card(376, 0)],
+    ["G3", card(376, 136)],
+    ["G4", card(752, 0)],
+    ["H1", card(0, 348)],
+    ["H2", card(376, 348)],
+    ...Array.from({ length: 12 }, (_, i): [string, Point & Size] => [
+      `L${i}`,
+      card((i % 4) * 300, 560 + Math.floor(i / 4) * 136),
+    ]),
+  ]);
+  const edges = [
+    { from: "G1", to: "G2" },
+    { from: "G1", to: "G3" },
+    { from: "G2", to: "G4" },
+    { from: "H1", to: "H2" },
+  ];
+  const keys = ["L0", "H1", "G4", "G3", "G1", "G2", "H2", ...Array.from({ length: 11 }, (_, i) => `L${i + 1}`)];
+  const view = openView({ keys, places, edges, screen: desktop, margin: 24, narrow: false });
+
+  assert.equal(view.scale, 1);
+  assert.deepEqual(view, fit({ x: 0, y: 0, width: 656, height: 464 }, desktop, 24));
+  assert.equal(inView([...places.values()], view, desktop), 5);
+});
+
+// Why: graphs without dependencies between tickets keep their existing narrow focus and wide fit behaviour.
+test("openView without links between tickets opens as before on narrow and wide screens", () => {
+  const phone = { width: 366, height: 420 };
+  const desktop = { width: 991, height: 593 };
+  const card = (x: number, y: number): Point & Size => ({ x, y, width: 280, height: 116 });
+  const entries = Array.from({ length: 20 }, (_, i): [string, Point & Size] => [
+    `T-${i}`,
+    card((i % 5) * 300, Math.floor(i / 5) * 136),
+  ]);
+  const places = new Map(entries);
+  const keys = entries.map(([key]) => key);
+  const ordered = entries.map(([, place]) => place);
+
+  for (const edges of [[], [{ from: "T-0", to: "T-0" }]]) {
+    assert.deepEqual(
+      openView({ keys, places, edges, screen: phone, margin: 24, narrow: true }),
+      focus(ordered, phone, 24),
+    );
+    assert.deepEqual(
+      openView({ keys, places, edges, screen: desktop, margin: 24, narrow: false }),
+      fit(bounds(ordered), desktop, 24),
+    );
+  }
 });

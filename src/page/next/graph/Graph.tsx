@@ -7,7 +7,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { type Colors, draw, type PlacedCard } from "./draw.ts";
 import { type Layout, layoutOf } from "./layout.ts";
 import { focusOrder, type Graph, graphOf } from "./model.ts";
-import { bounds, fit, focus, inView, move, type Point, type Size, toGraph, type View, wheel, zoom } from "./view.ts";
+import { bounds, fit, inView, move, openView, type Point, toGraph, type View, wheel, zoom } from "./view.ts";
 import "./graph.css";
 
 /** Around the graph when everything is in view. */
@@ -25,7 +25,7 @@ const LEGEND = {
 
 interface Scene {
   readonly cards: readonly PlacedCard[];
-  readonly priority: readonly (Point & Size)[];
+  readonly priority: readonly string[];
   readonly lines: Layout["lines"];
   readonly edges: Graph["edges"];
   readonly places: Layout["places"];
@@ -46,7 +46,15 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement, onCount: (show
   const phone = () => matchMedia("(max-width:760px)").matches;
   const screen = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
   const fitted = (): View => fit(bounds([...(scene?.places.values() ?? [])]), screen(), MARGIN);
-  const initial = (): View => (phone() ? focus(scene?.priority ?? [], screen(), MARGIN) : fitted());
+  const initial = (): View =>
+    openView({
+      keys: scene?.priority ?? [],
+      places: scene?.places ?? new Map(),
+      edges: scene?.edges ?? [],
+      screen: screen(),
+      margin: MARGIN,
+      narrow: phone(),
+    });
   /** A canvas takes no `var()` and no `light-dark()`, so the browser resolves them first. */
   function readColors(): Colors {
     const resolved = (name: string) => {
@@ -94,7 +102,7 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement, onCount: (show
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, size.width, size.height);
     draw(ctx, { cards, lines, view: view as View, screen: size, colors });
-    const count = phone() ? inView(cards, view as View, size) : cards.length;
+    const count = inView(cards, view as View, size);
     const next = count < cards.length ? count : undefined;
     if (next !== reported) {
       reported = next;
@@ -251,7 +259,7 @@ export default function GraphView({
         }
       : [];
   });
-  const priority = focusOrder(nodes).flatMap(({ key }) => places.get(key) ?? []);
+  const priority = focusOrder(nodes).map(({ key }) => key);
   const drawn = JSON.stringify([sought, cards, edges, answered]);
 
   const [shownCount, setShownCount] = useState<number>();
