@@ -11,7 +11,7 @@ import { scenarioSource } from "../src/page/scenario-source.ts";
 import type { Problem, ReadQuery, ReadResult, Refusal } from "../src/page/source.ts";
 import type { ProjectRow } from "../src/projects.ts";
 import type { Board } from "../src/reads.ts";
-import { BASE_NOW, fakeClock, itemRow, openApproval, sampleBoard } from "./examples.ts";
+import { BASE_NOW, fakeClock, itemRow, openApproval, sampleBoard, sampleQueue } from "./examples.ts";
 
 // Why: an item ID alone is ambiguous in a view of several projects.
 test("only three pages keep All projects and none can open a ticket in that scope", () => {
@@ -437,6 +437,140 @@ test("no answer throws nothing away", async (t) => {
   void projects.retry();
   await settle();
   for (const word of ofAll) assert.match(everything(), word);
+});
+
+// Why: All projects Overview shows the next few queued tickets across projects alongside active work.
+test("together aggregates queued, blocked, taken-over and done tickets across projects", () => {
+  const q1 = sampleQueue();
+  const q2 = { ...sampleQueue(), projectId: "second" as NonNullable<ReturnType<typeof sampleQueue>["projectId"]> };
+  const [firstWork] = board.items;
+  const [secondWork] = other.items;
+  assert.ok(firstWork && secondWork);
+  const firstBoard: Board = {
+    ...board,
+    items: [firstWork, itemRow("end-1", "TICKET-13", "Shipped", "closed")],
+  };
+  const takenSecond: Board = {
+    ...other,
+    items: [
+      secondWork,
+      itemRow("end-2", "TICKET-14", "Shipped", "closed"),
+      itemRow("taken-1", "TICKET-20", "Outside work", "taken_over"),
+    ],
+  };
+  const answers = new Map<string, Answer>([
+    ["proj-1", { board: firstBoard, queue: { queue: q1, readAt: BASE_NOW, failed: false, refreshing: false } }],
+    ["second", { board: takenSecond, queue: { queue: q2, readAt: BASE_NOW, failed: false, refreshing: false } }],
+  ]);
+  const all = together(choices, answers, BASE_NOW, false);
+  assert.deepEqual([all.nextUpCount, all.blockedCount, all.takenOverCount, all.doneCount], ["2", "2", "1", "2"]);
+  assert.deepEqual(
+    all.nextUpShown.map((entry) => [entry.project.id, entry.row.key]),
+    [
+      ["proj-1", "EX-31"],
+      ["second", "EX-31"],
+    ],
+  );
+  assert.deepEqual(
+    all.blockedShown.map((entry) => [entry.project.id, entry.row.key]),
+    [
+      ["proj-1", "EX-33"],
+      ["second", "EX-33"],
+    ],
+  );
+
+  // Two approvals on one ticket still count as one ticket in Needs you, and a tracker-only started problem counts in In progress.
+  assert.ok(q1.answer);
+  const [firstQueued] = q1.answer.list.tickets;
+  assert.ok(firstQueued);
+  const problemTicket = {
+    ...firstQueued,
+    key: "EX-77",
+    title: "Started with broken blocker",
+    state: "started" as const,
+    ready: false,
+    dependsOn: [{ key: "EX-88", state: "cancelled" as const }],
+  };
+  const q1Problem = {
+    ...q1,
+    answer: { ...q1.answer, list: { ...q1.answer.list, tickets: [...q1.answer.list.tickets, problemTicket] } },
+  };
+  const twoApprovalsBoard: Board = {
+    ...firstBoard,
+    items: [
+      itemRow("ask-1", "TICKET-12", "Needs approval", "running", { stageId: "ship", phase: "awaiting_approval" }),
+    ],
+    approvals: [
+      openApproval({ approvalId: "a1", itemId: "ask-1" }),
+      openApproval({ approvalId: "a2", itemId: "ask-1", scopeDigest: `sha256:${"c".repeat(64)}` }),
+    ],
+  };
+  const emptySecond: Board = { ...takenSecond, items: [], approvals: [] };
+  const mixed = together(
+    choices,
+    new Map<string, Answer>([
+      [
+        "proj-1",
+        { board: twoApprovalsBoard, queue: { queue: q1Problem, readAt: BASE_NOW, failed: false, refreshing: false } },
+      ],
+      ["second", { board: emptySecond, queue: { queue: q2, readAt: BASE_NOW, failed: false, refreshing: false } }],
+    ]),
+    BASE_NOW,
+    false,
+  );
+  assert.equal(mixed.needs.length, 2);
+  assert.equal(mixed.attentionCount, "1");
+  assert.equal(mixed.progressCount, "1");
+});
+
+// Why: the owner looks here for what comes next, so failures of other projects must not push it out of the preview.
+test("a ticket that can start next comes before the failed attempts of other projects", () => {
+  const queue = sampleQueue();
+  assert.ok(queue.answer);
+  const [ready] = queue.answer.list.tickets;
+  assert.ok(ready);
+  const ids = ["one", "two", "three", "four", "five", "six"];
+  const answers = new Map<string, Answer>(
+    ids.map((id) => {
+      const failed = id === "six" ? [] : [itemRow("work", "TICKET-12", "Failed", "failed")];
+      const ticket = id === "six" ? ready : { ...ready, key: "TICKET-12" };
+      const answer = { ...queue.answer, list: { ...queue.answer?.list, tickets: [ticket] } };
+      return [
+        id,
+        {
+          board: { ...board, projectId: id, items: failed, approvals: [] },
+          queue: {
+            queue: { ...queue, projectId: id, answer } as typeof queue,
+            readAt: BASE_NOW,
+            failed: false,
+            refreshing: false,
+          },
+        },
+      ];
+    }),
+  );
+  const projects = ids.map((id) => ({ id, name: id, href: `/?project=${id}` }));
+  const { nextUpCount, nextUpShown } = together(projects, answers, BASE_NOW, false);
+  assert.equal(nextUpCount, "6");
+  // Once its answer is old, a ticket was ready before. One that is ready now still comes first.
+  const old = new Map(
+    [...answers].map(([id, { queue: kept, ...rest }]): [string, Answer] => [
+      id,
+      {
+        ...rest,
+        board: { ...board, projectId: id, items: [], approvals: [] },
+        ...(kept && { queue: { ...kept, failed: id !== "six" } }),
+      },
+    ]),
+  );
+  assert.deepEqual(
+    together(projects, old, BASE_NOW, false).nextUpShown.map(({ row }) => row.group),
+    ["ready", ...Array.from({ length: 4 }, () => "was_ready")],
+  );
+  assert.deepEqual(
+    nextUpShown.map(({ project, row }) => [project.id, row.group]),
+    [["six", "ready"], ...ids.slice(0, 4).map((id) => [id, "failed"])],
+  );
 });
 
 // Why: silence keeps the last answer, also after another page was open.

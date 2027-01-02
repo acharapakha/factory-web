@@ -46,6 +46,7 @@ const CHOICES: Readonly<Record<Page, readonly string[]>> = {
     "batch3",
     "batch4",
     "batch5",
+    "batch6",
   ],
   agents: ["all"],
   analytics: ["range", "from", "to", "interval", "metric", "stat", "split", "drill"],

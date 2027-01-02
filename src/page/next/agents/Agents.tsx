@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useState } from "react";
 import type { Board } from "../../../reads.ts";
-import { type AgentRow, agentsOf } from "../../agents.ts";
+import { type AgentRow, agentsOf, withLiveSignals } from "../../agents.ts";
 import { sayingOf } from "../../checkpoints.ts";
 import { type BoardController, type BoardSnapshot, type Live, RUN_OVER } from "../../controller.ts";
 import { lasted } from "../../live.ts";
@@ -243,9 +243,10 @@ export default function Agents(props: Props) {
     ["Held work", "held"],
   ] as const;
   const cards = useMemo(() => {
+    const synced = fresh ? withLiveSignals(board, live) : board;
     const ids = new Set([...runs.running, ...runs.automated, ...runs.waiting, ...runs.held].map((row) => row.itemId));
-    return new Map([...ids].map((id) => [id, itemOf(board, id, now).card]));
-  }, [board, runs, now]);
+    return new Map([...ids].map((id) => [id, itemOf(synced, id, now).card]));
+  }, [board, fresh, live, runs, now]);
   const current =
     question &&
     runs[question.list].some((row) => row.itemId === question.card.itemId && runIdOf(row) === question.runId)

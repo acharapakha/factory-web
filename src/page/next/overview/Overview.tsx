@@ -1,17 +1,19 @@
 import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
+import type { LaneRow } from "../../lanes.ts";
 import { TrackerLink } from "../../parts.tsx";
 import { trackerUrl } from "../../queue-rules.ts";
 import { hashOf } from "../../routes.ts";
-import { age, type Card, clock, looks, unknownTrackerState } from "../../view.ts";
-import { trackerOf } from "../board/model.ts";
+import { age, type Card, clock, unknownTrackerState } from "../../view.ts";
+import { names, rowPresentation, trackerOf } from "../board/model.ts";
+import { Blockers } from "../board/Queue.tsx";
 import { boardRoute, inboxRoute, type ListRoute, navigate } from "../navigation.ts";
 import { Count, countReason } from "../ui/Count.tsx";
 import { Dialog, Notice } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Skeleton } from "../ui/Skeleton.tsx";
-import { COMING, firstNeeds, type Need, noDeliveries, type Summary } from "./summary.ts";
+import { COMING, firstNeeds, type Need, noDeliveries, noneNextUp, overviewGroups, type Summary } from "./summary.ts";
 import { TicketCard } from "./TicketCard.tsx";
 
 const RunControls = lazy(async () => ({ default: (await import("../ticket/Dock.tsx")).RunControls }));
@@ -150,6 +152,7 @@ export function Decisions({
   data,
   base,
   inbox,
+  headingCount,
   controls,
   inspect,
   children,
@@ -157,6 +160,7 @@ export function Decisions({
   data: Inbox;
   base: ListRoute;
   inbox: boolean;
+  headingCount?: string | undefined;
   controls?: (card: Card) => ReactNode;
   inspect?: (id: string) => void;
   children?: ReactNode;
@@ -175,7 +179,10 @@ export function Decisions({
   const shown = inbox ? (kinds.get(kind) ?? needs) : first;
   return (
     <>
-      <Section title="Needs you" count={inbox && missingTasks.length ? `${shown.length} shown` : total}>
+      <Section
+        title="Needs you"
+        count={inbox && missingTasks.length ? `${shown.length} shown` : (headingCount ?? total)}
+      >
         {inbox ? (
           shown.some((n) => n.item || n.step || n.project) && (
             <span className="muted small">J K move · Enter inspect</span>
@@ -289,6 +296,7 @@ export function Overview({
   base,
   inbox,
   state,
+  paused = false,
 }: {
   board: Board;
   controller: BoardController;
@@ -296,19 +304,33 @@ export function Overview({
   data: Summary;
   base: ListRoute;
   inbox: boolean;
+  paused?: boolean;
 }) {
   const [selected, inspect] = useState<string>();
-  const { work, unknown, today, agents, deliveries, fresh } = data;
+  const { agents, fresh } = data;
   const controls = (card: Card) => runControls(card, state, controller, fresh);
   const tracker = trackerOf(board, state.queue);
-  function attempts(cards: readonly Card[], list = false) {
+  const groups = overviewGroups(board, state.queue, data, paused);
+  function laneEntries(items: readonly LaneRow[], list = false) {
     return (
       <div className={list ? "surface rows" : "cards"}>
-        {cards.map((card) => {
-          const url = trackerUrl(tracker, card.ticket);
+        {items.map((row) => {
+          const { card } = row;
+          const url = trackerUrl(tracker, row.key);
           return (
-            <TicketCard key={card.itemId} {...{ state, card, base, data, list }}>
-              {card.state === "delivered" && (
+            <TicketCard
+              key={row.id}
+              {...{ state, card, base, data, list }}
+              work={row.agentWork}
+              ticket={row.key}
+              title={row.title}
+              priority={list ? row.priority : undefined}
+              {...(!card && {
+                badge: rowPresentation(row),
+                href: hashOf({ ...boardRoute, choices: { lane: row.lane } }),
+              })}
+            >
+              {card?.state === "delivered" && (
                 <span className="cost">
                   <Suspense fallback={<Skeleton />}>
                     <Costs state={state} itemId={card.itemId} />
@@ -323,12 +345,19 @@ export function Overview({
                   Tracker ↗
                 </span>
               )}
+              <Blockers row={row} rows={groups.rows} base={base} />
             </TicketCard>
           );
         })}
       </div>
     );
   }
+  const moreLink = (more: number, choices: Record<string, string>) =>
+    more > 0 && (
+      <a className="link" href={hashOf({ ...boardRoute, choices })}>
+        View {more} more <Icon name="arrow" size={14} />
+      </a>
+    );
   useEffect(() => {
     if (inbox) return;
     controller.setNumbersOpen(true);
@@ -336,7 +365,7 @@ export function Overview({
   }, [controller, inbox]);
   return (
     <>
-      <Decisions {...{ data, base, inbox, inspect, controls }}>
+      <Decisions {...{ data, base, inbox, inspect, controls }} headingCount={inbox ? undefined : groups.attentionCount}>
         <RunResults {...{ board, state, controller, fresh }} />
         {!state.itemId &&
           Object.values(state.sent).map(
@@ -363,17 +392,54 @@ export function Overview({
       {!inbox && (
         <>
           <AgentLink agents={agents} href="#agents" />
-          <Section title="In progress" count={data.active}>
+          <Section title={names.progress} count={groups.progressCount}>
             <a className="link" href={hashOf(boardRoute)}>
               Open board <Icon name="arrow" size={14} />
             </a>
           </Section>
-          {work.length ? attempts(work) : <p>{data.active === "0" ? "No active runs" : "Active work is unknown."}</p>}
-          {unknown.length > 0 && (
+          {groups.progress.length ? (
+            laneEntries(groups.progress)
+          ) : (
+            <p>{groups.progressCount === "0" ? "No active runs" : "Active work is unknown."}</p>
+          )}
+          <Section title={names.queue} count={groups.nextUpCount}>
+            {moreLink(groups.nextUpMore, { lane: "queue" })}
+          </Section>
+          {groups.fullNotice && <p className="muted small">{groups.fullNotice}</p>}
+          {groups.nextUpShown.length ? (
+            laneEntries(groups.nextUpShown, true)
+          ) : groups.nextUpCount === COMING ? (
+            <Skeleton shape="rows" />
+          ) : (
+            <p>{noneNextUp(groups.nextUpCount)}</p>
+          )}
+          {groups.incompleteQueue && <p className="muted small">The tracker's list isn't complete.</p>}
+          <Section title={names.blocked} count={groups.blockedCount}>
+            {moreLink(groups.blockedMore, { lane: "blocked" })}
+          </Section>
+          {groups.blockedShown.length ? (
+            laneEntries(groups.blockedShown, true)
+          ) : groups.blockedCount === COMING ? (
+            <Skeleton shape="rows" />
+          ) : (
+            <p>{groups.blockedCount === "0" ? "Nothing waiting for another ticket." : "Queue unavailable."}</p>
+          )}
+          <Section title={names.taken_over} count={groups.takenOverCount} />
+          {groups.takenOver.length > 0 ? (
             <>
-              <Section title="State unknown" count={String(unknown.length)} />
-              {attempts(unknown)}
+              <Notice>{unknownTrackerState}</Notice>
+              {laneEntries(groups.takenOver)}
             </>
+          ) : (
+            <p>None taken over.</p>
+          )}
+          <Section title={names.delivered} count={groups.doneCount}>
+            {moreLink(groups.doneMore, { lane: "delivered", older: "1" })}
+          </Section>
+          {groups.doneShown.length ? (
+            laneEntries(groups.doneShown, true)
+          ) : (
+            <p>{noDeliveries(data.deliveriesComplete)}</p>
           )}
           <div className="surface week">
             <a className="row wrap" href="#analytics?range=7&interval=day">
@@ -392,23 +458,8 @@ export function Overview({
               <WeekGaps state={state} />
             </Suspense>
           </div>
-          {data.failed.length > 0 && (
-            <>
-              <Section title="Failed today" />
-              {attempts(data.failed, true)}
-            </>
-          )}
-          {data.takenOver.length > 0 && (
-            <>
-              <Section title={looks.taken_over.word} />
-              <Notice>{unknownTrackerState}</Notice>
-              {attempts(data.takenOver)}
-            </>
-          )}
-          <Section title="Delivered today" count={deliveries} />
-          {today.length ? attempts(today, true) : <p>{noDeliveries(data.deliveriesComplete)}</p>}
           <Suspense>
-            <CostNote state={state} itemIds={today.map((card) => card.itemId)} />
+            <CostNote state={state} itemIds={groups.doneShown.flatMap((r) => (r.itemId ? [r.itemId] : []))} />
           </Suspense>
         </>
       )}

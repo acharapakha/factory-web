@@ -54,6 +54,15 @@
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
 }
+a.ticketrow:has(> .blockers),
+.rows > .ticketrow:has(> .blockers) {
+  flex-wrap: wrap;
+}
+a.ticketrow > .blockers,
+.rows > .ticketrow > .blockers {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+}
 .card > .link {
   align-self: flex-start;
   padding-left: 0;

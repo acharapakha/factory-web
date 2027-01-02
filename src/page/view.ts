@@ -16,7 +16,7 @@ import type { Admission, AgentSignal, ApprovalDetail, Board, OpenApproval, OpenQ
 import { sayingOf } from "./checkpoints.ts";
 import { isId } from "./ids.ts";
 import { type Path, pathOf } from "./path.ts";
-import { ASKING, knownTasks, WAITS_FOR_ANSWER, WORKING, workingRun } from "./run-state.ts";
+import { ASKING, isAgentSilent, knownTasks, WAITS_FOR_ANSWER, WORKING, workingRun } from "./run-state.ts";
 
 // The released client reads open statuses before it has words for them.
 export const unknownTrackerState = "The tracker’s state is unknown for taken-over tickets.";
@@ -29,8 +29,7 @@ const localTimes = (text: string) =>
   text.replace(/(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC/g, (_, day, time) => clock(`${day}T${time}Z`));
 
 const statusSentence: typeof clientSentence = (facts, now) => {
-  if (facts.work.status === "taken_over" && !("taken_over" in clientLooks))
-    return { now: "You’re continuing this work outside the factory.", next: "" };
+  if (facts.work.status === "taken_over") return { now: "The work goes on outside the factory.", next: "" };
   const sentence = clientSentence(facts, now);
   return { ...sentence, now: localTimes(sentence.now), next: localTimes(sentence.next) };
 };
@@ -153,7 +152,6 @@ function agentWorkOf(row: Row, says: string, board: Board, now: number, fresh: b
       const agents = [...runs].map(([runId, phase]): AgentProgress => {
         const signal = phase === "in_turn" ? board.agentSignals?.find((signal) => signal.runId === runId) : undefined;
         const report = signal?.report;
-        const minutes = report ? Math.floor((now - Date.parse(report.at)) / 60_000) : 0;
         const reportAge = report && age(report.at, now);
         const activeAge = signal?.lastActiveAt && age(signal.lastActiveAt, now);
         const last = activeAge
@@ -161,7 +159,7 @@ function agentWorkOf(row: Row, says: string, board: Board, now: number, fresh: b
           : reportAge
             ? `last report ${reportAge}`
             : "last activity unknown";
-        const quiet = minutes >= 10 ? `no report for ${minutes} min` : signal?.silent && last;
+        const quiet = isAgentSilent(signal, now) && last;
         return {
           runId,
           phase,

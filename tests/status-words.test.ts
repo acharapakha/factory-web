@@ -93,7 +93,7 @@ function boardOf(facts: Facts): Board {
 const untimed = (text: string | undefined) =>
   text?.replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC|(\d{1,2} [A-Z][a-z]+( \d{4})?, )?\d\d:\d\d(?! UTC)/g, "<time>");
 
-test("the board uses the client’s words except for what follows a failed check", () => {
+test("the board uses the client’s words except for taken-over work and what follows a failed check", () => {
   assert.ok(status.length > 0);
   for (const { facts, now: says, next } of status) {
     const example = JSON.stringify(facts);
@@ -103,6 +103,13 @@ test("the board uses the client’s words except for what follows a failed check
     const listed =
       view.approvals[0]?.card ?? [...view.look, ...view.failed, ...view.underWay, ...view.ended, ...view.unknown][0];
     assert.ok(card && listed, example);
+    if (facts.status === "taken_over") {
+      assert.equal(card.says, "The work goes on outside the factory.", example);
+      assert.equal(listed.says, card.says, example);
+      assert.equal(card.next, undefined, example);
+      assert.equal(listed.next, undefined, example);
+      continue;
+    }
     assert.equal(untimed(card.says), untimed(says), example);
     assert.equal(listed.says, card.says, example);
     if (card.state === "waiting" && facts.waitsFor?.reason?.split(":")[0] === "ci_failed") {

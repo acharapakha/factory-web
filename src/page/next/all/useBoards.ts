@@ -8,7 +8,8 @@ export function useBoards({
   choices,
   current,
   kept,
-  state: { connection, itemId, silentSince: since },
+  withQueue = false,
+  state: { connection, queue, itemId, silentSince: since },
 }: {
   controller: BoardController;
   state: BoardSnapshot;
@@ -16,11 +17,12 @@ export function useBoards({
   current: string;
   /** The answers of this session. They outlive the page that asked for them. */
   kept: Map<string, Answer>;
+  withQueue?: boolean;
 }) {
   // The page only draws again. A copy here would outlive a project that the factory refuses.
   const [, publish] = useState({});
   const { follow, retry } = useMemo(
-    () => watchBoards(controller.readProject, () => publish({}), undefined, kept),
+    () => watchBoards(controller.readProject, () => publish({}), undefined, kept, controller.readProjectQueue),
     [controller, kept],
   );
   const ticketOpen = connection.state === "shown" && itemId !== undefined;
@@ -28,12 +30,12 @@ export function useBoards({
     const ids = choices.map((p) => p.id).filter((id) => id !== current);
     function update() {
       // Opening a ticket cancels list reads in the controller. Forget them here too so they restart on close.
-      follow(ids, document.hidden || ticketOpen);
+      follow(ids, document.hidden || ticketOpen, withQueue);
     }
     update();
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
-  }, [choices, current, follow, ticketOpen]);
+  }, [choices, current, follow, ticketOpen, withQueue]);
   useLayoutEffect(() => () => follow([...kept.keys()], true), [follow, kept]);
   const answers = new Map(kept);
   // While the page's own board is silent, what was read of the others before is no present answer either.
@@ -44,6 +46,7 @@ export function useBoards({
   if (current)
     answers.set(current, {
       ...(connection.state === "shown" && { board: connection.board }),
+      ...(withQueue && { queue }),
       ...(since !== undefined && { since }),
     });
   return { answers, retry: (id: string) => (id === current ? controller.retryBoard() : retry(id)) };

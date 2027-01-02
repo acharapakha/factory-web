@@ -5,7 +5,15 @@ import { statusSentence } from "@acharapakha/factory-client/words";
 import { filterRows } from "../src/page/filters.ts";
 import { lanesOf } from "../src/page/lanes.ts";
 import { together } from "../src/page/next/all/boards.ts";
-import { caughtUp, countText, decisionKey, firstNeeds, nextNeed, summary } from "../src/page/next/overview/summary.ts";
+import {
+  caughtUp,
+  countText,
+  decisionKey,
+  firstNeeds,
+  nextNeed,
+  overviewGroups,
+  summary,
+} from "../src/page/next/overview/summary.ts";
 import { entries } from "../src/page/next/shell/entries.ts";
 import { destinations } from "../src/page/next/shell/tickets.ts";
 import { itemOf } from "../src/page/view.ts";
@@ -568,6 +576,152 @@ test("a direction row is decided by the revision of its item", () => {
     data.needs.map((n) => [n.kind, n.decides]),
     [["Direction", chosen]],
   );
+});
+
+// Why: Overview, Board and List must agree on the six groups, their order and their numbers.
+test("Overview shares the six canonical groups, counts, queue preview and full-capacity notice with Board and List", () => {
+  const fullBoard = {
+    ...sampleBoard({
+      approvals: [openApproval({ itemId: "ask-1" })],
+      questions: [],
+    }),
+    steps: [],
+    items: [
+      itemRow("ask-1", "EX-10", "Approve release", "running", { stageId: "ship", phase: "awaiting_approval" }),
+      itemRow("run-1", "EX-11", "Build feature", "running", { stageId: "implement", phase: "in_turn" }),
+      itemRow("run-2", "EX-12", "Write tests", "running", { stageId: "implement", phase: "in_turn" }),
+      itemRow("take-1", "EX-13", "External fix", "taken_over"),
+      itemRow("done-1", "EX-14", "Shipped yesterday", "closed", { minutesAgo: 1500 }),
+      itemRow("done-2", "EX-15", "Shipped today", "closed", { minutesAgo: 5 }),
+    ],
+    admission: {
+      mode: "auto" as const,
+      maxOpen: 2,
+      draining: false,
+      activeItemIds: ["ask-1", "run-1", "run-2"] as never,
+    },
+  };
+  const baseQueue = sampleQueue();
+  assert.ok(baseQueue.answer);
+  const [template] = baseQueue.answer.list.tickets;
+  assert.ok(template);
+  const readyTickets = Array.from({ length: 6 }, (_, i) => ({
+    ...template,
+    key: `EX-2${i}`,
+    title: `Queued ${i}`,
+    ready: true,
+    dependsOn: [],
+  }));
+  const blockedTicket = {
+    ...template,
+    key: "EX-30",
+    title: "Blocked work",
+    ready: false,
+    dependsOn: [{ key: "EX-11", state: "open" as const }],
+  };
+  const queueState = {
+    queue: {
+      ...baseQueue,
+      answer: {
+        ...baseQueue.answer,
+        list: { ...baseQueue.answer.list, tickets: [...readyTickets, blockedTicket] },
+      },
+    },
+    readAt: BASE_NOW,
+    failed: false,
+    refreshing: false,
+  };
+  const data = summary(fullBoard, BASE_NOW, true);
+  const groups = overviewGroups(fullBoard, queueState, data);
+  const lanes = lanesOf(fullBoard, queueState, BASE_NOW, true);
+
+  assert.deepEqual(
+    [
+      data.total,
+      groups.progressCount,
+      groups.nextUpCount,
+      groups.blockedCount,
+      groups.takenOverCount,
+      groups.doneCount,
+    ],
+    ["1", "2", "6", "1", "1", "2"],
+  );
+  assert.deepEqual(
+    (["attention", "progress", "queue", "blocked", "taken_over", "delivered"] as const).map((lane) =>
+      String(lanes.rows.filter((r) => r.lane === lane && !r.folded).length),
+    ),
+    ["1", "2", "6", "1", "1", "2"],
+  );
+  assert.equal(groups.nextUpShown.length, 5);
+  assert.equal(groups.nextUpMore, 1);
+  assert.equal(
+    groups.fullNotice,
+    "All places are taken. Ready tickets start by themselves as soon as a place is free.",
+  );
+  assert.equal(groups.takenOver[0]?.card?.says, "The work goes on outside the factory.");
+});
+
+// Why: two open approvals on one ticket count as one ticket needing you across Overview, Board and List, and ready tickets stand ahead of failures in Overview's queue preview.
+test("Overview counts Needs you by ticket while keeping all approvals and previews ready tickets ahead of failures", () => {
+  const multiBoard = {
+    ...sampleBoard({
+      approvals: [
+        openApproval({ approvalId: "appr-a", itemId: "ask-1" }),
+        openApproval({ approvalId: "appr-b", itemId: "ask-1", scopeDigest: `sha256:${"b".repeat(64)}` }),
+      ],
+      questions: [],
+    }),
+    steps: [],
+    items: [
+      itemRow("ask-1", "EX-10", "Approve release", "running", { stageId: "ship", phase: "awaiting_approval" }),
+      ...Array.from({ length: 5 }, (_, i) =>
+        itemRow(`fail-${i}`, `EX-4${i}`, `Failed ${i}`, "failed", { minutesAgo: i + 1 }),
+      ),
+    ],
+    admission: {
+      mode: "manual" as const,
+      maxOpen: 2,
+      draining: false,
+      activeItemIds: ["ask-1"] as never,
+    },
+  };
+  const baseQueue = sampleQueue();
+  assert.ok(baseQueue.answer);
+  const [template] = baseQueue.answer.list.tickets;
+  assert.ok(template);
+  const queueState = {
+    queue: {
+      ...baseQueue,
+      answer: {
+        ...baseQueue.answer,
+        list: {
+          ...baseQueue.answer.list,
+          tickets: [
+            { ...template, key: "EX-99", title: "Ready next", ready: true, dependsOn: [] },
+            ...Array.from({ length: 5 }, (_, i) => ({
+              ...template,
+              key: `EX-4${i}`,
+              title: `Failed ${i}`,
+              ready: true,
+              dependsOn: [],
+            })),
+          ],
+        },
+      },
+    },
+    readAt: BASE_NOW,
+    failed: false,
+    refreshing: false,
+  };
+  const data = summary(multiBoard, BASE_NOW, true);
+  const groups = overviewGroups(multiBoard, queueState, data);
+  const lanes = lanesOf(multiBoard, queueState, BASE_NOW, true);
+  assert.equal(data.needs.length, 2, "both approval requests remain accessible");
+  assert.equal(groups.attentionCount, "1");
+  assert.equal(String(lanes.rows.filter((r) => r.lane === "attention").length), "1");
+  assert.equal(groups.nextUpCount, "6");
+  assert.equal(groups.nextUpShown[0]?.key, "EX-99", "the ready ticket stands first in the five-row preview");
+  assert.deepEqual([groups.blockedCount, groups.takenOverCount, groups.doneCount], ["0", "0", "0"]);
 });
 
 // Why: the moving stripes show that work goes on, and must stand still for a person who asked for less motion.

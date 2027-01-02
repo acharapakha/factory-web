@@ -106,6 +106,7 @@ async function setup(t: TestContext, width: number) {
       json: { projectId, asOf: new Date().toISOString(), items: [], approvals: [], allApprovals: true },
     }),
   );
+  await page.route("**/data/queue", (route) => route.fulfill({ json: { projectId, refreshing: false } }));
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

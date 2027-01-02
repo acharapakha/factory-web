@@ -25,7 +25,7 @@ if(mode==="stopped"){
  row.progress.waitsFor={kind:"resume"};
  row.status.tasks.items[0].run.phase="stopped";
 }
-if(mode==="silent")board.agentSignals=[{runId:"run-item-1",silent:true,lastActiveAt:new Date(now-180000).toISOString()}];
+if(mode==="silent")board.agentSignals=[{runId:"run-item-1",silent:true,lastActiveAt:new Date(now-600000).toISOString()}];
 if(mode==="retry")row.reason.endReason="round_retry:"+(now+600000)+":sent_back";
 if(["retry","repeat-failure","first-failure"].includes(mode))row.status.tasks.items=[];
 if(["repeat-failure","first-failure"].includes(mode)){
@@ -109,7 +109,7 @@ const source=scenarioSource({now,initial:{board,projects:{state:"older",projectI
  reviews:{"item-2":review},
  runHistory:mode==="rounds"?{"item-1":{runs:rounds.flatMap(round=>round.runs),reviews:[rounds[2].review]}}:{},
  checkpoints:{"item-1":[...(mode==="repeats"?[visit("zero","implement","earlier",[[30,"Writing the export"]],20,now),visit("ship","ship","shipper",[[15,"Preparing the change"]],10,now)]:[]),visit("first","implement","run-item-1",[[2,"Reading <script>"]])]},
- activity:{"run-item-1":sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
+ activity:{"run-item-1":mode==="silent"?sampleActivity([["read_file",0,1]],{runId:"run-item-1",startedAt:new Date(now-600000).toISOString(),asOf:at,freshness:"stale"}):sampleActivity([["read_file",0,1]],{runId:"run-item-1",said:{state:"shown",messages:[{sequence:1,at,lines:["<b>plain text</b>"]}]}})},
  talk:{"item-1":{writer:{runId:"run-item-1",revision:"2"},remarks:[]}},
  numbers:{attempts:[],asOf:at,older:false,spend:{priceListDate:"2026-01-01",tickets:[ticket]}}},
  intercept:async q=>{

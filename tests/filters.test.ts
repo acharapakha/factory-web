@@ -31,7 +31,16 @@ const lanesWith = (rows: readonly LaneRow[], coverage?: Lanes["coverage"]): Lane
 
 const all: Filter = { query: "", status: "all" };
 const text = (query: string): Filter => ({ query, status: "all" });
-const first: Pages = { queue: 0, progress: 0, attention: 0, delivered: 0, taken_over: 0, list: 0, older: false };
+const first: Pages = {
+  queue: 0,
+  blocked: 0,
+  progress: 0,
+  attention: 0,
+  delivered: 0,
+  taken_over: 0,
+  list: 0,
+  older: false,
+};
 const ids = (rows: readonly LaneRow[]) => rows.map(({ id }) => id);
 
 /** A record with only what the filters read. */
@@ -122,9 +131,9 @@ test("each status keeps what the records say, together with the text, and cleare
     holdsUp: [],
   });
   const rows: LaneRow[] = [
-    row("waits", { group: "blocked", tracker: tracker("waiting") }),
+    row("waits", { lane: "blocked", group: "blocked", tracker: tracker("waiting") }),
     row("blocker", { lane: "progress", group: "started_problem", tracker: tracker("look", true) }),
-    row("look", { group: "blocked", tracker: tracker("look") }),
+    row("look", { lane: "blocked", group: "blocked", tracker: tracker("look") }),
     row("asks", { lane: "attention", group: "needs_you", state: "needs_you", record: record("awaiting_type") }),
     row("paused", { lane: "progress", group: "waiting", state: "waiting", record: record("paused") }),
     row("stopped", {
@@ -141,13 +150,13 @@ test("each status keeps what the records say, together with the text, and cleare
     delivery("done"),
   ];
   const of = (status: Filter["status"], query = "") => ids(filterRows(rows, { status, query }));
-  assert.deepEqual(of("blocked"), ["waits", "blocker"]);
+  assert.deepEqual(of("blocked"), ["waits", "look"]);
   assert.deepEqual(of("paused"), ["paused"]);
   assert.deepEqual(of("stopped"), ["stopped", "resume"]);
   assert.deepEqual(of("failed"), ["over"]);
   assert.deepEqual(of("cancelled"), ["cancelled"]);
   assert.deepEqual(of("unknown"), ["unknown"]);
-  assert.deepEqual(of("queue"), ["waits", "look", "over", "cancelled", "unknown"]);
+  assert.deepEqual(of("queue"), ["over", "cancelled", "unknown"]);
   assert.deepEqual(of("progress"), ["blocker", "paused", "stopped", "resume", "busy"]);
   assert.deepEqual(of("attention"), ["asks"]);
   assert.deepEqual(of("delivered"), ["done"]);
@@ -246,6 +255,6 @@ test("the rows of the lanes are searched as they come", () => {
   const lanes = lanesOf(board, queue, BASE_NOW, true);
   const keys = (query: string, lane: Lane) => filteredLanes(lanes, text(query), first)[lane].rows.map(({ key }) => key);
   assert.deepEqual(keys("write", "progress"), ["EX-31"]);
-  assert.deepEqual(keys("invoice", "queue"), ["EX-33"]);
+  assert.deepEqual(keys("invoice", "blocked"), ["EX-33"]);
   assert.deepEqual(ids(filterRows(lanes.rows, { query: "", status: "blocked" })), ["ticket:EX-33"]);
 });

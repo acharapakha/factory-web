@@ -99,7 +99,7 @@ test("the board has one entry and stays within the first load budget", (t) => {
   assert.ok(raw <= 550000);
   // The shared sentences of the factory grow with what it can say, and the first page needs them.
   // They also need to keep and date an old answer before the notice about an update is loaded.
-  // Allow 250 compressed bytes for connecting the startup bundle to offline answer restoration, and the page's cache
-  // in memory (TanStack Query) with its rules about 9000 more.
-  assert.ok(compressed <= 188000);
+  // Allow 250 compressed bytes for connecting the startup bundle to offline answer restoration, the page's cache
+  // in memory (TanStack Query) with its rules about 9000 more, and shared six-group queue previews and signals.
+  assert.ok(compressed <= 189750);
 });

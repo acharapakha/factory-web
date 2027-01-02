@@ -6,15 +6,15 @@ import { scenarioPage } from "./scenario-page.ts";
 
 const SOURCE = `
 import {scenarioSource} from "./scenario-source.ts";
-import {itemRow,openApproval,sampleBoard} from "../../tests/examples.ts";
+import {itemRow,openApproval,sampleBoard,sampleQueue} from "../../tests/examples.ts";
 const now=Date.now();
 const at=new Date(now).toISOString();
 const rows=["Home","Portal","Archive","Shop"].map(name=>({projectId:name.toLowerCase(),name,state:"ready"}));
 function board(projectId){
  const work=itemRow("same","TICKET-12","Fix "+projectId,"running",{phase:"in_turn",stageId:"implement"});
- const done=itemRow("done","TICKET-12","Shipped "+projectId,"closed");
+ const done=itemRow("done","TICKET-13","Shipped "+projectId,"closed");
  done.status.lastTransitionAt=at;
- const ending=itemRow("ending","TICKET-12","Ends "+projectId,"running",{phase:"stopping",stageId:"implement"});
+ const ending=itemRow("ending","TICKET-14","Ends "+projectId,"running",{phase:"stopping",stageId:"implement"});
  ending.status.tasks.items[0].state="running";
  const portal=projectId==="portal"&&{steps:[{stepId:"step-1",goal:"Add the key",createdAt:at,waitingCount:1}],
   operations:["ListHumanSteps","GetHumanStepDetails","HumanReport"]};
@@ -22,11 +22,19 @@ function board(projectId){
  approvals:[openApproval({itemId:"same",createdAt:at,title:"Publish"})]}),
  projectId,items:[work,done,...(portal?[ending,itemRow("outside","TICKET-20","With the owner","taken_over")]:[])],...portal,admission:{mode:"manual",activeItemIds:["same"],maxOpen:2,draining:false}};
 }
+function queue(projectId){
+ const q=sampleQueue({at});
+ return {...q,projectId,answer:{...q.answer,list:{...q.answer.list,tickets:q.answer.list.tickets.map(t=>({...t,title:t.title+" ("+projectId+")"}))}}};
+}
 // Another project opens inside the page, so each question names the one of the address when it is asked.
 const current=()=>new URLSearchParams(location.search).get("project")??"home";
-const source=scenarioSource({now,initial:{board:board(current()),projects:{state:"listed",rows}},
+const source=scenarioSource({now,initial:{board:board(current()),queue:queue(current()),projects:{state:"listed",rows}},
  intercept:async q=>{
   if(q.kind==="projects")return {ok:true,value:{state:"listed",rows},at:new Date().toISOString()};
+  if(q.kind==="queue"){
+   if(q.projectId==="shop")return {ok:false,problem:"no_answer"};
+   return {ok:true,value:queue(q.projectId??current()),at};
+  }
   if(q.kind!=="board")return;
   if(q.projectId==="shop")return {ok:false,problem:"no_answer"};
   return {ok:true,value:board(q.projectId??current()),at};
@@ -67,10 +75,14 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
     assert.equal(await totals.getByText(/unknown|unavailable/i).count(), 0);
     await page.clock.fastForward(180_000);
     await main.locator("a").filter({ hasText: "Shop" }).filter({ hasText: "Unavailable" }).waitFor();
+    await main.getByRole("heading", { name: "Next up", exact: true }).waitFor();
+    await main.getByText(/Let a person leave a project \(portal\)/).waitFor();
+    await main.getByRole("heading", { name: "Waits for another ticket", exact: true }).waitFor();
     await main.getByRole("heading", { name: "Taken over", exact: true }).waitFor();
     await main.getByText("The tracker’s state is unknown for taken-over tickets.").waitFor();
     const taken = main.locator("a").filter({ has: page.getByText("With the owner", { exact: true }) });
     await taken.getByText("Taken over", { exact: true }).waitFor();
+    await taken.getByText("The work goes on outside the factory.", { exact: true }).waitFor();
     assert.match((await taken.getAttribute("href")) ?? "", /^\/\?project=portal#/);
     await main.getByText("Shipped portal").waitFor();
     assert.deepEqual(await totals.locator("div b").allTextContents(), ["unknown", "unknown", "unknown", "3"]);
@@ -86,7 +98,7 @@ test("All projects keeps its scope, labels gaps and opens the owning ticket on d
       "2",
       "1",
     ]);
-    const delivered = main.locator(".section").filter({ hasText: "Delivered today" });
+    const delivered = main.locator(".section").filter({ hasText: "Done" });
     assert.equal(await delivered.locator(".count").innerText(), "3");
     // Why: the board reads no costs of other projects, and must say so.
     await main.getByText("Costs are unknown here. Open a project to see them.", { exact: true }).waitFor();

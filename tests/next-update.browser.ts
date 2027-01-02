@@ -97,7 +97,8 @@ async function setup(t: TestContext, width: number, version: Version | null = av
         json: { ...board, projectId, steps: [], items: [work], older: false, admission, operations },
       });
     }
-    if (path === "/data/queue") return route.fulfill({ json: queue });
+    if (path === "/data/queue")
+      return route.fulfill({ json: { ...queue, projectId: route.request().headers()["x-board-project"] ?? "proj-1" } });
     if (path === "/data/numbers") {
       const attempts = [{ itemId: "past", ticket: "TICKET-12", startedAt: asOf, movedAt: asOf, status: "failed" }];
       const cost = { usd: "1.01", atMost: false, unpriced: 0 };

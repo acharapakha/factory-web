@@ -4,15 +4,16 @@ import type { QueueState } from "./controller.ts";
 import { evaluateQueue, openElsewhere, type QueueCard, queueBeside, ticketsToDo } from "./queue-view.ts";
 import { type AgentWork, type ApprovalCard, byNewestStart, type Card, failureSettled, viewOf } from "./view.ts";
 
-export type Lane = "queue" | "progress" | "attention" | "delivered" | "taken_over";
+export type Lane = "attention" | "progress" | "queue" | "blocked" | "taken_over" | "delivered";
 
-/** The lanes in the order in which a ticket moves, after what needs the owner. Each has its groups in the order of their rows. */
+/** The shared groups across Overview, Board and List, in canonical order. */
 const GROUPS = {
   attention: ["approval", "needs_you", "stuck"],
-  queue: ["failed", "ready", "was_ready", "blocked", "cancelled", "unknown", "past_failure"],
   progress: ["stuck", "waiting", "started_problem", "working"],
-  delivered: ["delivered"],
+  queue: ["failed", "ready", "was_ready", "cancelled", "unknown", "past_failure"],
+  blocked: ["failed", "blocked", "cancelled", "unknown", "past_failure"],
   taken_over: ["taken_over"],
+  delivered: ["delivered"],
 } as const satisfies Record<Lane, readonly string[]>;
 export type Group = (typeof GROUPS)[Lane][number];
 
@@ -128,17 +129,22 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
     const history = cards.filter((other) => other !== card).toSorted(byNewestStart);
     const record = records.get(card.itemId);
     const approvals = requests.get(card.itemId) ?? [];
+    const facts = factsOf(key, card.title);
     const started = ticketOfKey.get(key)?.state === "started";
+    const blocked =
+      !started && facts.tracker !== undefined && facts.tracker.state !== "ready" && facts.tracker.state !== "was_ready";
     const outside = started && card.state !== "delivered" && card.state !== "taken_over";
     const agentWork = card.agentWork ?? (outside && cards.every(({ agentWork }) => !agentWork) ? noAttempt : undefined);
     const place = placeOf(card, approvals.length > 0);
-    const group = place.group === "failed" && failureSettled(card, toDo) ? "past_failure" : place.group;
-    const folded = !started && (group === "past_failure" || group === "cancelled");
+    const lane = place.lane === "queue" && blocked ? "blocked" : place.lane;
+    const group =
+      lane !== "blocked" && place.group === "failed" && failureSettled(card, toDo) ? "past_failure" : place.group;
+    const folded = !started && lane !== "blocked" && (group === "past_failure" || group === "cancelled");
     rows.push({
       id: `item:${card.itemId}`,
-      ...place,
+      lane,
       group,
-      ...factsOf(key, card.title),
+      ...facts,
       itemId: card.itemId,
       state: card.state,
       card,
@@ -160,7 +166,7 @@ export function lanesOf(board: Board, queue: QueueState, now: number, fresh: boo
         : "blocked";
     rows.push({
       id: `ticket:${card.key}`,
-      lane: group === "started_problem" ? "progress" : "queue",
+      lane: group === "started_problem" ? "progress" : group === "blocked" ? "blocked" : "queue",
       group,
       ...(group === "started_problem" && { agentWork: noAttempt }),
       ...factsOf(card.key, card.title),
