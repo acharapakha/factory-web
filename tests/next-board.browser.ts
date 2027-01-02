@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { openBrowser } from "./browser.ts";
 import { scenarioPage } from "./scenario-page.ts";
@@ -44,6 +45,10 @@ if(params.has("foldedQueue")){
  q.answer.list.tickets=params.has("started")?[{...ready,key:"failed",state:"started"}]:[];
 }
 if(params.has("many"))q.answer.list.tickets=Array.from({length:60},(_,i)=>({...ready,key:"task"+i,title:"A long "+ "word".repeat(45)+i}));
+if(params.has("circle"))q.answer.list.tickets.push(
+ {...blocked,key:"cycle-a",ready:false,dependsOn:[{key:"cycle-b",state:"open"}]},
+ {...blocked,key:"cycle-b",ready:false,dependsOn:[{key:"cycle-a",state:"open"}]}
+);
 if(params.has("restart")){
  board.items.push(itemRow("cancelled",ready.key,ready.title,"cancelled"));
  board.items[1].startedAt=at(10);
@@ -109,7 +114,8 @@ async function setup(t: TestContext) {
   const address = await scenarioPage(t, SOURCE);
   const browser = await openBrowser();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1280, height: 840 }, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 840 }, reducedMotion: "reduce" });
+  const page = await context.newPage();
   page.setDefaultTimeout(6000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -764,4 +770,160 @@ test("blocked Results still tells each start and updates a lost answer on receip
   await page.getByText(/Start TICKET-12 .*Started\./).waitFor();
   await page.getByText(/Start failed .*refused/).waitFor();
   assert.equal((await presses(page)).length, 2);
+});
+
+// Why: narrow list rows still have to explain why a blocked ticket waits, including dependency cycles.
+test("the list shows wrapped blocker reasons and circular dependencies at 400 and 700 pixels", async (t) => {
+  const { page, url } = await setup(t);
+  for (const width of [400, 700, 800, 1280]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto(`${url}?circle&w=${width}#board?list=1`);
+    const dependent = page.locator(".ticketrow").filter({ hasText: "dependent" });
+    const blockers = dependent.locator(".blockers");
+    await blockers.waitFor();
+    const text = await blockers.innerText();
+    assert.match(text, /Blocked by working · Open/);
+    assert.match(text, /Blocked by missing · Cancelled, so it was never done\. Somebody should look\./);
+    const cycle = page.locator('[id="ticket:cycle-a"] .blockers');
+    await cycle.waitFor();
+    assert.match(await cycle.innerText(), /Circular dependency · cycle-a, cycle-b/);
+    assert.match(await cycle.innerText(), /Blocked by cycle-b · Waits for others itself/);
+    assert.equal(
+      await blockers.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return (
+          style.overflowX !== "hidden" && style.textOverflow !== "ellipsis" && el.scrollWidth <= el.clientWidth + 1
+        );
+      }),
+      true,
+    );
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (width === 400) {
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      assert.deepEqual(
+        violations.map((v) => v.id),
+        [],
+      );
+    }
+  }
+});
+
+// Why: on a phone a large graph opens at readable text size on active work and shows all cards in one press.
+test("at 400 pixels a graph of more than 30 tickets opens with text at least 12 pixels high and fits all in one press", async (t) => {
+  const { page, button, url } = await setup(t);
+  type Drawn = {
+    texts: { text: string; height: number; x: number; y: number }[];
+    cards: { x: number; y: number; right: number; bottom: number }[];
+    size: { width: number; height: number };
+  };
+  await page.addInitScript(() => {
+    let current: Drawn = { texts: [], cards: [], size: { width: 0, height: 0 } };
+    (window as unknown as { drawnGraph: () => Drawn }).drawnGraph = () => current;
+    const clearRect = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas.closest(".graphArea"))
+        current = {
+          texts: [],
+          cards: [],
+          size: { width: this.canvas.clientWidth, height: this.canvas.clientHeight },
+        };
+      return clearRect.apply(this, args);
+    };
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      if (this.canvas.closest(".graphArea")) {
+        const m = this.getTransform();
+        const ratio = devicePixelRatio || 1;
+        const px = Number(/(\d+(?:\.\d+)?)px/.exec(this.font)?.[1]);
+        current.texts.push({
+          text: String(text),
+          height: px * (m.a / ratio),
+          x: (x * m.a + m.e) / ratio,
+          y: (y * m.d + m.f) / ratio,
+        });
+      }
+      return fillText.call(this, text, x, y, maxWidth);
+    };
+    const roundRect = CanvasRenderingContext2D.prototype.roundRect;
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, radii) {
+      if (this.canvas.closest(".graphArea")) {
+        const m = this.getTransform();
+        const ratio = devicePixelRatio || 1;
+        const left = (x * m.a + m.e) / ratio;
+        const top = (y * m.d + m.f) / ratio;
+        current.cards.push({
+          x: left,
+          y: top,
+          right: left + (w * m.a) / ratio,
+          bottom: top + (h * m.d) / ratio,
+        });
+      }
+      return roundRect.call(this, x, y, w, h, radii);
+    };
+  });
+  const readDrawn = () => page.evaluate(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph());
+
+  await page.setViewportSize({ width: 400, height: 840 });
+  await page.goto(`${url}?many#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().texts.length > 0);
+  const initial = await readDrawn();
+  assert.ok(initial.texts.every(({ height }) => height >= 12));
+  assert.ok(
+    initial.texts.some(
+      ({ text, x, y }) => text === "working" && x >= 0 && y >= 0 && x < initial.size.width && y < initial.size.height,
+    ),
+  );
+  assert.ok(initial.texts.some(({ text }) => text === "Working"));
+  await page
+    .locator(".graph")
+    .getByText(/^\d+ of 63 shown$/)
+    .waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(
+    (await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id),
+    [],
+  );
+
+  await button("Show everything").click();
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 63);
+  const all = await readDrawn();
+  assert.ok(
+    all.cards.every((c) => c.x >= -1 && c.y >= -1 && c.right <= all.size.width + 1 && c.bottom <= all.size.height + 1),
+  );
+  assert.equal(
+    await page
+      .locator(".graph")
+      .getByText(/of 63 shown/)
+      .count(),
+    0,
+  );
+
+  await button("Zoom in").click();
+  await page.waitForFunction(
+    (before) => ((window as unknown as { drawnGraph: () => Drawn }).drawnGraph().texts[0]?.height ?? 0) > before,
+    all.texts[0]?.height ?? 0,
+  );
+  const beforeMove = (await readDrawn()).cards[0];
+  assert.ok(beforeMove);
+  const box = await page.locator(".graphArea canvas").boundingBox();
+  assert.ok(box);
+  await page.mouse.move(box.x + 120, box.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + 145);
+  await page.mouse.up();
+  await page.waitForFunction(
+    (x) => Math.abs(((window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards[0]?.x ?? 0) - x) > 20,
+    beforeMove.x,
+  );
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto(`${url}?many&wide#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 63);
+  assert.equal(
+    await page
+      .locator(".graph")
+      .getByText(/of 63 shown/)
+      .count(),
+    0,
+  );
 });

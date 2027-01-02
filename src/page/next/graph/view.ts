@@ -41,6 +41,18 @@ export function zoom(view: View, factor: number, at: Point): View {
   };
 }
 
+export function bounds(places: readonly (Point & Size)[]): Point & Size {
+  if (!places.length) return { x: 0, y: 0, width: 0, height: 0 };
+  const x = Math.min(...places.map((p) => p.x));
+  const y = Math.min(...places.map((p) => p.y));
+  return {
+    x,
+    y,
+    width: Math.max(...places.map((p) => p.x + p.width)) - x,
+    height: Math.max(...places.map((p) => p.y + p.height)) - y,
+  };
+}
+
 /**
  * Centres the whole area at the largest scale at which it fits with the margin, never above 1. A large area goes below
  * the smallest scale of a zoom.
@@ -55,6 +67,39 @@ export function fit(area: Point & Size, screen: Size, margin: number): View {
       y: screen.height / 2 - (area.y + area.height / 2) * scale,
     },
   };
+}
+
+/**
+ * Centres everything at scale 1 when it fits, and otherwise centres the first place with any others that fit beside it
+ * within the margin at scale 1.
+ */
+export function focus(places: readonly (Point & Size)[], screen: Size, margin: number): View {
+  const first = places[0];
+  if (!first) return fit(bounds(places), screen, margin);
+  const all = fit(bounds(places), screen, margin);
+  if (all.scale >= 1) return all;
+  let box = first;
+  const maxWidth = Math.max(first.width, screen.width - 2 * margin);
+  const maxHeight = Math.max(first.height, screen.height - 2 * margin);
+  for (const place of places.slice(1)) {
+    const next = bounds([box, place]);
+    if (next.width <= maxWidth && next.height <= maxHeight) box = next;
+  }
+  return {
+    scale: 1,
+    offset: {
+      x: screen.width / 2 - (box.x + box.width / 2),
+      y: screen.height / 2 - (box.y + box.height / 2),
+    },
+  };
+}
+
+export function inView(places: readonly (Point & Size)[], view: View, screen: Size): number {
+  return places.filter((place) => {
+    const from = toScreen(view, place);
+    const to = toScreen(view, { x: place.x + place.width, y: place.y + place.height });
+    return from.x >= -1 && from.y >= -1 && to.x <= screen.width + 1 && to.y <= screen.height + 1;
+  }).length;
 }
 
 /**

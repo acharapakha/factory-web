@@ -296,7 +296,7 @@
     padding: 4px 8px;
   }
   .need .button svg,
-  .ticketrow > .small,
+  .ticketrow > time,
   .attempt > .small {
     display: none;
   }
