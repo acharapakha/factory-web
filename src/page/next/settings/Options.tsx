@@ -16,6 +16,7 @@ import type { Board } from "../../../reads.ts";
 import { refusedChanges, rememberSettingsSave } from "../../project-settings-history.ts";
 import { unready } from "../../project-words.ts";
 import type { ProjectsStore, SettingsPress } from "../../projects-store.ts";
+import { clock } from "../../view.ts";
 import { guardSettingsNavigation } from "../opened.ts";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -459,8 +460,7 @@ export function Options({
     };
   }
 
-  const refusedField =
-    refused && (problems.linearTeams ? "linearTeams" : section === "models" ? "project-model-choice" : undefined);
+  const refusedField = refused && problems.linearTeams ? "linearTeams" : undefined;
   useLayoutEffect(() => {
     if (refusedField && !disableChange) document.getElementById(refusedField)?.focus();
   }, [refusedField, disableChange]);
@@ -468,16 +468,19 @@ export function Options({
     refused?.problem &&
     (refused.problem.missingRoles || ["provider_unavailable", "custom_profiles"].includes(refused.problem.code));
   const modelError =
-    (section === "models" && outcome?.state === "refused" && projectRequest) || modelProblem
+    (section === "models" && projectError) ||
+    ((section === "models" && outcome?.state === "refused" && projectRequest) || modelProblem
       ? [
           result,
           refused?.problem?.missingRoles?.length && `Choose a model for ${refused.problem.missingRoles.join(", ")}.`,
         ]
           .filter(Boolean)
           .join(" ")
-      : section === "models"
-        ? projectError || undefined
-        : undefined;
+      : undefined);
+  const modelStatus = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (modelError) modelStatus.current?.focus();
+  }, [modelError]);
 
   function footer(title: string, timing: string, message: ReactNode, disabled: boolean, discard?: () => void) {
     return (
@@ -569,6 +572,14 @@ export function Options({
     <>
       <form className="surface settingsCard" id="models" onSubmit={saveModels}>
         <h2>Models and effort</h2>
+        <div className="settingStatus small" id="model-list-status" role="status" tabIndex={-1} ref={modelStatus}>
+          {modelError ||
+            (!catalog
+              ? "Models couldn’t be read. The current model settings are kept."
+              : catalog.checkedAt
+                ? `Checked at ${clock(catalog.checkedAt)}`
+                : "Model check time unknown.")}
+        </div>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep the scroll region keyboard-accessible when its controls are disabled */}
         <section className="settingsModelContent" aria-label="Model choices" tabIndex={0}>
           <Models

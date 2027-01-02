@@ -1,7 +1,6 @@
 import type { ModelSelection } from "../../../actions.ts";
 import type { ProjectRow } from "../../../projects.ts";
 import type { Board } from "../../../reads.ts";
-import { clock } from "../../view.ts";
 
 type Catalog = NonNullable<ProjectRow["modelChoices"]>;
 type Model = Catalog["models"][number];
@@ -30,17 +29,8 @@ export function Models({ catalog, selection, current, legacy, disabled, problem,
   const byKey = new Map(models.map((model) => [keyOf(model.provider, model.id), model]));
   const chosen = new Set(selection.map(({ provider, model }) => keyOf(provider, model)));
   const unavailable = (model: Model) => model.unavailable || (!model.efforts.length && "No effort levels reported");
-  const description = "model-list-status";
   return (
     <>
-      <div className="settingStatus small" id={description} role="status">
-        {problem ??
-          (!catalog
-            ? "Models couldn’t be read. The current model settings are kept."
-            : catalog.checkedAt
-              ? `Checked at ${clock(catalog.checkedAt)}`
-              : "Model check time unknown.")}
-      </div>
       {catalog?.legacyNotice && <p className="settingsNote small">{catalog.legacyNotice}</p>}
       {catalog?.providerProblems.map(({ provider, reason }) => (
         <p className="settingsNote small" key={provider}>
@@ -133,7 +123,7 @@ export function Models({ catalog, selection, current, legacy, disabled, problem,
           <select
             id="project-model-choice"
             aria-label="Add model"
-            aria-describedby={description}
+            aria-describedby="model-list-status"
             aria-invalid={!!problem}
             value=""
             disabled={disabled || !catalog}

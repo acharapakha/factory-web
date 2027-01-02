@@ -147,49 +147,79 @@ test("a refreshed start policy keeps the draft until discarded", async (t) => {
   assert.equal(await page.getByLabel("Automatic start", { exact: true }).inputValue(), "manual");
 });
 
-// Only efforts the factory offers can be selected, and model changes are sent alone.
-test("project models and effort are keyboard choices", async (t) => {
-  const rows: ProjectRow[] = [
-    {
-      ...shop,
-      modelChoices: {
-        models: [{ id: "example", name: "Example", provider: "demo", efforts: ["medium", "high"] }],
-        providerProblems: [],
-      },
-    },
-  ];
-  const { page, base, data, button, presses } = await setup(t, 1440, rows);
-  data.operations = ["ChangeProject"];
-  await page.route("**/data/actions", (route) => {
-    const press = route.request().postDataJSON();
-    presses.push(press);
-    rows.push({
-      name: "Shop",
-      changeOf: shop.projectId,
-      requestId: press.commandId,
-      state: "refused",
-      problem: { step: "checking", code: "provider_unavailable" },
-    });
-    return route.fulfill({ json: { state: "accepted" } });
-  });
-  await page.goto(`${base}#settings/project`);
-  const model = page.getByRole("combobox", { name: "Add model" });
-  await model.press("End");
-  const effort = page.getByRole("combobox", { name: "Effort for Example" });
-  assert.deepEqual(await effort.locator("option").allTextContents(), ["Medium", "High"]);
-  await effort.press("End");
-  await button("Save models and effort").press("Enter");
-  await page
-    .getByText("At least one requested provider has no usable models on this factory.", { exact: true })
-    .waitFor();
-  assert.equal(await effort.inputValue(), "high");
-  assert.partialDeepStrictEqual(presses[0], {
-    kind: "change_project",
-    modelSelection: [{ provider: "demo", model: "example", effort: "high" }],
-  });
-});
-
 for (const width of [1440, 400]) {
+  // Model changes use the offered efforts and keep refusal feedback visible on long lists.
+  test(`project models and effort are keyboard choices at ${width}px`, async (t) => {
+    const rows: ProjectRow[] = [
+      {
+        ...shop,
+        modelChoices: {
+          models: [
+            ...Array.from({ length: 8 }, (_, index) => ({
+              id: `chosen-${index + 1}`,
+              name: `Chosen ${index + 1}`,
+              provider: "demo",
+              efforts: ["medium"],
+              selectedEffort: "medium",
+            })),
+            { id: "example", name: "Example", provider: "demo", efforts: ["medium", "high"] },
+          ],
+          providerProblems: [],
+        },
+      },
+    ];
+    const { page, base, data, button, presses } = await setup(t, width, rows);
+    data.operations = ["ChangeProject"];
+    await page.route("**/data/actions", (route) => {
+      const press = route.request().postDataJSON();
+      presses.push(press);
+      rows.push({
+        name: "Shop",
+        changeOf: shop.projectId,
+        requestId: press.commandId,
+        state: "refused",
+        problem: { step: "checking", code: "provider_unavailable" },
+      });
+      return route.fulfill({ json: { state: "accepted" } });
+    });
+    await page.goto(`${base}#settings/project`);
+    const model = page.getByRole("combobox", { name: "Add model" });
+    await model.press("End");
+    const effort = page.getByRole("combobox", { name: "Effort for Example" });
+    assert.deepEqual(await effort.locator("option").allTextContents(), ["Medium", "High"]);
+    await effort.press("End");
+    await button("Save models and effort").press("Enter");
+    const reason = page.getByText("At least one requested provider has no usable models on this factory.", {
+      exact: true,
+    });
+    await reason.waitFor();
+    assert.equal(
+      await reason.evaluate(
+        (node) =>
+          new Promise((resolve) => {
+            const observer = new IntersectionObserver(([entry]) => {
+              observer.disconnect();
+              resolve(entry?.intersectionRatio);
+            });
+            observer.observe(node);
+          }),
+      ),
+      1,
+    );
+    assert.equal(await effort.inputValue(), "high");
+    assert.partialDeepStrictEqual(presses[0], {
+      kind: "change_project",
+      modelSelection: [
+        ...Array.from({ length: 8 }, (_, index) => ({
+          provider: "demo",
+          model: `chosen-${index + 1}`,
+          effort: "medium",
+        })),
+        { provider: "demo", model: "example", effort: "high" },
+      ],
+    });
+  });
+
   test(`cold project settings keep their card edges at ${width}px`, async (t) => {
     const row: ProjectRow = {
       ...shop,
