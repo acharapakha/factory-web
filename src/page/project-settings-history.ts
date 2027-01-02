@@ -5,7 +5,8 @@ export const refusedChanges = (rows: readonly ProjectRow[], projectId: string | 
     (row) => !row.projectId && row.state === "refused" && row.changeOf !== undefined && row.changeOf === projectId,
   );
 
-const KEY = "board-settings-history";
+/** In the tab: refusals seen before a save. In the browser: how many rows the cards had. */
+export const KEY = "board-settings-history";
 let history: Record<string, unknown> | undefined;
 
 function remembered() {
@@ -39,6 +40,7 @@ export function forgetSettingsSaves() {
   history = {};
   try {
     sessionStorage.removeItem(KEY);
+    localStorage.removeItem(KEY);
   } catch {
     // The in-memory copy has already been cleared.
   }

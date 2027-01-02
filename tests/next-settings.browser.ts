@@ -69,6 +69,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
     unavailable: "",
     missing: false,
     docsWork: false,
+    open: [] as string[],
     restarting: false,
     operations: [] as string[],
     admission: undefined as { mode: string; maxOpen: number } | undefined,
@@ -120,7 +121,7 @@ async function setup(t: TestContext, width: number, rows: ProjectRow[]) {
           ? undefined
           : {
               maxOpen: projectId === "shop" ? 3 : 8,
-              activeItemIds: work ? ["one", "two"] : [],
+              activeItemIds: work ? ["one", "two"] : data.open,
               mode: projectId === "shop" ? "auto" : "manual",
               draining: projectId === "docs",
               ...data.admission,
@@ -254,30 +255,38 @@ for (const width of [1440, 400]) {
     assert.equal(await page.getByRole("combobox", { name: /^Effort for/ }).count(), 7);
   });
 
-  // The loading picture is the page to come: the same cards at the same place.
+  // The loading picture is the page to come: the same cards at the same place, as many rows as on the last visit.
   test(`cold project settings keep their card edges at ${width}px`, async (t) => {
-    const row: ProjectRow = {
+    const rowWith = (models: number, teams: string[], waiting = false): ProjectRow => ({
       ...shop,
+      ...(waiting && { modelPoolWaiting: true }),
       settings: {
-        allowedTeamIds: { current: { value: ["writing"], source: "file" } },
+        allowedTeamIds: { current: { value: teams, source: "file" } },
         workType: { current: { value: "ticket_with_review", source: "file" } },
       },
       modelChoices: {
-        models: ["one", "two"].map((id) => ({
+        models: ["one", "two", "three", "four", "five"].map((id, index) => ({
           id,
           name: id,
           provider: "demo",
           efforts: ["medium", "high"],
-          selectedEffort: "medium",
+          ...(index < models && { selectedEffort: "medium" }),
+          ...(waiting && index < models + 1 && { waitingEffort: "high" }),
         })),
         providerProblems: [],
       },
-    };
-    const { page, base, data } = await setup(t, width, [row]);
+    });
+    const rows = [rowWith(2, ["writing"])];
+    const { page, base, data } = await setup(t, width, rows);
     data.operations = ["ChangeProject", "SetAdmission"];
-    const program = Promise.withResolvers<void>();
-    const list = Promise.withResolvers<void>();
-    const environment = Promise.withResolvers<void>();
+    let program = Promise.withResolvers<void>();
+    let list = Promise.withResolvers<void>();
+    let environment = Promise.withResolvers<void>();
+    const answerAll = () => {
+      program.resolve();
+      list.resolve();
+      environment.resolve();
+    };
     await page.route("**/next/Factory-*.js", async (route) => {
       await program.promise;
       return route.fallback();
@@ -297,8 +306,7 @@ for (const width of [1440, 400]) {
           return [node.id, box.x, box.y + scrollY, box.width, box.height];
         }),
       );
-    try {
-      await page.goto(`${base}#settings/project`);
+    const loadsInPlace = async () => {
       await page.locator("#tracker-work").waitFor();
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const before = await edges();
@@ -317,10 +325,37 @@ for (const width of [1440, 400]) {
       environment.resolve();
       await page.locator("form#models").waitFor();
       assert.deepEqual(await edges(), before);
+    };
+    try {
+      await page.goto(`${base}#settings/project`);
+      await loadsInPlace();
+      for (const [models, teams, held] of [
+        [0, ["writing"], false],
+        [1, ["writing", "pages", "studio"], false],
+        [5, ["writing"], false],
+        // Open tickets hold a chosen model back and add their link to the footers.
+        [4, ["writing"], true],
+        // An older factory names no models.
+        [undefined, ["writing"], true],
+      ] as const) {
+        // One visit to learn how many rows there are, and the next one to use it.
+        const { modelChoices, ...row } = rowWith(models ?? 0, [...teams], held && models !== undefined);
+        rows[0] = { ...row, ...(models !== undefined && modelChoices && { modelChoices }) };
+        data.open = held ? ["one", "two"] : [];
+        await page.reload();
+        await page.locator("form#models").waitFor();
+        assert.equal(
+          await page.getByRole("combobox", { name: /^Effort for/ }).count(),
+          (models ?? -1) + (held ? 1 : 0),
+        );
+        program = Promise.withResolvers();
+        list = Promise.withResolvers();
+        environment = Promise.withResolvers();
+        await page.reload();
+        await loadsInPlace();
+      }
     } finally {
-      program.resolve();
-      list.resolve();
-      environment.resolve();
+      answerAll();
     }
   });
 
@@ -648,8 +683,14 @@ test("a project press stays with its revision and receipt through list changes",
 test("project settings can retry a failed first project list read", async (t) => {
   const { page, base, data, button, fits, late } = await setup(t, 400, [shop, docs]);
   data.failed = true;
+  const list = Promise.withResolvers<void>();
+  await page.route("**/data/projects", async (route) => {
+    await list.promise;
+    return route.fallback();
+  });
   await page.goto(`${base}?project=docs#settings/project`);
   await page.locator("main .skeleton").first().waitFor();
+  list.resolve();
   await page.getByText("0 open · 8 places").waitFor();
   assert.equal(await page.getByText(/couldn't be read/).count(), 0);
   await late();

@@ -4,6 +4,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -24,6 +25,7 @@ import { Environment, type EnvironmentDraft, environmentValues, STEPS } from "./
 import { policy, settingsRefusal, settingsRefusalText, undatedChange, workTypeName, workTypes } from "./facts.ts";
 import { Choice, FoldTitle, jump, Line, usePhone } from "./Line.tsx";
 import { Models, selectedModels } from "./Models.tsx";
+import { rememberRows } from "./rows.ts";
 import { CardsLoading, TIMING } from "./SettingsLoading.tsx";
 import { EarlierAttempt } from "./Status.tsx";
 
@@ -562,8 +564,20 @@ export function Options({
     return unsaved(target === "environment" && warnAboutSetup ? "Unsaved · Approval needed" : undefined);
   }
   const cannotChange = !editable || disableChange;
-  const [cards] = useState({ models: baseline.length || undefined, teams: reportedTeams?.length });
-  if (loading) return <CardsLoading models={cards.models} teams={cards.teams} />;
+  const rowsKnown = !loading && !!row;
+  const modelRows = baseline.length;
+  const teamRows = currentTeams.length;
+  const openRow = count ? 1 : 0;
+  const addRow = catalog ? 1 : 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list and waiting models change what is measured
+  useEffect(() => {
+    if (!rowsKnown) return;
+    const last = document.getElementById("models-first")?.previousElementSibling;
+    const top = last?.parentElement?.firstElementChild?.getBoundingClientRect().top;
+    const above = last && top !== undefined ? last.getBoundingClientRect().bottom - top : 0;
+    rememberRows({ models: modelRows, teams: teamRows, open: openRow, above, add: addRow });
+  }, [rowsKnown, catalog, modelRows, teamRows, openRow, addRow, waiting]);
+  if (loading) return <CardsLoading />;
   return (
     <>
       <form className="surface settingsCard" id="models" onKeyDown={saveByKey} onSubmit={saveModels}>
@@ -592,11 +606,7 @@ export function Options({
               <span>{modelError}</span>
             </div>
           ) : (
-            status(
-              "models",
-              modelsDirty,
-              count ? "On save, the factory restarts the project when open tickets finish." : TIMING.models,
-            )
+            status("models", modelsDirty, count ? TIMING.modelsHeld : TIMING.models)
           ),
           cannotChange || !catalog || !modelsDirty,
           modelsDirty
