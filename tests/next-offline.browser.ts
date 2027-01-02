@@ -389,6 +389,7 @@ test("an installed update waits while project settings contain an unsaved edit",
   await page.locator('meta[name="test-version"][content="second"]').waitFor({ state: "attached" });
 });
 
+// Why: the network already served the newer page while its worker could not be stored. Reloading cannot help there.
 test("a fresh page stays usable when a newer worker cannot be stored", async (t) => {
   const board = await open(t, 1280);
   const { page } = board;
@@ -396,14 +397,69 @@ test("a fresh page stays usable when a newer worker cannot be stored", async (t)
   await page.getByText("Last ticket").first().waitFor();
   await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
   await board.upgrade(true);
+  const rejected = await page.evaluate(async () => {
+    const { controller, ready } = navigator.serviceWorker;
+    const registration = await ready;
+    // An update that brings no worker, or one that never settles, has to fail here and not hang.
+    const late = AbortSignal.timeout(10_000);
+    const found = new Promise<ServiceWorker | null>((resolve) => {
+      late.addEventListener("abort", () => resolve(null));
+      registration.addEventListener("updatefound", () => resolve(registration.installing), { once: true });
+    });
+    await registration.update();
+    const worker = await found;
+    if (!worker) return "no replacement";
+    await new Promise<void>((resolve) => {
+      late.addEventListener("abort", () => resolve());
+      const settled = () => {
+        if (worker.state === "redundant" || worker.state === "activated") resolve();
+      };
+      worker.addEventListener("statechange", settled);
+      settled();
+    });
+    if (worker.state !== "redundant") return "replacement installed";
+    return navigator.serviceWorker.controller === controller ? "old worker kept" : "old worker replaced";
+  });
+  assert.equal(rejected, "old worker kept");
+  // The fresh page says when it has read the network's answer to its reload question, and holds back any reload.
+  await page.addInitScript(() => {
+    const seen = { answered: false, reloads: 0 };
+    Object.assign(window, { seen });
+    navigation.addEventListener("navigate", (event) => {
+      if (event.navigationType !== "reload") return;
+      seen.reloads++;
+      event.preventDefault();
+    });
+    const request = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await request(input, init);
+      if (input === "/") {
+        const text = response.text.bind(response);
+        response.text = async () => {
+          const body = await text();
+          // A task later, whoever read the text has acted on it.
+          setTimeout(() => {
+            seen.answered = true;
+          });
+          return body;
+        };
+      }
+      return response;
+    };
+  });
   await page.reload();
   await page.locator('meta[name="test-version"][content="second"]').waitFor({ state: "attached" });
-  const marker = await page.evaluate(() => {
-    document.title = "Original document";
-    return document.title;
-  });
-  await page.waitForTimeout(1400);
-  assert.equal(await page.title(), marker);
+  await page.getByText("Last ticket").first().waitFor();
+  // A slow worker's reply is dropped, and the page asks again with its next update check, 15 seconds later.
+  const seen = await page.waitForFunction(
+    () => {
+      const { seen } = window as unknown as { seen: { answered: boolean; reloads: number } };
+      return seen.answered && seen;
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
+  assert.deepEqual(await seen.jsonValue(), { answered: true, reloads: 0 });
 });
 
 test("a new installation opens the new shell and sign-out discards the saved program and answers", async (t) => {
