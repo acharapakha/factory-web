@@ -21,36 +21,22 @@ interface HeldPanel {
   readonly failed: boolean;
 }
 
-const keptCommands = new WeakMap<BoardController, Map<string, KeptCommand>>();
-
-function commandsOf(controller: BoardController): Map<string, KeptCommand> {
-  let map = keptCommands.get(controller);
-  if (!map) {
-    map = new Map();
-    keptCommands.set(controller, map);
-    controller.subscribe(() => {
-      if (controller.getSnapshot().connection.state !== "shown") map?.clear();
-    });
-  }
-  return map;
-}
-
 export function LatestCommand({
   controller,
   runId,
-  runKey,
   turn,
   active,
 }: {
   controller: BoardController;
   runId: string;
-  runKey: string;
   turn: number | null;
   active: boolean;
 }) {
-  const saved = commandsOf(controller).get(runKey);
-  const [current, keep] = useState<KeptCommand | undefined>(() => saved);
-  const [renewed, setRenewed] = useState(() => !saved);
+  const [current, keep] = useState<KeptCommand | undefined>(() => {
+    const cached = controller.cached?.({ kind: "run-command", id: runId });
+    return cached && !("unsupported" in cached.value) ? { answer: cached, seen: cached.seen } : undefined;
+  });
+  const [renewed, setRenewed] = useState(() => !current);
   const [failed, fail] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [held, hold] = useState<HeldPanel>();
@@ -62,7 +48,7 @@ export function LatestCommand({
     let supported = true;
     function ask() {
       if (document.hidden || !supported) return;
-      cancel = controller.readDetail({ kind: "run-command", id: runId }, (answer) => {
+      cancel = controller.readDetail({ kind: "run-command", id: runId, observe: observeCommand }, (answer) => {
         cancel = undefined;
         setNow(Date.now());
         fail(!answer.ok);
@@ -71,9 +57,10 @@ export function LatestCommand({
           const unsupported = "unsupported" in answer.value;
           supported = !unsupported;
           const value = unsupported ? undefined : answer.value;
+          const seen = controller.cached?.({ kind: "run-command", id: runId })?.seen;
           keep((before) => ({
             answer,
-            seen: value ? observeCommand(before?.seen, value, answer.at) : before?.seen,
+            seen: seen ?? (value ? observeCommand(before?.seen, value, answer.at) : before?.seen),
           }));
         }
         if (supported) timer = setTimeout(ask, 1000);
@@ -105,19 +92,6 @@ export function LatestCommand({
   const restricted = Boolean(unsupported || (view && view.variant !== "visible"));
   const revoked = Boolean(unsupported || (restricted && held?.snapshot?.view.variant === "visible"));
   if (revoked && held) hold(undefined);
-
-  useLayoutEffect(() => {
-    const store = commandsOf(controller);
-    if (!current || restricted || controller.getSnapshot().connection.state !== "shown") {
-      store.delete(runKey);
-      return;
-    }
-    if (!store.has(runKey) && store.size >= 8) {
-      const oldest = store.keys().next().value;
-      if (oldest !== undefined) store.delete(oldest);
-    }
-    store.set(runKey, current);
-  }, [controller, current, restricted, runKey]);
 
   const snapshot = received?.turn === turn ? received.snapshot : undefined;
   const age = last ? Math.max(0, now - Date.parse(last.at)) : 0;

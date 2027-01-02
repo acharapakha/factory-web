@@ -1,5 +1,5 @@
 import { usageLines } from "@acharapakha/factory-client/words";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import { lasted } from "../../live.ts";
 import { attemptCost, counted, ENDS, numbersAreOld } from "../../numbers.ts";
@@ -15,7 +15,7 @@ export default function Metrics({
   card: Card;
   state: BoardSnapshot;
 }) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     controller.setNumbersOpen(true);
     return () => controller.setNumbersOpen(false);
   }, [controller]);

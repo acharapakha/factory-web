@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useLayoutEffect, useState } from "react";
 import type { Board } from "../../../reads.ts";
 import type { BoardController, BoardSnapshot } from "../../controller.ts";
 import type { LaneRow } from "../../lanes.ts";
@@ -300,7 +300,7 @@ export default function Overview({
         View {more} more <Icon name="arrow" size={14} />
       </a>
     );
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (inbox) return;
     controller.setNumbersOpen(true);
     return () => controller.setNumbersOpen(false);

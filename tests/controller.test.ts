@@ -5,9 +5,13 @@ import { setImmediate as flush } from "node:timers/promises";
 import { build } from "vite";
 import type { Outcome, Press } from "../src/actions.ts";
 import { againLabel, outcomeText } from "../src/page/action-words.ts";
+import { cachedSource } from "../src/page/cache.ts";
 import { createBoardController, type ReadResult, scenarioSource } from "../src/page/client.ts";
+import { keptRunActions } from "../src/page/next/ui/detail.ts";
 import { mayStop } from "../src/page/presses.ts";
-import { evaluateQueue, queueOf } from "../src/page/view.ts";
+import { unready } from "../src/page/project-words.ts";
+import { createProjectsStore } from "../src/page/projects-store.ts";
+import { evaluateQueue, isFresh, queueOf } from "../src/page/view.ts";
 import type { ProjectRow } from "../src/projects.ts";
 import {
   BASE_NOW,
@@ -16,6 +20,7 @@ import {
   fakeClock,
   itemRow,
   openApproval,
+  sampleActivity,
   sampleApprovalDetail,
   sampleBoard,
   sampleQueue,
@@ -1144,9 +1149,12 @@ test("an answer that lost a part counts as none until the silence is longer than
 // Why: the queue and the numbers are read only while a page shows them. Coming back must not lose what was known.
 test("a page that is opened again while the factory is away finds the last queue and numbers", async (t) => {
   const clock = fakeClock();
+  t.mock.method(Date, "now", () => clock.now());
   const numbers = { asOf: new Date(BASE_NOW).toISOString(), attempts: [], older: false, spend: null };
   const source = scenarioSource({ initial: { board: sampleBoard(), queue: sampleQueue(), numbers }, now: BASE_NOW });
-  const controller = createBoardController(source, clock);
+  const cache = cachedSource(source, "proj-1");
+  t.after(() => cache.forget?.());
+  const controller = createBoardController(cache, clock);
   t.after(() => controller.stop());
   controller.start();
   await flush();
@@ -1155,21 +1163,34 @@ test("a page that is opened again while the factory is away finds the last queue
   await flush();
   controller.setQueueOpen(false);
   controller.setNumbersOpen(false);
+  await clock.tick(10_000);
   const silent = { ok: false, problem: "no_answer" } as const;
   source.update({ board: silent, queue: silent, numbers: silent }, false);
   controller.setQueueOpen(true);
   controller.setNumbersOpen(true);
-  // They stand there before any new answer.
+  // They stand there before any new answer, and stay unrenewed until read again.
   assert.deepEqual(controller.getSnapshot().queue.queue, sampleQueue());
+  assert.equal(controller.getSnapshot().queue.readAt, undefined);
   assert.deepEqual(controller.getSnapshot().numbers, { state: "read", numbers, failed: false });
   await flush();
   const { queue, numbers: shown } = controller.getSnapshot();
   assert.deepEqual([queue.queue, queue.failed], [sampleQueue(), true]);
   assert.deepEqual(shown, { state: "read", numbers, failed: true });
+
+  // A new controller after switching projects and back finds them in the shared cache too.
+  controller.stop();
+  const returned = createBoardController(cache, clock);
+  t.after(() => returned.stop());
+  returned.setQueueOpen(true);
+  returned.setNumbersOpen(true);
+  returned.start();
+  assert.deepEqual(returned.getSnapshot().queue.queue, sampleQueue());
+  assert.deepEqual(returned.getSnapshot().numbers, { state: "read", numbers, failed: true });
+
   // Another login finds nothing of it.
   source.signOut("ABCD-EFGH");
   await clock.tick(5_000);
-  assert.notEqual(controller.getSnapshot().queue.queue?.projectId, "proj-1");
+  assert.notEqual(returned.getSnapshot().queue.queue?.projectId, "proj-1");
 });
 
 // Why: without the approvals nobody knows whether the owner is needed, and a factory that starts soon has them.
@@ -1317,17 +1338,29 @@ test("restored queue and kept run-actions wait for live renewal and clear on ref
       return undefined;
     },
   });
+  let forgotten = false;
   const source = {
     ...base,
+    forget() {
+      forgotten = true;
+    },
     kept<Q extends { kind: string }>(query: Q) {
+      if (forgotten) return undefined;
       if (query.kind === "board") return { ok: true as const, value: board, at };
       if (query.kind === "queue") return { ok: true as const, value: unsynced, at };
+      if (query.kind === "run-actions") return { ok: true as const, value: { canOpen: false, attachCommand: " " }, at };
       return undefined;
     },
   } as typeof base;
-  const controller = createBoardController(source, clock);
+  const cache = cachedSource(source, "proj-1");
+  t.after(() => cache.forget?.());
+  const controller = createBoardController(cache, clock);
   t.after(() => controller.stop());
   controller.start();
+  assert.deepEqual(keptRunActions(controller, "run-1"), {
+    value: { canOpen: false, attachCommand: " " },
+    at,
+  });
   controller.setQueueOpen(true);
   assert.deepEqual(controller.getSnapshot().queue, {
     queue: unsynced,
@@ -1358,12 +1391,99 @@ test("restored queue and kept run-actions wait for live renewal and clear on ref
   });
   await flush();
   assert.ok(seen);
-  assert.deepEqual(controller.keptRunActions?.("run-1"), {
+  assert.deepEqual(keptRunActions(controller, "run-1"), {
     value: { canOpen: true, attachCommand: " " },
-    at,
+    at: controller.cached?.({ kind: "run-actions", id: "run-1" })?.at ?? at,
   });
   controller.refused("login_refused");
-  assert.equal(controller.keptRunActions?.("run-1"), undefined);
+  assert.equal(keptRunActions(controller, "run-1"), undefined);
+});
+
+// Why: coming back after "Show all" could not read the whole change must show the readable preview instead of an unreadable whole change.
+test("an unreadable whole change falls back to the cached readable preview on return", async (t) => {
+  const preview = sampleApprovalDetail({ scopeDigest: DIGEST_A });
+  assert.equal(preview.change.state, "shown");
+  const partial = { ...preview, change: { ...preview.change, leftOut: 12 } };
+  const unreadableWhole = { ...preview, change: { state: "unreadable" as const } };
+  let holdApprovals = false;
+  const askedWhole: boolean[] = [];
+  const inner = scenarioSource({
+    initial: { board: sampleBoard(), approvals: { "appr-2": partial } },
+    now: BASE_NOW,
+    intercept: async (query) => {
+      if (query.kind !== "approval") return undefined;
+      askedWhole.push(query.whole === true);
+      if (holdApprovals) return new Promise<never>(() => {});
+      return query.whole
+        ? { ok: true, value: unreadableWhole, at: new Date(BASE_NOW).toISOString() }
+        : { ok: true, value: partial, at: new Date(BASE_NOW).toISOString() };
+    },
+  });
+  const cache = cachedSource(inner, "proj-1");
+  t.after(() => cache.forget?.());
+  const first = createBoardController(cache, fakeClock());
+  first.setItemId("item-2");
+  first.start();
+  await flush();
+  first.showWhole("appr-2", DIGEST_A);
+  await flush();
+  const [afterShowAll] = Object.values(first.getSnapshot().approvals);
+  assert.equal(afterShowAll?.state, "read");
+  if (afterShowAll?.state === "read") assert.equal(afterShowAll.detail.change.state, "unreadable");
+  first.stop();
+
+  holdApprovals = true;
+  const returned = createBoardController(cache, fakeClock());
+  t.after(() => returned.stop());
+  returned.setItemId("item-2");
+  returned.start();
+  const [onReturn] = Object.values(returned.getSnapshot().approvals);
+  assert.equal(onReturn?.state, "read");
+  if (onReturn?.state === "read") {
+    assert.equal(onReturn.detail.change.state, "shown");
+    if (onReturn.detail.change.state === "shown") assert.equal(onReturn.detail.change.leftOut, 12);
+  }
+  assert.equal(askedWhole.at(-1), false);
+});
+
+// Why: returning to an open ticket after switching projects shows its last live output at once as old until renewed.
+test("a new controller on the same cache begins with the ticket's last live output as old while asking anew", async (t) => {
+  const at = new Date(BASE_NOW).toISOString();
+  const activity = sampleActivity([["run", 1]], {
+    runId: "run-item-1" as ReturnType<typeof sampleActivity>["runId"],
+    asOf: at,
+    said: { state: "text", omitted: false, messages: [{ sequence: 1, at, cut: false, lines: ["Checking tests"] }] },
+  });
+  let holdLive = false;
+  const inner = scenarioSource({
+    initial: {
+      board: sampleBoard({ asOf: at }),
+      activity: { "run-item-1": activity },
+      runHistory: { "item-1": { runs: [], reviews: [] } },
+    },
+    now: BASE_NOW,
+    intercept: async (query) =>
+      holdLive && (query.kind === "activity" || query.kind === "run-history")
+        ? new Promise<never>(() => {})
+        : undefined,
+  });
+  const cache = cachedSource(inner, "proj-1");
+  t.after(() => cache.forget?.());
+  const first = createBoardController(cache, fakeClock());
+  first.setItemId("item-1");
+  first.start();
+  await flush();
+  assert.equal(first.getSnapshot().live.state, "read");
+  first.stop();
+
+  holdLive = true;
+  const second = createBoardController(cache, fakeClock());
+  t.after(() => second.stop());
+  second.setItemId("item-1");
+  second.start();
+  const { live, runHistory } = second.getSnapshot();
+  assert.deepEqual(live, { state: "read", activity, old: true });
+  assert.equal(runHistory?.ok, true);
 });
 
 // Why: coming back to a ticket must not hide a change that was just read. Only the same request is known by its digest.
@@ -1385,4 +1505,70 @@ test("an approval begins with its last answer only while the digest is the same"
     assert.equal(asked?.state, scopeDigest === DIGEST_A ? "read" : "loading");
     controller.stop();
   }
+});
+
+// Why: a cached board or project list shown on return must not enable controls before the renewed answer confirms them.
+test("a cached board and project list stay unrenewed for controls until the live read returns", async (t) => {
+  const at = new Date(BASE_NOW).toISOString();
+  const board = sampleBoard({ asOf: at });
+  const heldBoard = Promise.withResolvers<undefined>();
+  const heldProjects = Promise.withResolvers<undefined>();
+  let hold = false;
+  const presses: Press[] = [];
+  const inner = scenarioSource({
+    initial: {
+      board,
+      projects: {
+        state: "listed",
+        rows: [{ projectId: board.projectId, name: "Alpha", state: "ready", revision: "r1" } as ProjectRow],
+      },
+    },
+    now: BASE_NOW,
+    act: async (press) => {
+      presses.push(press);
+      return { state: "done" };
+    },
+    intercept: async (query) => {
+      if (hold && query.kind === "board") return heldBoard.promise;
+      if (hold && query.kind === "projects") return heldProjects.promise;
+      return undefined;
+    },
+  });
+  const cache = cachedSource(inner, "proj-1");
+  t.after(() => cache.forget?.());
+  const first = createBoardController(cache, fakeClock());
+  const firstProjects = createProjectsStore(cache, first);
+  first.start();
+  firstProjects.run("page");
+  await flush();
+  firstProjects.run("off");
+  first.stop();
+
+  hold = true;
+  const returned = createBoardController(cache, fakeClock());
+  const returnedProjects = createProjectsStore(cache, returned);
+  t.after(() => {
+    returnedProjects.run("off");
+    returned.stop();
+  });
+  returned.start();
+  returnedProjects.run("page");
+
+  const beforeBoard = returned.getSnapshot().connection;
+  assert.equal(beforeBoard.state, "shown");
+  if (beforeBoard.state === "shown") assert.equal(isFresh(beforeBoard, BASE_NOW), false);
+  returned.act({ kind: "cancel", itemId: "item-1", revision: "1" }, "item-1");
+  assert.equal(presses.length, 0);
+  assert.equal(unready(returnedProjects.getSnapshot(), BASE_NOW), "old");
+
+  heldBoard.resolve(undefined);
+  await flush();
+  const afterBoard = returned.getSnapshot().connection;
+  assert.equal(afterBoard.state, "shown");
+  if (afterBoard.state === "shown") assert.equal(isFresh(afterBoard, BASE_NOW), true);
+  assert.equal(unready(returnedProjects.getSnapshot(), BASE_NOW), "old");
+
+  heldProjects.resolve(undefined);
+  await flush();
+  assert.equal(unready(returnedProjects.getSnapshot(), BASE_NOW), undefined);
 });

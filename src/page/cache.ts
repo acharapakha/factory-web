@@ -1,20 +1,18 @@
 // The page's one cache in memory, TanStack Query. Each answer is kept under the project it was asked for, so nothing of
 // one project is given to another, and an answer that comes after a switch lands with its own project.
 import { type Query, QueryClient } from "@tanstack/react-query";
+import type { CommandSeen } from "./next/ticket/output.ts";
 import { lostParts } from "./silence.ts";
 import { type FactorySource, isRefusal, type ReadQuery, type ReadResult, type Refusal } from "./source.ts";
 
-/** Live output, the queue, numbers, settings and receipts keep their own way of reading. */
-type Cached = Exclude<
-  ReadQuery["kind"],
-  "receipt" | "environment" | "own" | "activity" | "run-command" | "numbers" | "queue"
->;
+/** Only a press's receipt bypasses the cache. */
+type Cached = Exclude<ReadQuery["kind"], "receipt">;
 type Kept<K extends ReadQuery["kind"]> = Extract<ReadResult<K>, { ok: true }>;
 
 /**
- * How long an answer of each kind counts as fresh. Until then a read gets it from memory without asking. The list and
- * the board are asked anew with every poll, and memory only shows the last answer at once when the page comes back. The
- * same goes for what is asked only once something has changed: an answer from before that change would stay on the page.
+ * How long an answer of each kind counts as fresh. Until then a read gets it from memory without asking. What polls at
+ * its own pace, carries or gates a press, or is asked only once something has changed is asked anew, and memory shows
+ * the last answer at once while the new one is read.
  */
 export const FRESH_MS: Readonly<Record<Cached, number>> = {
   projects: 0,
@@ -25,12 +23,18 @@ export const FRESH_MS: Readonly<Record<Cached, number>> = {
   checkpoints: 0,
   "run-actions": 0,
   review: 0,
-  "run-history": 0,
+  "run-history": 30_000,
   talk: 0,
   step: 0,
   manual: 0,
-  takeover: 0,
-  research: 10_000,
+  takeover: 15_000,
+  research: 0,
+  activity: 0,
+  "run-command": 0,
+  queue: 0,
+  environment: 0,
+  own: 0,
+  numbers: 10_000,
 };
 /** How long an answer that nobody reads stays for a return to its project. */
 export const KEEP_MS = 30 * 60_000;
@@ -44,14 +48,14 @@ const SHOWN_AGAIN: ReadonlySet<ReadQuery["kind"]> = new Set([
   "review",
   "research",
   "run-actions",
+  "activity",
 ]);
 
-const isCached = (kind: ReadQuery["kind"]): kind is Cached => kind in FRESH_MS;
-
-/** An answer, and how many presses had ended when it was asked for. */
+/** An answer, how many presses had ended when it was asked for, and any observed command change. */
 interface Entry {
   readonly answer: ReadResult<ReadQuery["kind"]>;
   readonly presses: number;
+  readonly seen?: CommandSeen | undefined;
 }
 
 /** A failure, or a board that lacks what the last one had: given to whoever asked, never kept. */
@@ -63,25 +67,9 @@ class Passed {
 }
 
 function keyOf(project: string, query: ReadQuery) {
-  switch (query.kind) {
-    case "approval":
-      return [project, query.kind, query.approvalId, query.whole === true];
-    case "usage":
-    case "talk":
-    case "review":
-    case "checkpoints":
-      return [project, query.kind, query.itemId];
-    case "step":
-    case "manual":
-    case "research":
-    case "run-actions":
-    case "chat":
-    case "run-history":
-    case "takeover":
-      return [project, query.kind, query.id];
-    default:
-      return [project, query.kind];
-  }
+  if (query.kind === "approval") return [project, query.kind, query.approvalId, query.whole === true];
+  const id = "itemId" in query ? query.itemId : "runId" in query ? query.runId : "id" in query ? query.id : undefined;
+  return id === undefined ? [project, query.kind] : [project, query.kind, id];
 }
 
 export interface CachedSource extends FactorySource {
@@ -110,7 +98,7 @@ export function cachedSource(
   /** The project of a page without a name, once its board said which. */
   let home: string | undefined;
   const projectOf = (query: ReadQuery) =>
-    query.kind === "projects" ? "" : ("projectId" in query && query.projectId) || named || home;
+    query.kind === "projects" || query.kind === "own" ? "" : ("projectId" in query && query.projectId) || named || home;
   /** Goes up whenever the cache is emptied. What was asked before belongs to a session that may have ended. */
   let session = 0;
   function empty() {
@@ -122,22 +110,24 @@ export function cachedSource(
     const project = projectOf(query);
     const state = project !== undefined && client.getQueryState<Entry>(keyOf(project, query));
     if (!state || state.data === undefined) return undefined;
-    return { ...(state.data.answer as Kept<Q["kind"]>), failed: state.status === "error" };
+    const { answer, seen } = state.data;
+    return { ...(answer as Kept<Q["kind"]>), failed: state.status === "error", ...(seen && { seen }) };
   }
 
   async function read<Q extends ReadQuery>(query: Q, signal: AbortSignal): Promise<ReadResult<Q["kind"]>> {
+    if (query.kind === "receipt") return inner.read(query, signal);
     const project = projectOf(query);
-    const before = { presses, session };
-    if (!isCached(query.kind)) return inner.read(query, signal);
+    const askPresses = presses;
+    const askSession = session;
     if (project === undefined) {
       const answer = await inner.read(query, signal);
       // The first board of a page without a name says which project that is, for as long as the page lives.
-      if (answer.ok && query.kind === "board" && before.session === session) {
-        const board = (answer as Kept<"board">).value;
-        home ??= board.projectId;
-        if (board.projectId !== home) return { ok: false, problem: "no_answer" };
-        if (!lostParts(undefined, board))
-          client.setQueryData<Entry>(keyOf(home, query), { answer, presses: before.presses });
+      if (answer.ok && askSession === session && (query.kind === "board" || query.kind === "queue")) {
+        const value = (answer as Kept<"board">).value;
+        if (query.kind === "board") home ??= value.projectId;
+        if (home && value.projectId !== home) return { ok: false, problem: "no_answer" };
+        if (query.kind !== "board" || !lostParts(undefined, value))
+          client.setQueryData<Entry>(keyOf(value.projectId, query), { answer, presses: askPresses });
       }
       return answer;
     }
@@ -146,24 +136,32 @@ export function cachedSource(
     // A reader that gave up on a question and asks again wants a new answer, not the one it gave up on.
     const left = queries.find({ queryKey, exact: true });
     if (left && !waiting.get(left)) void left.cancel({ silent: true });
+    const forced = (query.kind === "board" && query.retry) || (query.kind === "queue" && query.askNow);
     const answer = client.query({
       queryKey,
       queryFn: async ({ signal: given }): Promise<Entry> => {
         const answer = await inner.read(query, AbortSignal.any([given, AbortSignal.timeout(ASK_WITHIN_MS)]));
         if (!answer.ok) {
-          if (isRefusal(answer.problem) && before.session === session && !(asked && waiting.get(asked)))
+          if (isRefusal(answer.problem) && askSession === session && !(asked && waiting.get(asked)))
             refused?.(answer.problem);
           throw new Passed(answer);
         }
-        if (query.kind === "board") {
-          const board = (answer as Kept<"board">).value;
-          if (board.projectId !== project) throw new Passed({ ok: false, problem: "no_answer" });
-          if (lostParts((entryOf(queryKey)?.answer as Kept<"board"> | undefined)?.value, board))
-            throw new Passed(answer);
+        if ((query.kind === "board" || query.kind === "queue") && (answer as Kept<"board">).value.projectId !== project)
+          throw new Passed({ ok: false, problem: "no_answer" });
+        if (
+          query.kind === "board" &&
+          lostParts((entryOf(queryKey)?.answer as Kept<"board"> | undefined)?.value, (answer as Kept<"board">).value)
+        )
+          throw new Passed(answer);
+        if (query.kind === "own" && (answer as Kept<"own">).value.variant === "refused") throw new Passed(answer);
+        if (query.kind === "run-command" && query.observe) {
+          const value = (answer as Kept<"run-command">).value;
+          const seen = "unsupported" in value ? undefined : query.observe(entryOf(queryKey)?.seen, value, answer.at);
+          return { answer, presses: askPresses, ...(seen && { seen }) };
         }
-        return { answer, presses: before.presses };
+        return { answer, presses: askPresses };
       },
-      staleTime: entryOf(queryKey)?.presses === presses ? FRESH_MS[query.kind] : 0,
+      staleTime: !forced && entryOf(queryKey)?.presses === presses ? FRESH_MS[query.kind] : 0,
     });
     const asked = queries.find({ queryKey, exact: true });
     if (asked) waiting.set(asked, (waiting.get(asked) ?? 0) + 1);

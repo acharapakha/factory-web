@@ -78,10 +78,13 @@ export async function prepareView(controller: BoardController) {
  * The header says from when they are.
  */
 function asRead(state: BoardSnapshot): BoardSnapshot {
-  const { queue, numbers } = state;
+  const { connection, queue, numbers } = state;
+  const readAt =
+    queue.readAt ??
+    (connection.state === "shown" && !connection.restored && queue.savedAt ? Date.parse(queue.savedAt) : undefined);
   return {
     ...state,
-    queue: { ...queue, failed: false },
+    queue: { ...queue, ...(readAt !== undefined && { readAt }), failed: false },
     ...(numbers.state === "unreadable" && { numbers: { state: "loading" } }),
   };
 }
@@ -173,16 +176,9 @@ export function App({ controller, projects }: { controller: BoardController; pro
     );
     if (!allowed) open(false);
   }, [projects, allowed, connection.state]);
-  // Each view asks only while it is open. What it read stays for the next visit, and goes with the login.
-  const { kept } = projects;
-  const shown = connection.state === "shown";
   // Settings stays open while everything is read afresh after a refusal, so what is typed there isn't lost.
   const [begun, begin] = useState(false);
   if (connection.state !== "loading" && begun !== (connection.state !== "signed_out")) begin(!begun);
-  const [activity] = useState(() => new Map<string, Live>());
-  useLayoutEffect(() => {
-    if (!shown) activity.clear();
-  }, [shown, activity]);
   useEffect(() => {
     const phone = matchMedia("(max-width:760px)");
     function resize() {
@@ -198,14 +194,14 @@ export function App({ controller, projects }: { controller: BoardController; pro
   /** The notice was asked for again, so the keyboard goes there as soon as it is loaded. */
   const wanted = useRef(false);
   const rawBoard = connection.state === "shown" ? connection.board : undefined;
-  const freshLive =
-    fresh && state.live.state === "read" && !state.live.old
-      ? ({ state: "read", old: false, activity: withoutSaid(state.live.activity) } as const)
-      : undefined;
-  useLayoutEffect(() => {
-    if (freshLive) activity.set(freshLive.activity.runId, freshLive);
-  }, [activity, freshLive]);
-  const liveSignals = freshLive ? new Map([...activity, [freshLive.activity.runId, freshLive]]) : activity;
+  const liveSignals = new Map<string, Live>();
+  if (rawBoard?.agentSignals && fresh) {
+    const live = state.live.state === "read" && !state.live.old ? state.live.activity : undefined;
+    for (const { runId } of [...rawBoard.agentSignals, ...(live ? [live] : [])]) {
+      const activity = live?.runId === runId ? live : controller.cached?.({ kind: "activity", runId })?.value;
+      if (activity) liveSignals.set(runId, { state: "read", old: false, activity: withoutSaid(activity) });
+    }
+  }
   const board = rawBoard && fresh ? withLiveSignals(rawBoard, liveSignals) : rawBoard;
   // Opening the full ticket closes Analytics. Keep just this attempt for the ticket and the browser title.
   const [opened, keep] = useState<Attempt>();
@@ -473,7 +469,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
             {(begun || connection.state !== "loading") && global && (
               <Suspense fallback={outline}>
                 <views.settings.Component
-                  {...{ projects, snapshot, state, first, controller, choices, current, kept }}
+                  {...{ projects, snapshot, state, first, controller, choices, current }}
                   section={page.section}
                 />
               </Suspense>
@@ -496,7 +492,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               !(begun && global) && outline
             ) : all ? (
               <Suspense fallback={outline}>
-                <views.all.Component {...{ controller, state, current, choices, snapshot, page, kept }} />
+                <views.all.Component {...{ controller, state, current, choices, snapshot, page }} />
               </Suspense>
             ) : page.page === "analytics" && !global && board ? (
               <Suspense fallback={outline}>
@@ -506,7 +502,7 @@ export function App({ controller, projects }: { controller: BoardController; pro
               <Suspense fallback={outline}>
                 <views.agents.Component
                   key={board.projectId}
-                  {...{ board, data, state, controller, name, snapshot, activity }}
+                  {...{ board, data, state, controller, name, snapshot }}
                   covered={!!target}
                 />
               </Suspense>

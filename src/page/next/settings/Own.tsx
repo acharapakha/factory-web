@@ -25,7 +25,8 @@ let draftVersion = 0;
 const watchedControllers = new WeakSet<BoardController>();
 
 export default function Own({ controller }: { controller: BoardController }) {
-  const [list, setList] = useState<OwnList>();
+  const [list, setList] = useState<OwnList | undefined>(() => controller.cached?.({ kind: "own" })?.value);
+  const [renewed, setRenewed] = useState(false);
   const [attempt, retry] = useState(0);
   const [editor, edit] = useState<Editor>();
   const [notice, setNotice] = useState("");
@@ -49,6 +50,7 @@ export default function Own({ controller }: { controller: BoardController }) {
   useEffect(
     () =>
       controller.readDetail({ kind: "own" }, (answer) => {
+        setRenewed(answer.ok && answer.value.variant === "listed");
         setList(
           answer.ok
             ? answer.value
@@ -62,7 +64,8 @@ export default function Own({ controller }: { controller: BoardController }) {
   );
 
   function refresh() {
-    setList(undefined);
+    setRenewed(false);
+    if (list?.variant !== "listed") setList(undefined);
     retry((n) => n + 1);
   }
 
@@ -107,7 +110,7 @@ export default function Own({ controller }: { controller: BoardController }) {
                 </p>
                 <p>{entry.why}</p>
               </div>
-              <button type="button" aria-label={`Undo ${entry.name}`} onClick={() => edit(entry)}>
+              <button type="button" disabled={!renewed} aria-label={`Undo ${entry.name}`} onClick={() => edit(entry)}>
                 Undo
               </button>
             </li>
@@ -120,6 +123,7 @@ export default function Own({ controller }: { controller: BoardController }) {
         <OwnEditor
           editor={editor}
           list={list}
+          renewed={renewed}
           refresh={refresh}
           send={controller.actImmediate}
           close={(result) => {
@@ -144,12 +148,14 @@ export default function Own({ controller }: { controller: BoardController }) {
 function OwnEditor({
   editor,
   list,
+  renewed,
   refresh,
   send,
   close,
 }: {
   editor: Editor;
   list: OwnList | undefined;
+  renewed: boolean;
   refresh: () => void;
   send: (action: OwnAction) => Promise<Outcome>;
   close: (result?: "done" | "unchanged") => void;
@@ -174,7 +180,7 @@ function OwnEditor({
     entry &&
     entries &&
     !entries.some((item) => item.kind === entry.kind && item.name === entry.name && item.commit === entry.commit);
-  const blocked = sending || !entries || staleUndo;
+  const blocked = sending || !entries || !renewed || staleUndo;
 
   function changeDraft(nextName = name) {
     setName(nextName);

@@ -120,7 +120,9 @@ function ReportButtons({ step, controller, state, fresh, itemId }: { step: Step 
 
 function Details({ stepId, ...props }: Props & { stepId: string }) {
   const { board, controller, fresh } = props;
-  const detail = useDetail(controller, "step", stepId, board.asOf);
+  const [saved] = useState(() => controller.cached?.({ kind: "step", id: stepId })?.value);
+  const live = useDetail(controller, "step", stepId, board.asOf, saved !== undefined);
+  const detail = live === undefined ? saved : live;
   if (detail === undefined) return <Skeleton shape="panel" />;
   if (!detail || detail.stepId !== stepId)
     return <Notice>Instructions unavailable. Check this step in the terminal.</Notice>;
@@ -134,7 +136,7 @@ function Details({ stepId, ...props }: Props & { stepId: string }) {
       <Instructions text={detail.instructions} />
       {!fresh && <Notice>Out of date. Wait for a fresh board before answering.</Notice>}
       {board.operations?.includes("HumanReport") ? (
-        <ReportButtons key={detail.revision} {...props} step={detail} fresh={fresh} />
+        <ReportButtons key={detail.revision} {...props} step={detail} fresh={fresh && live === detail} />
       ) : (
         <Notice>Report this step in the terminal.</Notice>
       )}
@@ -161,7 +163,9 @@ export default function Manual({ selected, ...props }: Props & { selected: strin
 
 function Waiting({ itemId, ...props }: Props & { itemId: string }) {
   const [selected, inspect] = useState<string>();
-  const detail = useDetail(props.controller, "manual", itemId, props.board.asOf);
+  const [saved] = useState(() => props.controller.cached?.({ kind: "manual", id: itemId })?.value);
+  const live = useDetail(props.controller, "manual", itemId, props.board.asOf, saved !== undefined);
+  const detail = live === undefined ? saved : live;
   if (detail === undefined) return <Skeleton shape="panel" />;
   const steps = detail?.steps ?? detail?.partialSteps;
   if (detail?.steps && !detail.steps.length) return <p>No step waits for your report now.</p>;

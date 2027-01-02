@@ -4,7 +4,6 @@ import type { AddProject, ChooseVersion, ControlProject, Outcome, Press, Setting
 import type { Version } from "../new-version.ts";
 import type { ProjectList, ProjectRow } from "../projects.ts";
 import { newId } from "./ids.ts";
-import type { Answer } from "./next/all/boards.ts";
 import {
   type Adding,
   addingAlone,
@@ -31,6 +30,8 @@ export interface ProjectsSnapshot {
   readonly list?: ProjectList;
   /** When the list was read. */
   readonly at?: string;
+  /** Shown from memory until this store's first read returns. */
+  readonly cached?: true;
   /** Why there is no newer list. The one here is then the last that arrived. */
   readonly problem?: Problem;
   /** Since when there is none. */
@@ -123,8 +124,6 @@ export function createProjectsStore(
   /** Ends with the session. What comes back later is for nobody. */
   let session = new AbortController();
   const listeners = new Set<() => void>();
-  /** The last boards of the other projects. They outlive the view that asked for them. */
-  const kept = new Map<string, Answer>();
 
   function set(change: Partial<ProjectsSnapshot>) {
     now = { ...now, ...change };
@@ -145,7 +144,6 @@ export function createProjectsStore(
     clearTimeout(receiptTimer);
     reading?.abort();
     leaveReceipt();
-    kept.clear();
     if (!settings) onSettingsSaved = undefined;
     const { version, versionAt, updating, problem, silentSince } = now;
     const stays = update && version && versionAt && updating !== undefined && !isLate(updating, Date.now());
@@ -235,7 +233,7 @@ export function createProjectsStore(
     if (answer.ok && answer.value.state !== "unread") {
       // A late timer must not let a new list renew a question that already expired.
       judge();
-      const { problem: _, silentSince: __, ...rest } = now;
+      const { problem: _, silentSince: __, cached: ___, ...rest } = now;
       const { version, ...list } = answer.value;
       now = mode === "page" ? { ...rest, list, at: answer.at } : rest;
       if (version) versionRead(version, answer.at);
@@ -378,7 +376,6 @@ export function createProjectsStore(
       };
     },
     getSnapshot: () => now,
-    kept,
     retry: poll,
     run(next: Mode, beforeBoard = false) {
       if (next === "page" && beforeBoard && source.hasSession?.() === false) return;
@@ -387,22 +384,17 @@ export function createProjectsStore(
       if (mode !== "page") clear(mode === "refused");
       else if (!now.list) {
         const cached = source.cached?.(PROJECTS);
-        const saved = cached ? undefined : source.kept?.(PROJECTS);
+        const saved = cached ?? source.kept?.(PROJECTS);
         // The list in memory stands as it was read. One saved for offline use is old.
-        if (cached && cached.value.state !== "unread") {
-          const { version: _, ...list } = cached.value;
-          set({ list, at: cached.at });
-          board.setProjects(list);
-        }
         if (saved && saved.value.state !== "unread") {
-          set({ list: saved.value, at: saved.at, problem: "offline", silentSince: Date.now() });
-          board.setProjects(saved.value);
-          if (saved.value.state === "listed")
-            for (const { projectId } of saved.value.rows) {
-              if (!projectId) continue;
-              const answer = source.kept?.({ kind: "board", projectId });
-              if (answer) kept.set(projectId, { board: answer.value, since: Date.now() });
-            }
+          const { version: _, ...list } = saved.value;
+          const next = cached ? list : saved.value;
+          set(
+            cached
+              ? { list: next, at: cached.at, cached: true }
+              : { list: next, at: saved.at, problem: "offline", silentSince: Date.now() },
+          );
+          board.setProjects(next);
         }
       }
       void poll();

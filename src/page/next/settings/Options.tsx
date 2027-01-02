@@ -110,6 +110,7 @@ interface Props {
   currentEnvironment: ReportedEnvironment | null | undefined;
   environmentBuild: EnvironmentBuild | undefined;
   environmentReadFailed: boolean;
+  environmentPending?: boolean;
   projects: ProjectsStore;
   request: SettingsPress | undefined;
   fresh: boolean;
@@ -127,6 +128,7 @@ export function Options({
   currentEnvironment: current,
   environmentBuild,
   environmentReadFailed,
+  environmentPending = false,
   projects,
   request,
   fresh,
@@ -276,7 +278,8 @@ export function Options({
     const values = new FormData(form);
     const mode = String(values.get("mode") ?? "");
     const maxOpen = String(values.get("maxOpen") ?? "");
-    setStartsDraft(mode === admission?.mode && maxOpen === String(admission?.maxOpen) ? undefined : { mode, maxOpen });
+    // Keep what was typed even when it matches the policy before the next poll.
+    setStartsDraft({ mode, maxOpen });
   }
 
   function saveModels(event: FormEvent<HTMLFormElement>) {
@@ -307,7 +310,7 @@ export function Options({
 
   function saveProject(event: FormEvent<HTMLFormElement>, target: "tracker" | "environment") {
     event.preventDefault();
-    if (disableChange || held || !editable || !revision) return;
+    if (disableChange || held || !editable || !revision || (target === "environment" && environmentPending)) return;
     setSection(target);
     const linearTeams = target === "tracker" ? draft.teams?.map((team) => team.trim()) : undefined;
     const workType = target === "tracker" ? draft.workType : undefined;
@@ -383,7 +386,16 @@ export function Options({
   }
 
   function approveSetup(proposal: string) {
-    if (!revision || !editable || disableChange || held || environmentDirty || environmentReadFailed) return;
+    if (
+      !revision ||
+      !editable ||
+      disableChange ||
+      held ||
+      environmentDirty ||
+      environmentReadFailed ||
+      environmentPending
+    )
+      return;
     const environment = JSON.stringify({ approveSetup: proposal });
     if (new TextEncoder().encode(JSON.stringify(environment)).length > 112 * 1024) {
       setProjectError("The proposed setup is too large to approve from the board. Approve it in the factory terminal.");
@@ -731,7 +743,9 @@ export function Options({
                   ? "Finish open tickets before approving."
                   : held
                     ? "Open ticket count unknown."
-                    : undefined
+                    : environmentPending
+                      ? "Environment controls wait for a fresh answer from the factory."
+                      : undefined
             }
             change={(field, value) => {
               if (field === "source" || field === values.source) setEnvironmentError(false);
@@ -742,7 +756,12 @@ export function Options({
         {footer(
           "Save environment",
           status("environment", environmentDirty, TIMING.project),
-          cannotChange || held || current === undefined || environmentReadFailed || !environmentDirty,
+          cannotChange ||
+            held ||
+            current === undefined ||
+            environmentReadFailed ||
+            environmentPending ||
+            !environmentDirty,
           environmentDirty
             ? () => {
                 setEnvironmentDraft({});
