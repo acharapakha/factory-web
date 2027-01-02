@@ -400,13 +400,17 @@ test("a fresh page stays usable when a newer worker cannot be stored", async (t)
   const rejected = await page.evaluate(async () => {
     const { controller, ready } = navigator.serviceWorker;
     const registration = await ready;
-    const found = new Promise<ServiceWorker | null>((resolve) =>
-      registration.addEventListener("updatefound", () => resolve(registration.installing), { once: true }),
-    );
+    // An update that brings no worker, or one that never settles, has to fail here and not hang.
+    const late = AbortSignal.timeout(10_000);
+    const found = new Promise<ServiceWorker | null>((resolve) => {
+      late.addEventListener("abort", () => resolve(null));
+      registration.addEventListener("updatefound", () => resolve(registration.installing), { once: true });
+    });
     await registration.update();
     const worker = await found;
     if (!worker) return "no replacement";
     await new Promise<void>((resolve) => {
+      late.addEventListener("abort", () => resolve());
       const settled = () => {
         if (worker.state === "redundant" || worker.state === "activated") resolve();
       };
