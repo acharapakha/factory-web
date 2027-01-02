@@ -683,8 +683,14 @@ test("a project press stays with its revision and receipt through list changes",
 test("project settings can retry a failed first project list read", async (t) => {
   const { page, base, data, button, fits, late } = await setup(t, 400, [shop, docs]);
   data.failed = true;
+  const list = Promise.withResolvers<void>();
+  await page.route("**/data/projects", async (route) => {
+    await list.promise;
+    return route.fallback();
+  });
   await page.goto(`${base}?project=docs#settings/project`);
   await page.locator("main .skeleton").first().waitFor();
+  list.resolve();
   await page.getByText("0 open · 8 places").waitFor();
   assert.equal(await page.getByText(/couldn't be read/).count(), 0);
   await late();
