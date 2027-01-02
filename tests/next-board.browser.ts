@@ -913,6 +913,21 @@ test("at 400 pixels a graph of more than 30 tickets opens with text at least 12 
       .count(),
     0,
   );
+  assert.ok(all.transform && all.transform.scale < 0.15);
+
+  // Zooming out below the floor changes nothing and keeps automatic refitting active.
+  await button("Zoom out").click();
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.waitForFunction(
+    (phoneScale) =>
+      ((window as unknown as { drawnGraph: () => Drawn }).drawnGraph().transform?.scale ?? 0) > phoneScale * 2,
+    all.transform.scale,
+  );
+  await page.setViewportSize({ width: 400, height: 840 });
+  await page.waitForFunction(
+    (w) => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().size.width === w,
+    all.size.width,
+  );
 
   await button("Zoom in").click();
   await page.waitForFunction(

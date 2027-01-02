@@ -107,7 +107,10 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement, onCount: (show
   /** A move or zoom by the owner. From then on the view stays where it was put. */
   function change(next: (view: View) => View) {
     if (!view) return;
-    view = next(view);
+    const updated = next(view);
+    if (updated.scale === view.scale && updated.offset.x === view.offset.x && updated.offset.y === view.offset.y)
+      return;
+    view = updated;
     mode = "placed";
     schedule();
   }
