@@ -6,26 +6,48 @@ import { type CommandSeen, type CommandSnapshot, commandTiming, observeCommand }
 
 type Answer = Extract<ReadResult<"run-command">, { ok: true }>;
 
+interface KeptCommand {
+  readonly answer: Answer;
+  readonly seen: CommandSeen | undefined;
+}
+
 interface HeldCommand {
   readonly snapshot: CommandSnapshot;
   readonly seen: CommandSeen | undefined;
   readonly at: string;
   readonly old: boolean;
-  readonly inOutput: boolean;
+}
+
+const keptCommands = new WeakMap<BoardController, Map<string, KeptCommand>>();
+
+function commandsOf(controller: BoardController): Map<string, KeptCommand> {
+  let map = keptCommands.get(controller);
+  if (!map) {
+    map = new Map();
+    keptCommands.set(controller, map);
+    controller.subscribe(() => {
+      if (controller.getSnapshot().connection.state !== "shown") map?.clear();
+    });
+  }
+  return map;
 }
 
 export function LatestCommand({
   controller,
   runId,
+  runKey,
   turn,
   active,
 }: {
   controller: BoardController;
   runId: string;
+  runKey: string;
   turn: number | null;
   active: boolean;
 }) {
-  const [current, keep] = useState<{ answer: Answer; seen: CommandSeen | undefined }>();
+  const saved = commandsOf(controller).get(runKey);
+  const [current, keep] = useState<KeptCommand | undefined>(() => saved);
+  const [renewed, setRenewed] = useState(() => !saved);
   const [failed, fail] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [held, hold] = useState<HeldCommand>();
@@ -42,6 +64,7 @@ export function LatestCommand({
         setNow(Date.now());
         fail(!answer.ok);
         if (answer.ok) {
+          setRenewed(true);
           const unsupported = "unsupported" in answer.value;
           supported = !unsupported;
           const value = unsupported ? undefined : answer.value;
@@ -76,12 +99,25 @@ export function LatestCommand({
   const received = unsupported ? undefined : answer;
   const view = received?.snapshot?.view;
   // A newer restriction takes effect even when the reader is copying an older snapshot.
-  const restricted = unsupported || (view && view.variant !== "visible");
+  const restricted = Boolean(unsupported || (view && view.variant !== "visible"));
   if (restricted && held) hold(undefined);
+
+  useLayoutEffect(() => {
+    const store = commandsOf(controller);
+    if (!current || restricted || controller.getSnapshot().connection.state !== "shown") {
+      store.delete(runKey);
+      return;
+    }
+    if (!store.has(runKey) && store.size >= 8) {
+      const oldest = store.keys().next().value;
+      if (oldest !== undefined) store.delete(oldest);
+    }
+    store.set(runKey, current);
+  }, [controller, current, restricted, runKey]);
 
   const snapshot = received?.turn === turn ? received.snapshot : undefined;
   const age = last ? Math.max(0, now - Date.parse(last.at)) : 0;
-  const old = !!last && (failed || !active || age > 60_000);
+  const old = !!last && (failed || !renewed || !active || age > 60_000);
   useEffect(() => {
     if (!last) return;
     const readAt = Date.parse(last.at);
@@ -104,47 +140,46 @@ export function LatestCommand({
   }, [active, last, old]);
 
   const selected = restricted ? undefined : held;
-  if (
-    selected?.inOutput &&
-    last &&
-    snapshot?.startedAt === selected.snapshot.startedAt &&
-    snapshot.end === null &&
-    (selected.at !== last.at || selected.old !== old || selected.seen !== current?.seen)
-  ) {
-    hold({ ...selected, seen: current?.seen, at: last.at, old });
+  if (selected && last) {
+    if (snapshot?.startedAt === selected.snapshot.startedAt) {
+      let nextSnapshot = selected.snapshot;
+      if (snapshot.end !== selected.snapshot.end || snapshot.idleMs !== selected.snapshot.idleMs) {
+        const { idleMs: _, ...rest } = selected.snapshot;
+        nextSnapshot = {
+          ...rest,
+          end: snapshot.end,
+          ...(snapshot.idleMs !== undefined && { idleMs: snapshot.idleMs }),
+        };
+      }
+      if (
+        nextSnapshot !== selected.snapshot ||
+        selected.at !== last.at ||
+        selected.old !== old ||
+        selected.seen !== current?.seen
+      ) {
+        hold({ snapshot: nextSnapshot, seen: current?.seen, at: last.at, old });
+      }
+    } else if (!selected.old) {
+      hold({ ...selected, old: true });
+    }
   }
   const shown = selected?.snapshot ?? snapshot;
   const canSelect = shown?.view.variant === "visible";
-  const updateSelection = useEffectEvent((keepSelection: boolean, inOutput: boolean) => {
+  const updateSelection = useEffectEvent((keepSelection: boolean) => {
     if (!keepSelection) hold(undefined);
     else if (shown?.view.variant === "visible" && last)
-      hold((before) =>
-        before
-          ? before.inOutput === inOutput
-            ? before
-            : { ...before, inOutput }
-          : { snapshot: shown, seen: current?.seen, at: last.at, old, inOutput },
-      );
+      hold((before) => before ?? { snapshot: shown, seen: current?.seen, at: last.at, old });
   });
   useLayoutEffect(() => {
     const box = panel.current;
     if (!box || !canSelect) return;
     let down = false;
-    let downInOutput = false;
     function update(event: Event) {
-      const pre = box?.querySelector("pre");
-      if (event.type === "mousedown") {
-        down = true;
-        downInOutput = event.target instanceof Node && Boolean(pre?.contains(event.target));
-      }
+      if (event.type === "mousedown") down = true;
       if (event.type === "mouseup") down = false;
       const selection = window.getSelection();
-      const range = selection && !selection.isCollapsed && selection.rangeCount ? selection.getRangeAt(0) : undefined;
-      const inside = !!box && !!range && range.intersectsNode(box);
-      const inOutput = inside
-        ? Boolean(pre && range && pre.contains(range.startContainer) && pre.contains(range.endContainer))
-        : downInOutput;
-      updateSelection(down || inside, inOutput);
+      const inside = !!box && !!selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(box);
+      updateSelection(down || inside);
     }
     box.addEventListener("mousedown", update);
     document.addEventListener("mouseup", update);
@@ -195,7 +230,7 @@ function Command({
     <>
       <div className="row">
         <bdi title={command}>{command}</bdi>
-        <span>{status}</span>
+        <span className={end || old ? undefined : "commandTime"}>{status}</span>
       </div>
       {end === null && idleMs !== undefined && idleMs > 60_000 && <p>Idle for {lasted(idleMs)}</p>}
       {view.variant === "withheld" && <p>Command and output are withheld.</p>}
@@ -204,7 +239,7 @@ function Command({
         <>
           {view.cut && <p>Earlier output was cut.</p>}
           <Lines text={view.lines.join("\n")} />
-          {!view.lines.length && !view.cut && !view.partial && (
+          {!outputAge && !view.lines.length && !view.cut && !view.partial && (
             <p>{end ? "The command printed no output." : "No output yet."}</p>
           )}
           {outputAge && <p className="liveAt">{outputAge}</p>}

@@ -107,6 +107,11 @@
 .commandOutput .row span {
   flex: none;
 }
+.commandOutput .commandTime {
+  width: 11em;
+  text-align: right;
+  white-space: nowrap;
+}
 .commandOutput bdi {
   flex: 1 1 7rem;
   min-width: 0;

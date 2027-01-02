@@ -167,4 +167,10 @@ test("command timing counts up to the last answer, tracks seen lines and stops w
     status: "Running for 2m 5s at last read",
     outputAge: "No new output for 5s at last read.",
   });
+
+  const firstSeen = observeCommand(observeCommand(undefined, empty, iso(4)), first, iso(10));
+  assert.deepEqual(commandTiming(empty.snapshot, firstSeen, iso(12), false), {
+    status: "Running for 12s",
+    outputAge: "Last output 2s ago.",
+  });
 });

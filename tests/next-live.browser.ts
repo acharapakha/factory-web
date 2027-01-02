@@ -117,18 +117,14 @@ test("Live shows the latest command and explains missing output", async (t) => {
     assert.match(firstRunning, /^Running for 5[89]s$/);
     assert.equal(await command.locator("[aria-live], [role=log], [role=status], [role=timer], output").count(), 0);
     const line = command.locator("pre");
+    const heading = command.locator("bdi");
     const agentOutput = page.getByRole("region", { name: "Agent output" });
-    const geometry = () =>
-      Promise.all([
-        line.evaluate((el) => {
-          const { top, left, width, height } = el.getBoundingClientRect();
-          return [top, left, width, height];
-        }),
-        agentOutput.evaluate((el) => {
-          const { top, left, width } = el.getBoundingClientRect();
-          return [top, left, width];
-        }),
-      ]);
+    const rect = (locator: typeof line) =>
+      locator.evaluate((el) => {
+        const { top, left, width, height } = el.getBoundingClientRect();
+        return [top, left, width, height];
+      });
+    const geometry = () => Promise.all([rect(heading), rect(status), rect(line), rect(agentOutput)]);
     await page.locator(".ticket h1").selectText();
     const beforeTick = await geometry();
     await command.getByText(/^Running for 1m \d+s$/).waitFor();
@@ -166,6 +162,15 @@ test("Live shows the latest command and explains missing output", async (t) => {
     await command.getByText("Idle for 1m 15s").waitFor();
     await command.getByText("Earlier output was cut.").waitFor();
     await command.getByText("Last line is incomplete.").waitFor();
+    await change("growing");
+    await command.getByText("More tests running").waitFor();
+    await command.getByText("Last output 0s ago.").waitFor();
+    await heading.selectText();
+    await command.getByText("Command display paused while text is selected.").waitFor();
+    const headingRunning = await status.innerText();
+    await command.getByText(/^Last output [1-9]\d*s ago\.$/).waitFor();
+    assert.notEqual(await status.innerText(), headingRunning);
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), "pnpm test --filter sample");
     await change("failed");
     await command.getByText(/^Running for .* at last read$/).waitFor();
     await command.getByText(/^Last output .* before last read\.$/).waitFor();
@@ -180,7 +185,24 @@ test("Live shows the latest command and explains missing output", async (t) => {
     await command.getByText(/^Last read [2-9]\d*s ago\.$/).waitFor();
     assert.equal(await status.innerText(), stoppedStatus);
     assert.equal(await command.locator(".liveAt").innerText(), stoppedOutputAge);
-    assert.equal(await command.getByText("Second suite passed").count(), 1);
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), "pnpm test --filter sample");
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    await page.getByRole("tab", { name: /Activity/ }).click();
+    await command.waitFor({ state: "detached" });
+    await page.getByRole("tab", { name: /Live/ }).click();
+    await command.getByText("More tests running").waitFor();
+    assert.equal(await status.innerText(), stoppedStatus);
+    assert.equal(await command.locator(".liveAt").innerText(), stoppedOutputAge);
+    await command.getByText(/^Last read [2-9]\d*s ago\.$/).waitFor();
+    await change("growing");
+    await command.getByText(/^Running for 1m \d+s$/).waitFor();
+    await command.getByText(/^Last output [1-9]\d*s ago\.$/).waitFor();
+    await page.getByRole("tab", { name: /Activity/ }).click();
+    await command.waitFor({ state: "detached" });
+    await page.getByRole("tab", { name: /Live/ }).click();
+    await command.getByText(/^Last output [1-9]\d*s ago\.$/).waitFor();
+    assert.equal(await command.getByText(/No new output/).count(), 0);
+    assert.equal(await command.getByText("More tests running").count(), 1);
     assert.equal(await page.getByRole("region", { name: "Agent output" }).count(), 1);
     await change("ended");
     await command.getByText("Exited with code 1 · 1m 5s").waitFor();
