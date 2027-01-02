@@ -397,21 +397,60 @@ test("a fresh page stays usable when a newer worker cannot be stored", async (t)
   await page.getByText("Last ticket").first().waitFor();
   await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
   await board.upgrade(true);
-  let navigations = 0;
-  page.on("request", (request) => {
-    if (request.isNavigationRequest()) navigations++;
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const found = new Promise<ServiceWorker | null>((resolve) =>
+      registration.addEventListener("updatefound", () => resolve(registration.installing), { once: true }),
+    );
+    await registration.update();
+    const worker = await found;
+    await new Promise<void>((resolve) => {
+      const settled = () => {
+        if (!worker || worker.state === "redundant") resolve();
+      };
+      worker?.addEventListener("statechange", settled);
+      settled();
+    });
   });
-  // The old worker names its build, and the page asks the network for it before it reloads. That answer decides.
-  const answered = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === "/" && response.request().resourceType() === "fetch",
-  );
+  // The fresh page says when it has read the network's answer to its reload question, and holds back any reload.
+  await page.addInitScript(() => {
+    const seen = { answered: false, reloads: 0 };
+    Object.assign(window, { seen });
+    navigation.addEventListener("navigate", (event) => {
+      if (event.navigationType !== "reload") return;
+      seen.reloads++;
+      event.preventDefault();
+    });
+    const request = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await request(input, init);
+      if (input === "/") {
+        const text = response.text.bind(response);
+        response.text = async () => {
+          const body = await text();
+          // A task later, whoever read the text has acted on it.
+          setTimeout(() => {
+            seen.answered = true;
+          });
+          return body;
+        };
+      }
+      return response;
+    };
+  });
   await page.reload();
-  await (await answered).finished();
   await page.locator('meta[name="test-version"][content="second"]').waitFor({ state: "attached" });
   await page.getByText("Last ticket").first().waitFor();
-  // A reload would follow the answer at once.
-  await page.waitForTimeout(500);
-  assert.equal(navigations, 1);
+  // A slow worker's reply is dropped, and the page asks again with its next update check, 15 seconds later.
+  const seen = await page.waitForFunction(
+    () => {
+      const { seen } = window as unknown as { seen: { answered: boolean; reloads: number } };
+      return seen.answered && seen;
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
+  assert.deepEqual(await seen.jsonValue(), { answered: true, reloads: 0 });
 });
 
 test("a new installation opens the new shell and sign-out discards the saved program and answers", async (t) => {
