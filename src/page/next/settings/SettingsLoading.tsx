@@ -7,6 +7,7 @@ import "./cards.css";
 
 export const TIMING = {
   models: "On save, the factory restarts the project for the next ticket.",
+  modelsHeld: "On save, the factory restarts the project when open tickets finish.",
   starts: "Applies the next time a ticket starts.",
   project: "For the next ticket. The factory restarts the project automatically.",
 };
@@ -119,17 +120,17 @@ function Card({
 /** The cards at the size of the last visit, with the titles that are known before the first answer. */
 export function CardsLoading() {
   const phone = usePhone();
-  const [{ models, teams, open, inUse }] = useState(lastRows);
+  const [{ models, teams, open, above, add: canAdd }] = useState(lastRows);
   return (
     <div className="settingsCards settingsLoading" role="status" aria-label="Loading project settings">
-      <Card id="models" title="Models and effort" timing={TIMING.models}>
-        {inUse > 0 && <div style={{ height: inUse }} />}
+      <Card id="models" title="Models and effort" timing={open ? TIMING.modelsHeld : TIMING.models}>
+        {above > 0 && <div style={{ height: above }} />}
         {!models && (
           <Line label="Selection">
             <div className="settingValue">
               <Skeleton />
             </div>
-            {help}
+            {canAdd > 0 && help}
           </Line>
         )}
         {Array.from({ length: models }, (_, index) => (
@@ -143,7 +144,7 @@ export function CardsLoading() {
             {help}
           </Line>
         ))}
-        <Line>{add}</Line>
+        {canAdd > 0 && <Line>{add}</Line>}
       </Card>
       <Card id="ticket-starts" title="Ticket starts" timing={TIMING.starts} folded={phone}>
         <Line label="Start mode">

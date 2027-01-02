@@ -335,13 +335,19 @@ for (const width of [1440, 400]) {
         [5, ["writing"], false],
         // Open tickets hold a chosen model back and add their link to the footers.
         [4, ["writing"], true],
+        // An older factory names no models.
+        [undefined, ["writing"], true],
       ] as const) {
         // One visit to learn how many rows there are, and the next one to use it.
-        rows[0] = rowWith(models, [...teams], held);
+        const { modelChoices, ...row } = rowWith(models ?? 0, [...teams], held && models !== undefined);
+        rows[0] = { ...row, ...(models !== undefined && modelChoices && { modelChoices }) };
         data.open = held ? ["one", "two"] : [];
         await page.reload();
         await page.locator("form#models").waitFor();
-        assert.equal(await page.getByRole("combobox", { name: /^Effort for/ }).count(), held ? models + 1 : models);
+        assert.equal(
+          await page.getByRole("combobox", { name: /^Effort for/ }).count(),
+          (models ?? -1) + (held ? 1 : 0),
+        );
         program = Promise.withResolvers();
         list = Promise.withResolvers();
         environment = Promise.withResolvers();

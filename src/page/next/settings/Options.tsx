@@ -564,15 +564,19 @@ export function Options({
     return unsaved(target === "environment" && warnAboutSetup ? "Unsaved · Approval needed" : undefined);
   }
   const cannotChange = !editable || disableChange;
-  const rowsKnown = !loading && !!catalog && !!row?.settings;
+  const rowsKnown = !loading && !!row;
   const modelRows = baseline.length;
   const teamRows = currentTeams.length;
   const openRow = count ? 1 : 0;
+  const addRow = catalog ? 1 : 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list and waiting models change what is measured
   useEffect(() => {
     if (!rowsKnown) return;
-    const inUse = waiting ? (document.getElementById("models-in-use")?.getBoundingClientRect().height ?? 0) : 0;
-    rememberRows({ models: modelRows, teams: teamRows, open: openRow, inUse });
-  }, [rowsKnown, modelRows, teamRows, openRow, waiting]);
+    const last = document.getElementById("models-first")?.previousElementSibling;
+    const top = last?.parentElement?.firstElementChild?.getBoundingClientRect().top;
+    const above = last && top !== undefined ? last.getBoundingClientRect().bottom - top : 0;
+    rememberRows({ models: modelRows, teams: teamRows, open: openRow, above, add: addRow });
+  }, [rowsKnown, catalog, modelRows, teamRows, openRow, addRow, waiting]);
   if (loading) return <CardsLoading />;
   return (
     <>
@@ -602,11 +606,7 @@ export function Options({
               <span>{modelError}</span>
             </div>
           ) : (
-            status(
-              "models",
-              modelsDirty,
-              count ? "On save, the factory restarts the project when open tickets finish." : TIMING.models,
-            )
+            status("models", modelsDirty, count ? TIMING.modelsHeld : TIMING.models)
           ),
           cannotChange || !catalog || !modelsDirty,
           modelsDirty

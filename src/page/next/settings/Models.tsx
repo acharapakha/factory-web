@@ -76,7 +76,7 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
         </Line>
       )}
       {current && (
-        <Line label="In use now" id="models-in-use">
+        <Line label="In use now">
           <div className="settingValue">
             {current
               .map(
@@ -89,7 +89,7 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
         </Line>
       )}
       {!selection.length && (
-        <Line label="Selection">
+        <Line label="Selection" id="models-first">
           <div className="settingValue">
             {catalog ? "Automatic" : legacy ? `${legacy.model} · ${effortName(legacy.effort)}` : "Unknown"}
           </div>
@@ -112,7 +112,7 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
         return (
           // A replaced model keeps its line, and with it the keyboard.
           // biome-ignore lint/suspicious/noArrayIndexKey: the line is the identity
-          <Line key={index} label={`Model ${index + 1}`} htmlFor={id}>
+          <Line key={index} label={`Model ${index + 1}`} htmlFor={id} id={index ? undefined : "models-first"}>
             <div className="modelFields">
               <Choice
                 id={id}
