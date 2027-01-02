@@ -233,8 +233,9 @@ test("openView on a wide screen keeps scale 1 on linked groups when fitting ever
   assert.equal(inView([...places.values()], view, desktop), 5);
 });
 
-// Why: graphs without dependencies between tickets keep their existing narrow focus and wide fit behaviour.
+// Why: graphs without dependencies between tickets keep their existing narrow focus and wide fit behaviour, including on 320 px phones.
 test("openView without links between tickets opens as before on narrow and wide screens", () => {
+  const tinyPhone = { width: 286, height: 420 };
   const phone = { width: 366, height: 420 };
   const desktop = { width: 991, height: 593 };
   const card = (x: number, y: number): Point & Size => ({ x, y, width: 280, height: 116 });
@@ -247,6 +248,8 @@ test("openView without links between tickets opens as before on narrow and wide 
   const ordered = entries.map(([, place]) => place);
 
   for (const edges of [[], [{ from: "T-0", to: "T-0" }]]) {
+    const tiny = openView({ keys, places, edges, screen: tinyPhone, margin: 24, narrow: true });
+    assert.deepEqual(tiny, { scale: 1, offset: { x: 3, y: 84 } });
     assert.deepEqual(
       openView({ keys, places, edges, screen: phone, margin: 24, narrow: true }),
       focus(ordered, phone, 24),
@@ -256,4 +259,48 @@ test("openView without links between tickets opens as before on narrow and wide 
       fit(bounds(ordered), desktop, 24),
     );
   }
+});
+
+// Why: a high-priority ticket linked only across many columns must not shrink the opening view below readable title scale.
+test("openView skips a multi-column dependency span that would make titles unreadable", () => {
+  const phone = { width: 366, height: 420 };
+  const desktop = { width: 991, height: 593 };
+  const card = (x: number, y: number): Point & Size => ({ x, y, width: 280, height: 116 });
+  const chain = Array.from({ length: 8 }, (_, i): [string, Point & Size] => [
+    `B${i}`,
+    card(i * 376, i === 0 ? 136 : 0),
+  ]);
+  const places = new Map<string, Point & Size>([["A", card(0, 0)], ...chain]);
+  const edges = [{ from: "A", to: "B7" }, ...Array.from({ length: 7 }, (_, i) => ({ from: `B${i}`, to: `B${i + 1}` }))];
+  const keys = ["A", ...chain.map(([key]) => key)];
+
+  const wide = openView({ keys, places, edges, screen: desktop, margin: 24, narrow: false });
+  assert.equal(wide.scale, 1);
+  assert.equal(
+    inView(
+      [places.get("A") as Point & Size, places.get("B0") as Point & Size, places.get("B1") as Point & Size],
+      wide,
+      desktop,
+    ),
+    3,
+  );
+
+  const narrow = openView({ keys, places, edges, screen: phone, margin: 24, narrow: true });
+  assert.equal(narrow.scale, 318 / 656);
+  assert.equal(inView([places.get("B0") as Point & Size, places.get("B1") as Point & Size], narrow, phone), 2);
+
+  // Even if no adjacent pair exists at all on a wide screen, titles still open at scale 1 rather than below 0.45.
+  const sparse = new Map<string, Point & Size>([
+    ["A", card(0, 0)],
+    ["B7", card(2632, 0)],
+  ]);
+  const wideSparse = openView({
+    keys: ["A", "B7"],
+    places: sparse,
+    edges: [{ from: "A", to: "B7" }],
+    screen: desktop,
+    margin: 24,
+    narrow: false,
+  });
+  assert.equal(wideSparse.scale, 1);
 });

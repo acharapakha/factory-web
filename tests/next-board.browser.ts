@@ -46,13 +46,16 @@ if(params.has("foldedQueue")){
 if(params.has("many"))q.answer.list.tickets=Array.from({length:60},(_,i)=>({...ready,key:"task"+i,title:"A long "+ "word".repeat(45)+i}));
 if(params.has("linked")){
  board.approvals=[openApproval({itemId:"pause"})];
- q.answer.list.tickets=[
+ const chain=Array.from({length:8},(_,i)=>({...blocked,key:"chain"+i,title:"Chain step "+i,ready:i===0,
+   dependsOn:i?[{key:"chain"+(i-1),state:"open"},...(i===7?[{key:params.has("chainOnly")?"working":"paused",state:"open"}]:[])]:[]}));
+ q.answer.list.tickets=params.has("chainOnly")?chain:[
    ready,
    {...blocked,title:"Follow-up work",dependsOn:[{key:"working",state:"open"}]},
-   ...Array.from({length:6},(_,i)=>({...blocked,key:"chain"+i,title:"Chain step "+i,ready:i%2===0,dependsOn:i%2?[{key:"chain"+(i-1),state:"open"}]:[]})),
+   ...chain,
    ...Array.from({length:12},(_,i)=>({...ready,key:"loose"+i,title:"Separate work "+i}))
  ];
 }
+if(params.has("unlinked"))q.answer.list.tickets=[ready,{...ready,key:"extra",title:"Another task"}];
 if(params.has("circle"))q.answer.list.tickets.push(
  {...blocked,key:"cycle-a",ready:false,dependsOn:[{key:"cycle-b",state:"open"}]},
  {...blocked,key:"cycle-b",ready:false,dependsOn:[{key:"cycle-a",state:"open"}]}
@@ -1097,10 +1100,47 @@ test("a dependency graph opens on two whole connected cards with their line at 4
   );
   assert.ok(titles.length >= 2, "expected card titles to be drawn at 1280 pixels");
   assert.ok(desktop.texts.every(({ height }) => height >= 12));
-  await page
-    .locator(".graph")
-    .getByText(/^\d+ of 23 shown$/)
-    .waitFor();
+  assert.equal(
+    await page
+      .locator(".graph")
+      .getByText(/of \d+ shown/)
+      .count(),
+    0,
+  );
   await button("Show everything").click();
-  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 23);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 25);
+
+  // A working ticket blocking only the end of an eight-column chain still opens with readable desktop titles.
+  await page.goto(`${url}?linked&chainOnly&w=1280#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().texts.length > 0);
+  const chainDesktop = await readDrawn();
+  assert.ok(
+    chainDesktop.texts.some(({ text }) => text === "Review a change") &&
+      chainDesktop.texts.some(({ text }) => text === "Chain step 0"),
+  );
+  assert.ok(chainDesktop.texts.every(({ height }) => height >= 12));
+
+  // Unlinked boards keep scale 1 on a 320 px phone and add no shown-count status when dragged on desktop.
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.goto(`${url}?unlinked&w=320#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().texts.length > 0);
+  assert.ok((await readDrawn()).texts.every(({ height }) => height >= 12));
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto(`${url}?unlinked&w=1280#board?list=2`);
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length === 5);
+  const area = await page.locator(".graphArea canvas").boundingBox();
+  assert.ok(area);
+  await page.mouse.move(area.x + 200, area.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(area.x - 700, area.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(() => (window as unknown as { drawnGraph: () => Drawn }).drawnGraph().cards.length < 5);
+  assert.equal(
+    await page
+      .locator(".graph")
+      .getByText(/of \d+ shown/)
+      .count(),
+    0,
+  );
 });

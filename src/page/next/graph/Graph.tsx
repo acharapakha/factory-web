@@ -102,7 +102,7 @@ function canvasOf(canvas: HTMLCanvasElement, legend: HTMLElement, onCount: (show
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, size.width, size.height);
     draw(ctx, { cards, lines, view: view as View, screen: size, colors });
-    const count = inView(cards, view as View, size);
+    const count = phone() ? inView(cards, view as View, size) : cards.length;
     const next = count < cards.length ? count : undefined;
     if (next !== reported) {
       reported = next;
