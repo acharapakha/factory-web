@@ -457,9 +457,26 @@ test("an earlier pending save does not clear a newer draft typed after same-page
   await name.fill("first-rule");
   await reason.fill("Save first rule");
   await text.fill("First instruction body.");
-  const finished = page.waitForResponse(
-    (response) => response.url().endsWith("/data/actions") && response.status() === 200,
-  );
+  await page.evaluate(() => {
+    const get = window.fetch;
+    (window as unknown as { saveHandled?: Promise<void> }).saveHandled = new Promise((resolve) => {
+      window.fetch = async (input, init) => {
+        const response = await get(input, init);
+        if (input === "/data/actions") {
+          window.fetch = get;
+          const readJson = response.json.bind(response);
+          response.json = async () => {
+            try {
+              return await readJson();
+            } finally {
+              setTimeout(resolve, 0);
+            }
+          };
+        }
+        return response;
+      };
+    });
+  });
   await button("Save").click();
   await held.started;
 
@@ -474,7 +491,7 @@ test("an earlier pending save does not clear a newer draft typed after same-page
   await text.fill("Newer draft typed before the first save finished.");
 
   held.release();
-  await finished;
+  await page.evaluate(() => (window as unknown as { saveHandled?: Promise<void> }).saveHandled);
   assert.equal(saved.length, 1);
 
   await page.keyboard.press("Escape");
