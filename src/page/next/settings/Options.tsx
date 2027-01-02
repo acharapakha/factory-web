@@ -1,5 +1,13 @@
 import { reasonText } from "@acharapakha/factory-client/words";
-import { type ChangeEvent, type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import type { ModelSelection, SettingsAction } from "../../../actions.ts";
 import type { EnvironmentBuild, ReportedEnvironment } from "../../../environment.ts";
@@ -45,6 +53,12 @@ function protectSettings(sections: string) {
 interface TrackerDraft {
   readonly teams?: readonly string[];
   readonly workType?: string;
+}
+/** Ctrl or Cmd + Enter presses the card's own Save, so a locked Save stays locked. */
+function saveByKey(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.repeat) return;
+  event.preventDefault();
+  event.currentTarget.querySelector<HTMLElement>("button[type=submit]")?.click();
 }
 const teamId = (index: number) => (index ? `linearTeams-${index}` : "linearTeams");
 
@@ -415,6 +429,14 @@ export function Options({
       ...(row?.linearTeam ? [row.linearTeam] : []),
     ]),
   ].filter((team) => !teams.includes(team));
+  const settings = row?.settings;
+  /** Values of the project file that differ from those in use. */
+  const inFile = [
+    (settings?.teams?.next?.map(({ id, name }) => name ?? id) ?? settings?.allowedTeamIds.next)?.join(", "),
+    settings?.workType.next && workTypeName(settings.workType.next),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   function setTeams(next: readonly string[]) {
     const { teams: _, ...rest } = draft;
     setTeamError(undefined);
@@ -443,10 +465,23 @@ export function Options({
   };
   for (const card of ["starts", "tracker"] as const)
     if (answered[card] && unfolded[card] === undefined) setUnfolded({ ...unfolded, [card]: true });
-  const refusedField = refusedTeam ? teamId(teamProblem ? teamProblem.index : 0) : undefined;
+  // An answer can arrive after its card was folded. A refusal opens the card again.
+  const refusedNow = outcome?.state === "refused" || !!refused;
+  const refusedCard =
+    request?.kind === "set_admission" && outcome?.state === "refused"
+      ? "starts"
+      : refusedTeam || (section === "tracker" && projectRequest && refusedNow)
+        ? "tracker"
+        : undefined;
   useLayoutEffect(() => {
-    if (refusedField && !disableChange) document.getElementById(refusedField)?.focus();
-  }, [refusedField, disableChange]);
+    if (refusedCard) setUnfolded((cards) => ({ ...cards, [refusedCard]: true }));
+  }, [refusedCard]);
+  const refusedField = refusedTeam ? teamId(teamProblem ? teamProblem.index : 0) : undefined;
+  const startsOpen = !phone || !!unfolded.starts;
+  const trackerOpen = !phone || !!unfolded.tracker;
+  useLayoutEffect(() => {
+    if (refusedField && trackerOpen && !disableChange) document.getElementById(refusedField)?.focus();
+  }, [refusedField, trackerOpen, disableChange]);
   const modelProblem =
     refused?.problem &&
     (refused.problem.missingRoles || ["provider_unavailable", "custom_profiles"].includes(refused.problem.code));
@@ -517,11 +552,9 @@ export function Options({
   const cannotChange = !editable || disableChange;
   const [cards] = useState({ models: baseline.length || undefined, teams: reportedTeams?.length });
   if (loading) return <CardsLoading models={cards.models} teams={cards.teams} />;
-  const startsOpen = !phone || !!unfolded.starts;
-  const trackerOpen = !phone || !!unfolded.tracker;
   return (
     <>
-      <form className="surface settingsCard" id="models" onSubmit={saveModels}>
+      <form className="surface settingsCard" id="models" onKeyDown={saveByKey} onSubmit={saveModels}>
         <h2 tabIndex={-1}>
           Models and effort
           {catalog?.checkedAt && <span className="small">Checked at {clock(catalog.checkedAt)}</span>}
@@ -562,7 +595,13 @@ export function Options({
             : undefined,
         )}
       </form>
-      <form className="surface settingsCard" id="ticket-starts" onSubmit={saveAdmission} noValidate>
+      <form
+        className="surface settingsCard"
+        id="ticket-starts"
+        onKeyDown={saveByKey}
+        onSubmit={saveAdmission}
+        noValidate
+      >
         {phone ? (
           <FoldTitle
             title="Ticket starts"
@@ -648,6 +687,7 @@ export function Options({
       <form
         className="surface settingsCard"
         id="project-options"
+        onKeyDown={saveByKey}
         onSubmit={(event) => saveProject(event, "environment")}
       >
         <h2 tabIndex={-1}>Environment</h2>
@@ -690,7 +730,12 @@ export function Options({
           true,
         )}
       </form>
-      <form className="surface settingsCard" id="tracker-work" onSubmit={(event) => saveProject(event, "tracker")}>
+      <form
+        className="surface settingsCard"
+        id="tracker-work"
+        onKeyDown={saveByKey}
+        onSubmit={(event) => saveProject(event, "tracker")}
+      >
         {phone ? (
           <FoldTitle
             title="Tracker and work"
@@ -711,6 +756,17 @@ export function Options({
         <div id="tracker-work-fields" hidden={!trackerOpen}>
           <div className="settingsFields">
             {trackerFacts}
+            {inFile && (
+              <Line label="In the project file">
+                <div className="settingValue">{inFile}</div>
+                <p className="small">Not in use yet. Stop the project, then start it again to use it.</p>
+                <div>
+                  <button type="button" onClick={() => jump(`entry-${projectId}`)}>
+                    Project controls
+                  </button>
+                </div>
+              </Line>
+            )}
             {teams.map((team, index) => {
               const id = teamId(index);
               const problem = teamProblem && teamProblem.index === index ? teamProblem.text : undefined;
@@ -799,7 +855,7 @@ export function Options({
                     Unknown
                   </option>
                 )}
-                {workTypes(currentWork, row?.settings?.workType.next).map((type) => (
+                {workTypes(currentWork, row?.settings?.workType.next, work).map((type) => (
                   <option key={type} value={type}>
                     {workTypeName(type)}
                   </option>

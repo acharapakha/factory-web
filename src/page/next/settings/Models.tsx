@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ModelSelection } from "../../../actions.ts";
 import type { ProjectRow } from "../../../projects.ts";
@@ -32,6 +32,8 @@ interface Props {
 
 export function Models({ catalog, selection, current, legacy, disabled, change }: Props) {
   const add = useRef<HTMLSelectElement>(null);
+  /** The line whose effort changed with its model. */
+  const [adjusted, setAdjusted] = useState<{ index: number; key: string; effort: string }>();
   const models = catalog?.models ?? [];
   const byKey = new Map(models.map((model) => [keyOf(model.provider, model.id), model]));
   const chosen = new Set(selection.map(({ provider, model }) => keyOf(provider, model)));
@@ -120,6 +122,11 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
                 onChange={(event) => {
                   const next = byKey.get(event.currentTarget.value);
                   const level = next && effortFor(next, effort);
+                  setAdjusted(
+                    next && level && level !== effort
+                      ? { index, key: keyOf(next.provider, next.id), effort: level }
+                      : undefined,
+                  );
                   if (next && level) replace({ provider: next.provider, model: next.id, effort: level });
                 }}
               >
@@ -167,6 +174,11 @@ export function Models({ catalog, selection, current, legacy, disabled, change }
             <p className="small" id={`${id}-help`}>
               {provider}
               {notice && ` · ${notice}`}
+              <span role="status">
+                {adjusted?.index === index && adjusted.key === key && adjusted.effort === effort && (
+                  <span className="orange"> · Effort changed to {effortName(effort)}</span>
+                )}
+              </span>
             </p>
           </Line>
         );

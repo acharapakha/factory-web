@@ -235,9 +235,13 @@ for (const width of [1440, 400]) {
         );
       }),
     );
+    // A replacement that lacks the old effort says which one it takes.
+    await button("Remove Chosen 8").click();
+    await page.getByLabel("Model 8", { exact: true }).selectOption("demo/chosen-8");
+    await page.getByRole("status").getByText("Effort changed to Medium").waitFor();
     await button("Remove Chosen 1").press("Enter");
     await model.and(page.locator(":focus")).waitFor();
-    assert.equal(await page.getByRole("combobox", { name: /^Effort for/ }).count(), 8);
+    assert.equal(await page.getByRole("combobox", { name: /^Effort for/ }).count(), 7);
   });
 
   // The loading picture is the page to come: the same cards at the same place.
@@ -1212,6 +1216,59 @@ test("a team refusal stays an earlier attempt after saving start policy and relo
     assert.equal(await page.getByLabel("Start mode").inputValue(), "manual");
     await fits();
   }
+});
+
+// A choice made from the project file stays what is shown and sent, and a late refusal is never left in a fold.
+test("a phone keeps a chosen work type in sight and opens the card for its refusal", async (t) => {
+  const settings = {
+    allowedTeamIds: { current: { value: ["writing"], source: "file" }, next: ["pages"] },
+    workType: { current: { value: "ticket_with_review", source: "file" } },
+  };
+  const rows: ProjectRow[] = [
+    { ...shop, settings: { ...settings, workType: { ...settings.workType, next: "own_checks" } } },
+  ];
+  const { page, base, data, button, late, fits } = await setup(t, 400, rows);
+  data.operations = ["ChangeProject"];
+  const answer = Promise.withResolvers<void>();
+  const sent: Record<string, string>[] = [];
+  await page.route("**/data/actions", async (route) => {
+    const press = route.request().postDataJSON();
+    sent.push(press);
+    await answer.promise;
+    rows.push({
+      name: "Shop",
+      changeOf: shop.projectId,
+      requestId: press.commandId,
+      state: "refused",
+      since: "2026-12-30T11:00:00Z",
+      problem: { step: "checking", code: "provider_unavailable" },
+    });
+    return route.fulfill({ json: { state: "accepted" } });
+  });
+  await page.goto(`${base}#settings/project`);
+  await unfold(page);
+  await page.getByText("pages · own_checks", { exact: true }).waitFor();
+  await button("Project controls").click();
+  await page.locator(".lifecycle :focus").waitFor();
+  const work = page.getByLabel("Work type");
+  await work.selectOption("own_checks");
+  rows[0] = { ...shop, settings };
+  await late();
+  await page.getByText("pages", { exact: true }).waitFor();
+  await page.getByText("pages · own_checks", { exact: true }).waitFor({ state: "detached" });
+  assert.equal(await work.inputValue(), "own_checks");
+  await work.press("Control+Enter");
+  const fold = page.locator("#tracker-work .settingsFold button");
+  await fold.click();
+  assert.equal(await fold.getAttribute("aria-expanded"), "false");
+  answer.resolve();
+  await page.locator("#tracker-work").getByText("Couldn’t save.").waitFor();
+  assert.equal(await fold.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(
+    sent.map(({ workType }) => workType),
+    ["own_checks"],
+  );
+  await fits();
 });
 
 // Reloading during a change still lets the later refusal replace the checking state.
