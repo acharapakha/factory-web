@@ -14,11 +14,10 @@ import { liveOf } from "../../live.ts";
 export function activityText(live: Live | undefined) {
   if (live?.state === "unreadable") return "Activity unavailable · Retrying";
   if (live?.state !== "read") return undefined;
-  if (live.old) return "Activity out of date · No fresh answer";
   const { activity } = live;
   if (RUN_OVER.includes(activity.phase)) return "Waiting for a board update";
   if (activity.freshness === "finished") return "This turn is over.";
-  const view = liveOf(live);
+  const view = liveOf({ ...live, old: false });
   if (!view?.actions.length) return view?.note ?? view?.head;
   const now = view.actions.filter((a) => a.state === "now");
   const past = view.actions.filter((a) => a.state !== "now");

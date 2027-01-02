@@ -65,7 +65,10 @@ function name(query: ReadQuery, project: string) {
     case "checkpoints":
     case "review":
       return JSON.stringify([project, query.kind, query.itemId]);
+    case "activity":
+      return JSON.stringify([project, query.kind, query.runId]);
     case "research":
+    case "run-actions":
       return JSON.stringify([project, query.kind, query.id]);
   }
 }
@@ -150,7 +153,17 @@ function keepAnswer(
     const { version, ...list } = value as ReadValues["projects"];
     if (list.state === "unread") return;
     value = list;
-  } else if (query.kind === "queue" && !(value as ReadValues["queue"]).answer) return;
+  } else if (query.kind === "activity") {
+    const { said: _, ...summary } = value as ReadValues["activity"];
+    value = summary;
+  } else if (query.kind === "run-actions") {
+    const { canOpen, attachCommand, attachHidden } = value as ReadValues["run-actions"];
+    value = {
+      canOpen,
+      ...(attachCommand?.trim() && { attachCommand: " " }),
+      ...(attachHidden && { attachHidden }),
+    };
+  }
   try {
     const saved = entries(scope);
     if (query.kind === "board") {
@@ -213,7 +226,8 @@ export function offlineSession(named: string | null, sessionKey: () => string, a
       if (!scope || owner !== sessionKey()) return;
       const before = generation;
       const project = "projectId" in query ? query.projectId : undefined;
-      const target = project ?? (query.kind === "board" ? named : shown) ?? "";
+      const home = keptAnswer(scope, { kind: "board" }, "")?.value.projectId;
+      const target = project ?? (query.kind === "board" ? named : (shown ?? home)) ?? "";
       return (value: ReadValues[ReadQuery["kind"]], at: string) => {
         if (before !== generation || owner !== sessionKey()) return;
         if (query.kind === "board" && query.projectId === undefined) {

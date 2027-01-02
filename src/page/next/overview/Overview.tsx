@@ -238,7 +238,22 @@ export function Decisions({
 export function runControls(card: Card, state: BoardSnapshot, controller: BoardController, fresh: boolean) {
   if (!card.resume && !card.cancel) return null;
   return (
-    <Suspense fallback={<Skeleton shape="control" />}>
+    <Suspense
+      fallback={
+        <div className="row wrap">
+          {card.resume && (
+            <button type="button" className="primary" disabled>
+              Resume
+            </button>
+          )}
+          {card.cancel && (
+            <button type="button" className="red" disabled>
+              Cancel run
+            </button>
+          )}
+        </div>
+      }
+    >
       <RunControls {...{ controller, state, fresh, card }} itemId={card.itemId} />
     </Suspense>
   );

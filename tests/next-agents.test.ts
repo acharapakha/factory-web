@@ -135,7 +135,7 @@ test("only a present turn describes work in progress", () => {
   ]);
   const live = { state: "read", activity, old: false } as const;
   assert.match(activityText(live) ?? "", /Searches the files/);
-  assert.match(activityText({ ...live, old: true }) ?? "", /out of date/);
+  assert.equal(activityText({ ...live, old: true }), "Changed a file, 1s\nSearches the files, for 59s");
   // Without a board the last answer stands, and the page says from when it is.
   assert.deepEqual(
     [
@@ -187,6 +187,9 @@ test("paused activity stays marked old until each run answers", async () => {
   follow(ids, true);
   follow(ids);
   await clock.tick(1);
-  assert.match(activityText(live.get(activity.runId)) ?? "", /out of date/);
+  const paused = live.get(activity.runId);
+  assert.equal(paused?.state, "read");
+  if (paused?.state === "read") assert.equal(paused.old, true);
+  assert.equal(activityText(paused), "No action of this turn is on record here. The agent may think or write.");
   follow([]);
 });

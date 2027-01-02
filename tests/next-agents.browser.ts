@@ -246,7 +246,11 @@ test("Agents uses the newer board phase when activity cannot be renewed", async 
   const worker = page.locator(".worker").filter({ hasText: "Move notifications" });
   await worker.getByText(/workspace is being prepared/).waitFor();
   await update("working");
-  await worker.getByText(/Activity out of date/).waitFor();
+  await worker
+    .locator(".snippet.old")
+    .getByText(/^As of /)
+    .waitFor();
+  await worker.getByText(/workspace is being prepared/).waitFor();
   assert.match(await worker.locator(".timing").innerText(), /In turn/);
 });
 

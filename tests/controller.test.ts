@@ -1198,7 +1198,154 @@ test("a refused login takes the board away at once, also while the factory resta
   await clock.tick(5_000);
   checkRefusal(controller);
   assert.equal(controller.getSnapshot().restarting, true);
+  // Flip back to healthy so recovery clears the refusal state cleanly.
   source.update({ board: sampleBoard() }, false);
   await clock.tick(5_000);
   assert.equal(controller.getSnapshot().connection.state, "shown");
+});
+
+// Why: switching projects and back must keep non-sensitive summaries per project without saving agent words or commands.
+test("offlineSession keeps unsynced queues, activity without agent words, and run-actions without commands per project", async () => {
+  const store = new Map<string, string>();
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+  });
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { documentElement: { dataset: {} }, addEventListener: () => {} },
+  });
+  try {
+    const { offlineSession } = await import("../src/page/offline-answers.ts");
+    const { sampleActivity } = await import("./examples.ts");
+    const key = "session-1";
+    const idle = () =>
+      ({
+        draft: false,
+        sent: {},
+        projects: {
+          awaitingList: [],
+          adding: { state: "none" },
+          control: { state: "none" },
+          choosing: { state: "none" },
+        },
+      }) as const;
+    const first = offlineSession("proj-1", () => key, idle);
+    await first.enable(key);
+    const at = new Date().toISOString();
+    const { answer: _, ...unsynced } = sampleQueue();
+    first.read({ kind: "queue", askNow: false }, "proj-1")?.(unsynced, at);
+    const activity = sampleActivity([["edit_file", 5]], {
+      said: {
+        state: "text",
+        omitted: false,
+        messages: [{ sequence: 1, at, cut: false, lines: ["Secret turn output"] }],
+      },
+    });
+    first.read({ kind: "activity", runId: "run-1" }, "proj-1")?.(activity, at);
+    first.read({ kind: "run-actions", id: "run-1" }, "proj-1")?.(
+      { canOpen: true, attachCommand: "factory --project proj-1 attach 'run-1'" },
+      at,
+    );
+
+    const raw = store.get("board-answers-v1") ?? "";
+    assert.equal(raw.includes("Secret turn output"), false);
+    assert.equal(raw.includes("factory --project"), false);
+
+    const other = offlineSession("proj-2", () => key, idle);
+    await other.enable(key);
+    assert.equal(other.kept({ kind: "queue", askNow: false }, "proj-2"), undefined);
+    assert.equal(other.kept({ kind: "activity", runId: "run-1" }, "proj-2"), undefined);
+    assert.equal(other.kept({ kind: "run-actions", id: "run-1" }, "proj-2"), undefined);
+
+    const back = offlineSession("proj-1", () => key, idle);
+    await back.enable(key);
+    assert.deepEqual(back.kept({ kind: "queue", askNow: false }, "proj-1")?.value, unsynced);
+    const keptActivity = back.kept({ kind: "activity", runId: "run-1" }, "proj-1")?.value;
+    assert.equal(keptActivity?.runId, "run-1");
+    assert.equal(keptActivity && "said" in keptActivity, false);
+    assert.deepEqual(back.kept({ kind: "run-actions", id: "run-1" }, "proj-1")?.value, {
+      canOpen: true,
+      attachCommand: " ",
+    });
+
+    back.forget();
+    assert.equal(back.kept({ kind: "activity", runId: "run-1" }, "proj-1"), undefined);
+  } finally {
+    if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+    if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
+    else Reflect.deleteProperty(globalThis, "document");
+  }
+});
+
+// Why: a restored queue or run-actions summary must stay unrenewed until its own read answers, and clear on refusal.
+test("restored queue and kept run-actions wait for live renewal and clear on refusal", async (t) => {
+  const clock = fakeClock();
+  const at = new Date(BASE_NOW).toISOString();
+  const board = sampleBoard({ asOf: at });
+  const { answer: _, ...unsynced } = sampleQueue();
+  const holdQueue = Promise.withResolvers<undefined>();
+  const base = scenarioSource({
+    now: BASE_NOW,
+    initial: {
+      board,
+      queue: unsynced,
+      runActions: { "run-1": { canOpen: true, attachCommand: "factory attach run-1" } },
+    },
+    intercept: async (q) => {
+      if (q.kind === "queue") return holdQueue.promise;
+      return undefined;
+    },
+  });
+  const source = {
+    ...base,
+    kept<Q extends { kind: string }>(query: Q) {
+      if (query.kind === "board") return { ok: true as const, value: board, at };
+      if (query.kind === "queue") return { ok: true as const, value: unsynced, at };
+      return undefined;
+    },
+  } as typeof base;
+  const controller = createBoardController(source, clock);
+  t.after(() => controller.stop());
+  controller.start();
+  controller.setQueueOpen(true);
+  assert.deepEqual(controller.getSnapshot().queue, {
+    queue: unsynced,
+    failed: false,
+    refreshing: false,
+  });
+  // Board answers before queue: queue stays unfailed and unrenewed until its own read finishes.
+  await flush();
+  const afterBoard = controller.getSnapshot().connection;
+  assert.equal(afterBoard.state, "shown");
+  if (afterBoard.state === "shown") assert.equal(afterBoard.restored, undefined);
+  assert.deepEqual(controller.getSnapshot().queue, {
+    queue: unsynced,
+    failed: false,
+    refreshing: false,
+  });
+  holdQueue.resolve(undefined);
+  await flush();
+  assert.equal(controller.getSnapshot().queue.readAt, BASE_NOW);
+  assert.equal(controller.getSnapshot().queue.failed, false);
+
+  let seen: unknown;
+  controller.readDetail({ kind: "run-actions", id: "run-1" }, (result) => {
+    seen = result;
+  });
+  await flush();
+  assert.ok(seen);
+  assert.deepEqual(controller.keptRunActions?.("run-1"), { canOpen: true, attachCommand: " " });
+  controller.refused("login_refused");
+  assert.equal(controller.keptRunActions?.("run-1"), undefined);
 });

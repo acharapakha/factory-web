@@ -33,7 +33,9 @@ export function Queue({
   const { answer, failure } = tracker ?? {};
   const { source, busy, later } = syncTiming(board.projectId, queue, now);
   const name = source ? trackerName(source) : "Tracker";
-  const old = queue.failed || (!!queue.queue && !tracker) || failure || (answer && !coverage.queue?.current);
+  const unrenewed = !!tracker && queue.readAt === undefined && !queue.failed;
+  const old =
+    queue.failed || (!!queue.queue && !tracker) || failure || (!unrenewed && answer && !coverage.queue?.current);
   const older = coverage.work.older ? olderNotice(board.items.length, coverage.work.openElsewhere) : undefined;
   return (
     <>
@@ -51,8 +53,10 @@ export function Queue({
         <span>By priority, then oldest first</span>
         <span className="grow" />
         {source && answer && !old && (
-          <span>
-            {name} · {age(answer.at, now)}
+          <span className={unrenewed && fresh ? "old" : undefined}>
+            <span>
+              {name} · {unrenewed && fresh ? `As of ${clock(answer.at)}` : age(answer.at, now)}
+            </span>
           </span>
         )}
         {!queue.queue && !queue.failed ? (
@@ -63,7 +67,7 @@ export function Queue({
           <>
             {!answer && !old && !busy && "No tracker answer yet"}
             {later && !busy && <span>Try again at {clock(later)}</span>}
-            <button type="button" disabled={busy || !!later || !fresh} onClick={retry}>
+            <button type="button" disabled={busy || !!later || !fresh || unrenewed} onClick={retry}>
               {busy ? "Syncing…" : old ? "Retry" : `Sync ${name}`}
             </button>
           </>

@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { type TestContext, test } from "node:test";
+import { AxeBuilder } from "@axe-core/playwright";
 import { pageFiles } from "../src/page-files.ts";
 import { pageHeaders, pagePath } from "../src/server.ts";
 import { openBrowser } from "./browser.ts";
-import { sampleBoard, sampleQueue, visit } from "./examples.ts";
+import { itemRow, sampleActivity, sampleBoard, sampleQueue, visit } from "./examples.ts";
 
 async function open(t: TestContext, width: number, research = false) {
   let version = "first";
@@ -422,4 +423,280 @@ test("a new installation opens the new shell and sign-out discards the saved pro
     })),
     { keys: [], caches: [], workers: 0 },
   );
+});
+
+// Why: returning to Agents or switching projects and back with slow answers must show last known activity and keep prior controls disabled in place without leaking across projects.
+test("slow answers keep previous agent activity, tracker sync, and run controls across views and project switches", async (t) => {
+  const files = await pageFiles();
+  let tool: "edit_file" | "run" = "edit_file";
+  let allowOpen = true;
+  const gates = new Map<string, PromiseWithResolvers<void>>();
+  const hold = (...paths: string[]) => {
+    for (const path of paths) gates.set(path, Promise.withResolvers<void>());
+  };
+  const release = (...paths: string[]) => {
+    for (const path of paths) {
+      gates.get(path)?.resolve();
+      gates.delete(path);
+    }
+  };
+  const server = createServer(async (req, res) => {
+    const path = pagePath(req.url ?? "");
+    const json = (value: unknown, status = 200, headers: Record<string, string> = {}) =>
+      res
+        .writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers })
+        .end(JSON.stringify(value));
+    if (path === "/login")
+      return json({ key: "test-kept-session" }, 200, {
+        "Set-Cookie": "test-session=valid; HttpOnly; SameSite=Strict; Path=/",
+      });
+    if (
+      path.startsWith("/data/") &&
+      (!req.headers["x-board-key"] || !req.headers.cookie?.includes("test-session=valid"))
+    )
+      return json({}, 401);
+    const gate = gates.get(path) ?? (path.startsWith("/next/Dock-") ? gates.get("dock") : undefined);
+    if (gate) await gate.promise;
+    const projectId = req.headers["x-board-project"] === "proj-2" ? "proj-2" : "proj-1";
+    const asOf = new Date().toISOString();
+    if (path === "/data/projects")
+      return json({
+        state: "listed",
+        defaultProjectId: "proj-1",
+        rows: [
+          { projectId: "proj-1", name: "Shop", state: "ready", revision: "rev-1" },
+          { projectId: "proj-2", name: "Studio", state: "ready", revision: "rev-2" },
+        ],
+      });
+    if (path === "/data/board") {
+      const base = sampleBoard({ approvals: [], asOf });
+      if (projectId === "proj-2") {
+        const other = itemRow("other-1", "EX-3", "Studio archive", "closed", { phase: "completed" });
+        return json({
+          ...base,
+          projectId,
+          questions: [],
+          admission: { mode: "auto", maxOpen: 4, draining: false, activeItemIds: [] },
+          items: [other],
+        });
+      }
+      const running = itemRow("work-1", "TICKET-12", "Export catalogue", "running", {
+        stageId: "implement",
+        phase: "in_turn",
+      });
+      const firstTask = running.status.tasks.variant === "known" ? running.status.tasks.items[0] : undefined;
+      if (firstTask) (firstTask as { state: string }).state = "running";
+      const stopped = itemRow("stopped-1", "EX-2", "Pause nightly import", "parked_runtime", {
+        stageId: "implement",
+        phase: "stopped",
+      });
+      return json({
+        ...base,
+        projectId,
+        questions: [],
+        runTools: true,
+        admission: { mode: "auto", maxOpen: 4, draining: false, activeItemIds: ["work-1", "stopped-1"] },
+        operations: ["StopWork", "ResumeWork", "CancelWork"],
+        items: [running, stopped],
+      });
+    }
+    if (path === "/data/queue") {
+      if (projectId === "proj-2") return json({ projectId, asking: false });
+      const { answer: _, ...unsynced } = sampleQueue();
+      return json({ ...unsynced, projectId });
+    }
+    if (path === "/data/activity/run-work-1" && projectId === "proj-1") {
+      return json(
+        sampleActivity([[tool, 5]], {
+          runId: "run-work-1" as ReturnType<typeof sampleActivity>["runId"],
+          asOf,
+          said: {
+            state: "text",
+            omitted: false,
+            messages: [{ sequence: 1, at: asOf, cut: false, lines: ["Private turn note"] }],
+          },
+        }),
+      );
+    }
+    if (path === "/data/run-actions/run-work-1" && projectId === "proj-1") {
+      return json({
+        canOpen: allowOpen,
+        attachCommand: "factory --project proj-1 attach 'run-work-1'",
+      });
+    }
+    if (path.startsWith("/data/checkpoints/")) return json([]);
+    if (path.startsWith("/data/usage/")) return json({ quantitiesByUnit: [] });
+    if (path.startsWith("/data/talk/")) return json({ remarks: [] });
+    const file = files.get(path);
+    if (file) return res.writeHead(200, pageHeaders(path, file.type)).end(file.bytes);
+    return json({ problem: "no_answer" }, 404);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const binding = server.address();
+  assert.ok(binding && typeof binding === "object");
+  const browser = await openBrowser();
+  t.after(async () => {
+    for (const gate of gates.values()) gate.resolve();
+    gates.clear();
+    await browser.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  const base = `http://factory.localhost:${binding.port}`;
+
+  for (const width of [1280, 400]) {
+    tool = "edit_file";
+    allowOpen = true;
+    const context = await browser.newContext({
+      viewport: { width, height: 840 },
+      reducedMotion: "reduce",
+      colorScheme: width === 400 ? "dark" : "light",
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+
+    await page.goto(`${base}/?project=proj-1#agents`);
+    await page.getByLabel("One-time code").fill("ABCD-EFGH");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const worker = page.locator(".worker").filter({ hasText: "Export catalogue" });
+    await worker.getByText(/Changes a file/).waitFor();
+
+    const nav = async (label: string) => {
+      if (width === 400) {
+        await page.getByRole("button", { name: "Open navigation" }).click();
+        await page.locator("dialog.mobile").getByRole("link", { name: label, exact: true }).click();
+      } else {
+        await page.locator("aside").getByRole("link", { name: label, exact: true }).click();
+      }
+    };
+
+    // Leave Agents and come back within the same project while activity answers slowly.
+    hold("/data/activity/run-work-1");
+    tool = "run";
+    await nav("Overview");
+    await page.getByRole("heading", { name: "In progress" }).waitFor();
+    await nav("Agents");
+    await worker.getByText(/Changes a file/).waitFor();
+    await worker
+      .locator(".snippet.old")
+      .getByText(/^As of /)
+      .waitFor();
+    assert.equal(await worker.locator(".skeleton").count(), 0);
+    assert.equal((await new AxeBuilder({ page }).include(".worker").analyze()).violations.length, 0);
+    release("/data/activity/run-work-1");
+    await worker.getByText(/Runs a command/).waitFor();
+    assert.equal(await worker.locator(".snippet.old").count(), 0);
+
+    // Switch to another project on Agents and back with slow answers.
+    await page.goto(`${base}/?project=proj-2#agents`);
+    await page.getByText("No agents working").waitFor();
+    assert.doesNotMatch(await page.locator("main").innerText(), /Export catalogue|Runs a command/);
+
+    hold("/data/board", "/data/activity/run-work-1");
+    tool = "edit_file";
+    await page.goto(`${base}/?project=proj-1#agents`);
+    await worker.getByText(/Runs a command/).waitFor();
+    assert.equal(await page.locator("main .skeleton").count(), 0);
+    release("/data/board");
+    await worker
+      .locator(".snippet.old")
+      .getByText(/^As of /)
+      .waitFor();
+    assert.equal(await worker.locator(".skeleton").count(), 0);
+    release("/data/activity/run-work-1");
+    await worker.getByText(/Changes a file/).waitFor();
+
+    // Visit Board and open ticket run controls on proj-1.
+    await nav("Board");
+    const sync = page.locator(".admission").getByRole("button", { name: "Sync Linear" });
+    const cancel = page.locator(".runActions").getByRole("button", { name: "Cancel run" });
+    await sync.waitFor();
+    await page.locator(".runActions button.red:enabled").waitFor();
+    assert.equal(await sync.isDisabled(), false);
+    assert.equal(await cancel.isDisabled(), false);
+
+    if (width === 400) await page.getByLabel("Lane").selectOption("progress");
+    const workLink = page.locator(".projectBoard").getByRole("link", { name: /Export catalogue/ });
+    await workLink.click();
+    const ticket = page.locator("dialog.ticket");
+    const copy = ticket.getByRole("button", { name: "Copy attach command" });
+    const folder = ticket.getByRole("button", { name: "Open run folder" });
+    await copy.waitFor();
+    await folder.waitFor();
+    assert.equal(await copy.isDisabled(), false);
+    assert.equal(await folder.isDisabled(), false);
+
+    // Close peek and reopen within the same project while run-actions is slow.
+    hold("/data/run-actions/run-work-1");
+    await page.keyboard.press("Escape");
+    await ticket.waitFor({ state: "hidden" });
+    await workLink.click();
+    await copy.waitFor();
+    await folder.waitFor();
+    assert.equal(await copy.isDisabled(), true);
+    assert.equal(await folder.isDisabled(), true);
+    release("/data/run-actions/run-work-1");
+    await page.waitForFunction(
+      () =>
+        !document.querySelector<HTMLButtonElement>(".ticket .copyCommand")?.disabled &&
+        !Array.from(document.querySelectorAll<HTMLButtonElement>(".ticket .runTools button")).some((b) => b.disabled),
+    );
+
+    // Switch to another project on Board and verify nothing of proj-1 is shown there.
+    await page.goto(`${base}/?project=proj-2#board`);
+    await page.getByText("No readable tracker").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Sync Linear" }).count(), 0);
+    assert.doesNotMatch(await page.locator("main").innerText(), /Export catalogue|Pause nightly import/);
+
+    // Switch back to proj-1 Board with slow board, queue, and Dock chunk.
+    hold("/data/board", "/data/queue", "dock");
+    await page.goto(`${base}/?project=proj-1#board`);
+    await sync.waitFor();
+    await cancel.waitFor();
+    assert.equal(await page.locator("main .skeleton").count(), 0);
+    assert.equal(await sync.isDisabled(), true);
+    assert.equal(await cancel.isDisabled(), true);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+    // Board and Dock arrive first; tracker sync stays disabled until the queue answers.
+    release("/data/board", "dock");
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>(".runActions button.red")?.disabled);
+    assert.equal(await sync.isDisabled(), true);
+    release("/data/queue");
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>(".admission button")?.disabled);
+
+    // Switch to proj-2 and back directly to the open ticket with slow board and run-actions.
+    await page.goto(`${base}/?project=proj-2#board`);
+    await page.getByText("No readable tracker").waitFor();
+    allowOpen = false;
+    hold("/data/board", "/data/run-actions/run-work-1");
+    await page.goto(`${base}/?project=proj-1#ticket/work-1/0`);
+    const fullTicket = page.locator(".ticket");
+    const fullCopy = fullTicket.getByRole("button", { name: "Copy attach command" });
+    const fullFolder = fullTicket.getByRole("button", { name: "Open run folder" });
+    await fullCopy.waitFor();
+    await fullFolder.waitFor();
+    assert.equal(await fullTicket.locator(".skeleton").count(), 0);
+    assert.equal(await fullCopy.isDisabled(), true);
+    assert.equal(await fullFolder.isDisabled(), true);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+    // Board arrives first; run tools stay disabled until run-actions answers.
+    release("/data/board");
+    await fullTicket.locator(".paper:not(.old)").waitFor();
+    assert.equal(await fullCopy.isDisabled(), true);
+    assert.equal(await fullFolder.isDisabled(), true);
+
+    release("/data/run-actions/run-work-1");
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>(".ticket .copyCommand")?.disabled);
+    // Open run folder is no longer allowed by the new answer and leaves.
+    await fullFolder.waitFor({ state: "detached" });
+
+    // Private output and exact attach commands stay out of browser storage.
+    const stored = await page.evaluate(() => JSON.stringify(localStorage));
+    assert.equal(stored.includes("Private turn note"), false);
+    assert.equal(stored.includes("factory --project"), false);
+
+    await context.close();
+  }
 });

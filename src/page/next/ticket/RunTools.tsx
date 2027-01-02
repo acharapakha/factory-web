@@ -63,12 +63,15 @@ interface Props {
 
 export function RunTools({ label, controller, itemId, runId, asOf, reason, betweenTurns }: Props) {
   const id = useId();
-  const actions = useDetail(controller, "run-actions", runId, asOf);
+  const [kept] = useState(() => controller.keptRunActions?.(runId));
+  const live = useDetail(controller, "run-actions", runId, asOf);
+  const actions = live === undefined ? kept : live;
+  const pending = live === undefined;
   const describedBy = reason ? id : undefined;
   const [opening, setOpening] = useState(false);
   const [message, show] = useState<string>();
   async function open() {
-    if (!actions?.canOpen || opening || reason) return;
+    if (!live?.canOpen || opening || reason) return;
     setOpening(true);
     show(undefined);
     const answer = await controller.actImmediate({ kind: "open_folder", itemId, runId });
@@ -79,22 +82,23 @@ export function RunTools({ label, controller, itemId, runId, asOf, reason, betwe
       show(answer.reason ?? "The factory refused to open the folder.");
     } else show("Couldn’t confirm whether the folder opened.");
   }
-  const command = actions?.attachCommand?.trim() ? actions.attachCommand : undefined;
-  if (!betweenTurns && !command && !actions?.attachHidden && !actions?.canOpen && !message && !opening)
+  const command = live?.attachCommand?.trim() ? live.attachCommand : undefined;
+  const hasAttach = command !== undefined || !!actions?.attachCommand;
+  if (!betweenTurns && !hasAttach && !actions?.attachHidden && !actions?.canOpen && !message && !opening)
     return <strong>{label}</strong>;
   return (
     // biome-ignore lint/a11y/useSemanticElements: the agent line accepts phrasing content only, so no fieldset
     <span role="group" aria-label={label} className="runTools">
       <span className="row wrap">
         <strong>{label}</strong>
-        {(command || betweenTurns) && (
+        {(hasAttach || betweenTurns) && (
           <CopyCommand key={command} command={command} name="attach command" describedBy={describedBy} />
         )}
         {(actions?.canOpen || betweenTurns) && (
           <button
             type="button"
             aria-disabled={opening}
-            disabled={!!reason}
+            disabled={!!reason || pending}
             aria-describedby={describedBy}
             onClick={open}
           >

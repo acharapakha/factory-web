@@ -97,7 +97,7 @@ export function Project({ projects, controller, snapshot, current: shown, state 
     return () => projects.answer(false);
   }, [projects]);
   const { busy, later, source } = syncTiming(current, queue, now);
-  const syncDisabled = busy || !!later;
+  const syncDisabled = busy || !!later || (!fresh && !late) || (queue.readAt === undefined && !queue.failed);
   const blocked = unready(snapshot, now);
   const unavailable = noList ?? (!row && list?.state !== "older" ? missingState : undefined);
   const status = waiting ? (
