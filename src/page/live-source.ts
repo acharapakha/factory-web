@@ -196,9 +196,9 @@ export function liveSource(): FactorySource {
     changes,
     hasSession: () => !!sessionKey(),
     kept: (query) => offline?.kept(query, shown),
-    open(next) {
+    open(next, project) {
       named = next;
-      shown = next;
+      shown = project;
       offline?.open(next);
     },
     forget: () => offline?.forget(),

@@ -17,7 +17,10 @@ export function useDetail<K extends "step" | "manual" | "research" | "run-action
   asOf: string,
   keepWaiting = false,
 ) {
-  const [detail, set] = useState<ReadValues[K]>();
+  // A panel with a saved answer shows that one with its time. Any other begins with the last one of this page.
+  const [detail, set] = useState<ReadValues[K] | undefined>(() =>
+    keepWaiting ? undefined : controller.cachedDetail?.({ kind, id }),
+  );
   const [failed, fail] = useState(false);
   const renew = useRef<(asOf: string) => void>(undefined);
   useEffect(() => {

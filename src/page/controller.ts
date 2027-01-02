@@ -157,6 +157,8 @@ export interface BoardController {
     query: { kind: K },
     receive: (result: ReadResult<K, Problem>) => void,
   ): Cancel;
+  /** What a ticket's detail said when it was last read in this page. */
+  cachedDetail?<Q extends ReadQuery>(query: Q): ReadValues[Q["kind"]] | undefined;
   keptActivity?(runId: string): ReadValues["activity"] | undefined;
   keptResearch?(itemId: string): ReadValues["research"] | undefined;
   keptRunActions?(runId: string): { readonly value: ReadValues["run-actions"]; readonly at: string } | undefined;
@@ -1002,7 +1004,10 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       // Back on a project, its last answer in memory stands there at once. An answer saved for offline use is old.
       const cached = source.cached?.({ kind: "board" });
       const saved = cached ? undefined : source.kept?.({ kind: "board" });
-      if (cached && connection.state === "loading") connection = { state: "shown", board: cached.value };
+      if (cached && connection.state === "loading") {
+        connection = { state: "shown", board: cached.value, ...(cached.failed && { problem: "no_answer" }) };
+        if (cached.failed) silentSince = now;
+      }
       if (saved && connection.state === "loading") {
         connection = { state: "shown", board: saved.value, problem: "offline", restored: true };
         silentSince = now;
@@ -1095,6 +1100,7 @@ export function createBoardController(source: FactorySource, clock: Clock = real
       notify();
     },
     readDetail: read,
+    cachedDetail: (query) => source.cached?.(query)?.value,
     keptActivity: (runId) => source.kept?.({ kind: "activity", runId })?.value,
     keptResearch: (id) => source.kept?.({ kind: "research", id })?.value,
     keptRunActions: (id) => {

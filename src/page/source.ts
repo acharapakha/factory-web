@@ -104,10 +104,12 @@ export interface FactorySource {
   hasSession?(): boolean;
   /** A saved display answer, always older than a live read. */
   kept?<Q extends ReadQuery>(query: Q): Extract<ReadResult<Q["kind"]>, { ok: true }> | undefined;
-  /** The last answer in the page's memory, as it arrived. */
-  cached?<Q extends ReadQuery>(query: Q): Extract<ReadResult<Q["kind"]>, { ok: true }> | undefined;
-  /** The page shows this project from now on, or without a name the one of the settings. */
-  open?(named: string | null): void;
+  /** The last answer in the page's memory, as it arrived. `failed`: no usable one came when it was asked for again. */
+  cached?<Q extends ReadQuery>(
+    query: Q,
+  ): (Extract<ReadResult<Q["kind"]>, { ok: true }> & { readonly failed: boolean }) | undefined;
+  /** What the address names from now on, and the project that stands for. Null: the one of the settings. */
+  open?(named: string | null, project: string | null): void;
   prepareOffline?(activity: () => OfflineActivity): Promise<void>;
   forget?(): void;
   /** Carries out one press. The same press again counts once. */
