@@ -1243,7 +1243,7 @@ test("offlineSession keeps unsynced queues, activity without agent words, and ru
     const first = offlineSession("proj-1", () => key, idle);
     await first.enable(key);
     const at = new Date().toISOString();
-    const { answer: _, ...unsynced } = sampleQueue();
+    const { answer: _, ...unsynced } = sampleQueue({ asking: true, refreshFrom: at });
     first.read({ kind: "queue", askNow: false }, "proj-1")?.(unsynced, at);
     const activity = sampleActivity([["edit_file", 5]], {
       said: {
@@ -1261,16 +1261,23 @@ test("offlineSession keeps unsynced queues, activity without agent words, and ru
     const raw = store.get("board-answers-v1") ?? "";
     assert.equal(raw.includes("Secret turn output"), false);
     assert.equal(raw.includes("factory --project"), false);
+    assert.equal(raw.includes("refreshFrom"), false);
 
     const other = offlineSession("proj-2", () => key, idle);
     await other.enable(key);
+    const { source: _source, ...noTracker } = { ...unsynced, projectId: "proj-2" as typeof unsynced.projectId };
+    other.read({ kind: "queue", askNow: false }, "proj-2")?.(noTracker, at);
     assert.equal(other.kept({ kind: "queue", askNow: false }, "proj-2"), undefined);
     assert.equal(other.kept({ kind: "activity", runId: "run-1" }, "proj-2"), undefined);
     assert.equal(other.kept({ kind: "run-actions", id: "run-1" }, "proj-2"), undefined);
 
     const back = offlineSession("proj-1", () => key, idle);
     await back.enable(key);
-    assert.deepEqual(back.kept({ kind: "queue", askNow: false }, "proj-1")?.value, unsynced);
+    assert.deepEqual(back.kept({ kind: "queue", askNow: false }, "proj-1")?.value, {
+      projectId: "proj-1",
+      source: "linear",
+      asking: false,
+    });
     const keptActivity = back.kept({ kind: "activity", runId: "run-1" }, "proj-1")?.value;
     assert.equal(keptActivity?.runId, "run-1");
     assert.equal(keptActivity && "said" in keptActivity, false);
@@ -1278,6 +1285,9 @@ test("offlineSession keeps unsynced queues, activity without agent words, and ru
       canOpen: true,
       attachCommand: " ",
     });
+    const { source: _removed, ...droppedTracker } = unsynced;
+    back.read({ kind: "queue", askNow: false }, "proj-1")?.(droppedTracker, at);
+    assert.equal(back.kept({ kind: "queue", askNow: false }, "proj-1"), undefined);
 
     back.forget();
     assert.equal(back.kept({ kind: "activity", runId: "run-1" }, "proj-1"), undefined);
@@ -1321,6 +1331,7 @@ test("restored queue and kept run-actions wait for live renewal and clear on ref
   controller.setQueueOpen(true);
   assert.deepEqual(controller.getSnapshot().queue, {
     queue: unsynced,
+    savedAt: at,
     failed: false,
     refreshing: false,
   });
@@ -1331,12 +1342,14 @@ test("restored queue and kept run-actions wait for live renewal and clear on ref
   if (afterBoard.state === "shown") assert.equal(afterBoard.restored, undefined);
   assert.deepEqual(controller.getSnapshot().queue, {
     queue: unsynced,
+    savedAt: at,
     failed: false,
     refreshing: false,
   });
   holdQueue.resolve(undefined);
   await flush();
   assert.equal(controller.getSnapshot().queue.readAt, BASE_NOW);
+  assert.equal(controller.getSnapshot().queue.savedAt, undefined);
   assert.equal(controller.getSnapshot().queue.failed, false);
 
   let seen: unknown;
@@ -1345,7 +1358,10 @@ test("restored queue and kept run-actions wait for live renewal and clear on ref
   });
   await flush();
   assert.ok(seen);
-  assert.deepEqual(controller.keptRunActions?.("run-1"), { canOpen: true, attachCommand: " " });
+  assert.deepEqual(controller.keptRunActions?.("run-1"), {
+    value: { canOpen: true, attachCommand: " " },
+    at,
+  });
   controller.refused("login_refused");
   assert.equal(controller.keptRunActions?.("run-1"), undefined);
 });

@@ -429,6 +429,7 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
   const files = await pageFiles();
   let tool: "edit_file" | "run" = "edit_file";
   let allowOpen = true;
+  let failNextRunActions = false;
   const gates = new Map<string, PromiseWithResolvers<void>>();
   const hold = (...paths: string[]) => {
     for (const path of paths) gates.set(path, Promise.withResolvers<void>());
@@ -470,7 +471,7 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
     if (path === "/data/board") {
       const base = sampleBoard({ approvals: [], asOf });
       if (projectId === "proj-2") {
-        const other = itemRow("other-1", "EX-3", "Studio archive", "closed", { phase: "completed" });
+        const other = itemRow("other-1", "EX-3", "Studio archive", "failed", { phase: "completed" });
         return json({
           ...base,
           projectId,
@@ -518,6 +519,10 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
       );
     }
     if (path === "/data/run-actions/run-work-1" && projectId === "proj-1") {
+      if (failNextRunActions) {
+        failNextRunActions = false;
+        return json({ problem: "no_answer" }, 503);
+      }
       return json({
         canOpen: allowOpen,
         attachCommand: "factory --project proj-1 attach 'run-work-1'",
@@ -624,25 +629,34 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
     assert.equal(await copy.isDisabled(), false);
     assert.equal(await folder.isDisabled(), false);
 
-    // Close peek and reopen within the same project while run-actions is slow.
-    hold("/data/run-actions/run-work-1");
+    // Close peek and reopen within the same project when the first run-actions read fails.
+    failNextRunActions = true;
     await page.keyboard.press("Escape");
     await ticket.waitFor({ state: "hidden" });
+    const failedActions = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === "/data/run-actions/run-work-1" && res.status() === 503,
+    );
     await workLink.click();
+    await failedActions;
     await copy.waitFor();
     await folder.waitFor();
+    await ticket
+      .locator(".runTools.old")
+      .getByText(/^As of /)
+      .waitFor();
     assert.equal(await copy.isDisabled(), true);
     assert.equal(await folder.isDisabled(), true);
-    release("/data/run-actions/run-work-1");
     await page.waitForFunction(
       () =>
         !document.querySelector<HTMLButtonElement>(".ticket .copyCommand")?.disabled &&
         !Array.from(document.querySelectorAll<HTMLButtonElement>(".ticket .runTools button")).some((b) => b.disabled),
     );
+    assert.equal(await ticket.locator(".runTools.old").count(), 0);
 
     // Switch to another project on Board and verify nothing of proj-1 is shown there.
     await page.goto(`${base}/?project=proj-2#board`);
     await page.getByText("No readable tracker").waitFor();
+    await page.getByRole("button", { name: "Start again EX-3" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Sync Linear" }).count(), 0);
     assert.doesNotMatch(await page.locator("main").innerText(), /Export catalogue|Pause nightly import/);
 
@@ -656,16 +670,29 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
     assert.equal(await cancel.isDisabled(), true);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-    // Board and Dock arrive first; tracker sync stays disabled until the queue answers.
+    // Board and Dock arrive first; tracker sync stays marked old and disabled until the queue answers.
     release("/data/board", "dock");
     await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>(".runActions button.red")?.disabled);
+    await page
+      .locator(".admission .old")
+      .getByText(/No tracker answer yet · As of /)
+      .waitFor();
     assert.equal(await sync.isDisabled(), true);
     release("/data/queue");
     await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>(".admission button")?.disabled);
+    assert.equal(await page.locator(".admission .old").count(), 0);
 
-    // Switch to proj-2 and back directly to the open ticket with slow board and run-actions.
+    // Returning to no-tracker proj-2 with the queue held must not offer Start again before the live queue answers.
+    hold("/data/queue");
     await page.goto(`${base}/?project=proj-2#board`);
+    await page.getByText("Studio archive").waitFor();
+    await page.locator("main:not(.old)").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Start again EX-3" }).count(), 0);
+    release("/data/queue");
     await page.getByText("No readable tracker").waitFor();
+    await page.getByRole("button", { name: "Start again EX-3" }).waitFor();
+
+    // Switch back directly to the open ticket on proj-1 with slow board and run-actions.
     allowOpen = false;
     hold("/data/board", "/data/run-actions/run-work-1");
     await page.goto(`${base}/?project=proj-1#ticket/work-1/0`);
@@ -679,14 +706,19 @@ test("slow answers keep previous agent activity, tracker sync, and run controls 
     assert.equal(await fullFolder.isDisabled(), true);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-    // Board arrives first; run tools stay disabled until run-actions answers.
+    // Board arrives first; run tools stay marked old and disabled until run-actions answers.
     release("/data/board");
     await fullTicket.locator(".paper:not(.old)").waitFor();
+    await fullTicket
+      .locator(".runTools.old")
+      .getByText(/^As of /)
+      .waitFor();
     assert.equal(await fullCopy.isDisabled(), true);
     assert.equal(await fullFolder.isDisabled(), true);
 
     release("/data/run-actions/run-work-1");
     await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>(".ticket .copyCommand")?.disabled);
+    assert.equal(await fullTicket.locator(".runTools.old").count(), 0);
     // Open run folder is no longer allowed by the new answer and leaves.
     await fullFolder.waitFor({ state: "detached" });
 

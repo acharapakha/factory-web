@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import type { BoardController } from "../../controller.ts";
+import { clock } from "../../view.ts";
 import { useDetail } from "../ui/detail.ts";
 
 function selectCommand(field: HTMLInputElement | null) {
@@ -57,17 +58,19 @@ interface Props {
   itemId: string;
   runId: string;
   asOf: string;
+  fresh: boolean;
   reason?: string | undefined;
   betweenTurns: boolean;
 }
 
-export function RunTools({ label, controller, itemId, runId, asOf, reason, betweenTurns }: Props) {
+export function RunTools({ label, controller, itemId, runId, asOf, fresh, reason, betweenTurns }: Props) {
   const id = useId();
   const [kept] = useState(() => controller.keptRunActions?.(runId));
-  const live = useDetail(controller, "run-actions", runId, asOf);
-  const actions = live === undefined ? kept : live;
+  const live = useDetail(controller, "run-actions", runId, asOf, kept !== undefined);
+  const actions = live === undefined ? kept?.value : live;
   const pending = live === undefined;
-  const describedBy = reason ? id : undefined;
+  const old = pending && kept !== undefined && fresh;
+  const describedBy = reason || old ? id : undefined;
   const [opening, setOpening] = useState(false);
   const [message, show] = useState<string>();
   async function open() {
@@ -88,7 +91,7 @@ export function RunTools({ label, controller, itemId, runId, asOf, reason, betwe
     return <strong>{label}</strong>;
   return (
     // biome-ignore lint/a11y/useSemanticElements: the agent line accepts phrasing content only, so no fieldset
-    <span role="group" aria-label={label} className="runTools">
+    <span role="group" aria-label={label} className={old ? "runTools old" : "runTools"}>
       <span className="row wrap">
         <strong>{label}</strong>
         {(hasAttach || betweenTurns) && (
@@ -107,6 +110,11 @@ export function RunTools({ label, controller, itemId, runId, asOf, reason, betwe
         )}
       </span>
       {reason && <span id={id}>{reason}</span>}
+      {old && (
+        <span className="small" id={reason ? undefined : id}>
+          As of {clock(kept.at)}
+        </span>
+      )}
       {actions?.attachHidden && <span>The board can’t show the attach command without changing it.</span>}
       <span role="status">{message}</span>
     </span>

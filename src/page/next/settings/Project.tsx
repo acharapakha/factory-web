@@ -223,7 +223,15 @@ export function Project({ projects, controller, snapshot, current: shown, state 
             </>
           )}
         </section>
-        <section className="stack" id="tracker" tabIndex={-1}>
+        <section
+          className={
+            queue.queue?.projectId === current && queue.readAt === undefined && !queue.failed && fresh
+              ? "stack old"
+              : "stack"
+          }
+          id="tracker"
+          tabIndex={-1}
+        >
           <h2>Tracker</h2>
           <dl>
             <dt>Status</dt>

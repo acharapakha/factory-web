@@ -153,6 +153,23 @@ function keepAnswer(
     const { version, ...list } = value as ReadValues["projects"];
     if (list.state === "unread") return;
     value = list;
+  } else if (query.kind === "queue") {
+    const q = value as ReadValues["queue"];
+    if (!q.source) {
+      try {
+        const saved = entries(scope);
+        if (id in saved) {
+          delete saved[id];
+          if (Object.keys(saved).length) localStorage.setItem(STORAGE, JSON.stringify({ scope, entries: saved }));
+          else localStorage.removeItem(STORAGE);
+        }
+      } catch {
+        // Denied storage leaves no snapshot to update.
+      }
+      return;
+    }
+    if (!q.answer)
+      value = { projectId: q.projectId, source: q.source, asking: false, ...(q.failure && { failure: q.failure }) };
   } else if (query.kind === "activity") {
     const { said: _, ...summary } = value as ReadValues["activity"];
     value = summary;

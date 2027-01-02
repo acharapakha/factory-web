@@ -52,25 +52,28 @@ export function Queue({
         {paused && <b>Paused until the factory has updated</b>}
         <span>By priority, then oldest first</span>
         <span className="grow" />
-        {source && answer && !old && (
-          <span className={unrenewed && fresh ? "old" : undefined}>
-            <span>
-              {name} · {unrenewed && fresh ? `As of ${clock(answer.at)}` : age(answer.at, now)}
-            </span>
-          </span>
-        )}
         {!queue.queue && !queue.failed ? (
           <Skeleton shape="control" />
         ) : tracker && !source && !queue.failed ? (
           "No readable tracker"
         ) : (
-          <>
-            {!answer && !old && !busy && "No tracker answer yet"}
+          <span className={unrenewed && fresh ? "row wrap old" : "row wrap"}>
+            {source && answer && !old && (
+              <span>
+                {name} · {unrenewed && fresh ? `As of ${clock(queue.savedAt ?? answer.at)}` : age(answer.at, now)}
+              </span>
+            )}
+            {!answer && !old && !busy && (
+              <span>
+                No tracker answer yet{unrenewed && fresh && queue.savedAt && ` · As of ${clock(queue.savedAt)}`}
+              </span>
+            )}
+            {old && unrenewed && fresh && queue.savedAt && <span>As of {clock(queue.savedAt)}</span>}
             {later && !busy && <span>Try again at {clock(later)}</span>}
             <button type="button" disabled={busy || !!later || !fresh || unrenewed} onClick={retry}>
               {busy ? "Syncing…" : old ? "Retry" : `Sync ${name}`}
             </button>
-          </>
+          </span>
         )}
       </div>
       {old && (
